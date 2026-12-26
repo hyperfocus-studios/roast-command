@@ -185,12 +185,13 @@
    },
    "numeric": {
     "$value": [
-     "B612 Mono",
      "Share Tech Mono",
      "ui-monospace",
+     "Cascadia Mono",
+     "Consolas",
      "monospace"
     ],
-    "$description": "Every figure the eye reads at a glance (countdown, temperatures, clocks): one monospaced face, tabular digits",
+    "$description": "Every figure the eye reads at a glance (countdown, temperatures, clocks): one monospaced face (the same as mono, regular weight only), tabular digits",
     "$type": "fontFamily"
    }
   },
