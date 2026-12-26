@@ -76,7 +76,8 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
   may then merge without a re-review when the commits since the approval contain only those changes and merges of
   `master` without conflicts, the author has commented with what changed for each point and the commit, and CI is
   green. Ask for a new review if you did something different from what was asked, or if a change since the approval
-  touches food safety, the engine's numbers, `roastcmd/models.py` or `docs/VIEW_STATE.md`.
+  touches food safety, the engine's numbers, `roastcmd/models.py`, `docs/VIEW_STATE.md`, `.github/` (workflows and
+  `CODEOWNERS` included) or `AGENTS.md`.
 - A reviewer who wants to see the result uses "Request changes", which blocks the merge until they approve.
 - An agent merges only a PR its maintainer has told it to merge.
 - When reviewing, fetch the head, merge `master` into a scratch worktree and run `python scripts/check.py --all`
