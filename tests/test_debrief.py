@@ -715,3 +715,17 @@ def test_marked_done_without_a_pull_does_not_flip_back_after_ten_minutes(store):
     events = [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE)]   # no rest event: nothing says when it was pulled
     notes, _ = live_notes(store, [typed(80, 166)], [85.5, 90, 100, 120], events)
     assert [n.startswith("Reached") for n in notes] == [True, True, True, True], notes
+
+
+def test_a_retaken_sear_ends_the_rest_at_the_real_sear():
+    """#299: the rest and the sear time run from the sear that stuck, not the false start."""
+    from datetime import datetime, timedelta, timezone
+    from roastcmd.engine import CookEngine
+    from roastcmd.models import CookPlan, Phase, PhaseEvent, Roast
+    t0 = datetime(2026, 12, 25, 14, 0, tzinfo=timezone.utc)
+    eng = CookEngine(Roast(2.4, 11, 13.5, bone_in=False, cut="tri_tip"), CookPlan(sear_min=8))
+    for m, ph in [(-90, Phase.LOW_ROAST), (0, Phase.REST), (1, Phase.SEAR_PREHEAT), (3, Phase.SEAR),
+                  (5, Phase.SEAR_PREHEAT), (12, Phase.SEAR), (20, Phase.DONE)]:
+        eng.add_event(PhaseEvent(t0 + timedelta(minutes=m), ph))
+    assert eng.phase_start(Phase.SEAR) == t0 + timedelta(minutes=12)
+    assert eng.post_pull_times(t0, t0 + timedelta(minutes=13))[1] == t0 + timedelta(minutes=12)

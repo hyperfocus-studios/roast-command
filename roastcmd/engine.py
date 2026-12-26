@@ -158,8 +158,15 @@ class CookEngine:
         return ph
 
     def phase_start(self, phase: Phase) -> datetime | None:
+        """When the phase began: its first mark. The exception is the sear. Marking the sear preheat again
+        takes the roast back out, so a sear mark before the latest preheat mark was a false start and does not
+        count (#299). The low roast, the pull and the preheat keep their first mark: it is the real one."""
+        floor = None
+        if phase == Phase.SEAR:
+            floor = max((e.t for e in self.events if e.phase == Phase.SEAR_PREHEAT
+                         and _note_kind(e) not in ("door", "setpoint")), default=None)
         for e in self.events:
-            if e.phase == phase and _note_kind(e) not in ("door", "setpoint"):
+            if e.phase == phase and _note_kind(e) not in ("door", "setpoint") and (floor is None or e.t > floor):
                 return e.t
         return None
 

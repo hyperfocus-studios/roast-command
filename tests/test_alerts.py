@@ -4,7 +4,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from roastcmd.alerts import Kitchen, ReadingRequests, first_reading_request, no_meat_reading, pull_alerts, step_alerts
+from roastcmd.alerts import (Kitchen, ReadingRequests, first_reading_request, no_meat_reading, pull_alerts, step_alerts,
+                           step_dues)
 from roastcmd.engine import CookEngine
 from roastcmd.models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status
 from roastcmd.server.app import schedule_for
@@ -718,3 +719,29 @@ def test_the_rest_oven_answer_agrees_with_the_alarm_at_every_minute():
                         assert "or sear now if it has stopped climbing" in forecast(eng, m)[0][:90]
                         late = True
     assert late
+
+
+def test_a_sear_taken_back_is_timed_from_the_second_mark():
+    """#299: sear marked, roast out again (preheat marked again), sear marked for real. The 8 min run from the
+    real sear: no false 'time is up' at the first mark plus 8 min, and the real one still sounds."""
+    eng = cook(sear=8)
+    mark(eng, Phase.SEAR_PREHEAT, 0)
+    mark(eng, Phase.SEAR, 3)               # false start
+    mark(eng, Phase.SEAR_PREHEAT, 5)       # taken back out
+    mark(eng, Phase.SEAR, 12)              # the real sear
+    assert eng.phase_start(Phase.SEAR) == at(12)
+    assert eng.phase_start(Phase.SEAR_PREHEAT) == at(0)    # the preheat keeps its first mark
+    assert eng.phase_start(Phase.REST) == at(0)
+    out = steps(eng, [8.5, 11, 12.5, 15, 19.9, 20, 25])
+    assert [(m, lv) for m, lv, _ in out] == [(20, "alarm")]
+    assert out[0][2].startswith("Sear time is up") and "4:20 PM" in out[0][2]
+
+
+def test_a_sear_taken_back_and_not_yet_remarked_has_no_sear_alarm():
+    eng = cook(sear=8)
+    mark(eng, Phase.SEAR_PREHEAT, 0)
+    mark(eng, Phase.SEAR, 3)
+    mark(eng, Phase.SEAR_PREHEAT, 5)
+    assert eng.phase_start(Phase.SEAR) is None
+    assert "sear-out" not in step_dues(eng)
+    assert all("Sear time is up" not in t for _, _, t in steps(eng, [11.5, 12, 20, 40]))
