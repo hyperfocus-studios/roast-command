@@ -6,6 +6,7 @@
     python scripts/check.py --backtest   also the backtest, as CI runs it
     python scripts/check.py --all        everything
     python scripts/check.py --coverage   unit tests under coverage, with a per-package summary (never fails)
+    python scripts/check.py --identity   note commit emails that are new to the project (the commit-msg hook runs it)
     python scripts/check.py --install-hooks    run --quick before each push, and check commit subjects
     python scripts/check.py --uninstall-hooks  undo that
 
@@ -17,6 +18,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -77,6 +79,82 @@ def subjects(lines: list[str]) -> list[Finding]:
     """Commit subjects over the limit. (Imperative mood is for the reviewer.)"""
     return [Finding("error", f"commit subject is {len(s)} characters, the limit is {MAX_SUBJECT}: {s}")
             for s in lines if len(s) > MAX_SUBJECT and not s.startswith(UNCHECKED_SUBJECTS)]
+
+
+@dataclass
+class Commit:
+    sha: str
+    author: str      # emails
+    committer: str
+    signed: bool     # has a signature at all; whether it verifies is not checked
+    subject: str
+
+
+FIX_IDENTITY = ("Fix: `git config user.email <the address you use for this project>`, then "
+                "`git rebase -x 'git commit --amend --no-edit --reset-author -S' <base>`.")
+
+
+def _fine(email: str) -> bool:
+    return email.lower().endswith("@users.noreply.github.com") or email.lower() == "noreply@github.com"
+
+
+def identity(commits: list[Commit], known: set[str] | None) -> list[Finding]:
+    """Notes about who made the commits. Never errors, so a first-time contributor is not blocked.
+
+    `known` is every author and committer email in the base branch's history, or None when that history is
+    not all here (a shallow clone): then the "new address" note is skipped.
+    """
+    out: list[Finding] = []
+    seen = {e.lower() for e in known} if known is not None else None
+    reported: set[str] = set()   # one note per new address, naming its first commit
+    for c in commits:
+        if seen is not None:
+            for email in dict.fromkeys((c.author, c.committer)):
+                if email and not _fine(email) and email.lower() not in seen | reported:
+                    reported.add(email.lower())
+                    out.append(Finding("note", f"commit {c.sha} ({c.subject}) is by {email}, an address that is not "
+                                               f"in the base branch's history. If it is not the one you use for this "
+                                               f"project, it is probably a leak. " + FIX_IDENTITY))
+        if c.author.lower() != c.committer.lower() and not _fine(c.committer):
+            out.append(Finding("note", f"commit {c.sha} ({c.subject}) has author {c.author} but committer "
+                                       f"{c.committer}."))
+        if not c.signed:
+            out.append(Finding("note", f"commit {c.sha} ({c.subject}) is not signed (`git commit -S`)."))
+    return out
+
+
+def known_emails(base: str) -> set[str] | None:
+    """Author and committer emails in `base`'s history, or None if the clone is shallow (history missing)."""
+    if git("rev-parse", "--is-shallow-repository").strip() == "true":
+        return None
+    return {e for e in git("log", "--format=%ae%n%ce", base).split() if e}
+
+
+def branch_commits(base: str) -> list[Commit]:
+    """The non-merge commits in base..HEAD. (Merges are made by git or GitHub, not by the person.)"""
+    out = []
+    for line in git("log", "--no-merges", "--reverse", "--format=%H%x1f%h%x1f%ae%x1f%ce%x1f%s", f"{base}..HEAD").splitlines():
+        full, short, author, committer, subject = line.split("\x1f", 4)
+        raw = git("cat-file", "commit", full).split("\n\n", 1)[0]
+        out.append(Commit(short, author, committer, bool(re.search(r"^gpgsig", raw, re.M)), subject))
+    return out
+
+
+def pending_identity(base: str) -> list[Finding]:
+    """For the commit-msg hook: the address the commit about to be made will carry."""
+    known = known_emails(base)
+    if known is None:
+        return []
+    out = []
+    for var in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
+        m = re.search(r"<([^>]*)>", git("var", var))
+        email = m.group(1) if m else ""
+        if email and not _fine(email) and email.lower() not in {e.lower() for e in known}:
+            out.append(Finding("note", f"this commit will be by {email}, an address that is not in {base}'s history. "
+                                       f"If it is not the one you use for this project: `git config user.email "
+                                       f"<address>` before you commit."))
+            break
+    return out
 
 
 def git(*args: str) -> str:
@@ -196,7 +274,7 @@ def hooks(install: bool) -> int:
             print(f"core.hooksPath is already {current!r}. Not changing it; call scripts/hooks/* from your hooks.")
             return 1
         git("config", "core.hooksPath", HOOKS)
-        print("Hooks on: pre-push runs `check.py --quick`, commit-msg checks the subject. "
+        print("Hooks on: pre-push runs `check.py --quick`, commit-msg checks the subject and notes a new email address. "
               "Skip once with --no-verify.")
     elif current == HOOKS:
         git("config", "--unset", "core.hooksPath")
@@ -213,12 +291,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--backtest", action="store_true", help="also run the backtest")
     ap.add_argument("--all", action="store_true", help="everything")
     ap.add_argument("--coverage", action="store_true", help="run the unit tests under coverage and summarize")
+    ap.add_argument("--identity", action="store_true", help="note if the address a new commit will carry is new here")
     ap.add_argument("--install-hooks", action="store_true", help="run --quick before every push (opt in)")
     ap.add_argument("--uninstall-hooks", action="store_true", help="undo --install-hooks")
     ap.add_argument("--base", help="branch to compare with (default origin/master, then master)")
     a = ap.parse_args(argv)
     if a.install_hooks or a.uninstall_hooks:
         return hooks(a.install_hooks)
+    if a.identity:   # for the commit-msg hook; a note at most, never fails
+        base = find_base(a.base)
+        for f in pending_identity(base) if base else []:
+            print(f"{f.level.upper()}: {f.text}", file=sys.stderr)
+        return 0
     if a.coverage:
         coverage_run()
         return 0
@@ -230,6 +314,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"== Repo rules (changes since {base})")
         findings = rules(*changed_files(base)) + subjects(git("log", "--format=%s", f"{base}..HEAD").splitlines())
+        findings += identity(branch_commits(base), known_emails(base))
         for f in findings:
             print(f"   {f.level.upper()}: {f.text}")
         if not findings:

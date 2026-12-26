@@ -103,3 +103,98 @@ def test_coverage_report_groups_by_package_and_totals():
     assert any(line.strip().startswith("roastcmd/server/") and " 50.0%" in line for line in lines)
     assert any(line.strip().startswith("total") and "(20/40" in line for line in lines)
     assert lines[-1].strip() == "lowest: b.py 0.0%, server/c.py 50.0%"
+
+
+# --- identity: temp git repos with made-up addresses -------------------------------------------------
+
+
+def _git(repo, *args, env=None):
+    import os
+    e = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, **(env or {})}
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, env=e, check=True).stdout
+
+
+def _commit(repo, name, author, committer=None, sign=False):
+    (repo / name).write_text(name, encoding="utf-8")
+    _git(repo, "add", name)
+    env = {"GIT_AUTHOR_NAME": "A", "GIT_AUTHOR_EMAIL": author,
+           "GIT_COMMITTER_NAME": "A", "GIT_COMMITTER_EMAIL": committer or author}
+    _git(repo, "commit", "-q", "-m", f"Add {name}", *(["-S"] if sign else []), env=env)
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    r = tmp_path / "r"
+    r.mkdir()
+    _git(r, "init", "-q", "-b", "master")
+    _commit(r, "one", "dev@example.com")
+    _git(r, "switch", "-q", "-c", "topic")
+    monkeypatch.setattr(check, "ROOT", r)
+    return r
+
+
+def _notes(base="master"):
+    return [f.text for f in check.identity(check.branch_commits(base), check.known_emails(base))]
+
+
+def test_identity_is_quiet_for_an_address_the_project_already_has(repo):
+    _commit(repo, "two", "dev@example.com")
+    assert [n for n in _notes() if "not in the base" in n or "committer" in n] == []
+
+
+def test_identity_notes_a_new_address_naming_commit_email_and_fix(repo):
+    _commit(repo, "two", "someone@example.com")
+    _commit(repo, "three", "someone@example.com")
+    notes = [n for n in _notes() if "someone@example.com" in n]
+    assert len(notes) == 1 and "Add two" in notes[0] and "reset-author" in notes[0] and "user.email" in notes[0]
+    assert all(f.level == "note" for f in check.identity(check.branch_commits("master"), check.known_emails("master")))
+
+
+def test_identity_accepts_github_noreply_addresses(repo):
+    _commit(repo, "two", "12345+dev@users.noreply.github.com", committer="noreply@github.com")
+    assert [n for n in _notes() if "not in the base" in n or "committer" in n] == []
+
+
+def test_identity_notes_author_and_committer_that_differ(repo):
+    _commit(repo, "two", "dev@example.com", committer="other@example.com")
+    assert any("author dev@example.com but committer other@example.com" in n for n in _notes())
+
+
+def test_identity_ignores_merge_commits(repo):
+    _git(repo, "switch", "-q", "master")
+    _commit(repo, "side", "dev@example.com")
+    _git(repo, "switch", "-q", "topic")
+    _git(repo, "merge", "-q", "--no-edit", "master", env={"GIT_AUTHOR_NAME": "M", "GIT_AUTHOR_EMAIL": "merger@example.com",
+                                                         "GIT_COMMITTER_NAME": "M", "GIT_COMMITTER_EMAIL": "merger@example.com"})
+    assert check.branch_commits("master") == []
+
+
+def test_identity_notes_unsigned_commits(repo):
+    _commit(repo, "two", "dev@example.com")
+    assert any("is not signed" in n for n in _notes())
+
+
+def test_identity_skips_the_new_address_note_in_a_shallow_clone(repo, tmp_path):
+    _commit(repo, "two", "someone@example.com")
+    shallow = tmp_path / "shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", "topic", repo.as_uri(), str(shallow)],
+                   capture_output=True, check=True)
+    check.ROOT = shallow
+    assert check.known_emails("HEAD") is None
+    assert check.identity([check.Commit("abc", "someone@example.com", "someone@example.com", True, "x")], None) == []
+
+
+def test_find_base_missing_means_no_identity_check(repo):
+    assert check.find_base("nope") is None
+    assert check.main(["--identity", "--base", "nope"]) == 0
+
+
+def test_identity_for_the_pending_commit_uses_git_var(repo, monkeypatch):
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "A")
+    monkeypatch.setenv("GIT_AUTHOR_EMAIL", "someone@example.com")
+    monkeypatch.setenv("GIT_COMMITTER_NAME", "A")
+    monkeypatch.setenv("GIT_COMMITTER_EMAIL", "someone@example.com")
+    assert len(check.pending_identity("master")) == 1
+    monkeypatch.setenv("GIT_AUTHOR_EMAIL", "dev@example.com")
+    monkeypatch.setenv("GIT_COMMITTER_EMAIL", "dev@example.com")
+    assert check.pending_identity("master") == []
