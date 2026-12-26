@@ -4427,3 +4427,25 @@ def test_the_preheat_text_goes_by_the_engines_oven_answer(browser, site, page_na
     _change(page, "st.rest_oven = undefined;")                # an older server does not send the field
     assert "NaN" not in page.inner_text(sel) and "undefined" not in page.inner_text(sel)
     page.close()
+
+
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+def test_header_status_chips_are_readable_in_every_theme(browser, site, theme):
+    """#345: RADIO OFF and VIEW ONLY sat on a fixed dark background, so in Day their text was 1.9 to 1."""
+    st = _state(radio={"enabled": False}, can_control=False)
+    ctx = browser.new_context(viewport={"width": 1512, "height": 860})   # the plain chips are hidden below 1360 px
+    ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
+    page = ctx.new_page()
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    text = page.inner_text("#ann")
+    assert "RADIO OFF" in text and "VIEW ONLY" in text
+    page.evaluate("document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class=\"a\">ALARM</span><span class=\"w\">WARN</span>')")
+    page.add_style_tag(content=".ann span{animation:none!important}")   # the alarm chip blinks
+    chips = page.evaluate(CONTRAST_JS, "#ann")
+    ctx.close()
+    names = [c[1] for c in chips]
+    assert {"RADIO OFF", "VIEW ONLY", "ALARM", "WARN", "FIXTURE"} <= set(names), names
+    weak = [c for c in chips if c[2] < 4.5]
+    assert not weak, (theme, weak)
