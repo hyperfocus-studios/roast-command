@@ -24,7 +24,8 @@ body{margin:0;background:var(--rc-bg-page);color:var(--ink);font:16px/1.4 var(--
 .st b{display:block;font-size:24px;line-height:1.05;color:var(--warn)}
 .st span{color:var(--ink2);font-size:15px}
 .row2{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:12px}
-.core .v{font-size:52px;font-weight:700;line-height:1}
+.core{container-type:inline-size}
+.core .v{font-size:clamp(24px,25cqw,52px);font-weight:700;line-height:1}
 .core .v sup{font-size:.4em;color:var(--ink2);vertical-align:1em}
 .core .s{color:var(--ink2);font-size:14px}
 .meter{height:6px;border-radius:3px;background:var(--rc-tint-crit);margin-top:8px;overflow:hidden}.meter i{display:block;height:100%;background:var(--rc-status-crit-solid)}

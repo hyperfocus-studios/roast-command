@@ -4427,3 +4427,28 @@ def test_the_preheat_text_goes_by_the_engines_oven_answer(browser, site, page_na
     _change(page, "st.rest_oven = undefined;")                # an older server does not send the field
     assert "NaN" not in page.inner_text(sel) and "undefined" not in page.inner_text(sel)
     page.close()
+
+
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+@pytest.mark.parametrize("w", [390, 360, 320])
+def test_phone_core_temperature_keeps_its_unit_over_100f(browser, site, theme, w):
+    # #337: the Core number was a fixed 52px, so "123.3°F" ran out of its card and the F was cut off
+    ctx = browser.new_context(viewport={"width": w, "height": 844}, timezone_id="America/Los_Angeles")
+    ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
+    page = ctx.new_page()
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=_state()))
+    page.goto(f"{site}/phone.html?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    for value in ("123.3", "107.6", "43.3"):
+        page.evaluate("v => { document.getElementById('core').innerHTML = v + '<sup>°F</sup>'; }", value)
+        fit = page.evaluate("""() => {
+            const card = document.querySelector('.core').getBoundingClientRect(), v = document.getElementById('core');
+            const r = document.createRange(); r.selectNodeContents(v);
+            const t = r.getBoundingClientRect(), u = v.querySelector('sup').getBoundingClientRect();
+            return {cardRight: card.right, textRight: t.right, unitRight: u.right, clipped: v.scrollWidth > v.clientWidth,
+                    unitWidth: u.width, lines: v.getClientRects().length && Math.round(t.height / parseFloat(getComputedStyle(v).fontSize))};
+        }""")
+        assert fit["unitWidth"] > 0 and not fit["clipped"], (theme, w, value, fit)
+        assert fit["unitRight"] <= fit["cardRight"] - 1 and fit["textRight"] <= fit["cardRight"] - 1, (theme, w, value, fit)
+    page.close()
+    ctx.close()
