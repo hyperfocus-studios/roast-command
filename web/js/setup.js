@@ -304,25 +304,23 @@ function chickenPic(L, H) {
 
 // ---------------------------------------------------------------- which oven (#22)
 // Saved with the cook, so an oven's learned profile (#135) knows which readings are its own. It changes no estimate.
-// With one saved oven it is chosen already. With more, Start waits for a choice: a guess would teach the wrong oven.
-let cookers = null, cooker = '', cookersFailed = false;   // cookers: null until asked, [] when there are none; cooker: an id, 'none', 'add' or '' (not chosen)
-const cookerOk = () => cookers != null && cooker !== '' && cooker !== 'add';
+// Only a label for now, so it is under Advanced and never holds up Start. It starts at "Not recorded", even with one
+// saved oven: a missing label can be filled in later, a wrong one would teach the wrong oven.
+let cookers = null, cooker = 'none', cookersFailed = false;   // cookers: null until asked, [] when there are none; cooker: an id, 'none' or 'add'
 function showCookers() {
   const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
-  $('cooker').innerHTML = (cooker === '' ? '<option value="" disabled>Choose the oven…</option>' : '')
-    + cookers.map(c => opt(c.id, c.name)).join('') + opt('none', 'Not recorded') + opt('add', 'Add an oven…');
+  $('cooker').innerHTML = opt('none', 'Not recorded') + cookers.map(c => opt(c.id, c.name)).join('') + opt('add', 'Add an oven…');
   $('cooker').value = cooker;
   $('cookerAdd').hidden = cooker !== 'add';
   $('cookerHint').textContent = cookersFailed && cooker === 'none' ? 'Your saved ovens could not be loaded, so this cook will not record one. Reload the page to try again.' : cooker === 'add' ? 'A name you will recognize, such as "Top oven"' : cookers.length ? 'Saved with the cook' : 'Add your oven to save it with each cook';
 }
 async function loadCookers() {
   try { cookers = await getCookers(); cookersFailed = false; } catch (e) { console.warn(e); cookers = []; cookersFailed = true; }   // the page says so, and the cook can start without one
-  cooker = cookers.length > 1 ? '' : cookers[0]?.id || 'none';
   $('cookerFld').hidden = false;
-  showCookers(); gate();
+  showCookers();
 }
 $('cooker').addEventListener('change', () => {
-  cooker = $('cooker').value; showCookers(); gate();
+  cooker = $('cooker').value; showCookers();
   if (cooker === 'add') $('cookerName').focus();
 });
 async function saveCooker() {
@@ -334,7 +332,7 @@ async function saveCooker() {
   cookers = [...cookers, r.cooker].sort((a, b) => a.name.localeCompare(b.name));
   if (cooker === 'add') { cooker = r.cooker.id; $('cooker').focus(); }   // unless another was chosen meanwhile
   $('cookerName').value = '';
-  showCookers(); gate();
+  showCookers();
 }
 $('cookerSave').addEventListener('click', saveCooker);
 $('cookerName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); saveCooker(); } });
@@ -483,7 +481,7 @@ $('startBtn').addEventListener('click', async () => {
     if (!$('msg').textContent) msg('The probes changed since this page last looked (another cook started or moved one). Check which probes are selected, then press Start again.', true);
     return;
   }
-  if (!weightOk() || !pullOk() || !cookerOk() || checking()) { $('startBtn').textContent = 'Start cook'; gate(); return; }   // edited while the probes were checked
+  if (!weightOk() || !pullOk() || checking()) { $('startBtn').textContent = 'Start cook'; gate(); return; }   // edited while the probes were checked
   const r = await startCook(body());
   // the dashboard asks once whether the dinner time the plan got is right (#130)
   if (r.ok) sessionStorage.setItem('roastCheckDinner', r.cook_id);
@@ -501,15 +499,14 @@ $('resumeBtn').addEventListener('click', async () => {
 const NEED_PROBES = 'Choose this cook\'s probes under "Probes for this cook" first, or "No radio probes".';
 const NEED_WEIGHT = 'Enter the weight of the roast first.';
 const NEED_PULL = `Enter ${PULL_RANGE} for the pull temperature first.`;
-const NEED_OVEN = 'Choose which oven this cook uses first, or "Not recorded".';
-const NEEDS = [NEED_WEIGHT, NEED_PULL, NEED_OVEN, NEED_PROBES];
+const NEEDS = [NEED_WEIGHT, NEED_PULL, NEED_PROBES];
 function gate() {
   const v = store.view, can = v.canControl || !!ov?.can_control;
-  $('startBtn').disabled = !can || !prof || !weightOk() || !pullOk() || checking() || !cookerOk() || !probesChosen(); $('resumeBtn').disabled = !can;
+  $('startBtn').disabled = !can || !prof || !weightOk() || !pullOk() || checking() || !probesChosen(); $('resumeBtn').disabled = !can;
   $('ctlChip').textContent = can ? 'Control' : 'View only';
   if ((v.state || ov) && !can && !$('msg').textContent) msg(KEY ? 'This key does not grant control.' : 'Open the control URL (…/?key=…) printed by the server to start a cook.', true);
   // Start waits for the pull temperature and the probe choice; say so beside the button too, since the picker is in the other column
-  const need = !weightOk() ? NEED_WEIGHT : !pullOk() ? NEED_PULL : cookers && !cookerOk() ? NEED_OVEN : !probesChosen() ? NEED_PROBES : '', now = $('msg').textContent;
+  const need = !weightOk() ? NEED_WEIGHT : !pullOk() ? NEED_PULL : !probesChosen() ? NEED_PROBES : '', now = $('msg').textContent;
   if (now !== need && (NEEDS.includes(now) || (can && need && !now))) msg(can ? need : '', !!need);
 }
 function header() {

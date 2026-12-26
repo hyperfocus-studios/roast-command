@@ -2023,6 +2023,8 @@ def test_setup_saves_an_oven_and_records_it_with_the_cook(browser, live_one_oven
     def open_setup():
         page.goto(f"{base}/setup.html?key={LIVE_KEY}")
         page.wait_for_selector("#profile:not([disabled])")
+        assert page.is_hidden("#cookerFld")      # under Advanced
+        page.click("details > summary")
         page.wait_for_selector("#cooker")
 
     def start():
@@ -2030,12 +2032,11 @@ def test_setup_saves_an_oven_and_records_it_with_the_cook(browser, live_one_oven
         page.click("#startBtn")
         page.wait_for_url("**/?cook=*", timeout=15000)
 
-    # no saved oven: Start does not wait for one
     open_setup()
     page.wait_for_selector("#startBtn:not([disabled])")
     assert page.input_value("#cooker") == "none" and page.is_hidden("#cookerAdd")
     page.select_option("#cooker", "add")
-    assert not page.is_enabled("#startBtn") and "Choose which oven" in page.inner_text("#msg")
+    assert page.is_enabled("#startBtn")          # a label only: it never holds up Start
     page.click("#cookerSave")
     page.wait_for_function("document.querySelector('#cookerHint').textContent.startsWith('Not saved')")
     page.fill("#cookerName", "Top")
@@ -2049,17 +2050,11 @@ def test_setup_saves_an_oven_and_records_it_with_the_cook(browser, live_one_oven
     assert bodies[-1]["plan"]["cookers"] == {"low_roast": "top-oven", "sear": "top-oven"}
     page.wait_for_function("document.querySelector('#planLine').textContent.includes(' in Top')")
 
-    # one saved oven is chosen already; with two, Start waits
+    # a saved oven is offered, never chosen for the cook
     open_setup()
-    page.wait_for_function("document.querySelector('#cooker').value === 'top-oven'")
-    post("/api/cookers", {"name": "Bottom"})
-    open_setup()
-    page.wait_for_function("document.querySelectorAll('#cooker option').length === 5")
-    assert page.input_value("#cooker") == "" and not page.is_enabled("#startBtn")
+    assert page.locator("#cooker option").all_inner_texts() == ["Not recorded", "Top", "Add an oven…"]
+    assert page.input_value("#cooker") == "none"
     page.check("#pk-none")
-    assert not page.is_enabled("#startBtn") and "Choose which oven" in page.inner_text("#msg")
-    page.select_option("#profile", "top-loin-low-slow")
-    page.select_option("#cooker", "none")
     start()
     assert "cookers" not in bodies[-1]["plan"]
     assert not problems, problems
@@ -2073,6 +2068,7 @@ def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
     page.route("**/api/cookers", lambda r: r.fulfill(status=500, body="{}"))
     page.goto(f"{base}/setup.html?key={LIVE_KEY}")
     page.wait_for_function("document.querySelector('#cookerHint').textContent.includes('could not be loaded')")
+    page.click("details > summary")
     page.wait_for_selector("#startBtn:not([disabled])")   # it can still start, without an oven
     assert page.is_visible("#cookerHint") and page.input_value("#cooker") == "none"
     page.close()
