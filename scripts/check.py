@@ -5,6 +5,7 @@
     python scripts/check.py --browser    also the browser tests (needs requirements-browser.txt)
     python scripts/check.py --backtest   also the backtest, as CI runs it
     python scripts/check.py --all        everything
+    python scripts/check.py --coverage   unit tests under coverage, with a per-package summary (never fails)
     python scripts/check.py --install-hooks    run --quick before each push, and check commit subjects
     python scripts/check.py --uninstall-hooks  undo that
 
@@ -25,6 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RUFF_VERSION = "0.17.8"          # keep equal to .github/workflows/lint.yml (a test checks)
 MAX_SUBJECT = 80
+COVERAGE_DATA = "data/analysis/coverage.data"   # data/analysis/ is gitignored, so nothing is committed
 UNCHECKED_SUBJECTS = ("Merge ", "Revert ")   # git writes these; the commit-msg hook skips them too
 
 # AGENTS.md: "Engine changes need numbers" (the heat model, fitter and planner).
@@ -118,6 +120,68 @@ def ruff_cmd() -> list[str] | None:
     return None
 
 
+def coverage_summary(data_file: Path) -> list[tuple[str, int, int]]:
+    """(path, statements, covered) for every roastcmd/ module in a coverage data file, sorted by path."""
+    import coverage   # optional dev dependency, imported only here
+
+    cov = coverage.Coverage(data_file=str(data_file))
+    cov.load()
+    rows = []
+    for name in cov.get_data().measured_files():
+        try:
+            rel = Path(name).resolve().relative_to(ROOT).as_posix()
+        except ValueError:
+            continue
+        if not rel.startswith("roastcmd/"):
+            continue
+        _, statements, _, missing, _ = cov.analysis2(name)
+        rows.append((rel, len(statements), len(statements) - len(missing)))
+    return sorted(rows)
+
+
+def coverage_report(rows: list[tuple[str, int, int]], lowest: int = 5) -> list[str]:
+    """Printable lines: coverage per package (directory), the total, and the least covered modules."""
+    def pct(covered: int, total: int) -> str:
+        return f"{100 * covered / total:5.1f}%" if total else "  n/a "
+
+    packages: dict[str, list[int]] = {}
+    for path, total, covered in rows:
+        pkg = path.rsplit("/", 1)[0] + "/"
+        agg = packages.setdefault(pkg, [0, 0])
+        agg[0] += total
+        agg[1] += covered
+    lines = [f"   {pkg:<20} {pct(c, t)}  ({c}/{t} statements)" for pkg, (t, c) in sorted(packages.items())]
+    all_t = sum(t for _, t, _ in rows)
+    all_c = sum(c for _, _, c in rows)
+    lines.append(f"   {'total':<20} {pct(all_c, all_t)}  ({all_c}/{all_t} statements)")
+    worst = sorted((r for r in rows if r[1]), key=lambda r: (r[2] / r[1], r[0]))[:lowest]
+    if worst:
+        lines.append("   lowest: " + ", ".join(f"{p.removeprefix('roastcmd/')} {pct(c, t).strip()}" for p, t, c in worst))
+    return lines
+
+
+def coverage_run() -> None:
+    """Run the unit tests under coverage and print the summary. Only ever a note: no threshold, no failure."""
+    print("\n== coverage (unit tests, roastcmd/)")
+    if not importlib.util.find_spec("coverage"):
+        print("   NOTE: coverage is not installed: python -m pip install -r requirements-dev.txt")
+        return
+    data = ROOT / COVERAGE_DATA
+    data.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [sys.executable, "-m", "coverage", "run", f"--data-file={data}", "--source=roastcmd",
+           "-m", "pytest", "-q", "--ignore=tests/browser"]
+    print(f"   $ {' '.join(cmd)}", flush=True)
+    code = subprocess.run(cmd, cwd=ROOT).returncode
+    if not data.exists():
+        print("   NOTE: no coverage data was written.")
+        return
+    if code:
+        print("   NOTE: some tests failed, so these numbers are partial.")
+    for line in coverage_report(coverage_summary(data)):
+        print(line)
+    print(f"   NOTE: data in {COVERAGE_DATA} (gitignored). Informational only: there is no threshold.")
+
+
 HOOKS = "scripts/hooks"
 
 
@@ -148,12 +212,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--browser", action="store_true", help="also run tests/browser")
     ap.add_argument("--backtest", action="store_true", help="also run the backtest")
     ap.add_argument("--all", action="store_true", help="everything")
+    ap.add_argument("--coverage", action="store_true", help="run the unit tests under coverage and summarize")
     ap.add_argument("--install-hooks", action="store_true", help="run --quick before every push (opt in)")
     ap.add_argument("--uninstall-hooks", action="store_true", help="undo --install-hooks")
     ap.add_argument("--base", help="branch to compare with (default origin/master, then master)")
     a = ap.parse_args(argv)
     if a.install_hooks or a.uninstall_hooks:
         return hooks(a.install_hooks)
+    if a.coverage:
+        coverage_run()
+        return 0
     failed: list[str] = []
 
     base = find_base(a.base)

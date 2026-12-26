@@ -84,3 +84,22 @@ def test_merge_and_revert_subjects_are_not_checked_like_the_hook():
     long_merge = "Merge remote-tracking branch 'origin/master' into " + "x" * 60
     assert check.subjects([long_merge, 'Revert "' + "x" * 80 + '"']) == []
     assert len(check.subjects(["Add " + "x" * 80])) == 1
+
+
+def test_every_requirements_file_pins_exact_versions():
+    for path in sorted(ROOT.glob("requirements*.txt")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.split("#")[0].strip()
+            if line:
+                assert re.fullmatch(r"[A-Za-z0-9_.\-]+(\[[a-z,]+\])?==[0-9][0-9A-Za-z.]*", line), \
+                    f"{path.name}: {line!r} is not pinned with =="
+
+
+def test_coverage_report_groups_by_package_and_totals():
+    rows = [("roastcmd/a.py", 10, 10), ("roastcmd/b.py", 10, 0), ("roastcmd/server/c.py", 20, 10),
+            ("roastcmd/empty.py", 0, 0)]
+    lines = check.coverage_report(rows, lowest=2)
+    assert any(line.strip().startswith("roastcmd/ ") and " 50.0%" in line for line in lines)
+    assert any(line.strip().startswith("roastcmd/server/") and " 50.0%" in line for line in lines)
+    assert any(line.strip().startswith("total") and "(20/40" in line for line in lines)
+    assert lines[-1].strip() == "lowest: b.py 0.0%, server/c.py 50.0%"
