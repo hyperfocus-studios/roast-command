@@ -84,6 +84,8 @@ CASES = [
     ("faq.html", 390, 844),
     ("settings.html", 1280, 900),
     ("settings.html", 390, 844),
+    ("styleguide.html", 1280, 900),
+    ("styleguide.html", 390, 844),
 ]
 
 
@@ -92,7 +94,7 @@ def _open(browser, site, page_name, w, h):
     problems: list[str] = []
     page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
     page.on("console", lambda m: problems.append(f"console error: {m.text}") if m.type == "error" else None)
-    page.on("response", lambda r: problems.append(f"{r.status} {r.url}") if r.status >= 400 and not r.url.endswith("favicon.ico") else None)
+    page.on("response", lambda r: problems.append(f"{r.status} {r.url}") if r.status >= 400 else None)
     page.goto(f"{site}/{page_name}?fixture=1")
     page.wait_for_timeout(2500)   # the fixture loads, then the first render runs
     return page, problems
@@ -107,6 +109,19 @@ def test_page_loads_without_errors(browser, site, page_name, w, h):
         page.screenshot(path=str(Path(shots) / f"{Path(page_name).stem}-{w}x{h}.png"))
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def test_style_guide_draws_every_icon_and_cut(browser, site):
+    page, _ = _open(browser, site, "styleguide.html", 1280, 900)
+    got = page.evaluate("""async () => {
+      const m = await import('./js/icons.js');
+      const drawn = id => [...document.querySelectorAll(`#${id} svg`)].filter(s => { const b = s.getBBox(); return b.width + b.height > 0; }).length;
+      return { icons: [drawn('iconList'), Object.keys(m.ICONS).length], cuts: [drawn('cutList'), Object.keys(m.CUTS).length], unknown: m.icon('nope') + m.cut('nope') };
+    }""")
+    page.close()
+    assert got["icons"][0] == got["icons"][1] > 0
+    assert got["cuts"][0] == got["cuts"][1] > 0
+    assert got["unknown"] == ""
 
 
 def test_dashboard_shows_the_cook(browser, site):
@@ -2443,6 +2458,19 @@ def _still(page, selector, frames=15):
                            arg=[selector, frames], polling="raf", timeout=10000)
 
 
+def test_the_key_brings_sound_back_after_an_interruption(browser, site):
+    """Safari can report 'interrupted' (a phone call), not only 'suspended': the key's tap must resume from it too."""
+    page = _locked(browser, site, "index.html", 1280, 720, "header.top .snd.snd-ask")
+    page.locator("header.top .snd.snd-ask").click()
+    page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
+    page.wait_for_selector("header.top .snd", state="detached", timeout=3000)
+    page.evaluate("() => { window.__ctx.state = 'interrupted'; window.__ctx.onstatechange?.(); }")   # a call comes in
+    page.wait_for_selector("header.top .snd.snd-ask")
+    page.locator("header.top .snd.snd-ask").click()
+    page.wait_for_function("window.__ctx.state === 'running'", timeout=3000)
+    page.close()
+
+
 @pytest.mark.parametrize("w,button", [(1280, "#ctlBtn"), (1280, "#fsBtn"), (1100, "#bigBtn")])
 def test_the_click_that_unlocks_sound_still_presses_the_button(browser, site, w, button):
     page = _locked(browser, site, "index.html", w, 720, "header.top .snd.snd-ask")
@@ -3469,10 +3497,13 @@ def test_roast_figures_are_readable_over_the_2d_and_the_3d_view(browser, site, t
     for view, ground in (("2D", ""), ("3D", "#000")):   # black stands in for the 3D view, which needs WebGL
         page.evaluate("c => { document.querySelector('.stage').style.background = c; }", ground)
         found[view] = page.evaluate(CONTRAST_JS, "#figs")
+        for corner in ("#tag3d", "#legend3d"):   # #303: the tag and the color legend at the bottom of the view
+            found[f"{view} {corner}"] = page.evaluate(CONTRAST_JS, corner)
     page.evaluate("() => { document.querySelector('#figs').innerHTML = '<span>NO TEMPERATURE PROFILE YET</span>'; }")
     found["no profile"] = page.evaluate(CONTRAST_JS, "#figs")
     ctx.close()
     assert len(found["2D"]) >= 6 and len(found["3D"]) >= 6 and len(found["no profile"]) == 1, found   # labels and values
+    assert all(found[f"{v} {c}"] for v in ("2D", "3D") for c in ("#tag3d", "#legend3d")), found
     bad = [f"{view}: {t} '{x}' {r}:1" for view, rows in found.items() for t, x, r in rows if r < 4.5]
     assert not bad, f"{theme}: " + "; ".join(bad)
 
@@ -4322,6 +4353,12 @@ def test_a_saved_look_is_never_changed_even_when_the_server_says_it_is_locked(br
     ctx.close()
 
 
+def _preheating(ago: int, **rest_oven) -> str:
+    """JS: as _resting, but the preheat is marked too (phase sear_preheat)."""
+    return (_resting(ago, marked=True, **rest_oven) + " st.phase = 'sear_preheat'; st.events = st.events.filter(e => e.phase !== 'sear_preheat'); "
+            "st.events.push({t: new Date(new Date(st.now).getTime() - 5 * 60000).toISOString(), phase: 'sear_preheat', oven_setpoint_f: 450, note: ''});")
+
+
 def _resting(ago: int, **rest_oven) -> str:
     """JS: a cook pulled `ago` minutes ago (30 min rest), with what the engine says about the oven."""
     ro = {"step": "heat", "rest_over": ago >= 30, "marked": False, "target_f": 500, "oven_f": None, **rest_oven}
@@ -4358,4 +4395,35 @@ def test_the_rest_text_goes_by_the_engines_oven_answer(browser, site, page_name,
     _change(page, "st.plan.sear_min = 0; st.rest_oven = null;")
     t = page.inner_text(sel)
     assert "oven to" not in t and ("then carve" in t if phone else "check for 145°F before carving" in t)
+    page.close()
+
+
+def test_the_phone_preheat_advice_says_the_safe_temperature_like_the_rest(browser, site):   # #324
+    page = _open_state(browser, site, "phone.html", 390, 844, _state(profile={"safe_temp_f": 145.0, "safe_spot": "the thickest part"}), "#rec")
+    for ro in ("step: 'heating', marked: true, rest_over: false, target_f: 450, oven_f: 300", None):   # None: an older server
+        _change(page, _preheating(10) + f" st.rest_oven = {'{' + ro + '}' if ro else 'undefined'};")
+        assert "The thickest part must read 145°F before carving." in page.inner_text("#rec")
+    _change(page, "st.profile = {safe_temp_f: null};")        # beef: no safe temperature, nothing added
+    assert "before carving" not in page.inner_text("#rec")
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,w,h,sel", [("phone.html", 390, 844, "#rec"), ("index.html", 1512, 860, "#pullat")])
+def test_the_preheat_text_goes_by_the_engines_oven_answer(browser, site, page_name, w, h, sel):   # #298
+    page = _open_state(browser, site, page_name, w, h, _state(), sel)
+
+    def text(ago, **ro):
+        _change(page, _preheating(ago, **ro))
+        return page.inner_text(sel)
+
+    t = text(10, step="in", oven_f=445, target_f=450)
+    assert "at sear temperature" in t and "heating" not in t.lower() and "when the oven reaches" not in t
+    t = text(35, step="in", oven_f=445, target_f=450)
+    assert "roast in for the sear now" in t.lower() and "heating" not in t.lower()
+    t = text(10, step="heating", oven_f=300, target_f=450)    # the temperature logged with the preheat, not the plan's
+    assert "heating to 450°f" in t.lower() and "500" not in t
+    t = text(35, step="check", target_f=450)
+    assert "check the oven" in t.lower() and "450°F" in t
+    _change(page, "st.rest_oven = undefined;")                # an older server does not send the field
+    assert "NaN" not in page.inner_text(sel) and "undefined" not in page.inner_text(sel)
     page.close()

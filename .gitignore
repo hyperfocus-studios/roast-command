@@ -12,3 +12,7 @@ cook-*.zip
 _site/
 # Printed welcome kit: a finished letter has a guest name in it
 docs/onboarding/kit/print/out/
+
+
+# Self-hosting: the control key for compose (docs/SELF_HOSTING.md)
+.env

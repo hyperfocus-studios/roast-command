@@ -4,6 +4,8 @@ Mission control for a reverse-seared prime rib. Roast Command predicts when the 
 its pull temperature, plans back from your dinner time, and recommends oven changes when you're
 running early or late. It reads wireless ThermoPro probes live, or you can type readings in.
 
+It also has experimental profiles for top loin, tri-tip, pork rib roast, pork loin and chicken.
+
 ![Command center during a demo cook](web/screens/index-live.png)
 
 ## Try it (no hardware needed)
@@ -33,7 +35,14 @@ resume an unfinished cook. It expects Python 3.14.
 
 The server prints two links: a view link for any TV, laptop or phone on your Wi-Fi, and a control
 link with a key that can change the cook. It uses plain HTTP and is meant for a home network, so
-don't expose it to the internet.
+don't expose it to the internet. Anyone on the network can open the view link and read the cook, so
+use `--host 127.0.0.1` to keep the server on this machine.
+
+### Self-host it
+
+To leave it running on a home server, there is a Dockerfile and `compose.yaml`: run `docker compose up -d`
+and see [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for the control key, time zone, backups and updating.
+Docker support is experimental in this release, and there is no published image: you build it yourself.
 
 ### Probe hardware
 
@@ -115,9 +124,12 @@ opens the view link can see the cook; start it with `--host 127.0.0.1` to preven
 | `roastcmd/` | Heat model, fitter, planner, simulator, CLI |
 | `roastcmd/ingest/` | rtl_433 probe reader |
 | `roastcmd/server/` | Local web server, demo and replay modes ([docs](docs/SERVER.md)) |
-| `web/` | Dashboard, setup and phone pages, and the three.js roast |
+| `web/` | The pages (home, dashboard, phone, setup, past cooks and more, listed in [docs/NAVIGATION.md](docs/NAVIGATION.md)) and the three.js roast |
 | `assets/` | 3D roast models and the Blender scripts that build them |
 | `mockups/` | Early design directions |
+| `site/` | The public landing page ([how to build it](site/README.md)) |
+| `scenarios/` | Cooking stories and simulated cooks for testing the app ([docs](scenarios/README.md)) |
+| `scripts/` | Repo checks, the post-roast report and the design token build |
 | `docs/VIEW_STATE.md` | Server-to-browser data format |
 | `docs/NEW_PROFILE.md` | How to add a cook profile and its 3D model |
 | `docs/POST_ROAST.md` | What to do after a roast: report, questions, write-up |

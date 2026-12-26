@@ -3,10 +3,15 @@
 1. Read `CONTRACT.md` (who owns what, and the interfaces) and `AGENTS.md` (how to work here).
 2. Set up: Python 3.14, then `python -m pip install -r requirements.txt`.
 3. Make your change on a branch. Run `python -m pytest`.
-4. Open a pull request against `master` and fill in the template.
+4. Open a pull request against `master` and fill in the template. If the change is visible on a
+   page (layout, colors, wording, a number on screen), add before and after screenshots to it, and
+   one at phone width when the phone page changes.
 
 No hardware is needed for most work: `python -m roastcmd.server --demo --open` plays a simulated
 cook, and the dashboard pages load from fixtures with `?fixture=1`.
+
+`python scripts/check.py` runs lint and the unit tests (it needs `ruff`, which `requirements.txt` does not
+install). Add `--all` for the browser tests and the backtest that CI also runs.
 
 Found a problem you are not fixing? Open an issue with the steps to reproduce it.
 
