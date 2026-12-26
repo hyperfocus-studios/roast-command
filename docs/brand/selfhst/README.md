@@ -11,10 +11,10 @@ are in `web/icons/` (see [DESIGN_SYSTEM.md](../../DESIGN_SYSTEM.md), Icons).
 | `roast-command-light` | White, for dark pages |
 | `roast-command-dark` | Black, for light pages |
 
-Each is an SVG, a 512 px PNG and a 512 px WebP with a transparent background. The names follow selfh.st's own pattern.
+Each is an SVG, a 512 px PNG and a 512 px WebP. The color icon is a dark green disc with transparent corners; the other two have no background. The names follow selfh.st's own pattern.
 
 The ring is a 12-segment countdown: green is time left, red at 9 o'clock is now, and the dark segments have passed. The one-color
-versions show the passed segments as thin lines instead.
+versions show the passed segments as thin lines instead, and the red segment looks like the green ones.
 
 The roast is traced from a FLUX.2 klein 4B drawing (Apache 2.0 weights); the ring is plain geometry. If an SVG changes, make its PNG
 and WebP again.
