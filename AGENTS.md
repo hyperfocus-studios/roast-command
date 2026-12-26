@@ -79,6 +79,7 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
   touches food safety, the engine's numbers, `roastcmd/models.py`, `docs/VIEW_STATE.md`, `.github/` (workflows and
   `CODEOWNERS` included) or `AGENTS.md`.
 - A reviewer who wants to see the result uses "Request changes", which blocks the merge until they approve.
+- The admin override is never used to merge past a red check, whatever the approval state.
 - An agent merges only a PR its maintainer has told it to merge.
 - When reviewing, fetch the head, merge `master` into a scratch worktree and run `python scripts/check.py --all`
   there. Check the PR's claims rather than trusting its description, and say what you did not run.
