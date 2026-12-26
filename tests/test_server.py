@@ -522,3 +522,45 @@ def test_a_done_cook_keeps_predicting_while_its_rest_may_still_rise(tmp_path, pu
     sl.predict_now = False
     hub = Hub(CookStore(tmp_path / "hub"), mode="live", key=KEY)
     assert hub._predict_due(sl) is due
+
+
+@pytest.mark.parametrize("name, raw", [
+    ("roast.json", b"\xff\xfe\x00bad"), ("plan.json", b"\xff\xfe\x00bad"), ("readings.jsonl", b"\xff\xfe\x00bad"),
+    ("roast.json", b"[]"), ("plan.json", b"[]"), ("roast.json", b'["x"]'), ("plan.json", b"null"),
+    ("roast.json", b""), ("plan.json", b'{"dinner_time": "nonsense"'),
+    ("events.jsonl", b'{"t": "nonsense", "phase": "nope"}\n'),
+    ("readings.jsonl", b'{"t": "2030-01-01T10:00:00", "probe_id": "a", "role": "meat", "temp_f": "hot"}\n')])
+def test_resume_gives_a_400_for_any_damaged_file(live, name, raw):   # #325
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
+    hub.set_session(None)
+    (hub.store.path(cid) / name).write_bytes(raw)
+    r = c.post("/api/cook/resume", json={"cook_id": cid}, headers=h)
+    assert r.status_code == 400 and r.json()["ok"] is False, r.text
+    assert "could not be loaded" in r.json()["message"] and hub.session is None
+
+
+def test_resume_of_a_missing_plan_is_a_400_without_the_path(live):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
+    hub.set_session(None)
+    (hub.store.path(cid) / "plan.json").unlink()
+    r = c.post("/api/cook/resume", json={"cook_id": cid}, headers=h)
+    assert r.status_code == 400 and "plan.json is missing" in r.json()["message"]
+    assert str(hub.store.root) not in r.json()["message"]
+
+
+def test_resume_cli_prints_a_damaged_cook_and_exits_nonzero(tmp_path, capsys):
+    from roastcmd.server.__main__ import main
+    store = CookStore(tmp_path / "cooks")
+    cid = store.create(Roast(9, 9, 19, ribs=4, start_temp_f=38), plan_for(), datetime.now().astimezone())
+    (store.path(cid) / "roast.json").write_bytes(b"[]")
+    import socket
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]   # a free port, so a server already running here does not answer first
+    assert main(["--data", str(tmp_path / "cooks"), "--port", str(port), "--resume", cid]) == 1
+    out = capsys.readouterr().out
+    assert "resume:" in out and "could not be loaded" in out and "Traceback" not in out

@@ -111,6 +111,10 @@ class CookLookupError(LookupError):
         self.message, self.cook_ids, self.status = message, cook_ids, status
 
 
+class CookLoadError(ValueError):
+    """A saved cook exists but its files are damaged. The API answers 400, `--resume` prints it."""
+
+
 class ProbeConflict(ValueError):
     """A new cook names a probe another active cook holds, without saying to move or share it."""
 
@@ -962,7 +966,14 @@ class Hub:
             raise FileNotFoundError(f"No cook {cid!r} in {self.store.root}")
         if self.find(cid) is not None:
             return cid, []
-        eng = self.store.load_engine(cid)
+        try:
+            eng = self.store.load_engine(cid)
+        except (ValueError, TypeError, KeyError, AttributeError, OSError) as e:
+            # Damaged files raise all of these. One error for them, so they are not taken for "no such cook"
+            # (a 404 in the API) and the message does not carry a path.
+            what = f"{Path(e.filename).name} is missing" if isinstance(e, FileNotFoundError) and e.filename \
+                else f"{type(e).__name__}: {e}"
+            raise CookLoadError(f"cook {cid!r} could not be loaded: {what}") from e
         notes: list[str] = []
         with self._mx:
             now = self.now()
@@ -1211,8 +1222,8 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         b = await body_of(request)
         try:
             cid, notes = await asyncio.to_thread(hub.resume_cook, b.get("cook_id"))
-        except json.JSONDecodeError as e:  # a ValueError, so it must come before the not-found case
-            return j({"ok": False, "message": f"cook could not be loaded: {e}"}, 400)
+        except CookLoadError as e:  # a ValueError, so it must come before the not-found case
+            return j({"ok": False, "message": str(e)}, 400)
         except (ValueError, FileNotFoundError) as e:
             return j({"ok": False, "message": str(e)}, 404)
         except (TypeError, KeyError) as e:  # the cook's files are there but do not load
