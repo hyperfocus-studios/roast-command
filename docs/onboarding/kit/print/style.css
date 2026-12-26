@@ -30,7 +30,9 @@ pre { margin: .05in 0 .08in; padding: .08in .12in; border: 1px solid #888; borde
 .letter hr { border: 0; border-top: 1.5px solid #111; margin: .06in 0; }
 .letter .qr { position: absolute; top: .42in; right: .75in; font-family: Arial, sans-serif; }
 
-.letter hr:first-of-type { margin-right: 1.8in; }   /* stops short of the QR code */
+/* The header lines and the first rule stop short of the QR code. */
+.letter h1, .letter h1 + h2 + p, .letter hr:first-of-type { margin-right: 1.8in; }
+.letter code { white-space: nowrap; }
 
 /* Quick start */
 .step { display: grid; grid-template-columns: .42in 1fr; margin-bottom: .1in; }

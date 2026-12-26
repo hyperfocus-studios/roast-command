@@ -16,7 +16,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LETTER = HERE.parents[1] / "letter" / "letter-main.md"
-README = HERE.parents[3] / "README.md"
+REPO = HERE.parents[3]
+README = REPO / "README.md"
+OUT = HERE / "out"
 BLANK = '<span class="blank">&nbsp;</span>'
 PAGES = {"letter": 1, "quick-start": 2, "probe-tip": 1, "mission-log": 1}
 
@@ -76,14 +78,14 @@ def documents(a: argparse.Namespace) -> dict[str, str]:
 
     qr = (HERE / "repo-qr.svg").read_text(encoding="utf-8")
     letter = markdown(LETTER.read_text(encoding="utf-8"))
+    left = set(re.findall(r"\[[A-Z][a-z]+\]", letter)) - {"[Number]", "[Name]", "[Contact]", "[Date]"}
+    if left:
+        raise SystemExit(f"letter-main.md has placeholders this script does not fill: {sorted(left)}")
     for mark, value in {"[Number]": a.number, "[Name]": a.name, "[Contact]": a.contact}.items():
         letter = letter.replace(mark, given(value))
     # Two different dates share one placeholder: the notice's own, and the day to report by.
     letter = letter.replace("Date of notice: [Date]", "Date of notice: " + given(a.date))
     letter = letter.replace("[Date]", given(a.report_by))
-    left = re.findall(r"\[[A-Z][a-z]+\]", letter)
-    if left:
-        raise SystemExit(f"letter-main.md has placeholders this script does not fill: {left}")
 
     def part(name):
         return (HERE / f"{name}.html").read_text(encoding="utf-8")
@@ -112,8 +114,11 @@ def main() -> None:
     ap.add_argument("--date", help="date of the notice")
     ap.add_argument("--report-by", help="date to report by")
     ap.add_argument("--number", help="order number")
-    ap.add_argument("--out", type=Path, default=HERE / "out")
+    ap.add_argument("--out", type=Path, default=OUT, help="folder for the PDFs (default: out/, which git ignores)")
     a = ap.parse_args()
+    out = a.out.resolve()
+    if out.is_relative_to(REPO) and not out.is_relative_to(OUT):
+        ap.error(f"--out is inside the repo, where a letter with a guest's name could be committed. Use {OUT} or a folder outside it.")
     from playwright.sync_api import sync_playwright
 
     css = (HERE / "style.css").read_text(encoding="utf-8")
