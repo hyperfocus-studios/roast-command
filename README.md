@@ -46,7 +46,7 @@ link with a key that can change the cook. It uses plain HTTP and is meant for a 
 don't expose it to the internet. Anyone on the network can open the view link and read the cook, so
 use `--host 127.0.0.1` to keep the server on this machine. The server also refuses requests that come from
 other web sites (it checks the `Host` and `Origin` headers; see
-[docs/SERVER.md](docs/SERVER.md#what-the-server-refuses)), and it is plain HTTP, for a home network.
+[docs/SERVER.md](docs/SERVER.md#what-the-server-refuses)).
 
 ### Self-host it
 
@@ -160,7 +160,6 @@ opens the view link can see the cook; start it with `--host 127.0.0.1` to preven
 | `docs/RADIO_SETUP.md` | Setting up the RTL-SDR dongle and rtl_433 |
 | `docs/NEW_PROFILE.md` | How to add a cook profile and its 3D model |
 | `docs/POST_ROAST.md` | What to do after a roast: report, questions, write-up |
-
 | `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md` | How to help, how to report a vulnerability, and how we behave |
 
 Run the tests with `python -m pytest`. Cook logs and your probe map stay in `data/`, which git
