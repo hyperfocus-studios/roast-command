@@ -90,7 +90,7 @@ def documents(a: argparse.Namespace) -> dict[str, str]:
 
     quick = part("quick-start").replace("{{QR}}", qr).replace("{{SAFETY}}", safety_list())
     return {
-        "letter": f'<section class="page letter"><div class="qr">{qr}github.com/mshark1/<br>roast-command</div>'
+        "letter": f'<section class="page letter"><div class="qr">{qr}github.com/hyperfocus-studios/<br>roast-command</div>'
                   f"{letter}</section>",
         "quick-start": quick.replace("{{CONTACT}}", html.escape(a.contact) if a.contact else "whoever sent you this"),
         "probe-tip": '<section class="page cards">' + part("probe-tip") * 10 + "</section>",

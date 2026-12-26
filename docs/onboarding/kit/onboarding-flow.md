@@ -13,7 +13,7 @@ Two paths run through this flow. Path A (no hardware) is the default for everyon
 - Without git: GitHub's Code > Download ZIP works. NOT BUILT: an installer. Python and pip are needed either way.
 
 ## 2. Install the prerequisites - PARTLY
-- Person does: installs Python (README says developed and tested on 3.14) and git, then runs `git clone https://github.com/mshark1/roast-command.git`, `cd roast-command`, `python -m pip install -r requirements.txt`. Without git: downloads and unzips the ZIP, opens a terminal in the folder that holds `README.md` (`roast-command-master`), and runs only the `pip` command.
+- Person does: installs Python (README says developed and tested on 3.14) and git, then runs `git clone https://github.com/hyperfocus-studios/roast-command.git`, `cd roast-command`, `python -m pip install -r requirements.txt`. Without git: downloads and unzips the ZIP, opens a terminal in the folder that holds `README.md` (`roast-command-master`), and runs only the `pip` command.
 - App shows: nothing yet; this is a terminal step.
 - Can go wrong: wrong Python version; `python` not on the path; a Mac or Linux user following Windows steps (the demo runs on macOS and should run on Linux); no terminal experience; Windows can unzip into a folder inside a folder of the same name.
 - We send/say: the quick-start card lists the three install commands and the demo command exactly as the README does, and the ZIP way beside them. Offer a 15-minute call or a "sit with me" visit for the first install.
