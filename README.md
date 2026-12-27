@@ -157,6 +157,7 @@ opens the view link can see the cook; start it with `--host 127.0.0.1` to preven
 | `scripts/hooks/` | Git hooks that `python scripts/check.py --install-hooks` installs: checks before a push, and a limit on commit subject length |
 | `tests/` | The unit tests (`python -m pytest`) and `tests/browser/`, the browser tests |
 | `Dockerfile`, `compose.yaml` | Run it in a container ([docs/SELF_HOSTING.md](docs/SELF_HOSTING.md)) |
+| `docs/COPY_STYLE.md` | How to write the text on pages, alerts and charts |
 | `docs/VIEW_STATE.md` | Server-to-browser data format |
 | `docs/SELF_HOSTING.md` | Docker or plain Python on a home server: key, backups, updating |
 | `docs/RADIO_SETUP.md` | Setting up the RTL-SDR dongle and rtl_433 |
