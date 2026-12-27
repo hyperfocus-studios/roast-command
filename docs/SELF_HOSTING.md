@@ -64,8 +64,10 @@ on every start, unless you pass `--key`. In a container that means:
 
 * With no `ROAST_KEY`, every restart (and every `docker compose up` that recreates the container) gives a new
   key, and the bookmark on your phone stops working. Read the new link in `docker compose logs`
-  (`control: http://...?key=...`). The address in that line is the container's own, so use your host's
-  address and port with the same `?key=`.
+  (`control: http://<this machine's address>:8433/?key=...`). The server cannot know the host's address from
+  inside the container, so replace `<this machine's address>` with your host's address and its published port, and
+  keep the `?key=`. To have the logs print a working link, set `ROAST_PUBLIC_URL: http://roast.home:8433` under
+  `environment:` (use the address you open in the browser).
 * With `ROAST_KEY` set in `.env`, the key stays the same. The key is then visible to anyone who can run
   `docker inspect` on the host (it shows environment variables; reading the key from a file instead would be a
   follow-up), and `.env` is in `.gitignore` and `.dockerignore`, so it is not committed or put in the image.

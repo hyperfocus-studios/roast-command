@@ -16,6 +16,9 @@ services:
     # Your time zone (from .env, e.g. TZ=America/Los_Angeles). Alert times and the date a cook is saved under use it.
     environment:
       TZ: ${TZ:-UTC}
+      # The address you open in the browser (from .env, e.g. ROAST_PUBLIC_URL=http://roast.home:8433), so the
+      # links printed in `docker compose logs` are whole. Empty prints a placeholder to fill in.
+      ROAST_PUBLIC_URL: ${ROAST_PUBLIC_URL:-}
     volumes:
       - roast-data:/data
     restart: unless-stopped

@@ -259,6 +259,10 @@ At startup the server prints:
   control: http://192.168.1.23:8433/?key=Xy12...
 ```
 
+In a Docker container the server prints `<this machine's address>` in place of the address, because the container only
+knows its own network address. Fill in your host's address, or set `ROAST_PUBLIC_URL` (for example
+`http://roast.home:8433`) to have the links printed whole.
+
 Open the control URL on the device you will command from (the laptop or your phone). Anyone
 with the view URL sees everything but cannot change the cook. The key is new each run; pass
 `--key` to fix it, or set `ROAST_KEY` (`--key` wins; empty means a new key each run). Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
