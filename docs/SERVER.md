@@ -111,6 +111,38 @@ otherwise each time it shows the status.
 Saved ovens are in `data/cookers/` (gitignored). Like `data/radio/`, it sits next to the cooks folder: with
 `--data /x/cooks` it is `/x/cookers/`. Back up the parent folder to keep both.
 
+### Cooker profiles
+
+`GET /api/cookers/profiles` (no key) feeds the Cookers page (#135): `{cookers: [...]}`, each saved cooker as in
+`GET /api/cookers` plus `status`, `runs` and `forecast`. No prediction uses any of it. Fixture: `web/fixtures/cookers.json`,
+made-up ovens from `web/fixtures/make_cookers.py`; run that again after changing the format.
+
+* **`runs`**, oldest first: every closed cook whose `plan.cookers.low_roast` is this cooker, measured from its oven air
+  (`roastcmd/cooker_runs.py`). Left out: imported cooks, cooks still running, and cooks with typed oven readings only. When the
+  sear was in another cooker, the run ends at the pull.
+* **`status`**: `{ready, runs, with_roast}`. `ready` is true once at least 3 runs have forecast scores and the profile's average
+  error is below the app's own.
+* **`forecast`**: scores of forecasts made with the learned profile. Nothing in the app makes them yet.
+
+A cooker's folder can also hold `profile.json`, `{runs: [...], forecast: [...]}` in the same format, for runs that are not cooks
+(an empty-oven test), cooks that needed a correction, and all forecast scores. A cook listed there is not measured again. A file
+that does not read as this format is logged and ignored.
+
+Minutes are from the run's first reading unless a row says otherwise. Every `air` is `[[minutes, F], ...]`, thinned.
+
+| Part | Fields |
+|---|---|
+| run | `id`, `name`, `date`, `empty`, `minutes`, `readings`, `air`, `commands`, `changes`, `holds`, `doors`, `cooldowns` |
+| `commands` | `at_min`, `kind` (`setpoint`, `load`, `unload`, `door`, `off`, `other`), `setpoint_f` (null when off), `logged` (false: found in the readings) |
+| `changes` | `at_min`, `how` (`cold`, `in`, `up`, `down`), `setpoint_f`, `overshoot_f` (first peak), `at_least` (cut short, so a minimum), `peak_min` and `settle_min` (from the change; `settle_min` is null when not seen), `roast` (one was in), `air` (minutes from the change, F from the set point) |
+| `holds` | `at_min`, `setpoint_f`, `offset_f`, `swing_f` (half of peak to trough), `period_min`, `cycles` |
+| `doors` | `at_min`, `from_f`, `to_f`, `share` (of the heat above room), `back_min` (from opening), `logged`, `air` (minutes from opening, F from `from_f`) |
+| `cooldowns` | Empty runs only: `at_min`, `from_f`, `tau_min`, `air` (minutes from the start of cooling) |
+| `forecast` | `run` (its id), `start_min`, `end_min`, `with_f` and `without_f` (average error), `points` |
+| `points` | `now_min`, `t_min`, `with_f` and `without_f` (forecast air at each `t_min`), `with_err_f`, `without_err_f` |
+
+`with_f` and `without_f` must come from runs the profile had not learned from, or `ready` means nothing.
+
 Files in `data/radio/` (gitignored, next to `data/cooks/`):
 
 | File | What |
@@ -260,7 +292,7 @@ At startup the server prints:
 Open the control URL on the device you will command from (the laptop or your phone). Anyone
 with the view URL sees everything but cannot change the cook. The key is new each run; pass
 `--key` to fix it. Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
-`/debrief.html` (past cooks), `/record.html`, `/notifications.html`, `/probes.html`, `/settings.html`, `/faq.html`, `/assets/...`.
+`/debrief.html` (past cooks), `/record.html`, `/notifications.html`, `/probes.html`, `/cookers.html`, `/settings.html`, `/faq.html`, `/assets/...`.
 
 ## Phones on the LAN, and Windows Firewall
 

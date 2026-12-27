@@ -25,6 +25,7 @@ from .. import planner, profiles
 from ..alerts import STEP_PHASES, Kitchen, active_alarm
 from ..archive import is_imported, own_cooks
 from ..cli import PHASE_CMDS, parse_clock
+from ..cooker_runs import CookerRuns
 from ..cookers import CookerExists, CookerStore, cooker_to_dict, cookers_dir
 from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_serve_temp, check_when
@@ -174,6 +175,7 @@ class Hub:
         self.radio: RadioService | None = None
         self.radio_dir = radio_dir(store)
         self.cookers = CookerStore(cookers_dir(store))
+        self.cooker_runs = CookerRuns(store, self.cookers)
         self.assignments = ProbeAssignments(None)
         self.radio_last: dict[str, Reading] = {}  # every mapped probe's last reading, assigned or not
         if radio:
@@ -1250,6 +1252,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
     @app.get("/api/cookers")
     async def get_cookers():
         return j({"cookers": [cooker_to_dict(c) for c in await asyncio.to_thread(hub.cookers.list)]})
+
+    @app.get("/api/cookers/profiles")
+    async def get_cooker_profiles():
+        return j({"cookers": await asyncio.to_thread(hub.cooker_runs.catalog, set(hub.cook_ids()))})
 
     @app.post("/api/cookers")
     async def post_cooker(request: Request):
