@@ -35,5 +35,9 @@ Versions are `MAJOR.MINOR.PATCH` and follow the milestones (`v0.2 Hardening` is 
    Its notes are generated from the merged pull requests, grouped by label, so label pull
    requests before merging them.
 
-If the tag and `__version__` disagree, or a check fails, nothing is published. Delete the tag,
-fix the problem and tag again.
+If the tag and `__version__` disagree, or a check fails, nothing is published. Release tags are
+protected: once pushed, a `v*` tag cannot be deleted, moved or force-pushed, and there are no
+bypass actors. So check before you push the tag: `__version__` is the number you are tagging, `master`
+is up to date, and `python scripts/check.py --all` passes. If the workflow fails anyway, fix the
+problem in a pull request and tag the next patch version, or ask a repository admin to lift the tag
+rule for as long as it takes to remove the bad tag.
