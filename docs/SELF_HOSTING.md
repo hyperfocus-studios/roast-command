@@ -5,7 +5,8 @@ Python. Roast Command speaks plain HTTP and is meant for your home network, so k
 (see "Network and TLS").
 
 **Docker support is experimental in this release.** It works in the tests listed at the end, but it has had
-little use, and there is no published image: you build it yourself from this checkout.
+little use. From v0.2.0 on, each release also publishes an image to `ghcr.io/hyperfocus-studios/roast-command`
+(amd64 and arm64); the steps below build from the checkout, which always works.
 
 ## With Docker (compose)
 
@@ -119,6 +120,15 @@ folders. (The volume is named `roast-data` exactly, so the command above reads t
 Restore into an empty volume with `tar xzf` the other way round. Stop the server while you do it.
 
 ## Updating
+
+With the published image (the tag in `compose.yaml` follows one minor version, for example `0.2`):
+
+```
+docker compose pull
+docker compose up -d
+```
+
+Or from a checkout:
 
 ```
 git pull
