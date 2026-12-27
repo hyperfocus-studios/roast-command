@@ -25,6 +25,10 @@ Leave out "about", "roughly", "usually" and "a cautious guess". Give the number 
 | Serve at about 130°F when you carve, after the rest and the sear | Serve at 130°F |
 | Usually runs hot after a change. Give it up to 20 minutes to settle. | Runs hot after a change. Allow 20 min to settle. |
 
+- **Keep the mark on an estimate.** If "about" is the only sign that a number stands in for a reading, don't just delete it. Say
+  "estimated" instead: "Past the pull by an estimated 8°F" (rule 2).
+- **Food-safety lines are exempt** from this rule (rule 5).
+
 ### 2. Plain must still be true
 
 If a line is false without its "usually", don't just delete the word. Show the measured numbers.
@@ -118,10 +122,10 @@ Clear beats short here. Don't trim a food-safety line to match these rules, and 
 | pull temperature | The center temperature to pull at ("pull temp" where space is short) | target temp |
 | serving temperature | The center temperature when it is carved | final temp (the safety line in rule 5 keeps "final temperature") |
 | meat probe, oven probe | The two kinds of probe | "the probe", when it could be either |
-| set point | What the oven is set to | setpoint, dial temperature |
+| set point | What the oven is set to ("set 225°F" where space is short) | setpoint, dial temperature. "Dial" is only the knob: "Check the dial" |
 | rest, sear preheat, sear | The steps after the pull | |
 | cook | One roast from setup to served | A person: write "you" on screen and "users" in docs |
-| center | The middle of the thickest part, in sentences ("Core" is the label on the big readout) | |
+| center | The middle of the thickest part, in sentences ("Core" is for labels: the big readout, chart legends, field names) | |
 
 ## Changing copy
 
