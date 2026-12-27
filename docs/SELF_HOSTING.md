@@ -138,14 +138,18 @@ The volume stays. After the update the key stays the same only if `ROAST_KEY` is
   connections (the dashboard uses one) and must not cache `/api/` responses. Both are standard options in
   Caddy, nginx and Traefik; this repo ships no proxy configuration, and none was tested.
 * The server checks the `Host` header of every request (`docs/SERVER.md`, "What the server refuses"). A proxy that
-  you reach as `https://roast.example.com` must pass `Host` through unchanged (`proxy_set_header Host $host;` in
+  you reach as `https://roast.example.com` must pass `Host` through unchanged (`proxy_set_header Host $http_host;` in
   nginx), and the server must be told the name, or it answers 421 with "Roast Command does not answer to the name
   'roast.example.com'" and the fix. Start it with `--allow-host roast.example.com` (repeatable, and `*.example.com`
   matches any name under that domain) or set `ROAST_ALLOWED_HOSTS=roast.example.com` (comma separated). In compose,
-  the second is easiest: add `ROAST_ALLOWED_HOSTS: roast.example.com` under `environment:` in `compose.yaml`, or
-  put `"--allow-host", "roast.example.com"` in `command:`. A browser request or WebSocket whose `Origin` is not the
+  add `"--allow-host", "roast.example.com"` to the end of the existing `command:` list in `compose.yaml` (do not
+  replace the list: it holds the data folder and the key), or add `ROAST_ALLOWED_HOSTS: roast.example.com` under
+  `environment:`. Putting `ROAST_ALLOWED_HOSTS` in `.env` alone does nothing: `compose.yaml` passes only the
+  variables it lists under `environment:` to the container. Use `$http_host`, not `$host`, in nginx: `$host` drops the
+  port, so on any port other than 443 commands and live updates get a 403. A browser request or WebSocket whose `Origin` is not the
   same as its `Host` is refused with 403, which a proxy that rewrites `Host` can cause. Names a proxy reaches the
-  container by inside Docker (the service name `roast`) have no dots and always work.
+  container by inside Docker (the service name `roast`) have no dots, so pages load; but if the proxy sends
+  `Host: roast`, commands and live updates get a 403 (the `Origin` is the public name), so pass the public name through.
 
 ## The live radio
 

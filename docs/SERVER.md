@@ -277,12 +277,14 @@ The server is plain HTTP for a home network, with two checks against a web page 
   a hostile site points its own name at your server. Behind a reverse proxy or on a domain
   (`https://roast.example.com`), start with `--allow-host roast.example.com` (repeatable) or set
   `ROAST_ALLOWED_HOSTS=roast.example.com,*.ts.net` (comma separated; `*.` matches any name under that domain).
-  In the compose setup (`docs/SELF_HOSTING.md`), put `ROAST_ALLOWED_HOSTS: roast.example.com` under `environment:`
-  or `"--allow-host", "roast.example.com"` in `command:`; a name like `roast` (the service) has no dots and needs nothing.
+  In the compose setup (`docs/SELF_HOSTING.md`), add `"--allow-host", "roast.example.com"` to the end of the existing
+  `command:` list (replacing the list loses the data folder and the key), or put `ROAST_ALLOWED_HOSTS: roast.example.com`
+  under `environment:`; `ROAST_ALLOWED_HOSTS` in `.env` alone does nothing. A name like `roast` (the service) has no dots,
+  so pages load, but if a proxy sends `Host: roast`, commands and live updates get a 403: pass the public name through.
 * **Origin.** A WebSocket, or a POST, PUT, PATCH or DELETE, that carries an `Origin` header is refused (403) unless
   that origin is the request's own `Host`. Requests with no `Origin` (curl, scripts) are not affected. If a proxy
   rewrites `Host`, pass it through unchanged. The refusal is a 403 with "Roast Command: this request came from another
-  site, so it was refused." (a WebSocket is closed with code 1008).
+  site, so it was refused." (for a WebSocket, the browser never sees a close code: the handshake fails with a 403, also when the host name is wrong).
 
 Every response carries `Referrer-Policy: no-referrer` (the key in a control URL is not sent on to other sites) and
 `X-Content-Type-Options: nosniff`. A JSON request body over 256 KB is refused with 413 (cook notes: 64 KB; a cook

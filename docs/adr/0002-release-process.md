@@ -23,8 +23,8 @@ what has to be true before `1.0`.
 ## The facts that shape the choice
 
 - It is a hobby project with two maintainers. Nobody is waiting on a fixed date.
-- The thing that matters most is the forecast, and it is only validated by real cooks. So far there have
-  been two (the top loin and the pork rib roast), and the engine changes after each one.
+- The thing that matters most is the forecast, and it is only validated by real cooks. At the time of writing there
+  had been two (the top loin and the pork rib roast), and the engine changes after each one.
 - A release a stranger installs must not be a surprise: a person starting a three-hour cook relies on it.
 - Users run it from a clone or a download, on Windows 11 and macOS, with Python 3.14. There is no
   installer and no package yet.
@@ -65,7 +65,7 @@ branch for that line, with the fix cherry-picked. (YAGNI until it happens.)
 
 Early and small beats late and big here, within what a stranger can trust:
 
-- Tag `0.2.0` **now-ish**, once the six open hardening issues are closed or moved. It is the first
+- Tag `0.2.0` **now-ish**, once the open hardening issues are closed or moved. It is the first
   version anyone can point to. It has no new features to wait for.
 - After that, one release per milestone, plus patches when a fix matters to someone who already
   installed (a safety wording fix, a wrong forecast, a crash).
@@ -106,7 +106,7 @@ A short checklist, so the date comes from the work:
 
 ## Decisions for Mike and Brian
 
-1. **Tag `0.2.0` now?** (Proposed: yes, after the six open issues are closed or moved.)
+1. **Tag `0.2.0` now?** (Proposed: yes, after the open hardening issues are closed or moved.)
 2. **RCs only for forecast-changing minors,** as in section 3? Or none at all until `1.0`?
 3. **One release per milestone,** or also on a calendar (e.g. monthly)? (Proposed: per milestone.)
 4. **Section 5 for `1.0`:** is the list right, and a published Docker image (the `Dockerfile`, `compose.yaml` and guide exist) or a Windows download for item 6?

@@ -58,16 +58,16 @@ Docker support is experimental in this release, and there is no published image:
 
 Live readings need an RTL-SDR USB dongle and [rtl_433](https://github.com/merbanan/rtl_433).
 Tested by the maintainers on Windows 11 with a Nooelec NESDR Smart v5 and a ThermoPro TP-08S (two meat probes),
-and, less proven, a TP-07S (oven air); see the table below. Setup steps are in [docs/RADIO_SETUP.md](docs/RADIO_SETUP.md).
+and a TP-07S (oven air). Both have been used in real cooks, the TP-07S has the weaker signal, and few other people have reported on these models; see the table below. Setup steps are in [docs/RADIO_SETUP.md](docs/RADIO_SETUP.md).
 
 ### Supported hardware and cuts
 
 | Status | Hardware and software | Cuts |
 |---|---|---|
-| **Tested** by the maintainers | ThermoPro TP-08S, two meat probes (the decoder is rated Medium in [RADIO_SETUP](docs/RADIO_SETUP.md): the TP-08 it is based on is well reported, the "S" has not been by anyone else). ThermoPro TP-07S, oven air (rated Medium-low there: it decodes as a TP11, and one report covers a TP07B, not the S). Nooelec NESDR Smart v5. Windows 11 for the live radio. CI runs the tests on Windows and Ubuntu (tests only, no radio). Docker with typed readings, on macOS ([experimental](docs/SELF_HOSTING.md#what-is-and-is-not-tested)). | Prime rib, the one cut that is not experimental, in four variants (rare, medium-rare cold start, medium, low and slow). |
-| **Expected to work**, not tried | RTL-SDR Blog V3 and V4 dongles (the radio guide marks the V4 steps "not tried"). The server without a radio (demo, typed readings) on macOS and Linux. | |
+| **Tested** by the maintainers | ThermoPro TP-08S, two meat probes (used in real cooks; the decoder is rated Medium in [RADIO_SETUP](docs/RADIO_SETUP.md), a rating written before the hardware arrived: the TP-08 it is based on is well reported, but few others have reported on the "S"). ThermoPro TP-07S, oven air (used in real cooks, with the weaker signal of the two; rated Medium-low there, also before the hardware arrived: it decodes as a TP11, and the one outside report covers a TP07B, not the S). Nooelec NESDR Smart v5. Windows 11 for the live radio. CI runs the tests on Windows and Ubuntu (tests only, no radio). Docker with typed readings, on macOS ([experimental](docs/SELF_HOSTING.md#what-is-and-is-not-tested)). The demo, also run on macOS (without a radio). | Prime rib, low and slow (one real cook). The rare, medium-rare and medium variants are not experimental, but have not been checked against a real cook yet. |
+| **Expected to work**, not tried | RTL-SDR Blog V3 and V4 dongles (the radio guide marks the V4 steps "not tried"). The server without a radio (demo, typed readings) on Linux. | |
 | **Untested** (not "unsupported") | Live radio on Linux and macOS. Docker with a radio (Docker cannot pass USB through on Windows or macOS). Docker on Windows and Linux hosts. | |
-| **Experimental cuts** | | Top loin (checked against one real cook), bone-in pork rib roast (one), boneless pork loin (one), tri-tip (two), roast chicken (none). Go by the probe. |
+| **Experimental cuts** | | Top loin (checked against one real cook), bone-in pork rib roast (one), boneless pork loin (one), tri-tip (two), roast chicken (none). Go by the probe for timing. Before serving, check with a separate thermometer that pork has reached 145 F and chicken 165 F, in more than one place. |
 | **Not supported** | ThermoPro TP-829B, TP828B and any other model with no decoder in the app. Bluetooth probes (there is a [survey tool](docs/BLE_SURVEY.md) only). Smokers and grills: the code has the kinds, but nothing plans for them. Any cooker other than an oven. | |
 
 The models the app reads are also listed on the probes page (`/probes.html`).

@@ -65,7 +65,7 @@
     <article><h3>Forecasts the pull time</h3><p>A heat-conduction model of the roast, paired with an oven model, is refitted to your probe readings as they arrive. Each forecast gives a pull time with an 80% window.</p></article>
     <article><h3>Plans back from dinner</h3><p>Tell it when you want to eat. It works back through the rest and the sear to when the roast goes in, and says early or late as the cook goes.</p></article>
     <article><h3>Advises the oven</h3><p>Running early or late? It recommends a set point change and says why. Door openings, oven readiness and probe trouble show as plain notices and sounds.</p></article>
-    <article><h3>Reads real probes</h3><p>An RTL-SDR dongle and <a href="https://github.com/merbanan/rtl_433">rtl_433</a> read ThermoPro TP-08S probes and, less proven, the TP-07S (<a href="https://github.com/hyperfocus-studios/roast-command#supported-hardware-and-cuts">what is tested</a>). No hardware? Type readings in, or play the demo.</p></article>
+    <article><h3>Reads real probes</h3><p>An RTL-SDR dongle and <a href="https://github.com/merbanan/rtl_433">rtl_433</a> read ThermoPro TP-08S probes and the TP-07S (<a href="https://github.com/hyperfocus-studios/roast-command#supported-hardware-and-cuts">what is tested</a>). No hardware? Type readings in, or play the demo.</p></article>
     <article><h3>Several cooks, several screens</h3><p>Run two cooks at once, share one radio, and watch from a laptop, a TV or a phone on your home Wi-Fi. The control link carries a key; the view link can't change anything.</p></article>
     <article><h3>Learns from each cook</h3><p>Every cook is logged. Replay it, score the forecasts against what happened, export it as a zip and share it, and read a debrief of each cook.</p></article>
   </div>
@@ -98,7 +98,7 @@ python -m roastcmd.server --demo --open</code></pre></div>
   </table>
   <p>The server prints a view link and a control link. It uses plain HTTP and is meant for a home network, so don't expose it to the internet. Add <code>--host 127.0.0.1</code> to keep it on one machine.</p>
   <h3>Probe hardware</h3>
-  <p>Live readings need an RTL-SDR USB dongle and rtl_433. Tested by the maintainers on Windows 11 with a Nooelec NESDR Smart v5 and a ThermoPro TP-08S (two meat probes), and, less proven, a TP-07S (oven air). What is tested, expected to work and not supported is in the <a href="https://github.com/hyperfocus-studios/roast-command#supported-hardware-and-cuts">hardware table</a>. Steps are in the <a href="https://github.com/hyperfocus-studios/roast-command/blob/master/docs/RADIO_SETUP.md">radio setup guide</a>. Not affiliated with ThermoPro.</p>
+  <p>Live readings need an RTL-SDR USB dongle and rtl_433. Tested by the maintainers on Windows 11 with a Nooelec NESDR Smart v5 and a ThermoPro TP-08S (two meat probes), and a TP-07S (oven air), both used in real cooks (the TP-07S has the weaker signal, and few other people have reported on these models). What is tested, expected to work and not supported is in the <a href="https://github.com/hyperfocus-studios/roast-command#supported-hardware-and-cuts">hardware table</a>. Steps are in the <a href="https://github.com/hyperfocus-studios/roast-command/blob/master/docs/RADIO_SETUP.md">radio setup guide</a>. Not affiliated with ThermoPro.</p>
 </section>
 
 <section id="honest" aria-labelledby="honest-h">
