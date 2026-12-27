@@ -24,7 +24,9 @@ the install command it prints. The browser tests need
 `PW_CHANNEL=chrome` for an installed Chrome.
 
 Before you open a PR, run `--quick` and the test files for what you changed. CI runs the full suite, the browser
-tests and the backtest on every PR, drafts included. Wait for it to be green before you ask for a review.
+tests and the backtest on every PR, drafts included, so open it as a draft and mark it ready when CI is green.
+Two cases need more: engine changes need the backtest on `master` and on your branch (CI only checks that the goal
+is met), and a new cook profile needs the runs in `docs/NEW_PROFILE.md`.
 
 Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
 `?fixture=1&play=1`) to the page URL.
@@ -87,10 +89,11 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 - When reviewing, check that CI is green on the current head, and do not repeat locally what it already ran.
   Merge `master` into a scratch worktree, run `python scripts/check.py --quick` there (CI does not check the repo
   rules), and spend the time on the PR's claims: run the tests that cover them, reproduce the bug, try the edge
-  cases. Check the claims rather than trusting the description, and say what you did not run.
+  cases. For engine changes, check the before and after backtest numbers: green CI does not show a loss of
+  accuracy. Check the claims rather than trusting the description, and say what you did not run.
 - Run a full suite locally only for what CI cannot answer, such as anything on macOS, browser tests on Windows, or a
-  failure seen on one machine only. If `master` has changed the same area since CI last ran, merge `master` into
-  the PR branch so that CI runs again.
+  failure seen on one machine only. If `master` has changed the same area since CI last ran, ask the author to
+  merge `master` into the PR branch before you approve, so that CI runs again.
 
 ## Two platforms
 
