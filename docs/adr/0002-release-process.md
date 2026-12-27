@@ -15,15 +15,16 @@ what has to be true before `1.0`.
 - Versions are `MAJOR.MINOR.PATCH`, set in `roastcmd/__init__.py`, and follow the milestones.
 - Pushing a tag such as `v0.2.0` runs the tests and the backtest again and publishes a GitHub release
   with notes generated from the merged pull requests, grouped by label (`.github/release.yml`).
-- `__version__` is `0.2.0`, but **no tag and no release exist yet**, and the `v0.2 Hardening` milestone
-  still has open issues. The number is ahead of what has been shipped.
-- `master` is protected (#40): it takes a reviewed pull request with green checks. Release tags are not protected.
+- The number in `__version__` is set ahead of a release and a release is cut by tagging that commit, so
+  `__version__` can be ahead of the newest tag until the maintainers tag it.
+- `master` is protected (#40): it takes a reviewed pull request with green checks. Release tags (`v*`) are
+  protected too, by the "Protect release tags" ruleset: a tag cannot be deleted, moved or updated once pushed.
 
 ## The facts that shape the choice
 
 - It is a hobby project with two maintainers. Nobody is waiting on a fixed date.
-- The thing that matters most is the forecast, and it is only validated by real cooks. So far there have
-  been two (the top loin and the pork rib roast), and the engine changes after each one.
+- The thing that matters most is the forecast, and it is only validated by real cooks. At the time of writing there
+  had been two (the top loin and the pork rib roast), and the engine changes after each one.
 - A release a stranger installs must not be a surprise: a person starting a three-hour cook relies on it.
 - Users run it from a clone or a download, on Windows 11 and macOS, with Python 3.14. There is no
   installer and no package yet.
@@ -64,7 +65,7 @@ branch for that line, with the fix cherry-picked. (YAGNI until it happens.)
 
 Early and small beats late and big here, within what a stranger can trust:
 
-- Tag `0.2.0` **now-ish**, once the six open hardening issues are closed or moved. It is the first
+- Tag `0.2.0` **now-ish**, once the open hardening issues are closed or moved. It is the first
   version anyone can point to. It has no new features to wait for.
 - After that, one release per milestone, plus patches when a fix matters to someone who already
   installed (a safety wording fix, a wrong forecast, a crash).
@@ -82,9 +83,11 @@ A short checklist, so the date comes from the work:
 3. It starts and runs from a fresh clone on Windows 11 and on macOS following only the README. A second
    person has done this, not just the author.
 4. The demo mode (no hardware) works from the README alone; the raw radio log warning (#115) is public.
-5. Master and tags are protected (#40).
+5. Master and tags are protected (#40; the rulesets for both exist).
 6. A way to run it without installing Python 3.14 by hand: either a Docker image (the usual way a
-   self-hosted tool is listed and tried) or a Windows download. One of them, not both, for `1.0`.
+   self-hosted tool is listed and tried) or a Windows download. One of them, not both, for `1.0`. A `Dockerfile`,
+   `compose.yaml` and `docs/SELF_HOSTING.md` already exist and are marked experimental; what is missing is a
+   published image, built by the release workflow from the tag.
 
 ### 6. What a release contains
 
@@ -103,10 +106,10 @@ A short checklist, so the date comes from the work:
 
 ## Decisions for Mike and Brian
 
-1. **Tag `0.2.0` now?** (Proposed: yes, after the six open issues are closed or moved.)
+1. **Tag `0.2.0` now?** (Proposed: yes, after the open hardening issues are closed or moved.)
 2. **RCs only for forecast-changing minors,** as in section 3? Or none at all until `1.0`?
 3. **One release per milestone,** or also on a calendar (e.g. monthly)? (Proposed: per milestone.)
-4. **Section 5 for `1.0`:** is the list right, and Docker or a Windows download for item 6?
+4. **Section 5 for `1.0`:** is the list right, and a published Docker image (the `Dockerfile`, `compose.yaml` and guide exist) or a Windows download for item 6?
 5. **Who writes and reviews the workflow change for RCs** (`.github/workflows/release.yml`)?
 
 ## Not in scope

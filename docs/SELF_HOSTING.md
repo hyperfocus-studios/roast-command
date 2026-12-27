@@ -10,7 +10,7 @@ little use, and there is no published image: you build it yourself from this che
 ## With Docker (compose)
 
 ```
-git clone https://github.com/mshark1/roast-command.git
+git clone https://github.com/hyperfocus-studios/roast-command.git
 cd roast-command
 cat > .env <<EOF
 ROAST_KEY=$(openssl rand -hex 16)
@@ -29,7 +29,9 @@ instead, swap in the `--demo` line that is commented out in `compose.yaml` (it s
 
 By default `compose.yaml` publishes the port on `127.0.0.1`, so only the machine itself can reach it. To use it
 from your phone or TV, change the port line to the machine's LAN address, for example
-`"192.168.1.20:8433:8433"`. Phones must be on the same Wi-Fi. Do not use plain `"8433:8433"`: on Linux, Docker
+`"192.168.1.20:8433:8433"`. Phones must be on the same Wi-Fi. The server answers to IP addresses, `localhost`, names without dots and names ending in `.local`,
+`.lan`, `.home`, `.home.arpa` or `.internal`. If you reach it by a public domain name instead (for example through
+Tailscale's `*.ts.net` names), it needs `--allow-host` first: see "Network and TLS". Do not use plain `"8433:8433"`: on Linux, Docker
 publishes it on every interface and bypasses the `ufw` firewall.
 
 Without compose:
@@ -135,6 +137,19 @@ The volume stays. After the update the key stays the same only if `ROAST_KEY` is
   on `127.0.0.1` or a private Docker network so only the proxy can reach it. The proxy must forward WebSocket
   connections (the dashboard uses one) and must not cache `/api/` responses. Both are standard options in
   Caddy, nginx and Traefik; this repo ships no proxy configuration, and none was tested.
+* The server checks the `Host` header of every request (`docs/SERVER.md`, "What the server refuses"). A proxy that
+  you reach as `https://roast.example.com` must pass `Host` through unchanged (`proxy_set_header Host $http_host;` in
+  nginx), and the server must be told the name, or it answers 421 with "Roast Command does not answer to the name
+  'roast.example.com'" and the fix. Start it with `--allow-host roast.example.com` (repeatable, and `*.example.com`
+  matches any name under that domain) or set `ROAST_ALLOWED_HOSTS=roast.example.com` (comma separated). In compose,
+  add `"--allow-host", "roast.example.com"` to the end of the existing `command:` list in `compose.yaml` (do not
+  replace the list: it holds the data folder and the key), or add `ROAST_ALLOWED_HOSTS: roast.example.com` under
+  `environment:`. Putting `ROAST_ALLOWED_HOSTS` in `.env` alone does nothing: `compose.yaml` passes only the
+  variables it lists under `environment:` to the container. Use `$http_host`, not `$host`, in nginx: `$host` drops the
+  port, so on any port other than 443 commands and live updates get a 403. A browser request or WebSocket whose `Origin` is not the
+  same as its `Host` is refused with 403, which a proxy that rewrites `Host` can cause. Names a proxy reaches the
+  container by inside Docker (the service name `roast`) have no dots, so pages load; but if the proxy sends
+  `Host: roast`, commands and live updates get a 403 (the `Origin` is the public name), so pass the public name through.
 
 ## The live radio
 
