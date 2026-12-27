@@ -44,6 +44,8 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
   the backtest before and after and put both results in the PR.
 - **American English.** Use US spelling in docs, comments and anything a user sees ("color", "canceled").
   Existing code names and frozen stories stay as they are.
+- **Text a cook reads follows `docs/COPY_STYLE.md`**: pages, alerts, chart text and the FAQ. State numbers plainly, say what
+  to do, and never trim a food-safety line for style.
 
 ## Adding a cook profile
 

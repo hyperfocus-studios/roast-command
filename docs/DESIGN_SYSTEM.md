@@ -2,6 +2,7 @@
 
 The look of every page comes from one token file. Change a value there, run one
 command, and every page follows. A designer can take the same file into Figma, Penpot or Tokens Studio.
+The words on the pages have their own guide: [COPY_STYLE.md](COPY_STYLE.md).
 
 ## Where things are
 

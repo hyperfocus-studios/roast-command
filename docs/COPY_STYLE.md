@@ -1,0 +1,95 @@
+# Copy style
+
+How to write the words a cook reads: pages, alerts, chart text and the FAQ. Colors, type and icons are in
+[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). The invitation letter has its own, more theatrical voice
+([tone.md](onboarding/letter/tone.md)); don't use it in the app.
+
+## The voice
+
+The app sounds like mission control: calm, exact and sure of what it says. The reader is cooking, often with their hands
+full, so each line has to work at a glance.
+
+## Rules
+
+### 1. State it plainly
+
+Leave out "about", "roughly", "usually" and "a cautious guess". Give the number or the instruction.
+
+| Instead of | Write |
+|---|---|
+| Serve at about 130°F when you carve, after the rest and the sear | Serve at 130°F |
+| Usually runs hot after a change. Give it up to 20 minutes to settle. | Runs hot after a change. Allow 20 minutes to settle. |
+
+### 2. Plain must still be true
+
+If a line is false without its "usually", don't just delete the word. Show the measured numbers.
+
+| Instead of | Write |
+|---|---|
+| Usually within 10°F of the set point. | Median offset: −4°F. Range: −21 to +20°F. |
+
+- Show a forecast's uncertainty as its range (the 80% window), not as a hedge word.
+- When an estimate stands in for a missing reading, say that it is an estimate. The cook must never take it for a reading.
+
+### 3. Say what to do
+
+Lead with the action, then the reason if it helps. The FAQ gives the best advice for the problem. It doesn't tell the story
+of our own cooks or explain how the code works, unless that is the question.
+
+- "Pull the roast now. Now 131 F, 2 F past your pull. If it is already out, mark it pulled."
+- An error says what went wrong, what that stops, and what to do: "Could not load the cook profiles, so a cook can't be started yet.
+  Check that the server is running, then reload this page."
+- An empty page says what will appear there: "No alerts yet. When a cook raises a warning or an alarm it is listed here."
+
+### 4. Cut what the screen already says
+
+- Don't repeat a heading, a label or a nearby value in a sentence.
+- Keep panel values to the value: "Serve at 130°F", with no explanation after it.
+- If a line explains how to use something, first try a clearer label. Then the line can go.
+
+### 5. Safety text is the exception
+
+Clear beats short here. Don't trim a food-safety line to match these rules, and don't joke in one.
+
+- Never say or hint that food is safe, or that the app is certified or approved. Report the reading and tell the cook to check.
+- Keep "Before serving, confirm the final temperature in the thickest part with a thermometer you trust" and lines like it.
+- Say in the PR when a change touches safety text.
+
+## Charts
+
+- **Label the axes, units included:** "Deviation from set point, °F", running up the side.
+- **Legends name the thing and nothing else:** "Bottom oven", not "One change, bottom oven".
+- **A subtitle states a finding:** "Half the heat is gone in 30 minutes". Cut one that explains how to read the chart, such as
+  "Each line is one change. Zero is the set point.", and label the axis instead.
+- **Keep a caption to one line:** "Prime rib, Dec 25, 120 min in: off by 6°F with the profile, 17°F without".
+- **Analysis pages may use technical titles,** such as "Peak overshoot by set point". Pages used during a cook use everyday words.
+
+## Mechanics
+
+- US spelling. Short sentences. No exclamation marks or emoji.
+- Sentence case for headings, labels and buttons: "Start cook". Capitals are for phase buttons (PULL, SEAR) and
+  alarm states (NOT SAFE YET, PULL NOW).
+- A button names its action: "Save notes", not "OK".
+- Temperatures on pages are "130°F", with no space. Messages written in Python use "130 F" today; match the lines around yours.
+- Clock times are "4:10 PM". Durations are "25 min". Ranges use "to": "155 to 165".
+
+## Words we use
+
+| Use | For | Not |
+|---|---|---|
+| pull | Taking the roast out of the oven at the end of the low roast | Taking a probe out: write "take the probe out" |
+| pull temperature | The center temperature to pull at ("pull temp" where space is short) | target temp |
+| serving temperature | The center temperature when it is carved | final temp |
+| set point | What the oven is set to | setpoint, dial temperature |
+| rest, sear preheat, sear | The steps after the pull | |
+| cook | One roast from setup to served | session |
+| center | The middle of the thickest part, in sentences ("Core" is the label on the big readout) | |
+
+## Changing copy
+
+1. Search for the old words in `web/`, `roastcmd/` and `tests/`. The same message can appear on several pages, and tests check some
+   of the wording.
+2. Check every number and claim against the code.
+3. Put before and after text or screenshots in the PR.
+
+Some older text doesn't follow this guide yet. Fix it when you are already changing that text, or in a PR of its own.
