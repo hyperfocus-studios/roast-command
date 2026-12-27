@@ -4430,7 +4430,7 @@ def test_the_preheat_text_goes_by_the_engines_oven_answer(browser, site, page_na
 
 
 @pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
-@pytest.mark.parametrize("w", [390, 360, 320])
+@pytest.mark.parametrize("w", [430, 390, 360, 320])
 def test_phone_core_temperature_keeps_its_unit_over_100f(browser, site, theme, w):
     # #337: the Core number was a fixed 52px, so "123.3°F" ran out of its card and the F was cut off
     ctx = browser.new_context(viewport={"width": w, "height": 844}, timezone_id="America/Los_Angeles")
@@ -4450,5 +4450,10 @@ def test_phone_core_temperature_keeps_its_unit_over_100f(browser, site, theme, w
         }""")
         assert fit["unitWidth"] > 0 and not fit["clipped"], (theme, w, value, fit)
         assert fit["unitRight"] <= fit["cardRight"] - 1 and fit["textRight"] <= fit["cardRight"] - 1, (theme, w, value, fit)
+    # readable from across the kitchen: about 47px on a 390px phone, and nothing spills sideways
+    size = page.evaluate("parseFloat(getComputedStyle(document.getElementById('core')).fontSize)")
+    if w == 390:
+        assert 44 <= size <= 50, (theme, w, size)
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), (theme, w)
     page.close()
     ctx.close()
