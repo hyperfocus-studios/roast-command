@@ -205,12 +205,21 @@ def test_cook_planned_from_a_serving_temperature(live):
     assert r.status_code == 400 and "not safe" in r.json()["message"]
     q = {"profile": "pork-rib-roast", "weight_lb": 5, "length_in": 8, "girth_in": 15.5}
     assert c.get("/api/plan_preview", params={**q, "serve_temp_f": 140}).status_code == 400
-    assert c.get("/api/plan_preview", params={**q, "serve_temp_f": 150}).status_code == 200
+    pv = c.get("/api/plan_preview", params={**q, "serve_temp_f": 150}).json()
+    assert 135 <= pv["pull_temp_f"] <= 145
+    low = c.get("/api/plan_preview", params={**q, "serve_temp_f": 145, "low_oven_f": 400}).json()
+    assert low["pull_temp_f"] == 135 and "don't carve until" in low["notes"][0] and "never set below 135" in low["notes"][0]
+    assert c.get("/api/plan_preview", params={**q, "pull_temp_f": 142}).json()["pull_temp_f"] == 142
     pork["plan"]["serve_temp_f"] = 150
     assert c.post("/api/cook", json=pork, headers=h).json()["ok"]
     hub.session.predict()
     plan = c.get("/api/state").json()["plan"]
     assert plan["serve_temp_f"] == 150 and 135 <= plan["pull_temp_f"] <= 145 and plan["pull_temp_f"] != 140
+    assert c.get("/api/overview").json()["cooks"][0]["serve_temp_f"] == 150
+    r = c.post("/api/command", json={"cmd": "servetemp", "args": {"temp_f": 144}}, headers=h)
+    assert not r.json()["ok"] and "not safe" in r.json()["message"]
+    assert c.post("/api/command", json={"cmd": "servetemp", "args": {"temp_f": 155}}, headers=h).json()["ok"]
+    assert c.get("/api/state").json()["plan"]["serve_temp_f"] == 155
     assert c.post("/api/command", json={"cmd": "pulltemp", "args": {"temp_f": 141}}, headers=h).json()["ok"]
     hub.session.predict()
     plan = c.get("/api/state").json()["plan"]
@@ -377,7 +386,8 @@ def test_profiles_reach_the_pages(live, monkeypatch):
     assert c.post("/api/cook", json={"roast": size, "plan": {"profile": p2.id, "rest_min": 20}}, headers=h).json()["ok"]
     st = c.get("/api/state").json()
     assert st["profile"] == {"id": "test-cut", "name": "Test cut", "cut": "test_cut", "cut_name": "test cut",
-                             "safe_temp_f": None, "safe_spot": "the thickest part", "visual": "other"}
+                             "safe_temp_f": None, "safe_spot": "the thickest part", "can_serve_temp": False,
+                             "visual": "other"}
     assert st["roast"]["cut"] == "test_cut" and st["roast"]["bone_in"] is False
     plan = st["plan"]
     assert (plan["pull_temp_f"], plan["low_oven_f"], plan["rest_min"]) == (125, 225, 20)
@@ -442,7 +452,8 @@ def test_cook_saved_before_profiles_still_shows(live):
     st = hub.state()
     assert st["plan"]["rest_uncovered"] is True     # followed the cold start
     assert st["profile"] == {"id": None, "name": None, "cut": "prime_rib", "cut_name": "prime rib",
-                             "safe_temp_f": None, "safe_spot": "the thickest part", "visual": "rib_roast"}
+                             "safe_temp_f": None, "safe_spot": "the thickest part", "can_serve_temp": True,
+                                 "visual": "rib_roast"}
 
 
 def test_browsers_revalidate_pages_after_an_update(tmp_path):

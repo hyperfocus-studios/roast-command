@@ -86,6 +86,10 @@ export const notYetSafe = st => !!st.profile?.safe_temp_f && ((st.prediction || 
 
 // How the roast rests, for use after "rest" or "resting" (plans without the field rest uncovered).
 export const restStyle = plan => plan.rest_uncovered === false ? 'tented with foil' : 'uncovered';
+// In the rest, every meat probe reads the serving temperature now (the server's call): words for it, else ''.
+export const atServe = st => (st.phase === 'rest' && st.prediction?.fitted_params?.at_serve_temp ? `at the serving temperature (${Math.round(st.plan.serve_temp_f)}°F)` : '');
+// The pull temperature in words. With a serving temperature the server works it out again all through the cook, so it is "about".
+export const pullTemp = plan => (plan.serve_temp_f != null ? 'about ' : '') + (plan.pull_temp_f == null ? '--' : Math.round(plan.pull_temp_f)) + '°F';
 // One-line description of what kind of cook this is, from the plan alone (#61): the oven start, the low roast
 // and its pull temperature, the rest, and the sear with where it happens. Pieces are short so a phone can wrap them.
 export function planPieces(st) {
@@ -94,7 +98,8 @@ export function planPieces(st) {
   const cooker = ph => (plan.cookers && plan.cookers[ph] ? String(plan.cookers[ph]).replace(/[-_]+/g, ' ') : null);
   const out = [plan.cold_start ? 'Cold start' : 'Preheated oven'];
   const lowIn = cooker('low_roast');
-  out.push(`${roastName(plan).toLowerCase()} ${Math.round(plan.low_oven_f)}°F to ${Math.round(plan.pull_temp_f)}°F${lowIn ? ' in ' + lowIn : ''}`);
+  out.push(`${roastName(plan).toLowerCase()} ${Math.round(plan.low_oven_f)}°F to ${pullTemp(plan)}${lowIn ? ' in ' + lowIn : ''}`);
+  if (plan.serve_temp_f != null) out.push(`serve at about ${Math.round(plan.serve_temp_f)}°F`);
   out.push(`rest ${Math.round(plan.rest_min ?? 30)} min, ${restStyle(plan)}`);
   const searIn = cooker('sear');
   out.push(hasSear(plan) ? `sear ${Math.round(plan.sear_oven_f)}°F for ${Math.round(plan.sear_min)} min${searIn ? ' in ' + searIn : ''}` : 'no sear');

@@ -309,10 +309,11 @@ def display_info(roast: Roast, plan: CookPlan) -> dict[str, Any]:
     name = p.name + (" (changed)" if is_changed(p, plan) else "") if p else None
     return {"id": p.id if p else None, "name": name,
             "cut": roast.cut, "cut_name": cut_name(roast.cut), "safe_temp_f": safe_temp_f(roast.cut),
-            "safe_spot": safe_spot(roast.cut), "visual": p.visual if p else DEFAULT_PROFILE.visual}
+            "safe_spot": safe_spot(roast.cut), "can_serve_temp": serve_rise_share(roast.cut) is not None, "visual": p.visual if p else DEFAULT_PROFILE.visual}
 
 
-_CUT_FIELDS = ("has_ribs", "safe_temp_f", "safe_spot", "probe_hint", "probe2_hint", "length_hint", "girth_hint", "example")
+_CUT_FIELDS = ("has_ribs", "safe_temp_f", "safe_spot", "probe_hint", "probe2_hint", "length_hint", "girth_hint", "example",
+               "serve_rise_share")
 
 
 def catalog() -> dict[str, Any]:

@@ -91,6 +91,7 @@ closed. A page that gets either should let the person pick a cook (the overview)
       "meat_f": 92.7,                 // coolest meat probe heard within 3 min, or null
       "oven_f": 251.0,                // latest oven air reading heard within 3 min, or null
       "oven_setpoint_f": 250, "pull_temp_f": 118,
+      "serve_temp_f": null,           // the serving temperature the pull is worked out from, or null: with one, say "about" the pull
       "status": "on_track",           // prediction.status, or null before the first prediction
       "pull_time": "...", "dinner_ready_time": "...",   // from the prediction, or null
       "pull_due": null,               // prediction.fitted_params.pull_due in the low roast: show that the pull is due, not a time
@@ -193,6 +194,7 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
     "cut": "prime_rib", "cut_name": "prime rib",
     "safe_temp_f": null,             // e.g. 165 for chicken, 145 for pork: must be reached before serving
     "safe_spot": "the thickest part", // what must reach it, for use in a sentence
+    "can_serve_temp": true,          // this cut can be planned from a serving temperature (`servetemp`)
     "visual": "rib_roast"            // 3D look, see web/js/looks.js; unknown = standard roast
   },
   "events": [ { "t": "...", "phase": "low_roast", "oven_setpoint_f": 250, "note": "" } ],
@@ -244,7 +246,10 @@ Notes for page builders:
   `plan.pull_temp_f` is worked out by the engine and changes during the cook, by several degrees after an oven change:
   always show the latest, as "about". It stops changing at the pull. A `pulltemp` command clears `serve_temp_f`. If a new
   cook sends both, `serve_temp_f` wins. For
-  these cooks `prediction.fitted_params.carryover_f` is the rise counted on. No page uses it yet (#128).
+  these cooks `prediction.fitted_params.carryover_f` is the rise counted on.
+* `prediction.fitted_params.at_serve_temp` (after the pull) is true in the rest while every meat probe reads the serving
+  temperature: show "carve now", or that it is ready for the sear. It goes by readings only, never the forecast. It is false with a
+  silent or moved radio probe, and for a cut with a safe temperature until 3 min after every probe reached it.
 * `plan.cookers` maps a phase to a cooker id. It is left out when the cook names no cookers, which is
   every cook until #22.
 * The oven preheats for the sear during the rest, so dinner is ready `max(rest_min, sear_preheat_min) +
@@ -352,6 +357,7 @@ pushed `state` update. A command with a bad value or an unknown name is still a 
 | `reading` | `{"probe": "m"\|"m2"\|"o", "temp_f": n}` | manual reading |
 | `dinner` | `{"time": "2030-01-01T18:30:00-08:00"}` | `dinner 18:30` (pages send ISO with the browser's offset; a bare `"18:30"` is read in the server's timezone) |
 | `pulltemp` | `{"temp_f": n}` | `pulltemp 120` |
+| `servetemp` | `{"temp_f": n}`, until the pull; refused below the cut's safe temperature and for a cut that can't have one | `servetemp 130` |
 | `undo` | `{}` | `undo` |
 | `silence` | `{"pull_alarm": str}` | none. Stops that alarm from repeating, on every screen. `ok` too when it is already over |
 
@@ -378,7 +384,7 @@ Other endpoints:
   `id`, `name`, `description`, `cut`, `cut_name`, `has_ribs`, `bone_in`, `visual`,
   `safe_temp_f`, `safe_spot`, `probe_hint`, `probe2_hint` (null, or the other muscle for a second probe),
   `length_hint` and `girth_hint` (null, or how to measure this cut), `example: [weight_lb, length_in, girth_in]`,
-  `pull_options: [[temp_f, text], ...]` and the default for each `CookPlan` field it sets. No key needed.
+  `pull_options: [[temp_f, text], ...]`, `serve_rise_share` (null = no serving temperature for this cut) and the default for each `CookPlan` field it sets. No key needed.
   Fixture mode reads the same object from `web/fixtures/profiles.json`.
 * `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook alongside any active cooks (a cook
   that is already active is left as it is); the default is the most recent one recorded on this
@@ -403,11 +409,11 @@ Other endpoints:
 * `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&...` takes any `Roast` or `CookPlan` field, with the
   same defaults as `POST /api/cook`, and returns the setup screen's numbers:
   `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}],
-  notes: [str]}`. `p10` to `p90` is the 80% range to show. With a dinner time it assumes the cook follows the app's oven
+  pull_temp_f, notes: [str]}`. `pull_temp_f` is worked out with a `serve_temp_f`, else the one asked for. `p10` to `p90` is the 80% range to show. With a dinner time it assumes the cook follows the app's oven
   advice within the plan's oven limits; without one, that the oven is left alone. `put_in_by` is planned from a wider,
   more cautious range, so it can't be worked out from these. `notes` has the engine's "NOT SAFE" warning when the
-  pull temperature may never reach the cut's safe minimum, in the same words as `prediction.notes` once the cook runs; otherwise, and with a
-  `serve_temp_f` (refused if it is unsafe), it is empty.
+  pull temperature may never reach the cut's safe minimum, in the same words as `prediction.notes` once the cook runs. With a
+  `serve_temp_f` (refused if it is unsafe) it says when a low pull is safe to eat. Otherwise it is empty.
 
 ## Past cooks
 

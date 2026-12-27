@@ -71,6 +71,11 @@ def _max_age(r: Reading) -> timedelta:
     return MANUAL_STALE_AFTER if r.source == "manual" else STALE_AFTER
 
 
+# A cut with a safe temperature also has to stay out of the oven for 3 min once it is there (USDA: 145 F, then a 3 min
+# rest) before the app says that it is at the serving temperature.
+SAFE_HOLD = timedelta(minutes=3)
+
+
 def _check_as(m: ProbeMove) -> str:
     """Where a hand check goes: not on the line of the typed-in probe that is in doubt."""
     return "Meat 2" if m.probe_id == "manual-meat-1" else "Meat 1"
@@ -349,11 +354,8 @@ class CookEngine:
 
     def _low_pull_text(self) -> str:
         """For a serving temperature whose pull is below what a typed pull temp may be: when it is safe to eat."""
-        safe, fixed = safe_temp_f(self.roast.cut), fixed_carryover_f(self.roast.cut)
-        if safe is None or fixed is None or self.plan.pull_temp_f + fixed >= safe:
-            return ""
-        return (f" That pull is under {safe - fixed:.0f} F, so don't carve until the coolest probe has read "
-                f"{safe:.0f} F in the rest.")
+        note = planner.low_pull_note(self.roast.cut, self.plan.pull_temp_f)
+        return " " + note if note else ""
 
     def _derived_pull_f(self, fc: _Forecast, p, fld: np.ndarray, at_crossing_f: float,
                         coolest: Reading | None) -> float:
@@ -843,6 +845,33 @@ class CookEngine:
         i = int(np.argmax(rise))
         return pid, base + k * float(rise[i]), pull + timedelta(minutes=i), live
 
+    def _at_serve_temp(self, pull: datetime, now: datetime, trusted: list[Reading], safe_ok: bool) -> bool:
+        """In the rest, by readings only: is every meat probe at the serving temperature now?
+
+        A silent or moved radio probe may be in a colder spot, so then the answer is no. An old hand check just no longer
+        counts. For a cut with a safe temperature, every probe must also have got there SAFE_HOLD ago, after the pull.
+        """
+        serve, safe = planner.serve_target_f(self.plan, self.roast.cut), safe_temp_f(self.roast.cut)
+        if serve is None or not safe_ok:
+            return False
+        rest: dict[str, list[Reading]] = {pid: [] for pid in self.meat_probe_ids()}
+        for r in trusted:
+            if pull <= r.t <= now and r.probe_id in rest:
+                rest[r.probe_id].append(r)
+        seen = 0
+        for pid, rs in rest.items():
+            last = max(rs, key=lambda r: r.t, default=None)
+            if last is None or now - last.t > _max_age(last):
+                if pid.startswith("manual-"):
+                    continue
+                return False
+            if last.temp_f < serve:
+                return False
+            if safe is not None and min((r.t for r in rs if r.temp_f >= safe), default=now) > now - SAFE_HOLD:
+                return False
+            seen += 1
+        return seen > 0
+
     def _predict_post(self, now: datetime, phase: Phase) -> Prediction:
         plan = self.plan
         logged_pull = self.phase_start(Phase.REST) or self.phase_start(Phase.SEAR_PREHEAT)
@@ -852,10 +881,16 @@ class CookEngine:
         trusted, _ = self.probe_moves(now)
         meat = [r for r in trusted if r.t >= pull]
         safe = safe_temp_f(self.roast.cut)
+        safe_ok = True
         if safe is not None:
             # marked done with no pull logged: the pull is when it was marked, not now (now moves, and the note flipped
             # from "Reached" back to "NOT SAFE YET" when the last reading was 10 minutes old)
             notes.append(self._safe_note(logged_pull or self.phase_start(Phase.DONE) or now, now, safe))
+            safe_ok = not notes[-1].startswith("NOT SAFE")
+        at_serve = phase == Phase.REST and logged_pull is not None and self._at_serve_temp(logged_pull, now, trusted, safe_ok)
+        if at_serve:
+            notes.append(f"At the serving temperature ({plan.serve_temp_f:.0f} F): "
+                         + ("ready for the sear." if planner.has_sear(plan) else "carve now."))
         if phase == Phase.REST and not planner.has_sear(plan):
             rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
             notes.append(f"Resting: {max(0, rest_left):.0f} min left, probe left in. Then carve and serve.")
@@ -905,7 +940,8 @@ class CookEngine:
                 notes.append(f"Expected peak ~{peak_f:.0f} F{when}, from how fast it has risen since the pull.")
         return Prediction(computed_at=now, status=status, pull_time=pull, pull_time_lo=pull, pull_time_hi=pull,
                           dinner_ready_time=ready, minutes_vs_target=None if mvt is None else round(mvt, 1),
-                          recommendation=None, fitted_params={"phase": phase.value, "peak_temp_f": peak_f}, notes=notes)
+                          recommendation=None, fitted_params={"phase": phase.value, "peak_temp_f": peak_f,
+                                                              "at_serve_temp": at_serve}, notes=notes)
 
 
 def _hm(minutes: float) -> str:

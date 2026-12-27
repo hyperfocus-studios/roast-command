@@ -41,7 +41,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   temperature at the end of the rest, before any sear. When it is set, `CookEngine.predict` works out `pull_temp_f`
   again on every call until the pull and writes it to the plan, so everything else keeps reading `pull_temp_f`. The rise
   it counts on is per cut (`profiles.Cut.serve_rise_share`, `serve_min_pull_f`); chicken can't have one. Typing a pull
-  temp clears it (`CookSession.set_pull_temp`). `limits.check_cook` refuses one below the cut's safe temperature.
+  temp clears it (`CookSession.set_pull_temp`); `CookSession.set_serve_temp` sets it until the pull. `limits.check_cook` refuses one below the cut's safe temperature.
 - Cookers: `Cooker` is an oven, smoker or grill. A cook can use several: `CookPlan.cookers` pairs each phase spent
   in a cooker with a cooker id, saved in `plan.json` as `{"low_roast": "smoker", "sear": "kitchen-oven"}` and
   left out when empty (one unnamed oven). Model only so far: nothing stores `Cooker` records, the engine ignores

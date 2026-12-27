@@ -7,7 +7,7 @@
 // the alarms, "NOT SAFE" notes and countdown at its top, outside the part that scrolls.
 import { store } from './state.js';
 import { getProfiles } from './commands.js';
-import { T, $, ampm, f0, f1, hasSear, restStyle, noteLevel, warnNotes, linkStatus } from './util.js';
+import { T, $, ampm, f0, f1, hasSear, pullTemp, restStyle, noteLevel, warnNotes, linkStatus } from './util.js';
 
 const V = store.view, trigger = document.querySelector('.planline');
 const el = (tag, cls, text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = text; return e; };
@@ -23,6 +23,7 @@ async function loadCatalog() {
 }
 // What the pull temperature gives, in the profile's own words, as on the setup page. Only for temperatures the profile lists.
 function doneness(st, plan) {
+  if (plan.serve_temp_f != null) return null;   // those words are for a pull temperature that was chosen
   const p = (catalog || []).find(x => x.id === st.profile?.id), o = p && p.pull_options.find(x => x[0] === plan.pull_temp_f);
   return o ? o[1].replace(/ \(recommended\)$/, '') : null;
 }
@@ -46,7 +47,8 @@ function rows(st) {
     ['Oven type', plan.convection ? 'Convection' : null],
     ['Method', seared ? 'Low roast, rest, then sear' : 'Roast, then rest'],
     ['Oven temperature', ovenTemp(st, plan.low_oven_f, ['low_roast'])],
-    ['Pull at', deg(plan.pull_temp_f)],
+    ['Serve at', plan.serve_temp_f == null ? null : `about ${deg(plan.serve_temp_f)} at the end of the rest${seared ? ', before the sear' : ''}`],
+    ['Pull at', pullTemp(plan)],
     ['Doneness', doneness(st, plan)],
     ['Rest', `${f0(plan.rest_min)} min, ${restStyle(plan)}`],
     ['Sear', seared ? `${ovenTemp(st, plan.sear_oven_f, ['sear_preheat', 'sear'])}, for ${f0(plan.sear_min)} min` : 'No sear'],

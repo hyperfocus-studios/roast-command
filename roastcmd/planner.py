@@ -222,6 +222,16 @@ def min_pull_f(cut: str) -> float:
     return max(PULL_TEMP_F[0], serve_min_pull_f(cut) or 0.0)
 
 
+def low_pull_note(cut: str, pull_f: float) -> str:
+    """What to say about a pull worked out from a serving temperature that is below what a typed pull temp may be ("" if
+    it isn't): when it is safe to eat."""
+    safe, fixed = safe_temp_f(cut), fixed_carryover_f(cut)
+    if safe is None or fixed is None or pull_f + fixed >= safe:
+        return ""
+    return (f"That pull is under {safe - fixed:.0f} F, so don't carve until the coolest probe has read {safe:.0f} F in "
+            "the rest.")
+
+
 def pull_temps_f(params, fld_c: np.ndarray, rho: float, plan: CookPlan, cut: str) -> np.ndarray:
     """For each row of a simulated field: the temperature at rho from which a roast pulled then is served at
     the serving temperature. The hotter the oven has been, the bigger the rise and the lower this is."""

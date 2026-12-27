@@ -288,3 +288,71 @@ def test_session_saves_the_pull_and_a_typed_one_clears_the_serving_temperature(t
     assert "no longer planned" in s.set_pull_temp(141)
     saved = store.load(cid)[1]
     assert (saved.pull_temp_f, saved.serve_temp_f) == (141, None)
+
+
+def test_a_serving_temperature_can_be_set_during_the_cook_until_the_pull(tmp_path):
+    store, plan = CookStore(tmp_path), pork_plan(serve_temp_f=None)
+    cid = store.create(PORK, plan, T0)
+    s = CookSession(store, cid, cook(PORK, plan, truth(PORK, 250), 100), clock=_Clock())
+    s.predict()
+    assert plan.pull_temp_f == 140
+    with pytest.raises(ValueError, match="not safe"):
+        s.set_serve_temp(144)
+    assert plan.serve_temp_f is None
+    s.set_serve_temp(160)
+    s.predict()
+    assert store.load(cid)[1].serve_temp_f == 160 and plan.pull_temp_f > 145
+    s.eng.add_event(PhaseEvent(T0 + mins(100), Phase.REST))
+    with pytest.raises(ValueError, match="already out"):
+        s.set_serve_temp(155)
+    assert plan.serve_temp_f == 160
+
+
+# ---------------------------------------------------------------- "carve now" in the rest
+
+def rested(roast: Roast, plan: CookPlan, reads: list[tuple[int, str, float]], now: int, source: str = "rtl_433"):
+    """The prediction `now` minutes after a pull at 140 F, with these (minute, probe, F) readings in the rest."""
+    probes = sorted({pid for _, pid, _ in reads})
+    fld = truth(roast, 250)
+    out = int(np.argmax(c2f(fld[:, 0]) >= 140))
+    eng = cook(roast, plan, fld, out, rhos=(0.0, 0.1)[:len(probes)])
+    eng.predict(T0 + mins(out))
+    eng.add_event(PhaseEvent(T0 + mins(out), Phase.REST))
+    for m, pid, f in reads:
+        eng.add_reading(Reading(T0 + mins(out + m), pid, ProbeRole.MEAT, f, source))
+    return eng.predict(T0 + mins(out + now))
+
+
+def at_serve(p) -> bool:
+    assert any("At the serving temperature" in n for n in p.notes) == p.fitted_params["at_serve_temp"]
+    return p.fitted_params["at_serve_temp"]
+
+
+def climb(top: float, pid: str = "m0", start: float = 140.0, last: int = 20) -> list[tuple[int, str, float]]:
+    return [(m, pid, start + (top - start) * m / last) for m in range(1, last + 1)]
+
+
+def test_carve_now_only_by_readings_at_the_serving_temperature():
+    assert not at_serve(rested(PORK, pork_plan(sear_min=0.0), climb(149.5), 20))
+    p = rested(PORK, pork_plan(sear_min=0.0), climb(150.2), 20)
+    assert at_serve(p) and any(n.endswith("carve now.") for n in p.notes)
+    seared = rested(PORK, pork_plan(), climb(150.2), 20)
+    assert at_serve(seared) and not any("carve now" in n for n in seared.notes)      # it still has a sear to come
+    assert not at_serve(rested(PORK, pork_plan(serve_temp_f=None), climb(150.2), 20))
+
+
+def test_carve_now_waits_three_minutes_at_the_safe_temperature():
+    plan = {"serve_temp_f": 145.0, "sear_min": 0.0}
+    hot = [(m, "m0", 141.0 if m < 10 else 146.0) for m in range(1, 14)]
+    assert not at_serve(rested(PORK, pork_plan(**plan), hot[:10], 10))
+    assert not at_serve(rested(PORK, pork_plan(**plan), hot[:12], 12))
+    assert at_serve(rested(PORK, pork_plan(**plan), hot, 13))
+
+
+def test_carve_now_needs_every_probe_and_none_silent():
+    both = climb(152) + climb(148, "m1")
+    assert not at_serve(rested(PORK, pork_plan(), both, 20))                          # the coolest one decides
+    assert at_serve(rested(PORK, pork_plan(), climb(152) + climb(151, "m1"), 20))
+    silent = climb(152) + climb(151, "m1")[:8]
+    assert not at_serve(rested(PORK, pork_plan(), silent, 20))                        # it may be in a colder spot
+    assert not at_serve(rested(PORK, pork_plan(), climb(152), 45))                    # every reading is old

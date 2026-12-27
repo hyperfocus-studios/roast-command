@@ -3030,6 +3030,68 @@ def test_setup_start_waits_for_the_check_of_a_custom_pull(browser, live_one_oven
     page.close()
 
 
+# ---------------------------------------------------------------- planning from a serving temperature (#357)
+def test_setup_plans_from_a_serving_temperature(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    bodies = _cook_posts(page)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("!document.querySelector('#startBtn').disabled")
+    page.select_option("#profile", "roast-chicken")
+    assert page.is_hidden("#byFld")                                    # a bird can't have one
+    page.select_option("#profile", "pork-rib-roast")
+    page.fill("#dinner", "18:00")
+    page.click('#by button[data-v="serve"]')
+    assert page.is_hidden("#pullFld") and page.evaluate("document.activeElement.id") == "serveIn"
+    assert page.is_disabled("#startBtn") and "serving temperature first" in page.inner_text("#msg")
+    page.fill("#serveIn", "140")
+    assert page.is_disabled("#startBtn") and "must reach 145°F" in page.inner_text("#serveWarn")
+    page.fill("#serveIn", "150")
+    page.wait_for_function("/Pull at about 1[34]\\d°F, serve at about 150°F/.test(document.querySelector('#serveHint').textContent)")
+    assert "Core reaches about 1" in page.inner_text("#sched") and page.inner_text("#msg") == ""
+    page.click('#by button[data-v="pull"]')                            # back again: the preset as it was
+    page.wait_for_function("document.querySelector('#ansP').textContent.includes('to 140°F')")
+    page.click('#by button[data-v="serve"]')
+    page.wait_for_function("document.querySelector('#ansP').textContent.includes('to about 1')")
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*", timeout=15000)
+    assert bodies[0]["plan"]["serve_temp_f"] == 150 and "pull_temp_f" not in bodies[0]["plan"]
+    if page.is_visible("#modalOk"):
+        page.click("#modalOk")
+    page.wait_for_function("/to about 1[34]\\d°F/.test(document.querySelector('.planline').textContent)", timeout=20000)
+    assert "serve at about 150°F" in page.inner_text(".planline")
+    page.evaluate("document.querySelector('.planline').click()")
+    page.wait_for_function("document.querySelector('#planPanel').textContent.includes('Serve atabout 150°F at the end of the rest, before the sear')")
+    page.keyboard.press("Escape")
+    page.click("#ctlBtn")                                              # change it, then type a pull temp instead
+    page.fill("#svIn", "160")
+    page.click("#svBtn")
+    page.click("#modalOk")
+    page.wait_for_function("document.querySelector('.planline').textContent.includes('serve at about 160°F')", timeout=20000)
+    page.fill("#ptIn", "142")
+    page.click("#ptBtn")
+    assert "no longer planned from the serving temperature" in page.inner_text("#modalQ")
+    page.click("#modalOk")
+    page.wait_for_function("/to 142°F/.test(document.querySelector('.planline').textContent)", timeout=20000)
+    assert "serve at" not in page.inner_text(".planline")
+    assert not problems, problems
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,w,where", [("index.html", 1280, "#pullat"), ("phone.html", 390, "#rec")])
+def test_the_rest_says_when_it_is_at_the_serving_temperature(browser, site, page_name, w, where):
+    page, problems = _open(browser, site, page_name, w, 860)
+    _change(page, """st.phase = 'rest'; st.plan.serve_temp_f = 130; st.plan.sear_min = 0;
+                     st.prediction.fitted_params.at_serve_temp = false;""")
+    assert "Carve now" not in page.inner_text(where)
+    _change(page, "st.prediction.fitted_params.at_serve_temp = true;")
+    assert "Carve now: at the serving temperature (130°F)" in page.inner_text(where)
+    _change(page, "st.plan.sear_min = 8;")
+    assert "at the serving temperature (130°F)" in page.inner_text(where) and "Carve now" not in page.inner_text(where)
+    assert not problems, problems
+    page.close()
+
+
 # ---------------------------------------------------------------- the meat axis of the temperature chart (#127)
 _AXIS_JS = """async ([series, pull, prev]) => { const { axisTemps, meatAxis } = await import('/js/axis.js');
     return meatAxis(series.flatMap(s => axisTemps(s.map(([m, t]) => [m * 60000, t]))), pull, prev); }"""
