@@ -1,9 +1,9 @@
-# Roast Command, self-hosted. `docker compose up -d`, then open http://localhost:8433/.
+# Roast Command, self-hosted. In a checkout run `docker compose up -d --build`, then open http://localhost:8433/.
 # Read docs/SELF_HOSTING.md first: the control key, backups and the radio are explained there.
 services:
   roast:
-    # Once a release has published its image, `docker compose pull` fetches it. Until then (and always for a
-    # checkout of master), `docker compose up -d --build` builds the same thing from this folder.
+    # Once a release has published its image, `docker compose pull` fetches it, and plain `docker compose up -d`
+    # runs that image, not the code in this folder. In a checkout, always add `--build`.
     image: ghcr.io/hyperfocus-studios/roast-command:0.2
     build: .
     # Plain HTTP with a control key, meant for a home network. 127.0.0.1 keeps it on this machine.
