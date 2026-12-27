@@ -104,6 +104,7 @@ Clear beats short here. Don't trim a food-safety line to match these rules, and 
 
 - Answer the question in the first sentence, then give the best advice for the problem.
 - Leave out stories about our own cooks and how the code works, unless that is the question.
+- An answer doesn't need to repeat the on-screen message, but it must not contradict it.
 
 ## Mechanics
 
