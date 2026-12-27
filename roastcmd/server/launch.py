@@ -72,7 +72,7 @@ def unfinished_cooks(store: CookStore, now: datetime | None = None, max_age_h: f
             if (store.path(cid) / "events.jsonl").stat().st_mtime < now.timestamp() - max_age_h * 3600:
                 continue
             events = store.load(cid)[3]
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
         if events and not any(e.phase == Phase.DONE for e in events) and \
                 now - min(e.t for e in events) <= timedelta(hours=max_age_h):
