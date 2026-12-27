@@ -527,9 +527,13 @@ def test_a_done_cook_keeps_predicting_while_its_rest_may_still_rise(tmp_path, pu
 @pytest.mark.parametrize("name, raw", [
     ("roast.json", b"\xff\xfe\x00bad"), ("plan.json", b"\xff\xfe\x00bad"), ("readings.jsonl", b"\xff\xfe\x00bad"),
     ("roast.json", b"[]"), ("plan.json", b"[]"), ("roast.json", b'["x"]'), ("plan.json", b"null"),
-    ("roast.json", b""), ("plan.json", b'{"dinner_time": "nonsense"'),
-    ("events.jsonl", b'{"t": "nonsense", "phase": "nope"}\n'),
-    ("readings.jsonl", b'{"t": "2030-01-01T10:00:00", "probe_id": "a", "role": "meat", "temp_f": "hot"}\n')])
+    ("roast.json", b""), ("plan.json", b'{"dinner_time": "nonsense"'),   # the last one is cut off
+    ("plan.json", b'{"dinner_time": "nonsense"}'),   # whole JSON, a value that is no time
+    ("events.jsonl", b'{"t": "nonsense", "phase": "low_roast"}\n'),
+    ("events.jsonl", b'{"t": "2030-01-01T10:00:00+00:00", "phase": "nope"}\n'),   # a good time, an unknown phase
+    ("events.jsonl", b'{"t": "2030-01-01T10:00:00", "phase": "low_roast"}\n'),   # a good phase, a time without a zone
+    ("readings.jsonl", b'{"t": "2030-01-01T10:00:00+00:00", "probe_id": "a", "role": "meat", "temp_f": "hot"}\n'),
+    ("readings.jsonl", b'{"t": "2030-01-01T10:00:00", "probe_id": "a", "role": "meat", "temp_f": 100}\n')])
 def test_resume_gives_a_400_for_any_damaged_file(live, name, raw):   # #325
     c, hub = live
     h = {"X-Roast-Key": KEY}
@@ -539,6 +543,20 @@ def test_resume_gives_a_400_for_any_damaged_file(live, name, raw):   # #325
     r = c.post("/api/cook/resume", json={"cook_id": cid}, headers=h)
     assert r.status_code == 400 and r.json()["ok"] is False, r.text
     assert "could not be loaded" in r.json()["message"] and hub.session is None
+
+
+def test_resume_logs_the_traceback_of_a_damaged_cook(live, caplog):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
+    hub.set_session(None)
+    (hub.store.path(cid) / "roast.json").write_bytes(b"[]")
+    with caplog.at_level("ERROR", logger="roastcmd.server"):
+        r = c.post("/api/cook/resume", json={"cook_id": cid}, headers=h)
+    assert r.status_code == 400
+    rec = [x for x in caplog.records if cid in x.getMessage()]
+    assert rec and rec[0].exc_info and rec[0].exc_info[0].__name__ == "CookLoadError"
+    assert "AttributeError" in caplog.text and "Traceback" in caplog.text
 
 
 def test_resume_of_a_missing_plan_is_a_400_without_the_path(live):

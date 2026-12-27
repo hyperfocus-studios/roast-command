@@ -970,7 +970,8 @@ class Hub:
             eng = self.store.load_engine(cid)
         except (ValueError, TypeError, KeyError, AttributeError, OSError) as e:
             # Damaged files raise all of these. One error for them, so they are not taken for "no such cook"
-            # (a 404 in the API) and the message does not carry a path.
+            # (a 404 in the API). A missing file is named without its path; for any other error the message is
+            # the exception's own text, which can include one (a permission error does).
             what = f"{Path(e.filename).name} is missing" if isinstance(e, FileNotFoundError) and e.filename \
                 else f"{type(e).__name__}: {e}"
             raise CookLoadError(f"cook {cid!r} could not be loaded: {what}") from e
@@ -1223,6 +1224,9 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         try:
             cid, notes = await asyncio.to_thread(hub.resume_cook, b.get("cook_id"))
         except CookLoadError as e:  # a ValueError, so it must come before the not-found case
+            # The reply names the error, not where it came from. A bug of ours would read the same, so the
+            # traceback goes in the log here (not in resume_cook: `--resume` prints the message and stays clean).
+            logging.getLogger("roastcmd.server").exception("cook %s could not be loaded", b.get("cook_id"))
             return j({"ok": False, "message": str(e)}, 400)
         except (ValueError, FileNotFoundError) as e:
             return j({"ok": False, "message": str(e)}, 404)
