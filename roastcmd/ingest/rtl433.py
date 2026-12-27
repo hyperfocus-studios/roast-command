@@ -376,7 +376,12 @@ class ProbeMap:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> ProbeMap:
-        return cls(ProbeAssignment.from_dict(p) for p in d.get("probes", []))
+        if not isinstance(d, dict):
+            raise ValueError(f"expected a JSON object with a \"probes\" list, got {type(d).__name__}")
+        probes = d.get("probes", [])
+        if not isinstance(probes, list) or not all(isinstance(p, dict) for p in probes):
+            raise ValueError('"probes" must be a list of objects')
+        return cls(ProbeAssignment.from_dict(p) for p in probes)
 
     @classmethod
     def load(cls, path: str | Path) -> ProbeMap:

@@ -62,6 +62,9 @@ nothing is expected.
 
 Status is "Not started", "Cook made" (there is a script) or "Judged" (there is a results page).
 
+"Cooker" in the table below is the equipment in the story. The app plans for an oven only today, so a story in a smoker or on a grill
+shows what the app cannot do yet.
+
 | Story | Skill | Complexity | Food | Cooker | Themes | Status | What is new |
 |---|---|---|---|---|---|---|---|
 | [163 The late guests](stories/163-the-late-guests.md) | occasional | simple | bone-in beef rib roast | oven | schedule-change, holding, planning-the-day, shared-oven | Judged: [results](results/163-the-late-guests.md) | |
