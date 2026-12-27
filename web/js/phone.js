@@ -101,7 +101,7 @@ function renderNext(d) {
     a = atServe(st) ? `Carve now: ${atServe(st)}` : `Rest until ${ampm(restEnd(st, d.pt))}, then carve`;
     if (atServe(st)) why = `That is by the probes. Check ${spot} with a thermometer you trust first.`;
     else if (safe) why = `Leave the probe in. ${cap(spot)} must read ${f0(safe)}°F before carving; if it stalls, put it back in the oven.`;
-  } else if (d.phase === 'rest') { ({ head: a, why } = restOvenText(st, restEnd(st, d.pt))); if (atServe(st)) why += ` The meat is ${atServe(st)}.`; why += (safe && !atServe(st) ? ` ${cap(spot)} must read ${f0(safe)}°F before carving.` : ''); }
+  } else if (d.phase === 'rest') { ({ head: a, why } = restOvenText(st, restEnd(st, d.pt))); why += (safe ? ` ${cap(spot)} must read ${f0(safe)}°F before carving.` : ''); }
   else if (d.phase === 'sear_preheat') {
     if (st.rest_oven) ({ head: a, why } = restOvenText(st, t.sear)); else { a = `Roast back in at ${ampm(t.sear)}`; why = 'When the oven reaches sear temperature.'; }
     if (safe) why += ` ${cap(spot)} must read ${f0(safe)}°F before carving.`;   // as in the rest

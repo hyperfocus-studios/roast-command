@@ -47,7 +47,7 @@ function rows(st) {
     ['Oven type', plan.convection ? 'Convection' : null],
     ['Method', seared ? 'Low roast, rest, then sear' : 'Roast, then rest'],
     ['Oven temperature', ovenTemp(st, plan.low_oven_f, ['low_roast'])],
-    ['Serve at', plan.serve_temp_f == null ? null : `about ${deg(plan.serve_temp_f)} at the end of the rest${seared ? ', before the sear' : ''}`],
+    ['Serve at', plan.serve_temp_f == null ? null : deg(plan.serve_temp_f)],
     ['Pull at', pullTemp(plan)],
     ['Doneness', doneness(st, plan)],
     ['Rest', `${f0(plan.rest_min)} min, ${restStyle(plan)}`],

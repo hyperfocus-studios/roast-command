@@ -11,7 +11,7 @@ from roastcmd import planner
 from roastcmd.engine import CookEngine
 from roastcmd.limits import check_cook, check_serve_temp
 from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast
-from roastcmd.physics import c2f, default_params, end_map, f2c, simulate, temp_at
+from roastcmd.physics import H_SEAR, c2f, default_params, end_map, f2c, simulate, temp_at
 from roastcmd.profiles import CUTS, display_info, plan_for
 from roastcmd.session import CookSession
 from roastcmd.store import CookStore, plan_from_dict, plan_to_dict
@@ -66,13 +66,40 @@ def test_end_map_matches_the_simulation():
     assert M @ start + c == pytest.approx(simulate(p, start, air)[-1], abs=1e-8)
 
 
+def carved_rise(p, start, rho: float, plan: CookPlan) -> float:
+    """The rise (F) by carving, simulated one step after the other: rest, sear, stand."""
+    rest = planner._rest_params(p, plan.rest_uncovered)
+    f = simulate(rest, start, np.full(int(plan.rest_min), f2c(70.0)))[-1]
+    f = simulate(replace(p, h=H_SEAR, evap_wm2=0.0), f, np.full(int(plan.sear_min), f2c(plan.sear_oven_f)))[-1]
+    f = simulate(rest, f, np.full(planner.STAND_MIN, f2c(70.0)))
+    return float(c2f(temp_at(f[-1:], rho)[0]) - c2f(temp_at(start[None, :], rho)[0]))
+
+
 @pytest.mark.parametrize("uncovered", [False, True])
 def test_every_minutes_pull_temp_matches_a_rest_simulated_from_it(uncovered):
     plan, fld, p = beef_plan(rest_uncovered=uncovered), truth(BEEF, 225), default_params(BEEF)
     pulls = planner.pull_temps_f(p, fld, 0.2, plan, BEEF.cut)
     for m in (100, 180, 240):
-        rise = planner.rest_rise_f(p, fld[m], 0.2, plan.rest_min, uncovered=uncovered)[int(plan.rest_min)]
-        assert pulls[m] == pytest.approx(130 - rise, abs=1e-6)
+        assert pulls[m] == pytest.approx(130 - carved_rise(p, fld[m], 0.2, plan), abs=1e-6)
+    no_sear = replace(plan, sear_min=0.0)                     # then it is the end of the rest
+    rise = planner.rest_rise_f(p, fld[180], 0.2, plan.rest_min, uncovered=uncovered)[int(plan.rest_min)]
+    assert planner.pull_temps_f(p, fld[180:181], 0.2, no_sear, BEEF.cut)[0] == pytest.approx(130 - rise, abs=1e-6)
+
+
+def test_the_sear_lowers_the_pull_a_little():
+    seared, not_seared = (planner.prior_pull_temp_f(BEEF, beef_plan(sear_min=m), 225) for m in (8.0, 0.0))
+    assert 1.0 < not_seared - seared < 6.0
+    tip = Roast(2.5, 11.0, 13.5, bone_in=False, start_temp_f=38, cut="tri_tip")    # the model cools it: don't pull it hotter
+    seared, not_seared = (planner.prior_pull_temp_f(tip, plan_for("tri-tip", serve_temp_f=130.0, sear_min=m), 250) for m in (3.0, 0.0))
+    assert seared == pytest.approx(not_seared)
+
+
+def test_pork_reaches_the_safe_temperature_in_the_rest_not_the_sear():
+    # the probe is out in the sear, so 145 F has to be read before it
+    pulls = [planner.prior_pull_temp_f(PORK, pork_plan(serve_temp_f=145.0, sear_min=m), 250) for m in (20.0, 0.0)]
+    assert pulls[0] == pytest.approx(pulls[1])
+    pulls = [planner.prior_pull_temp_f(PORK, pork_plan(serve_temp_f=155.0, sear_min=m), 250) for m in (20.0, 0.0)]
+    assert pulls[0] < pulls[1] - 0.5
 
 
 def test_counted_rise_per_cut():
@@ -124,7 +151,7 @@ def test_beef_pulled_at_the_alarm_is_served_at_the_serving_temperature():
         pytest.fail("no PULL NOW")
     assert plan.pull_temp_f < pull_before - 4
     assert f"(target {plan.pull_temp_f:.0f} F)" in pull_note(p)
-    rise = planner.rest_rise_f(default_params(BEEF), fld[m], 0.0, plan.rest_min)[int(plan.rest_min)]
+    rise = carved_rise(default_params(BEEF), fld[m], 0.0, plan)
     assert float(c2f(fld[m, 0])) + rise == pytest.approx(130, abs=1.5)
     assert p.fitted_params["carryover_f"] == pytest.approx(130 - plan.pull_temp_f, abs=0.1)
 
@@ -310,8 +337,9 @@ def test_a_serving_temperature_can_be_set_during_the_cook_until_the_pull(tmp_pat
 
 # ---------------------------------------------------------------- "carve now" in the rest
 
-def rested(roast: Roast, plan: CookPlan, reads: list[tuple[int, str, float]], now: int, source: str = "rtl_433"):
+def rested(roast: Roast, plan: CookPlan, reads: list[tuple[int, str, float]], now: int, source: str = "rtl_433", sear: bool = False):
     """The prediction `now` minutes after a pull at 140 F, with these (minute, probe, F) readings in the rest."""
+    plan = plan if sear else replace(plan, sear_min=0.0)
     probes = sorted({pid for _, pid, _ in reads})
     fld = truth(roast, 250)
     out = int(np.argmax(c2f(fld[:, 0]) >= 140))
@@ -336,8 +364,7 @@ def test_carve_now_only_by_readings_at_the_serving_temperature():
     assert not at_serve(rested(PORK, pork_plan(sear_min=0.0), climb(149.5), 20))
     p = rested(PORK, pork_plan(sear_min=0.0), climb(150.2), 20)
     assert at_serve(p) and any(n.endswith("carve now.") for n in p.notes)
-    seared = rested(PORK, pork_plan(), climb(150.2), 20)
-    assert at_serve(seared) and not any("carve now" in n for n in seared.notes)      # it still has a sear to come
+    assert not at_serve(rested(PORK, pork_plan(), climb(150.2), 20, sear=True))      # it still has a sear to come
     assert not at_serve(rested(PORK, pork_plan(serve_temp_f=None), climb(150.2), 20))
 
 
@@ -390,7 +417,7 @@ def test_a_wobble_does_not_flip_the_cue_but_never_below_the_safe_temperature():
 
 
 def hand_checked(roast: Roast, plan: CookPlan, radio: list, checks: list[tuple[int, float]], now: int):
-    fld = truth(roast, 250)
+    plan, fld = replace(plan, sear_min=0.0), truth(roast, 250)
     start = radio[0][2] - 1
     out = int(np.argmax(c2f(fld[:, 0]) >= start))
     eng = cook(roast, plan, fld, out)

@@ -3047,7 +3047,7 @@ def test_setup_plans_from_a_serving_temperature(browser, live_one_oven):
     page.fill("#serveIn", "140")
     assert page.is_disabled("#startBtn") and "must reach 145°F" in page.inner_text("#serveWarn")
     page.fill("#serveIn", "150")
-    page.wait_for_function("/Pull at about 1[34]\\d°F, serve at about 150°F/.test(document.querySelector('#serveHint').textContent)")
+    page.wait_for_function("/Pull at about 1[34]\\d°F, serve at about 150°F after the rest and the sear/.test(document.querySelector('#serveHint').textContent)")
     assert "Core reaches about 1" in page.inner_text("#sched") and page.inner_text("#msg") == ""
     page.click('#by button[data-v="pull"]')                            # back again: the preset as it was
     page.wait_for_function("document.querySelector('#ansP').textContent.includes('to 140°F')")
@@ -3061,7 +3061,7 @@ def test_setup_plans_from_a_serving_temperature(browser, live_one_oven):
     page.wait_for_function("/to about 1[34]\\d°F/.test(document.querySelector('.planline').textContent)", timeout=20000)
     assert "serve at about 150°F" in page.inner_text(".planline")
     page.evaluate("document.querySelector('.planline').click()")
-    page.wait_for_function("document.querySelector('#planPanel').textContent.includes('Serve atabout 150°F at the end of the rest, before the sear')")
+    page.wait_for_function("document.querySelector('#planPanel').textContent.includes('Serve at150°F')")
     page.keyboard.press("Escape")
     page.click("#ctlBtn")                                              # change it, then type a pull temp instead
     page.fill("#svIn", "160")
@@ -3086,8 +3086,6 @@ def test_the_rest_says_when_it_is_at_the_serving_temperature(browser, site, page
     assert "Carve now" not in page.inner_text(where)
     _change(page, "st.prediction.fitted_params.at_serve_temp = true;")
     assert "Carve now: at the serving temperature (130°F)" in page.inner_text(where)
-    _change(page, "st.plan.sear_min = 8;")
-    assert "at the serving temperature (130°F)" in page.inner_text(where) and "Carve now" not in page.inner_text(where)
     assert not problems, problems
     page.close()
 

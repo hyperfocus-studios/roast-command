@@ -541,13 +541,14 @@ class CookEngine:
                                                 uncovered=plan.rest_uncovered)
         fixed = fixed_carryover_f(self.roast.cut)
         if serve is not None:
-            counted = float(planner.counted_rise_f(self.roast.cut, co))
+            _, rise = planner.serve_rises_f(map_p, map_fld[i_pull:i_pull + 1], fc.rho_pull, plan)
+            counted = float(planner.counted_rise_f(self.roast.cut, rise[0]))
             held = (plan.pull_temp_f <= planner.min_pull_f(self.roast.cut)
                     and plan.pull_temp_f + counted > serve + 0.5)
             if not held:
                 counted = serve - plan.pull_temp_f
             text = (f"Pull at about {plan.pull_temp_f:.0f} F to serve at about {serve:.0f} F: counts on "
-                    f"+{counted:.0f} F in the {rest_min:.0f} min rest.")
+                    f"+{counted:.0f} F in the {rest_min:.0f} min rest{' and the sear' if planner.has_sear(plan) else ''}.")
             if held:
                 text += f" The pull is never set below {plan.pull_temp_f:.0f} F, so it may be served hotter."
             if fixed is not None:
@@ -858,7 +859,8 @@ class CookEngine:
         return out
 
     def _at_serve_temp(self, now: datetime, trusted: list[Reading], safe_ok: bool) -> bool:
-        """In the rest, by readings since the roast last came out: is every meat probe at the serving temperature now?
+        """In the rest of a cook with no sear, by readings since the roast last came out: is every meat probe at the
+        serving temperature now? With a sear the serving temperature is the one after it, so there is nothing to say yet.
 
         A probe that got there still counts until it reads SERVE_CLEAR_F below, so that a wobble does not flip the
         answer, but never below the cut's safe temperature. For a cut with one, every probe must also have stayed at it
@@ -866,7 +868,7 @@ class CookEngine:
         that a hand check in this rest found too cold, until it is checked again. Other old hand checks don't count.
         """
         serve, safe, out = planner.serve_target_f(self.plan, self.roast.cut), safe_temp_f(self.roast.cut), self._last_out(now)
-        if serve is None or out is None or not safe_ok:
+        if serve is None or out is None or not safe_ok or planner.has_sear(self.plan):
             return False
         stays = max(serve - SERVE_CLEAR_F, safe or 0.0)
         rest: dict[str, list[Reading]] = {pid: [] for pid in self.meat_probe_ids()}
@@ -910,8 +912,7 @@ class CookEngine:
             safe_ok = not notes[-1].startswith("NOT SAFE")
         at_serve = phase == Phase.REST and self._at_serve_temp(now, trusted, safe_ok)
         if at_serve:
-            notes.append(f"At the serving temperature ({plan.serve_temp_f:.0f} F): "
-                         + ("ready for the sear." if planner.has_sear(plan) else "carve now."))
+            notes.append(f"At the serving temperature ({plan.serve_temp_f:.0f} F): carve now.")
         if phase == Phase.REST and not planner.has_sear(plan):
             rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
             if not at_serve:   # "carve now" is said already

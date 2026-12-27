@@ -101,7 +101,7 @@ function serveWords(pv) {
   el.setAttribute('aria-invalid', bad);
   $('serveHint').textContent = bad ? '' : st.serve == null ? `Enter ${serveRange()}.`
     : pull == null ? (offline ? 'The planner did not answer, so the pull temperature is not known yet.' : 'Working out the pull…')
-    : `Pull at about ${pull}°F, serve at about ${st.serve}°F${st.sear > 0 ? '. The sear can add a little more' : ''}. The app works the pull out again during the cook.${safe ? ' How much this cut rises is a cautious guess: go by the probe.' : ''}`;
+    : `Pull at about ${pull}°F, serve at about ${st.serve}°F after the rest${st.sear > 0 ? ' and the sear' : ''}. The app works the pull out again during the cook.${safe ? ' How much this cut rises is a cautious guess: go by the probe.' : ''}`;
   if ($('serveWarn').textContent !== warn.join(' ')) $('serveWarn').textContent = warn.join(' ');
 }
 const PULL_RANGE = `a whole number from ${$('pullIn').min} to ${$('pullIn').max} °F`;

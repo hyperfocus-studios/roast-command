@@ -242,13 +242,13 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
 Notes for page builders:
 * `plan.rest_uncovered` says how the roast rests (bare, or tented with foil). Don't infer it from
   `plan.cold_start`.
-* `plan.serve_temp_f` is the serving temperature the cook is planned from, or null. When it is set,
+* `plan.serve_temp_f` is the serving temperature the cook is planned from, or null: the center when it is carved, so after the sear. When it is set,
   `plan.pull_temp_f` is worked out by the engine and changes during the cook, by several degrees after an oven change:
   always show the latest, as "about". It stops changing at the pull. A `pulltemp` command clears `serve_temp_f`. If a new
   cook sends both, `serve_temp_f` wins. For
   these cooks `prediction.fitted_params.carryover_f` is the rise counted on.
-* `prediction.fitted_params.at_serve_temp` (after the pull) is true in the rest while every meat probe reads the serving
-  temperature: show "carve now", or that it is ready for the sear. It goes by the readings since the
+* `prediction.fitted_params.at_serve_temp` (after the pull) is true in the rest of a cook with no sear while every meat probe reads the serving
+  temperature: show "carve now". It goes by the readings since the
   roast last came out of the oven, never the forecast. It is false with a silent or moved radio probe, after a hand check in this rest
   below the serving temperature until that spot is checked again, and for a cut with a safe temperature until every
   probe has stayed at it for 3 min. Other hand checks over 10 min old don't count. Once there, a probe may read up to 1 F lower
