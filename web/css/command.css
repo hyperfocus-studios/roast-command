@@ -151,7 +151,7 @@ svg text.lb{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linej
 .legend3d .ticks{display:flex;flex-direction:column;justify-content:space-between}
 .view .host3d{position:absolute;inset:0}
 .view .host3d canvas{width:100%!important;height:100%!important;display:block}
-.nocook{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:color-mix(in srgb,var(--rc-bg-page) 93%,transparent)}
+.nocook{position:fixed;inset:0 0 0 var(--rail-w);z-index:40;display:grid;place-items:center;background:color-mix(in srgb,var(--rc-bg-page) 93%,transparent)}
 .nocook div{max-width:640px;text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:40px}
 .nocook h1{margin:0 0 .3em;font-size:40px}
 .nocook p{color:var(--ink2);font-size:18px}
@@ -176,6 +176,7 @@ button.danger{background:var(--rc-tint-crit);border-color:var(--rc-edge-crit);co
 .toast[hidden]{display:none}
 .log .a{color:var(--crit)}.log .i{color:var(--rc-status-info)}
 .nocook[hidden],.lost[hidden]{display:none}
+@media (max-width:600px){.nocook{bottom:calc(62px + env(safe-area-inset-bottom))}}   /* the menu is a bar along the bottom here, so the screen ends above it */
 @media (min-width:901px){
   .top{flex-wrap:nowrap;gap:calc(var(--u)*1.2)}
   .logo,.clk b,.chip,.ann{white-space:nowrap;flex:none}
