@@ -17,7 +17,7 @@ tuned to match the story, not a real roast.
 | 4. Judge the app | `results/`, one page a story | Yes |
 
 The files in `stories/` are the originals. The first 17 began as issues under
-[#162](https://github.com/mshark1/roast-command/issues/162) and keep their issue numbers. Newer ones have only a name.
+[#162](https://github.com/hyperfocus-studios/roast-command/issues/162) and keep their issue numbers. Newer ones have only a name.
 
 ```
 python -m scenarios.run_app                    # every cook, a report for each in scenarios/out/
@@ -61,6 +61,9 @@ Limits of the adapter:
 nothing is expected.
 
 Status is "Not started", "Cook made" (there is a script) or "Judged" (there is a results page).
+
+"Cooker" in the table below is the equipment in the story. The app plans for an oven only today, so a story in a smoker or on a grill
+shows what the app cannot do yet.
 
 | Story | Skill | Complexity | Food | Cooker | Themes | Status | What is new |
 |---|---|---|---|---|---|---|---|

@@ -900,3 +900,15 @@ def test_a_transmitter_nothing_was_heard_from_is_not_blamed_on_its_battery_while
     rs.receiver_error, rs.receiver_kind = "x", kind
     after = rs.not_heard([])
     assert after and all(words in d["hint"] and "battery" not in d["hint"] for d in after)
+
+
+@pytest.mark.parametrize("raw", [b"[]", b'["probes"]', b'{"probes": {}}', b'{"probes": [1]}', b'{"probes": [[]]}',
+                                 b"null", b'{"probes": [', b"", b"\xff\xfe\x00bad"])
+def test_a_damaged_probe_map_is_a_notice_and_the_server_starts(tmp_path, raw):
+    """A probes.json that is the wrong shape fails like a broken one: a notice naming the file (#326)."""
+    hub = radio_hub(tmp_path)
+    (tmp_path / "probes.json").write_bytes(raw)
+    hub.start_radio()
+    texts = [n["text"] for n in hub._notices]
+    assert any("probes.json" in t and t.startswith("radio:") for t in texts), texts
+    assert not hub.radio.running
