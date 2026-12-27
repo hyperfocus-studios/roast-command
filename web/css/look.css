@@ -20,18 +20,24 @@ html[data-theme="day"][data-fx="on"] body::after{opacity:.1}
 .rc-brk::before,.rc-brk::after{content:"";position:absolute;width:12px;height:12px;border:2px solid var(--rc-text-hi);pointer-events:none}
 .rc-brk::before{left:-1px;top:-1px;border-right:0;border-bottom:0}.rc-brk::after{right:-1px;bottom:-1px;border-left:0;border-top:0}
 .rc-caps{text-transform:uppercase;letter-spacing:.14em}
-.rc-num{font-family:var(--rc-font-display);font-weight:700;color:var(--rc-text-hi);text-shadow:var(--rc-fx-glow-text)}
+.rc-num{color:var(--rc-text-hi);text-shadow:var(--rc-fx-glow-text)}
 
 /* logo: colored by tokens so it follows the theme */
 .lg-ring{stroke:var(--rc-accent)}
 .lg-flame{fill:var(--rc-status-crit-solid)}
 .lg-core{fill:var(--rc-text-hi)}
 
-/* figures: one monospaced face for every number the eye reads at a glance, with digits of equal width, so a ticking
-   countdown never shifts and a temperature reads like a readout. The selectors are the large figures on each page. */
+/* figures: one monospaced face for every number the eye reads at a glance (Share Tech Mono, the face of the cook screen),
+   with digits of equal width, so a ticking countdown never shifts and a temperature reads like a readout. B612 Mono is
+   the face of the large page titles and cook names only (--rc-font-display), never a figure. Share Tech Mono has one weight,
+   so the page never fakes a bold of it (a smeared 6 or 8 next to its clean neighbors): size, color and the glow carry the
+   emphasis. Alarm text is the exception (next rule): it keeps the browser's bold so it stands out most. The selectors are the large figures on each page. */
+html{font-synthesis-weight:none}
+.alarm,.alarmcard,.lost,.ask,.banner-alarm,.note.alarm{font-synthesis-weight:auto}   /* alarm text keeps its bold: it has to stand out most */
+.banner-warn .banner-title,.planalarms,#pullWarn{font-synthesis-weight:auto}   /* the Plan panel alarms on narrow screens, the custom pull warning, the "not safe yet" banner title */
 body{font-variant-numeric:tabular-nums}
 html .count, html .stat b, html .core .v, html .big .a, html .rc-num, html .clk b, html .rd{
-  font-family:var(--rc-font-numeric);font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:0}
+  font-family:var(--rc-font-numeric);font-variant-numeric:tabular-nums;font-weight:400;letter-spacing:0}
 
 /* the brand is the page's h1 on the dashboard and the phone: keep it looking like a brand, not a heading */
 h1.logo,h1.brand{margin:0;letter-spacing:inherit;text-transform:none;text-shadow:none}   /* .logo sets its own size and weight in each page's CSS */
@@ -57,7 +63,3 @@ h1.brand{font-size:inherit;font-weight:inherit}
    are the same rule, so the alarm card, the connection bar and everything else stop either way. */
 html[data-motion="reduce"] *,html[data-motion="reduce"] *::before,html[data-motion="reduce"] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 @media (prefers-reduced-motion:reduce){html *,html *::before,html *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
-
-/* The big countdown is the one figure set in the narrower mono: B612 Mono is 0.65em wide per digit and cannot be large
-   and fit its card; Share Tech Mono is 0.54em. Every other figure keeps B612 Mono. */
-html .count{font-family:var(--rc-font-mono)}

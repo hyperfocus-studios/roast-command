@@ -4430,6 +4430,65 @@ def test_the_preheat_text_goes_by_the_engines_oven_answer(browser, site, page_na
     page.close()
 
 
+# ---------------------------------------------------------------- one numeral face on every page
+NUMERAL_PAGES = [("index.html", 1280, 800), ("phone.html", 390, 844), ("cooks.html", 1280, 900), ("debrief.html", 1280, 900),
+                 ("record.html", 1280, 900), ("probes.html", 1280, 900), ("setup.html", 1280, 900), ("settings.html", 1280, 900),
+                 ("sounds.html", 1280, 900), ("notifications.html", 1280, 900), ("faq.html", 1280, 900), ("styleguide.html", 1280, 900)]
+
+# Every element that holds a digit, with its own face. Only the page titles and cook names are skipped (B612 Mono by design); the brand and other headings must be Share Tech Mono.
+# What this cannot see: alarms and banners that are hidden until a cook raises them, and the 3D view's temperature labels
+# (canvas text in Consolas). It also skips the text inside <input>s, which the second loop in this script covers.
+_NUMERALS_JS = """() => {
+  const out = [];
+  for (const el of document.querySelectorAll('body *')) {
+    if (['SCRIPT', 'STYLE', 'TITLE', 'OPTION', 'NOSCRIPT'].includes(el.tagName)) continue;
+    if (el.closest('h1.pageh,.card h3')) continue;   // the only B612 Mono text
+    if (!el.getClientRects().length) continue;
+    const own = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+    if (!/\\d/.test(own)) continue;
+    const c = getComputedStyle(el);
+    out.push({ tag: el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\\s+/).join('.') : ''),
+               text: own.slice(0, 40), family: c.fontFamily.split(',')[0].replace(/["']/g, '').trim(), weight: +c.fontWeight,
+               synth: c.fontSynthesisWeight });
+  }
+  for (const el of document.querySelectorAll('input,textarea')) {
+    if (!el.getClientRects().length || !/\\d/.test(el.value || '') || ['checkbox', 'radio', 'range', 'color', 'file'].includes(el.type)) continue;
+    const c = getComputedStyle(el);
+    out.push({ tag: 'input#' + (el.id || el.name || el.type), text: el.value.slice(0, 40), family: c.fontFamily.split(',')[0].replace(/["']/g, '').trim(),
+               weight: +c.fontWeight, synth: c.fontSynthesisWeight });
+  }
+  return out;
+}"""
+
+
+@pytest.mark.parametrize("page_name,w,h", NUMERAL_PAGES)
+def test_every_figure_uses_the_one_numeral_face(browser, site, page_name, w, h):
+    """Every number on every page is in Share Tech Mono (B612 Mono is the heading face), and no figure is a synthesized
+    bold of it, since that face has only a regular weight."""
+    page, problems = _open(browser, site, page_name, w, h)
+    found = page.evaluate(_NUMERALS_JS)
+    loaded = page.evaluate("document.fonts.check('16px \"Share Tech Mono\"', '0123456789')")
+    page.close()
+    assert not problems, "\n".join(problems)
+    assert loaded and (found or page_name == "sounds.html")   # the sound page shows no figure
+    bad = [f"{f['tag']} {f['text']!r}: {f['family']}" for f in found if f["family"] != "Share Tech Mono"]
+    assert not bad, "figures not in Share Tech Mono:\n" + "\n".join(bad)
+    faux = [f"{f['tag']} {f['text']!r}: weight {f['weight']}" for f in found if f["weight"] >= 600 and f["synth"] != "none"]
+    assert not faux, "figures drawn as a synthesized bold:\n" + "\n".join(faux)
+
+
+@pytest.mark.parametrize("page_name,w,h,sel", [("index.html", 1280, 800, ".count"), ("index.html", 1280, 800, ".clk b"), ("phone.html", 390, 844, ".core .v"),
+                                                ("phone.html", 390, 844, ".count"), ("cooks.html", 1280, 900, ".stat b"), ("debrief.html", 1280, 900, ".big .a")])
+def test_the_large_figures_share_the_numeral_token_with_tabular_digits(browser, site, page_name, w, h, sel):
+    page, problems = _open(browser, site, page_name, w, h)
+    got = page.evaluate("""s => { const e = document.querySelector(s); const c = getComputedStyle(e);
+        return [c.fontFamily, c.fontVariantNumeric, +c.fontWeight, getComputedStyle(document.documentElement).getPropertyValue('--rc-font-numeric')]; }""", sel)
+    page.close()
+    assert not problems, "\n".join(problems)
+    assert got[0] == got[3].strip() and got[0].startswith('"Share Tech Mono"'), got
+    assert "tabular-nums" in got[1] and got[2] == 400, got
+
+
 def _no_cook(st):
     st["cook_id"] = None
 
@@ -4512,6 +4571,32 @@ def test_header_status_chips_are_readable_in_every_theme(browser, site, theme):
     assert {"RADIO OFF", "VIEW ONLY", "ALARM", "WARN", "FIXTURE"} <= set(names), names
     weak = [c for c in chips if c[2] < 4.5]
     assert not weak, (theme, weak)
+
+
+_ALARM_BOLD_JS = """() => {
+  const mk = (html) => { const d = document.createElement('div'); d.innerHTML = html; document.body.append(d); return d.firstElementChild; };
+  const read = (e) => { const c = getComputedStyle(e); return { weight: +c.fontWeight, synth: c.fontSynthesisWeight, shown: !!e.getClientRects().length }; };
+  const out = {};
+  out.planalarm = read(mk('<div class="planalarms"><div>PULL NOW</div></div>').firstElementChild);
+  out.banner = read(mk('<div class="banner banner-warn"><div class="banner-title">Cook marked done, but not safe yet</div></div>').firstElementChild);
+  const pw = document.getElementById('pullWarn');
+  if (pw) { pw.textContent = 'Pull temperature is below the safe minimum.'; out.pullWarn = read(pw); }
+  return out;
+}"""
+
+
+@pytest.mark.parametrize("page_name,w,h,keys", [("index.html", 600, 900, {"planalarm", "banner"}), ("setup.html", 1280, 900, {"pullWarn"})])
+def test_alarm_and_safety_text_keeps_a_real_bold(browser, site, page_name, w, h, keys):
+    """The Plan panel alarms on narrow screens, the custom pull warning and the 'not safe yet' banner title opt back in to
+    bold (font-synthesis-weight: auto) even though the page default is none. The elements are injected with the real
+    classes/ids so the CSS rules are what is tested (the fixtures do not show these states)."""
+    page, problems = _open(browser, site, page_name, w, h)
+    got = page.evaluate(_ALARM_BOLD_JS)
+    page.close()
+    assert not problems, "\n".join(problems)
+    for k in keys:
+        assert got[k]["shown"], (k, got[k])
+        assert got[k]["weight"] >= 600 and got[k]["synth"] == "auto", (k, got[k])
 
 
 @pytest.mark.parametrize("page_name,w,h,sel", [("phone.html", 390, 844, "#rec"), ("index.html", 1512, 860, "#pullat")])
