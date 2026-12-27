@@ -2,6 +2,7 @@
 
 [![Tests](https://github.com/hyperfocus-studios/roast-command/actions/workflows/tests.yml/badge.svg)](https://github.com/hyperfocus-studios/roast-command/actions/workflows/tests.yml)
 [![Lint](https://github.com/hyperfocus-studios/roast-command/actions/workflows/lint.yml/badge.svg)](https://github.com/hyperfocus-studios/roast-command/actions/workflows/lint.yml)
+[![Release](https://img.shields.io/github/v/release/hyperfocus-studios/roast-command)](https://github.com/hyperfocus-studios/roast-command/releases)
 [![License: MIT](https://img.shields.io/github/license/hyperfocus-studios/roast-command)](LICENSE)
 [![Python 3.14](https://img.shields.io/badge/python-3.14-blue)](https://www.python.org/)
 
