@@ -248,8 +248,11 @@ Notes for page builders:
   cook sends both, `serve_temp_f` wins. For
   these cooks `prediction.fitted_params.carryover_f` is the rise counted on.
 * `prediction.fitted_params.at_serve_temp` (after the pull) is true in the rest while every meat probe reads the serving
-  temperature: show "carve now", or that it is ready for the sear. It goes by readings only, never the forecast. It is false with a
-  silent or moved radio probe, and for a cut with a safe temperature until 3 min after every probe reached it.
+  temperature: show "carve now", or that it is ready for the sear. It goes by the readings since the
+  roast last came out of the oven, never the forecast. It is false with a silent or moved radio probe, after a hand check in this rest
+  below the serving temperature until that spot is checked again, and for a cut with a safe temperature until every
+  probe has stayed at it for 3 min. Other hand checks over 10 min old don't count. Once there, a probe may read up to 1 F lower
+  (never below the safe temperature), so the cue does not flicker.
 * `plan.cookers` maps a phase to a cooker id. It is left out when the cook names no cookers, which is
   every cook until #22.
 * The oven preheats for the sear during the rest, so dinner is ready `max(rest_min, sear_preheat_min) +

@@ -353,6 +353,70 @@ def test_carve_now_needs_every_probe_and_none_silent():
     both = climb(152) + climb(148, "m1")
     assert not at_serve(rested(PORK, pork_plan(), both, 20))                          # the coolest one decides
     assert at_serve(rested(PORK, pork_plan(), climb(152) + climb(151, "m1"), 20))
-    silent = climb(152) + climb(151, "m1")[:8]
+    silent = climb(152) + climb(155, "m1")[:15]
     assert not at_serve(rested(PORK, pork_plan(), silent, 20))                        # it may be in a colder spot
     assert not at_serve(rested(PORK, pork_plan(), climb(152), 45))                    # every reading is old
+
+
+def test_a_second_spell_in_the_oven_starts_the_three_minutes_again():
+    plan = pork_plan(serve_temp_f=145.0, sear_min=0.0)
+    fld = truth(PORK, 250)
+    out = int(np.argmax(c2f(fld[:, 0]) >= 140))
+    eng = cook(PORK, plan, fld, out)
+    eng.add_event(PhaseEvent(T0 + mins(out), Phase.REST))
+    # stalls at 142, goes back in at 20 and reads 145 or more from 35 on, and comes out again at 40
+    for m in range(1, 45):
+        f = min(142.0, 140 + m / 5) if m <= 20 else min(147.0, 142 + (m - 20) / 5)
+        eng.add_reading(Reading(T0 + mins(out + m), "m0", ProbeRole.MEAT, round(f, 1), "rtl_433"))
+    eng.add_event(PhaseEvent(T0 + mins(out + 20), Phase.LOW_ROAST))
+    eng.add_event(PhaseEvent(T0 + mins(out + 40), Phase.REST))
+    eng.add_event(PhaseEvent(T0 + mins(out + 41), Phase.REST, note="door"))       # not a new pull
+    assert not at_serve(eng.predict(T0 + mins(out + 40)))
+    assert not at_serve(eng.predict(T0 + mins(out + 42)))
+    assert at_serve(eng.predict(T0 + mins(out + 44)))
+
+
+def test_the_three_minutes_are_held_not_touched_once():
+    plan = {"serve_temp_f": 145.0, "sear_min": 0.0}
+    dips = [(m, "m0", 146.0 if m == 10 else 143.0 if m < 15 else 145.5) for m in range(1, 19)]
+    assert not at_serve(rested(PORK, pork_plan(**plan), dips[:16], 16))
+    assert at_serve(rested(PORK, pork_plan(**plan), dips, 18))
+
+
+def test_a_wobble_does_not_flip_the_cue_but_never_below_the_safe_temperature():
+    assert at_serve(rested(PORK, pork_plan(), climb(150.3) + [(21, "m0", 149.5)], 21))
+    assert not at_serve(rested(PORK, pork_plan(), climb(150.3) + [(21, "m0", 148.8)], 21))
+    assert not at_serve(rested(PORK, pork_plan(serve_temp_f=145.0), climb(146) + [(21, "m0", 144.6)], 21))
+
+
+def hand_checked(roast: Roast, plan: CookPlan, radio: list, checks: list[tuple[int, float]], now: int):
+    fld = truth(roast, 250)
+    start = radio[0][2] - 1
+    out = int(np.argmax(c2f(fld[:, 0]) >= start))
+    eng = cook(roast, plan, fld, out)
+    eng.add_event(PhaseEvent(T0 + mins(out), Phase.REST))
+    for m, pid, f in radio:
+        eng.add_reading(Reading(T0 + mins(out + m), pid, ProbeRole.MEAT, f, "rtl_433"))
+    for m, f in checks:
+        eng.add_reading(Reading(T0 + mins(out + m), "manual-meat-2", ProbeRole.MEAT, f, "manual"))
+    return eng.predict(T0 + mins(out + now))
+
+
+def test_a_cold_hand_check_holds_the_cue_until_that_spot_is_checked_again():
+    beef, radio = beef_plan(serve_temp_f=130.0), climb(131, start=122.0, last=20) + [(m, "m0", 131.0) for m in range(21, 41)]
+    assert not at_serve(hand_checked(BEEF, beef, radio, [(15, 124.0)], 40))
+    assert at_serve(hand_checked(BEEF, beef_plan(), radio, [(15, 124.0), (38, 130.5)], 40))
+    assert at_serve(hand_checked(BEEF, beef_plan(), radio, [(20, 130.5)], 40))      # a warm one just gets old
+    assert at_serve(hand_checked(BEEF, beef_plan(), radio, [(-20, 118.0)], 40))     # and one from before the pull
+
+
+def test_no_cue_while_the_not_safe_note_is_up():
+    # a low hand check from just before the pull: the readings in the rest alone would say yes
+    radio = climb(152, last=20) + [(m, "m0", 152.0) for m in range(21, 41)]
+    p = hand_checked(PORK, pork_plan(), radio, [(-1, 134.0)], 40)
+    assert any(n.startswith("NOT SAFE YET") for n in p.notes) and not at_serve(p)
+
+
+def test_no_cue_from_a_probe_that_may_have_moved():
+    radio = [(m, "m0", 122.0 + m / 10) for m in range(1, 11)] + [(m, "m0", 150.0) for m in range(11, 21)]
+    assert not at_serve(hand_checked(BEEF, beef_plan(), radio, [], 20))

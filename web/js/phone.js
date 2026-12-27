@@ -58,7 +58,7 @@ function render() {
   const el = $('st'); el.style.background = s[2]; el.style.borderColor = s[3];
   el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${s[4]}</svg><div><b style="color:${s[1]}">${pastPull(pullDue(P)) || s[0]}${m != null && (P.status === 'behind' || P.status === 'ahead') ? ' ' + m + ' min' : ''}</b><span>${dinnerLine(st, d.dinner)}</span></div>`;
   $('core').innerHTML = f1(d.core) + '<sup>°F</sup>';
-  $('coreS').textContent = d.core != null && d.phase === 'low_roast' ? (plan.pull_temp_f - d.core).toFixed(1) + '° to ' + pullTemp(plan) : notYetSafe(st) ? 'must reach ' + f0(st.profile.safe_temp_f) + '°F' + (st.peak_temp_f != null ? ' · expected ' + f1(st.peak_temp_f) + '°F' : '') : st.peak_temp_f != null ? 'expected peak ' + f1(st.peak_temp_f) + '°F' : st.profile?.safe_temp_f && ['rest', 'done'].includes(d.phase) ? 'must reach ' + f0(st.profile.safe_temp_f) + '°F' : 'pull at ' + f0(plan.pull_temp_f) + '°F';
+  $('coreS').textContent = d.core != null && d.phase === 'low_roast' ? (plan.pull_temp_f - d.core).toFixed(1) + '° to ' + pullTemp(plan) : notYetSafe(st) ? 'must reach ' + f0(st.profile.safe_temp_f) + '°F' + (st.peak_temp_f != null ? ' · expected ' + f1(st.peak_temp_f) + '°F' : '') : st.peak_temp_f != null ? 'expected peak ' + f1(st.peak_temp_f) + '°F' : st.profile?.safe_temp_f && ['rest', 'done'].includes(d.phase) ? 'must reach ' + f0(st.profile.safe_temp_f) + '°F' : 'pull at ' + pullTemp(plan);
   const s0 = roast.start_temp_f ?? 38;
   $('coreM').style.width = d.core != null ? Math.max(0, Math.min(100, (d.core - s0) / (plan.pull_temp_f - s0) * 100)).toFixed(1) + '%' : '0%';
   // slice
@@ -99,8 +99,9 @@ function renderNext(d) {
   if (r && (d.phase === 'setup' || d.phase === 'low_roast')) { k = 'Recommendation'; a = r.action; why = r.reason; gb = r.gray_band_note; info = /^keep/i.test(r.action); }
   else if (d.phase === 'rest' && !hasSear(plan)) {
     a = atServe(st) ? `Carve now: ${atServe(st)}` : `Rest until ${ampm(restEnd(st, d.pt))}, then carve`;
-    if (safe) why = `Leave the probe in. ${cap(spot)} must read ${f0(safe)}°F before carving; if it stalls, put it back in the oven.`;
-  } else if (d.phase === 'rest') { ({ head: a, why } = restOvenText(st, restEnd(st, d.pt))); if (atServe(st)) why += ` The meat is ${atServe(st)}.`; why += (safe ? ` ${cap(spot)} must read ${f0(safe)}°F before carving.` : ''); }
+    if (atServe(st)) why = `That is by the probes. Check ${spot} with a thermometer you trust first.`;
+    else if (safe) why = `Leave the probe in. ${cap(spot)} must read ${f0(safe)}°F before carving; if it stalls, put it back in the oven.`;
+  } else if (d.phase === 'rest') { ({ head: a, why } = restOvenText(st, restEnd(st, d.pt))); if (atServe(st)) why += ` The meat is ${atServe(st)}.`; why += (safe && !atServe(st) ? ` ${cap(spot)} must read ${f0(safe)}°F before carving.` : ''); }
   else if (d.phase === 'sear_preheat') {
     if (st.rest_oven) ({ head: a, why } = restOvenText(st, t.sear)); else { a = `Roast back in at ${ampm(t.sear)}`; why = 'When the oven reaches sear temperature.'; }
     if (safe) why += ` ${cap(spot)} must read ${f0(safe)}°F before carving.`;   // as in the rest

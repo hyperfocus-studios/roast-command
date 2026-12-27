@@ -74,6 +74,7 @@ def _max_age(r: Reading) -> timedelta:
 # A cut with a safe temperature also has to stay out of the oven for 3 min once it is there (USDA: 145 F, then a 3 min
 # rest) before the app says that it is at the serving temperature.
 SAFE_HOLD = timedelta(minutes=3)
+SERVE_CLEAR_F = 1.0   # a probe that got to the serving temperature is there until it reads this much below it
 
 
 def _check_as(m: ProbeMove) -> str:
@@ -845,30 +846,50 @@ class CookEngine:
         i = int(np.argmax(rise))
         return pid, base + k * float(rise[i]), pull + timedelta(minutes=i), live
 
-    def _at_serve_temp(self, pull: datetime, now: datetime, trusted: list[Reading], safe_ok: bool) -> bool:
-        """In the rest, by readings only: is every meat probe at the serving temperature now?
+    def _last_out(self, now: datetime) -> datetime | None:
+        """When the roast last came out of the oven to rest: a stalled one may have gone back in since the first pull."""
+        out, before = None, None
+        for e in self.events:
+            if e.t > now or _note_kind(e) in ("door", "setpoint"):
+                continue
+            if e.phase == Phase.REST and before != Phase.REST:
+                out = e.t
+            before = e.phase
+        return out
 
-        A silent or moved radio probe may be in a colder spot, so then the answer is no. An old hand check just no longer
-        counts. For a cut with a safe temperature, every probe must also have got there SAFE_HOLD ago, after the pull.
+    def _at_serve_temp(self, now: datetime, trusted: list[Reading], safe_ok: bool) -> bool:
+        """In the rest, by readings since the roast last came out: is every meat probe at the serving temperature now?
+
+        A probe that got there still counts until it reads SERVE_CLEAR_F below, so that a wobble does not flip the
+        answer, but never below the cut's safe temperature. For a cut with one, every probe must also have stayed at it
+        for SAFE_HOLD. A silent or moved radio probe may be in a colder spot, so then the answer is no. So may a spot
+        that a hand check in this rest found too cold, until it is checked again. Other old hand checks don't count.
         """
-        serve, safe = planner.serve_target_f(self.plan, self.roast.cut), safe_temp_f(self.roast.cut)
-        if serve is None or not safe_ok:
+        serve, safe, out = planner.serve_target_f(self.plan, self.roast.cut), safe_temp_f(self.roast.cut), self._last_out(now)
+        if serve is None or out is None or not safe_ok:
             return False
+        stays = max(serve - SERVE_CLEAR_F, safe or 0.0)
         rest: dict[str, list[Reading]] = {pid: [] for pid in self.meat_probe_ids()}
-        for r in trusted:
-            if pull <= r.t <= now and r.probe_id in rest:
+        for r in sorted(trusted, key=lambda r: r.t):
+            if out <= r.t <= now and r.probe_id in rest:
                 rest[r.probe_id].append(r)
         seen = 0
         for pid, rs in rest.items():
-            last = max(rs, key=lambda r: r.t, default=None)
-            if last is None or now - last.t > _max_age(last):
-                if pid.startswith("manual-"):
+            hand = pid.startswith("manual-")
+            if not rs:
+                if hand:
                     continue
                 return False
-            if last.temp_f < serve:
+            if rs[-1].temp_f < stays or max(r.temp_f for r in rs) < serve:
                 return False
-            if safe is not None and min((r.t for r in rs if r.temp_f >= safe), default=now) > now - SAFE_HOLD:
+            if now - rs[-1].t > _max_age(rs[-1]):
+                if hand:
+                    continue
                 return False
+            if safe is not None:
+                low = max((i for i, r in enumerate(rs) if r.temp_f < safe), default=-1)
+                if rs[low + 1].t > now - SAFE_HOLD:
+                    return False
             seen += 1
         return seen > 0
 
@@ -887,13 +908,14 @@ class CookEngine:
             # from "Reached" back to "NOT SAFE YET" when the last reading was 10 minutes old)
             notes.append(self._safe_note(logged_pull or self.phase_start(Phase.DONE) or now, now, safe))
             safe_ok = not notes[-1].startswith("NOT SAFE")
-        at_serve = phase == Phase.REST and logged_pull is not None and self._at_serve_temp(logged_pull, now, trusted, safe_ok)
+        at_serve = phase == Phase.REST and self._at_serve_temp(now, trusted, safe_ok)
         if at_serve:
             notes.append(f"At the serving temperature ({plan.serve_temp_f:.0f} F): "
                          + ("ready for the sear." if planner.has_sear(plan) else "carve now."))
         if phase == Phase.REST and not planner.has_sear(plan):
             rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
-            notes.append(f"Resting: {max(0, rest_left):.0f} min left, probe left in. Then carve and serve.")
+            if not at_serve:   # "carve now" is said already
+                notes.append(f"Resting: {max(0, rest_left):.0f} min left, probe left in. Then carve and serve.")
         elif phase == Phase.REST:
             if plan.rest_uncovered:
                 notes.append("Rest uncovered in a warm spot, probe left in: the peak it reaches is the final "

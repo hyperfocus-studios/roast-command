@@ -1088,8 +1088,8 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
     else:
         pull = round(_prior_pull(rk, pk, plan.low_oven_f), 1)
         note = planner.low_pull_note(roast.cut, pull)
-        if note and pull <= planner.min_pull_f(roast.cut):
-            note += f" The pull is never set below {pull:.0f} F, so it may be served hotter."
+        if pull <= planner.min_pull_f(roast.cut):
+            note += f"{' ' if note else ''}The pull is never set below {pull:.0f} F, so it may be served hotter."
     return jsonable({"prior_minutes": {k: main[k] for k in ("p10", "p50", "p90")},
                      "put_in_by": main["put_in_by"], "table": table, "pull_temp_f": pull, "notes": [note] if note else []})
 
