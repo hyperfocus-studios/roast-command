@@ -4433,7 +4433,7 @@ def _no_cook(st):
     st["cook_id"] = None
 
 
-@pytest.mark.parametrize("w,h", [(1920, 1080), (1280, 900), (1024, 700), (390, 844)])
+@pytest.mark.parametrize("w,h", [(1920, 1080), (1280, 900), (1024, 700), (390, 844), (568, 320), (320, 400)])
 def test_menu_stays_clickable_with_no_cook(browser, site, w, h):   # #351
     page = browser.new_page(viewport={"width": w, "height": h})
 
