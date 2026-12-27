@@ -746,3 +746,15 @@ def test_the_debrief_of_a_sear_taken_back_to_the_rest_counts_to_the_real_sear(st
               ev(230, Phase.SEAR), ev(232, Phase.REST), ev(250, Phase.SEAR), ev(258, Phase.DONE)]
     d = db.debrief(store, save(store, events=events))
     assert d["rest"]["minutes"] == 50.0
+
+
+def test_the_debrief_keeps_the_sear_when_the_rest_is_marked_after_it(store):
+    """#299: the cook marks the real rest after the sear, then done. The sear at 30 still ends the rest (30 min, not
+    48) and its heat (140 F at 35) is not carryover (7.5 F)."""
+    events = [ev(0, Phase.LOW_ROAST, 250), ev(0, Phase.REST), ev(5, Phase.SEAR_PREHEAT, 550), ev(30, Phase.SEAR),
+              ev(38, Phase.REST), ev(48, Phase.DONE)]
+    rs = [meat(-1, 118.5), meat(15, 126), meat(29, 125.5), meat(35, 140), meat(45, 120)]
+    d = db.debrief(store, save(store, events=events, readings=rs))
+    assert d["rest"]["minutes"] == 30.0
+    (p,) = d["temps"]["probes"]
+    assert (p["at_pull_f"], p["peak_f"], p["carryover_f"]) == (118.5, 126, 7.5)

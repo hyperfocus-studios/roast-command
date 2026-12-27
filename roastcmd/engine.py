@@ -169,7 +169,13 @@ class CookEngine:
         marks = self._marks()
         start = 0
         if phase == Phase.SEAR:
-            start = max((i + 1 for i, e in enumerate(marks) if e.phase in (Phase.SEAR_PREHEAT, Phase.REST)), default=0)
+            # Once Done is marked the last sear stands: the rest marked after the sear is the real rest and must not
+            # void it, so only the marks before the last sear count. Until then any later preheat or rest mark does
+            # (the roast is back in the oven or on the rack).
+            upto = len(marks)
+            if any(e.phase == Phase.DONE for e in marks):
+                upto = max((i for i, e in enumerate(marks) if e.phase == Phase.SEAR), default=upto)
+            start = max((i + 1 for i, e in enumerate(marks[:upto]) if e.phase in (Phase.SEAR_PREHEAT, Phase.REST)), default=0)
         return next((e.t for e in marks[start:] if e.phase == phase), None)
 
     def latest_preheat(self) -> datetime | None:
