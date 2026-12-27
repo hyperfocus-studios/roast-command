@@ -26,6 +26,7 @@ export const ICONS = {
   'ahead': '<path d="M4 5l7 7-7 7M12 5l7 7-7 7"/>',
   'behind': '<path d="M20 5l-7 7 7 7M12 5l-7 7 7 7"/>',
   'no-data': '<path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"/><path d="M7 12h2M11 12h2M15 12h2"/>',
+  'faq': '<circle cx="12" cy="12" r="9"/><path d="M9 10V8l1-1h4l1 1v2l-3 2v2"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M11 15h2v2h-2z"/>',
   'info': '<path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"/><path d="M12 11v6"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M11 7h2v2h-2z"/>',
   'warning': '<path d="M12 4 3 20h18z"/><path d="M12 10v4"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M11 16h2v2h-2z"/>',
   'alarm': '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M8 2h8l6 6v8l-6 6H8l-6-6V8zM10.75 6v8h2.5V6zM10.75 16v2.5h2.5V16z"/>',

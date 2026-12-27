@@ -126,7 +126,7 @@ in `tests/browser/test_pages.py`, which are typed in.
 
 ## Not covered yet
 
-* The menu, alerts, probe states and page headers still draw their own icons; they do not use `icons.js` yet.
+* The alerts, probe states and page headers still draw their own icons; only the menu and the style guide use `icons.js`.
 * Some drawing code in `web/js` (charts, the 3D roast) still has its own colors.
 * The Figma, Penpot and Tokens Studio import has not been tried with the real tools; the steps are in `web/tokens/README.md`.
 * Checked in Chromium only, not on a real phone, Safari, Firefox or a TV.

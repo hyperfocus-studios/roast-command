@@ -57,3 +57,13 @@ def test_every_page_has_a_favicon_that_exists(page):
     links = re.findall(r'<link rel="(?:apple-touch-)?icon" href="([^"]+)"', page.read_text(encoding="utf-8"))
     assert len(links) == 3
     assert [h for h in links if not (page.parent / h).is_file()] == []
+
+
+def test_the_menu_uses_icons_that_exist_on_pages_that_load_their_css():
+    """icon() returns nothing for an unknown name, and an icon without css/icons.css has no size."""
+    nav = (WEB / "js" / "nav.js").read_text(encoding="utf-8")
+    used = set(re.findall(r"svg\('([\w-]+)'\)", nav)) | set(re.findall(r"item\('[\w-]+', '[^']+', '([\w-]+)'", nav))
+    assert {"menu", "settings", "home", "faq"} <= used
+    assert used <= set(re.findall(r"^  '([\w-]+)':", ICONS_JS, re.M))
+    pages = [p for p in PAGES if "css/nav.css" in p.read_text(encoding="utf-8")]
+    assert pages and [p.name for p in pages if "css/icons.css" not in p.read_text(encoding="utf-8")] == []
