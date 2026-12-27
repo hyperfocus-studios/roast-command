@@ -16,6 +16,7 @@ nav.rail{position:fixed;left:0;top:0;bottom:0;width:var(--rail-w);z-index:20;bac
 html.rail-anim nav.rail{transition:width .18s ease}
 nav.rail a,nav.rail .item,nav.rail .fold,nav.rail button{display:flex;align-items:center;gap:13px;height:var(--row);padding:0 12px;border-radius:7px;color:var(--ink2);
   background:none;border:0;font:600 15px var(--font);cursor:pointer;white-space:nowrap;text-decoration:none;position:relative;flex:none}
+nav.rail svg{width:24px;height:24px}   /* also the cog, which settings.css draws smaller elsewhere */
 nav.rail .t{overflow:hidden;text-overflow:ellipsis;min-width:0}
 html.rail-icons nav.rail .t,html.rail-icons nav.rail .grp{opacity:0;pointer-events:none}
 nav.rail a:hover,nav.rail .fold:hover,nav.rail button.item:hover{color:var(--ink);background:var(--panel2)}

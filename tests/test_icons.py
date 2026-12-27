@@ -63,7 +63,8 @@ def test_the_menu_uses_icons_that_exist_on_pages_that_load_their_css():
     """icon() returns nothing for an unknown name, and an icon without css/icons.css has no size."""
     nav = (WEB / "js" / "nav.js").read_text(encoding="utf-8")
     used = set(re.findall(r"svg\('([\w-]+)'\)", nav)) | set(re.findall(r"item\('[\w-]+', '[^']+', '([\w-]+)'", nav))
-    assert {"menu", "settings", "home", "faq"} <= used
+    used |= set(re.findall(r"item\('cook:'.*?, '([\w-]+)',", nav))   # a running cook: its id and label are not literals
+    assert {"menu", "settings", "home", "faq", "cook"} <= used
     assert used <= set(re.findall(r"^  '([\w-]+)':", ICONS_JS, re.M))
     pages = [p for p in PAGES if "css/nav.css" in p.read_text(encoding="utf-8")]
     assert pages and [p.name for p in pages if "css/icons.css" not in p.read_text(encoding="utf-8")] == []
