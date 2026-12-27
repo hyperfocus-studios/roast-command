@@ -29,7 +29,7 @@ python -m roastcmd.server --demo --open
 ```
 
 That plays a simulated cook at 60x speed in your browser. Add `--host 127.0.0.1` to keep it off
-your network.
+your network, and `--history` to start with a year of simulated past cooks and awards.
 
 ## Cook with it
 
