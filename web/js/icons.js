@@ -4,7 +4,7 @@
 // Every icon is one color, currentColor, so it follows the theme.
 export const ICONS = {
   'home': '<path d="M2 12 12 3l10 9"/><path d="M5 10v11h14V10"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M10 14h4v7h-4z"/>',
-  'cook': '<path d="M8 9V2M12 9V2M16 9V2"/><path d="M6 9h12l3 3v6l-3 3H6l-3-3v-6z"/><path d="M14 9v12M18 10v10"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M7 12h2l2 2v2l-2 2H7l-1-1v-4z"/>',
+  'cook': '<path d="M9 1L7 3l2 2-2 2M16 1l-2 2 2 2-2 2"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M4 17v-4l4-4h8l4 4v4z"/><path d="M1 14v3l2 3h18l2-3v-3"/>',
   'start': '<path d="M6 3h12l3 3v12l-3 3H6l-3-3V6z"/><path d="M12 7v10M7 12h10"/>',
   'past': '<path d="M5 3h10l4 4v14H5z"/><path d="M8 14h8M8 18h8"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M8 6h4v5H8z"/>',
   'record': '<path d="M9 2h6l4 4v5l-4 4H9l-4-4V6z"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M12 4.5 16 8.5 12 12.5 8 8.5z"/><path d="M8 14v7l4-3 4 3v-7"/>',
