@@ -1,12 +1,15 @@
 # Copy style
 
-How to write the words a cook reads: pages, alerts, chart text and the FAQ. Colors, type and icons are in
-[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). The invitation letter has its own, more theatrical voice
-([tone.md](onboarding/letter/tone.md)); don't use it in the app.
+How to write the words users read: pages, alerts, chart text and the FAQ. Colors, type and icons are in
+[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+
+This guide is the copy style authority across the application. Local exceptions may exist, such as the invitation letter, which
+has its own, more theatrical voice ([tone.md](onboarding/letter/tone.md)). An exception should not be used outside its intended
+scope.
 
 ## The voice
 
-The app sounds like mission control: calm, exact and sure of what it says. The reader is cooking, often with their hands
+The app sounds like mission control: calm, exact and sure of what it says. The user reading the copy is cooking, often with their hands
 full, so each line has to work at a glance.
 
 ## Rules
@@ -29,29 +32,30 @@ If a line is false without its "usually", don't just delete the word. Show the m
 | Usually within 10°F of the set point. | Median offset: −4°F. Range: −21 to +20°F. |
 
 - Show a forecast's uncertainty as its range (the 80% window), not as a hedge word.
-- When an estimate stands in for a missing reading, say that it is an estimate. The cook must never take it for a reading.
+- When an estimate stands in for a missing reading, say that it is an estimate. Users must never take it for a reading.
 
-### 3. Say what to do
+### 3. Lead with the action
 
-Lead with the action, then the reason if it helps. The FAQ gives the best advice for the problem. It doesn't tell the story
-of our own cooks or explain how the code works, unless that is the question.
+When users need to do something, the first words say what. The reason comes second, and only if it helps them act.
 
-- "Pull the roast now. Now 131 F, 2 F past your pull. If it is already out, mark it pulled."
-- An error says what went wrong, what that stops, and what to do: "Could not load the cook profiles, so a cook can't be started yet.
-  Check that the server is running, then reload this page."
-- An empty page says what will appear there: "No alerts yet. When a cook raises a warning or an alarm it is listed here."
+| Instead of | Write |
+|---|---|
+| Sear time is up: take the roast out now. | Take the roast out now. Sear time is up. |
+| The rest and the planned preheat are over, but the oven probe reads only 430 F of 500 F. Check the oven. | Check the oven. It reads 430 F and should be at 500 F. |
 
-### 4. Cut what the screen already says
+When there is nothing to do, state the status and stop: "The radio is not running".
+
+### 4. Be concise and don't repeat
 
 - Don't repeat a heading, a label or a nearby value in a sentence.
 - Keep panel values to the value: "Serve at 130°F", with no explanation after it.
 - If a line explains how to use something, first try a clearer label. Then the line can go.
 
-### 5. Safety text is the exception
+### 5. Safety must be clear
 
 Clear beats short here. Don't trim a food-safety line to match these rules, and don't joke in one.
 
-- Never say or hint that food is safe, or that the app is certified or approved. Report the reading and tell the cook to check.
+- Never say or hint that food is safe, or that the app is certified or approved. Report the reading and tell users to check.
 - Keep "Before serving, confirm the final temperature in the thickest part with a thermometer you trust" and lines like it.
 - Say in the PR when a change touches safety text.
 
@@ -63,6 +67,17 @@ Clear beats short here. Don't trim a food-safety line to match these rules, and 
   "Each line is one change. Zero is the set point.", and label the axis instead.
 - **Keep a caption to one line:** "Prime rib, Dec 25, 120 min in: off by 6°F with the profile, 17°F without".
 - **Analysis pages may use technical titles,** such as "Peak overshoot by set point". Pages used during a cook use everyday words.
+
+## Errors and empty pages
+
+- **An error says what went wrong, then how to fix it:** "Could not load the cook profiles, so a cook can't be started yet. Check
+  that the server is running, then reload this page." The problem comes first here, because the fix makes no sense without it.
+- **An empty page says what will appear there:** "No alerts yet. When a cook raises a warning or an alarm it is listed here."
+
+## FAQ
+
+- Answer the question in the first sentence, then give the best advice for the problem.
+- Leave out stories about our own cooks and how the code works, unless that is the question.
 
 ## Mechanics
 
@@ -82,7 +97,7 @@ Clear beats short here. Don't trim a food-safety line to match these rules, and 
 | serving temperature | The center temperature when it is carved | final temp |
 | set point | What the oven is set to | setpoint, dial temperature |
 | rest, sear preheat, sear | The steps after the pull | |
-| cook | One roast from setup to served | session |
+| cook | One roast from setup to served | A person: write "you" on screen and "users" in docs |
 | center | The middle of the thickest part, in sentences ("Core" is the label on the big readout) | |
 
 ## Changing copy
