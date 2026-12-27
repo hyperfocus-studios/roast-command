@@ -10,13 +10,22 @@ little use. From v0.2.1 on, each release also publishes an image to `ghcr.io/hyp
 
 ## With Docker (compose)
 
+**Quickest, from a release (no clone).** Download `compose.yaml` and `example.env` from the
+[latest release](https://github.com/hyperfocus-studios/roast-command/releases/latest) into an empty folder, then:
+
+```
+cp example.env .env        # then edit ROAST_KEY and TZ in .env
+docker compose up -d
+```
+
+This runs the published image. Open <http://localhost:8433/>. (Published images start with v0.2.1.)
+
+**From a checkout** (to run the code in the folder):
+
 ```
 git clone https://github.com/hyperfocus-studios/roast-command.git
 cd roast-command
-cat > .env <<EOF
-ROAST_KEY=$(openssl rand -hex 16)
-TZ=America/Los_Angeles
-EOF
+cp example.env .env        # then edit ROAST_KEY and TZ in .env
 docker compose up -d --build
 ```
 
@@ -95,6 +104,20 @@ cooks page (`/cooks.html`) and resume it there.
 * `--resume` resumes the latest cook at start-up, but it exits with an error when there are no cooks yet, and
   under `restart: unless-stopped` that would loop. So compose does not use it. Add it by hand (after your
   first cook is saved) only if you want the latest cook picked up automatically.
+
+## Where the data lives (named volume or a folder)
+
+By default cooks are kept in a Docker named volume, `roast-data`. It needs nothing from you. If you would rather have
+a folder you can see (`./data`), note that the container runs as user 10001, not as root, so a folder you made as
+yourself is read-only to it and the server stops with `PermissionError: /data/cooks`. Make the folder first and give it
+to that user:
+
+```
+mkdir data && sudo chown 10001:10001 data
+```
+
+then change the volume line in `compose.yaml` to `- ./data:/data`. Keep the folder out of a synced cloud drive while a
+cook is running.
 
 ## Backup and restore
 

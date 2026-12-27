@@ -22,6 +22,8 @@ services:
       # The address you open in the browser (from .env, e.g. ROAST_PUBLIC_URL=http://roast.home:8433), so the
       # links printed in `docker compose logs` are whole. Empty prints a placeholder to fill in.
       ROAST_PUBLIC_URL: ${ROAST_PUBLIC_URL:-}
+      # Extra host names to answer to (from .env), for a Tailscale name or a domain behind a proxy. See example.env.
+      ROAST_ALLOWED_HOSTS: ${ROAST_ALLOWED_HOSTS:-}
     volumes:
       - roast-data:/data
     restart: unless-stopped
