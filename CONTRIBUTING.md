@@ -38,6 +38,8 @@ Versions are `MAJOR.MINOR.PATCH` and follow the milestones (`v0.2 Hardening` is 
 If the tag and `__version__` disagree, or a check fails, nothing is published. Release tags are
 protected: once pushed, a `v*` tag cannot be deleted, moved or force-pushed, and there are no
 bypass actors. So check before you push the tag: `__version__` is the number you are tagging, `master`
-is up to date, and `python scripts/check.py --all` passes. If the workflow fails anyway, fix the
-problem in a pull request and tag the next patch version, or ask a repository admin to lift the tag
-rule for as long as it takes to remove the bad tag.
+is up to date, and `python scripts/check.py --all` passes. If the workflow fails anyway and the
+cause was not in the code (a failed download, a GitHub outage), re-run the failed run from the Actions
+page. Otherwise, fix the problem in a pull request that also raises `__version__` to the next patch
+version, and tag that. If the tag itself was a mistake, a repository admin can lift the tag rule for
+as long as it takes to remove it.
