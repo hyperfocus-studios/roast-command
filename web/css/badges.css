@@ -1,0 +1,30 @@
+/* Badges on the Record page (js/badges.js). An earned badge is a cloth patch: it keeps its own colors in every theme.
+   One not yet earned is a dashed outline drawn in the theme's ink. Color is decoration; the text beside it says the same. */
+.badge-art{--b-c:#efe8d6;--b-g:#f0a51f;--b-r:#c8433a;--b-o:#e8752c;--b-b:#5f97bd;--b-v:#5c9150;--b-s:#a9b2b6;--b-k:#14213d;--b-rim:var(--b-c);--b-tab:#a12b30;--b-tail:#7e2126;overflow:visible}
+.badge-art .c{fill:var(--b-c)}.badge-art .g{fill:var(--b-g)}.badge-art .r{fill:var(--b-r)}.badge-art .o{fill:var(--b-o)}
+.badge-art .b{fill:var(--b-b)}.badge-art .v{fill:var(--b-v)}.badge-art .s{fill:var(--b-s)}.badge-art .k{fill:var(--b-k)}
+.badge-art [class^=l]{fill:none;stroke-linejoin:round}
+.badge-art .lc{stroke:var(--b-c)}.badge-art .lg{stroke:var(--b-g)}.badge-art .lr{stroke:var(--b-r)}.badge-art .lo{stroke:var(--b-o)}
+.badge-art .lb{stroke:var(--b-b)}.badge-art .lv{stroke:var(--b-v)}.badge-art .ls{stroke:var(--b-s)}.badge-art .lk{stroke:var(--b-k)}
+.badge-art .r.lk,.badge-art .g.lk{stroke-width:2.4}
+.badge-art .k.lk{stroke-linejoin:round;stroke-width:7}
+.badge-word,.tab-text{font-family:var(--font);font-weight:800}
+.badge-art .badge-edge{fill:none;stroke:#0c0f12;stroke-width:9;stroke-linejoin:round}
+.badge-art .badge-shape{fill:var(--b-k);stroke:var(--b-rim);stroke-width:5;stroke-linejoin:round}
+.badge-art .hanger{fill:none;stroke:var(--b-rim);stroke-width:4}
+.badge-art .tab{fill:var(--b-tab);stroke:var(--b-k);stroke-width:3}
+.badge-art .tab-tail{fill:var(--b-tail)}
+.badge-art .tab-text{fill:var(--b-c);font-size:19px;letter-spacing:.06em}
+.badge-art.full{--b-rim:var(--b-g)}
+/* the field: one color a group, and one of its own for each holiday */
+.f-accuracy{--b-k:#123c42}.f-completion{--b-k:#3b4224}.f-craft{--b-k:#47221b}.f-discipline{--b-k:#2b3138}.f-limited{--b-k:#1b1b1d;--b-rim:var(--b-g)}
+.f-season{--b-k:#1e4033}
+.b-new-years-table{--b-k:#1a1c3a}.b-valentines-table{--b-k:#8f2530;--b-tab:#5c1620;--b-tail:#43101a}.b-easter-table{--b-k:#4b3a68}
+.b-mothers-day-table{--b-k:#5b2946}.b-memorial-day-table{--b-k:#1f2a22;--b-tab:#3c4a3d;--b-tail:#2c382e}.b-fathers-day-table{--b-k:#24405c}
+.b-independence-day-table{--b-k:#1b2d5b}.b-labor-day-table{--b-k:#2f3d4a}.b-thanksgiving-table{--b-k:#4a2b14}
+/* not yet earned */
+.badge-art.unearned{--b-c:var(--ink3);--b-k:var(--bg);--b-g:color-mix(in srgb,var(--ink3) 62%,var(--bg));--b-r:color-mix(in srgb,var(--ink3) 48%,var(--bg));--b-o:var(--b-g);--b-b:var(--b-r);--b-v:var(--b-r);--b-s:var(--b-g);--b-rim:var(--ink3)}
+.unearned .badge-edge{stroke:none}
+.badge-art.unearned .badge-shape{fill:none;stroke-width:3;stroke-dasharray:9 7}
+.badge-art.veiled .badge-shape{stroke-dasharray:3 7}
+@media (forced-colors:active){.badge-art{forced-color-adjust:none}}
