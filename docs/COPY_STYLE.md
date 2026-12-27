@@ -14,6 +14,8 @@ full, so each line has to work at a glance.
 
 ## Rules
 
+When two rules conflict, safety comes first, then truth, then the action, then brevity.
+
 ### 1. State it plainly
 
 Leave out "about", "roughly", "usually" and "a cautious guess". Give the number or the instruction.
@@ -21,7 +23,7 @@ Leave out "about", "roughly", "usually" and "a cautious guess". Give the number 
 | Instead of | Write |
 |---|---|
 | Serve at about 130°F when you carve, after the rest and the sear | Serve at 130°F |
-| Usually runs hot after a change. Give it up to 20 minutes to settle. | Runs hot after a change. Allow 20 minutes to settle. |
+| Usually runs hot after a change. Give it up to 20 minutes to settle. | Runs hot after a change. Allow 20 min to settle. |
 
 ### 2. Plain must still be true
 
@@ -31,8 +33,11 @@ If a line is false without its "usually", don't just delete the word. Show the m
 |---|---|
 | Usually within 10°F of the set point. | Median offset: −4°F. Range: −21 to +20°F. |
 
-- Show a forecast's uncertainty as its range (the 80% window), not as a hedge word.
-- When an estimate stands in for a missing reading, say that it is an estimate. Users must never take it for a reading.
+- Show a forecast's uncertainty as its range (the 80% window), not as a hedge word. An alert can
+  give one time.
+- When an estimate stands in for a missing reading, say that it is an estimate. Users must never take it for a reading:
+  "Estimated center: 128 F. No meat reading for 25 min."
+- Label a planned value as planned: "Planned preheat: 15 min".
 
 ### 3. Lead with the action
 
@@ -40,8 +45,13 @@ When users need to do something, the first words say what. The reason comes seco
 
 | Instead of | Write |
 |---|---|
+| About 15 min to the pull (forecast 4:10 PM). Get ready to take the roast out. | Pull roast in 15 min. |
 | Sear time is up: take the roast out now. | Take the roast out now. Sear time is up. |
 | The rest and the planned preheat are over, but the oven probe reads only 430 F of 500 F. Check the oven. | Check the oven. It reads 430 F and should be at 500 F. |
+
+- **Say only what the next step needs.** Leave out what the app will do later, such as "An alarm sounds when it gets there".
+- **Put steps in the order users do them, and name the thing:** "Heat the oven to 500°F now. Take the meat probe out before the
+  roast goes back in." With only "take the probe out", users could remove the oven probe that is watching the preheat.
 
 When there is nothing to do, state the status and stop: "The radio is not running".
 
@@ -57,22 +67,28 @@ Clear beats short here. Don't trim a food-safety line to match these rules, and 
 
 - Never say or hint that food is safe, or that the app is certified or approved. Report the reading and tell users to check.
 - Keep "Before serving, confirm the final temperature in the thickest part with a thermometer you trust" and lines like it.
+- Naming the safe temperature is fine: "NOT SAFE YET. The center reads 141°F and must reach 145°F." Always give the next step too: "If
+  it stalls, put it back in the oven."
+- At the serving temperature, "Carve now" is fine with "check with a thermometer you trust" beside it. "Safe to eat" never is.
 - Say in the PR when a change touches safety text.
 
 ## Charts
 
 - **Label the axes, units included:** "Deviation from set point, °F", running up the side.
 - **Legends name the thing and nothing else:** "Bottom oven", not "One change, bottom oven".
-- **A subtitle states a finding:** "Half the heat is gone in 30 minutes". Cut one that explains how to read the chart, such as
+- **A subtitle states a finding:** "Half the heat is gone in 30 min". With no finding, leave it out. Cut one that explains how to read the chart, such as
   "Each line is one change. Zero is the set point.", and label the axis instead.
 - **Keep a caption to one line:** "Prime rib, Dec 25, 120 min in: off by 6°F with the profile, 17°F without".
 - **Analysis pages may use technical titles,** such as "Peak overshoot by set point". Pages used during a cook use everyday words.
 
-## Errors and empty pages
+## Errors, empty pages and confirmations
 
 - **An error says what went wrong, then how to fix it:** "Could not load the cook profiles, so a cook can't be started yet. Check
   that the server is running, then reload this page." The problem comes first here, because the fix makes no sense without it.
+- **If users' typed work is still there, say so** right after the problem, and don't suggest a reload that would lose it.
 - **An empty page says what will appear there:** "No alerts yet. When a cook raises a warning or an alarm it is listed here."
+- **A confirmation names the action and the item, then says what is kept or lost:** "Remove this oven? Past cooks that used it are
+  kept."
 
 ## FAQ
 
@@ -84,7 +100,7 @@ Clear beats short here. Don't trim a food-safety line to match these rules, and 
 - US spelling. Short sentences. No exclamation marks or emoji.
 - Sentence case for headings, labels and buttons: "Start cook". Capitals are for phase buttons (PULL, SEAR) and
   alarm states (NOT SAFE YET, PULL NOW).
-- A button names its action: "Save notes", not "OK".
+- A button names its action: "Save notes", not "OK". In a sentence, users "tap" it.
 - Temperatures on pages are "130°F", with no space. Messages written in Python use "130 F" today; match the lines around yours.
 - Clock times are "4:10 PM". Durations are "25 min". Ranges use "to": "155 to 165".
 
@@ -94,7 +110,8 @@ Clear beats short here. Don't trim a food-safety line to match these rules, and 
 |---|---|---|
 | pull | Taking the roast out of the oven at the end of the low roast | Taking a probe out: write "take the probe out" |
 | pull temperature | The center temperature to pull at ("pull temp" where space is short) | target temp |
-| serving temperature | The center temperature when it is carved | final temp |
+| serving temperature | The center temperature when it is carved | final temp (the safety line in rule 5 keeps "final temperature") |
+| meat probe, oven probe | The two kinds of probe | "the probe", when it could be either |
 | set point | What the oven is set to | setpoint, dial temperature |
 | rest, sear preheat, sear | The steps after the pull | |
 | cook | One roast from setup to served | A person: write "you" on screen and "users" in docs |
