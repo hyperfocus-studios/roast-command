@@ -249,7 +249,10 @@ function forecast() {
   const into = Math.round(n - t.start_min);
   $('when').max = t.points.length - 1; $('when').value = when; $('when').setAttribute('aria-valuetext', `${into} min in`);
   $('whenT').textContent = `${r.name}, ${into} min in: off by ${Math.round(f.with_err_f)}°F with the profile, ${Math.round(f.without_err_f)}°F without`;
-  const most = Math.max(...L.flatMap(q => [q.with_f, q.without_f]));
+}
+
+function testList() {
+  const L = tests(), most = Math.max(...L.flatMap(q => [q.with_f, q.without_f]));
   $('tests').innerHTML = L.map((x, i) => `<button type="button" data-i="${i}" aria-pressed="${i === test}"><span>${esc(runOf(x).name)}</span><span>${[['with_f', C.model, 'With'], ['without_f', C.plain, 'Without']].map(([k, color, said]) =>
     `<span class="ck-bar"><i style="width:${x[k] / most * 96}%;background:${color}"></i><span><span class="vh">${said} the profile </span>${Math.round(x[k])}°F</span></span>`).join('')}</span></button>`).join('');
 }
@@ -323,12 +326,16 @@ function draw() {
   $('bands').hidden = g.length < 2;
   $('bands').innerHTML = [...g.map((q, i) => [i, q.text]), ['all', 'All']].map(([k, t]) => `<button type="button" data-b="${k}" aria-pressed="${k === band}">${t}</button>`).join('');
   $('sel').hidden = !run; if (run) $('selT').textContent = 'Highlighting ' + c.runs.find(r => r.id === run).name;
-  if (show.sigP) { facts(); sig(); peak(); table(); }
-  if (show.holdP) hold();
-  if (show.doorP) door();
-  if (show.coolP) cool();
-  if (show.fcP) forecast();
+  if (show.sigP) { facts(); table(); }
+  if (show.fcP) testList();
   runs();
+  charts();
+}
+// The charts alone, for a new width: rebuilding the buttons too would drop the keyboard focus
+function charts() {
+  hideTip();
+  if (!here || !has(here)) return;
+  for (const [panel, f] of [['sigP', sig], ['peakP', peak], ['holdP', hold], ['doorP', door], ['coolP', cool], ['fcP', forecast]]) if (!$(panel).hidden) f();
 }
 
 function open(id) {
@@ -367,7 +374,7 @@ $('runs').onclick = e => {
   } else band = bandBefore;
   draw(); focusRun(id);
 };
-$('tests').onclick = e => { const b = e.target.closest('button'); if (b) { test = +b.dataset.i; when = Math.min(2, tests()[test].points.length - 1); forecast(); $('tests').children[test].focus(); } };
+$('tests').onclick = e => { const b = e.target.closest('button'); if (b) { test = +b.dataset.i; when = Math.min(2, tests()[test].points.length - 1); forecast(); testList(); $('tests').children[test].focus(); } };
 $('when').oninput = e => { when = +e.target.value; forecast(); };
 addEventListener('hashchange', () => { const id = fromHash(); if (id && id !== here) open(id); });
 
@@ -387,7 +394,7 @@ async function load() {
   // redraw when any chart changes width, not only the first
   const widths = () => CHARTS.map(i => $(i).clientWidth).join();
   let last = widths();
-  const ro = new ResizeObserver(() => requestAnimationFrame(() => { const w = widths(); if (w !== last) { last = w; draw(); } }));
+  const ro = new ResizeObserver(() => requestAnimationFrame(() => { const w = widths(); if (w !== last) { last = w; charts(); } }));
   for (const i of CHARTS) ro.observe($(i));
 }
 load();

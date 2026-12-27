@@ -4547,6 +4547,19 @@ def test_comparing_adds_the_second_cooker_and_switching_swaps_them(browser, site
     assert not problems, "\n".join(problems)
 
 
+def test_a_new_width_redraws_the_charts_and_keeps_the_focus(browser, site):
+    page, problems = _cookers(browser, site)
+    box = "document.getElementById('{}').getAttribute('viewBox')"
+    for button in ("#t-upper-oven", "#tests button", "#runs button"):
+        page.click(button)
+        was = page.evaluate(box.format("sig")), page.evaluate(box.format("fc"))
+        page.set_viewport_size({"width": 1000 if page.viewport_size["width"] == 1280 else 1280, "height": 900})
+        page.wait_for_function(f"{box.format('sig')} !== '{was[0]}' && {box.format('fc')} !== '{was[1]}'")
+        assert page.evaluate(f"document.activeElement.matches('{button}')"), button
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_picking_a_run_highlights_it_and_opens_its_forecast(browser, site):
     page, problems = _cookers(browser, site)
     page.click("#runs button:has-text('Pork loin')")
