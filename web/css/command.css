@@ -132,7 +132,7 @@ svg text.lb{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linej
 /* ---- live additions (not in the mock-up) ---- */
 .dim{opacity:.45}
 .ann{display:flex;gap:4px;flex-wrap:wrap}
-.ann span{font:700 max(11px,calc(var(--u)*.68))/1 var(--mono);letter-spacing:.06em;padding:.45em .6em;border-radius:3px;border:1px solid var(--line);color:var(--ink3);background:#0e1216}
+.ann span{font:700 max(11px,calc(var(--u)*.68))/1 var(--mono);letter-spacing:.06em;padding:.45em .6em;border-radius:3px;border:1px solid var(--line);color:var(--ink2);background:var(--panel)}
 .ann span.ok{color:var(--rc-status-good);border-color:var(--rc-edge-good);background:var(--rc-tint-good)}
 .ann span.w{color:var(--rc-text-on-warn);background:var(--warn);border-color:var(--warn)}
 .ann span.a{color:var(--rc-text-on-crit);background:var(--rc-status-crit-solid);border-color:var(--crit);animation:blink 1s steps(2,start) infinite}
