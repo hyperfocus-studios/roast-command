@@ -441,7 +441,8 @@ def test_main_page_shows_the_expected_peak_in_the_rest_and_after_done(browser, s
     assert "expected peak 167°F" in sub()
     _change(page, "st.phase = 'done'; st.events.push({t: new Date().toISOString(), phase: 'done', oven_setpoint_f: null, note: ''})")
     assert "Carve and enjoy" in sub() and "expected peak 167°F" in sub()   # marked done early: still resting
-    _change(page, "st.events.splice(-1, 0, {t: new Date(Date.now() - 60000).toISOString(), phase: 'sear', oven_setpoint_f: null, note: ''})")
+    _change(page, "st.events.splice(-1, 0, {t: new Date(Date.now() - 60000).toISOString(), phase: 'sear', oven_setpoint_f: null, note: ''});"
+                  " st.schedule.find(s => s.phase === 'sear').estimated = false")   # the server's schedule says the sear was marked (#299)
     assert "expected peak" not in sub()                                       # seared: the rest peak no longer applies
     _change(page, "st.phase = 'rest'; st.peak_temp_f = null; st.events = st.events.filter(e => !['sear', 'done'].includes(e.phase))")
     assert "expected peak" not in sub()
@@ -4596,3 +4597,26 @@ def test_alarm_and_safety_text_keeps_a_real_bold(browser, site, page_name, w, h,
     for k in keys:
         assert got[k]["shown"], (k, got[k])
         assert got[k]["weight"] >= 600 and got[k]["synth"] == "auto", (k, got[k])
+
+
+@pytest.mark.parametrize("page_name,w,h,sel", [("phone.html", 390, 844, "#rec"), ("index.html", 1512, 860, "#pullat")])
+def test_a_retaken_sear_does_not_show_the_false_start_on_the_pages(browser, site, page_name, w, h, sel):   # #299
+    """Sear marked, then the preheat again: the sear is still to come. The server's schedule says when; the first sear
+    event must not (that left "Roast back in for the sear in" at 0:00:00 and a false start on the timeline)."""
+    page = _open_state(browser, site, page_name, w, h, _state(), sel)
+    _change(page, """
+        const now = new Date(st.now).getTime(), at = m => new Date(now + m * 60000).toISOString();
+        st.phase = 'sear_preheat'; st.rest_oven = undefined;
+        st.events = st.events.filter(e => !['rest', 'sear_preheat', 'sear'].includes(e.phase));
+        st.events.push({t: at(-40), phase: 'rest', oven_setpoint_f: null, note: ''},
+                       {t: at(-30), phase: 'sear_preheat', oven_setpoint_f: 550, note: ''},
+                       {t: at(-12), phase: 'sear', oven_setpoint_f: null, note: ''},
+                       {t: at(-6), phase: 'sear_preheat', oven_setpoint_f: 550, note: ''});
+        st.schedule = st.schedule.filter(s => !['rest', 'sear_preheat', 'sear', 'done'].includes(s.phase));
+        st.schedule.push({phase: 'rest', start: at(-40), estimated: false}, {phase: 'sear_preheat', start: at(-30), estimated: false},
+                         {phase: 'sear', start: at(9), estimated: true}, {phase: 'done', start: at(19), estimated: true});
+    """)
+    shown = page.evaluate("import('/js/util.js').then(u => import('/js/state.js').then(s => { const p = u.phaseTimes(s.store.view.state); return [p.t.sear, p.actual.sear ?? null, new Date(s.store.view.state.now).getTime()]; }))")
+    assert shown[1] is None and shown[0] - shown[2] == 9 * 60000, shown   # the schedule's sear, 9 min on, not the false start
+    assert "0:00:00" not in page.inner_text("#count")
+    page.close()
