@@ -2,8 +2,8 @@
 
 Both are licensed under the SIL Open Font License 1.1, which allows embedding and redistribution with the app.
 
-- **B612 Mono** (regular and bold, headings and the brand only, never a figure): designed by Airbus with ENAC for aircraft cockpit screens. https://github.com/polarsys/b612
-- **Share Tech Mono** (regular, the interface and every figure): by Carrois Apps. https://fonts.google.com/specimen/Share+Tech+Mono
+- **B612 Mono** (regular and bold; only the large page titles and the cook names on Home, never a figure): designed by Airbus with ENAC for aircraft cockpit screens. https://github.com/polarsys/b612
+- **Share Tech Mono** (regular only, no bold; the interface, every figure, the brand and the other headings; alarm and safety text opts back in to a browser bold; the 3D labels are drawn in Consolas): by Carrois Apps. https://fonts.google.com/specimen/Share+Tech+Mono
 
 The files are the Latin subsets of the woff2 files served by Google Fonts. The symbols ● ◐ ○ ▲ ◆ are outside that subset; the browser draws them from a system font.
 

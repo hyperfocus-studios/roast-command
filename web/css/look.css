@@ -34,6 +34,7 @@ html[data-theme="day"][data-fx="on"] body::after{opacity:.1}
    emphasis. Alarm text is the exception (next rule): it keeps the browser's bold so it stands out most. The selectors are the large figures on each page. */
 html{font-synthesis-weight:none}
 .alarm,.alarmcard,.lost,.ask,.banner-alarm,.note.alarm{font-synthesis-weight:auto}   /* alarm text keeps its bold: it has to stand out most */
+.banner-warn .banner-title,.planalarms,#pullWarn{font-synthesis-weight:auto}   /* the Plan panel alarms on narrow screens, the custom pull warning, the "not safe yet" banner title */
 body{font-variant-numeric:tabular-nums}
 html .count, html .stat b, html .core .v, html .big .a, html .rc-num, html .clk b, html .rd{
   font-family:var(--rc-font-numeric);font-variant-numeric:tabular-nums;font-weight:400;letter-spacing:0}

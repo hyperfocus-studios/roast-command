@@ -72,8 +72,9 @@ behind it, in every theme. axe-core also runs clean on every page in Night and D
   ticking value never shifts.
 * Share Tech Mono has no bold, so `look.css` sets `font-synthesis-weight: none`: the browser never fakes one. Emphasize a
   figure with size, color or the glow, not weight. Alarm text (`.alarm`, `.alarmcard`, `.lost`, `.ask`, `.banner-alarm`,
-  `.note.alarm`) is the exception: `look.css` sets `font-synthesis-weight: auto` on those so "PULL NOW" and "CONNECTION LOST"
-  keep a bold. Only the B612 Mono titles and cook names have a real bold.
+  `.note.alarm`, `.banner-warn .banner-title`, `.planalarms`, `#pullWarn`) is the exception: `look.css` sets
+  `font-synthesis-weight: auto` on those so "PULL NOW", "CONNECTION LOST", "NOT SAFE", the custom pull warning and the
+  "Cook marked done, but not safe yet" title keep a bold. Only the B612 Mono titles and cook names have a real bold.
 * `tests/browser/test_pages.py` walks every page and fails on a figure in another face or a synthesized bold.
 
 ## Icons

@@ -4487,6 +4487,69 @@ def test_the_large_figures_share_the_numeral_token_with_tabular_digits(browser, 
     assert got[0] == got[3].strip() and got[0].startswith('"Share Tech Mono"'), got
     assert "tabular-nums" in got[1] and got[2] == 400, got
 
+
+def _no_cook(st):
+    st["cook_id"] = None
+
+
+@pytest.mark.parametrize("w,h", [(1920, 1080), (1280, 900), (1024, 700), (390, 844), (568, 320), (320, 400)])
+def test_menu_stays_clickable_with_no_cook(browser, site, w, h):   # #351
+    page = browser.new_page(viewport={"width": w, "height": h})
+
+    def serve(route):
+        st = json.loads((ROOT / "web/fixtures/state.json").read_text())
+        _no_cook(st)
+        route.fulfill(json=st)
+    page.route("**/fixtures/state.json", serve)
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_selector("nav.rail a[data-section]", timeout=10000)
+    page.wait_for_timeout(1500)
+    assert page.is_visible("#nocook"), "the no-cook screen did not show"
+    links = page.evaluate("""() => [...document.querySelectorAll('nav.rail a[data-section]')].filter(a => a.offsetParent).map(a => {
+      const r = a.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { id: a.dataset.section, ok: !!hit && (hit === a || a.contains(hit)) };
+    })""")
+    assert links, "no menu entries found"
+    assert [l["id"] for l in links if not l["ok"]] == [], "the no-cook screen covers these menu entries"
+    box = page.evaluate("""() => { const r = document.querySelector('#nocook').getBoundingClientRect(), n = document.querySelector('nav.rail').getBoundingClientRect();
+      return { overlap: r.left < n.right && r.right > n.left && r.top < n.bottom && r.bottom > n.top }; }""")
+    assert not box["overlap"], "the no-cook screen sits behind the menu"
+    assert page.is_visible("#setupLink")
+    page.click("nav.rail a[data-section='start']", timeout=3000)
+    page.wait_for_url(re.compile(r"setup\.html"), timeout=5000)
+    page.close()
+
+
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+@pytest.mark.parametrize("w", [430, 390, 360, 320])
+def test_phone_core_temperature_keeps_its_unit_over_100f(browser, site, theme, w):
+    # #337: the Core number was a fixed 52px, so "123.3°F" ran out of its card and the F was cut off
+    ctx = browser.new_context(viewport={"width": w, "height": 844}, timezone_id="America/Los_Angeles")
+    ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
+    page = ctx.new_page()
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=_state()))
+    page.goto(f"{site}/phone.html?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    for value in ("123.3", "107.6", "43.3"):
+        page.evaluate("v => { document.getElementById('core').innerHTML = v + '<sup>°F</sup>'; }", value)
+        fit = page.evaluate("""() => {
+            const card = document.querySelector('.core').getBoundingClientRect(), v = document.getElementById('core');
+            const r = document.createRange(); r.selectNodeContents(v);
+            const t = r.getBoundingClientRect(), u = v.querySelector('sup').getBoundingClientRect();
+            return {cardRight: card.right, textRight: t.right, unitRight: u.right, clipped: v.scrollWidth > v.clientWidth,
+                    unitWidth: u.width, lines: v.getClientRects().length && Math.round(t.height / parseFloat(getComputedStyle(v).fontSize))};
+        }""")
+        assert fit["unitWidth"] > 0 and not fit["clipped"], (theme, w, value, fit)
+        assert fit["unitRight"] <= fit["cardRight"] - 1 and fit["textRight"] <= fit["cardRight"] - 1, (theme, w, value, fit)
+    # readable from across the kitchen: about 47px on a 390px phone, and nothing spills sideways
+    size = page.evaluate("parseFloat(getComputedStyle(document.getElementById('core')).fontSize)")
+    if w == 390:
+        assert 44 <= size <= 50, (theme, w, size)
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), (theme, w)
+    page.close()
+    ctx.close()
+
+
 @pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
 def test_header_status_chips_are_readable_in_every_theme(browser, site, theme):
     """#345: RADIO OFF and VIEW ONLY sat on a fixed dark background, so in Day their text was 1.9 to 1."""
@@ -4507,3 +4570,29 @@ def test_header_status_chips_are_readable_in_every_theme(browser, site, theme):
     assert {"RADIO OFF", "VIEW ONLY", "ALARM", "WARN", "FIXTURE"} <= set(names), names
     weak = [c for c in chips if c[2] < 4.5]
     assert not weak, (theme, weak)
+
+
+_ALARM_BOLD_JS = """() => {
+  const mk = (html) => { const d = document.createElement('div'); d.innerHTML = html; document.body.append(d); return d.firstElementChild; };
+  const read = (e) => { const c = getComputedStyle(e); return { weight: +c.fontWeight, synth: c.fontSynthesisWeight, shown: !!e.getClientRects().length }; };
+  const out = {};
+  out.planalarm = read(mk('<div class="planalarms"><div>PULL NOW</div></div>').firstElementChild);
+  out.banner = read(mk('<div class="banner banner-warn"><div class="banner-title">Cook marked done, but not safe yet</div></div>').firstElementChild);
+  const pw = document.getElementById('pullWarn');
+  if (pw) { pw.textContent = 'Pull temperature is below the safe minimum.'; out.pullWarn = read(pw); }
+  return out;
+}"""
+
+
+@pytest.mark.parametrize("page_name,w,h,keys", [("index.html", 600, 900, {"planalarm", "banner"}), ("setup.html", 1280, 900, {"pullWarn"})])
+def test_alarm_and_safety_text_keeps_a_real_bold(browser, site, page_name, w, h, keys):
+    """The Plan panel alarms on narrow screens, the custom pull warning and the 'not safe yet' banner title opt back in to
+    bold (font-synthesis-weight: auto) even though the page default is none. The elements are injected with the real
+    classes/ids so the CSS rules are what is tested (the fixtures do not show these states)."""
+    page, problems = _open(browser, site, page_name, w, h)
+    got = page.evaluate(_ALARM_BOLD_JS)
+    page.close()
+    assert not problems, "\n".join(problems)
+    for k in keys:
+        assert got[k]["shown"], (k, got[k])
+        assert got[k]["weight"] >= 600 and got[k]["synth"] == "auto", (k, got[k])
