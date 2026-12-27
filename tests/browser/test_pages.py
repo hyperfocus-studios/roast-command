@@ -4429,6 +4429,38 @@ def test_the_preheat_text_goes_by_the_engines_oven_answer(browser, site, page_na
     page.close()
 
 
+def _no_cook(st):
+    st["cook_id"] = None
+
+
+@pytest.mark.parametrize("w,h", [(1920, 1080), (1280, 900), (1024, 700), (390, 844), (568, 320), (320, 400)])
+def test_menu_stays_clickable_with_no_cook(browser, site, w, h):   # #351
+    page = browser.new_page(viewport={"width": w, "height": h})
+
+    def serve(route):
+        st = json.loads((ROOT / "web/fixtures/state.json").read_text())
+        _no_cook(st)
+        route.fulfill(json=st)
+    page.route("**/fixtures/state.json", serve)
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_selector("nav.rail a[data-section]", timeout=10000)
+    page.wait_for_timeout(1500)
+    assert page.is_visible("#nocook"), "the no-cook screen did not show"
+    links = page.evaluate("""() => [...document.querySelectorAll('nav.rail a[data-section]')].filter(a => a.offsetParent).map(a => {
+      const r = a.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { id: a.dataset.section, ok: !!hit && (hit === a || a.contains(hit)) };
+    })""")
+    assert links, "no menu entries found"
+    assert [l["id"] for l in links if not l["ok"]] == [], "the no-cook screen covers these menu entries"
+    box = page.evaluate("""() => { const r = document.querySelector('#nocook').getBoundingClientRect(), n = document.querySelector('nav.rail').getBoundingClientRect();
+      return { overlap: r.left < n.right && r.right > n.left && r.top < n.bottom && r.bottom > n.top }; }""")
+    assert not box["overlap"], "the no-cook screen sits behind the menu"
+    assert page.is_visible("#setupLink")
+    page.click("nav.rail a[data-section='start']", timeout=3000)
+    page.wait_for_url(re.compile(r"setup\.html"), timeout=5000)
+    page.close()
+
+
 @pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
 def test_header_status_chips_are_readable_in_every_theme(browser, site, theme):
     """#345: RADIO OFF and VIEW ONLY sat on a fixed dark background, so in Day their text was 1.9 to 1."""
