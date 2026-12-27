@@ -45,6 +45,15 @@ def test_every_cook_has_a_debrief_with_a_forecast_and_the_cut_of_its_profile(sto
     assert all(any(n["level"] == "alarm" for n in notices.read_cook(store.path(c["id"]))) for c in listed)
 
 
+def test_dinner_is_missed_by_what_the_cook_says_and_its_note_is_kept(store):
+    ids = {(c["start"].date(), c["label"]): c["id"] for c in debrief.list_cooks(store)}
+    for c in h.COOKS:
+        cid = ids[h.cook_day(c, TODAY), c.label.replace("'", "").replace("-", " ").lower()]
+        assert debrief.read_notes(store.path(cid)) == c.note
+        if c.finished:
+            assert debrief.debrief(store, cid)["dinner"]["late_min"] == pytest.approx(c.missed_min, abs=0.1)
+
+
 def test_a_live_server_counts_none_of_them(store):
     assert not [f for f in awards.all_facts(store, False) if f["counted"]]
 

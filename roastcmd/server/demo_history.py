@@ -46,7 +46,7 @@ class PastCook:
 
 COOKS = (
     PastCook("new-years-table", time(17, 30), "New Year's Day", "prime-rib-cold-start", 3, 4, 3, "Went by the probe, not the clock."),
-    PastCook("valentines-table", time(19), "Valentine's dinner", "prime-rib-cold-start", 2, -6, 2, "Small roast, done sooner than expected."),
+    PastCook("valentines-table", time(19), "Valentine's dinner", "prime-rib-cold-start", 2, -6, 2, "Small roast, ready before dinner time."),
     PastCook("easter-table", time(16), "Easter dinner", "pork-rib-roast", 3, -3, 3, "Rack of pork instead of ham. Rested the full 30 minutes."),
     PastCook("mothers-day-table", time(18), "Mother's Day", "top-loin-low-slow", 2, 8, 2, "Leaner than rib. Sliced it thin."),
     PastCook("memorial-day-table", time(18, 30), "Memorial Day tri-tip", "tri-tip", 1, -15, 2, "Cut across the grain, and the grain changes direction."),
@@ -146,7 +146,8 @@ def build(root: str | Path, index: int, today: date) -> str:
 def add_history(store: CookStore, today: date | None = None, say: Callable[[str], None] = print) -> list[str]:
     """Fill an empty store with `COOKS`. ValueError if it already holds cooks: made-up ones must not mix with others."""
     if store.list_cooks():
-        raise ValueError(f"--history needs a cooks folder with no cooks in it, and {store.root} has some")
+        raise ValueError(f"--history needs a cooks folder with no cooks in it, and {store.root} has some. "
+                         "Leave out --history to use those, or give an empty folder")
     today = today or date.today()
     say(f"  making {len(COOKS)} simulated past cooks...")
     with ProcessPoolExecutor(min(6, os.cpu_count() or 1)) as pool:
