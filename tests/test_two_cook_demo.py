@@ -250,6 +250,12 @@ def test_unfinished_cooks_lists_every_one(tmp_path):
     assert sorted(unfinished_cooks(store)) == sorted(cids)
 
 
+def test_unfinished_cooks_skips_a_cook_whose_roast_json_is_a_list(tmp_path):
+    store, cids = two_unfinished(tmp_path)
+    (store.path(cids[0]) / "roast.json").write_bytes(b"[]")
+    assert unfinished_cooks(store) == cids[1:]
+
+
 def test_cli_resume_takes_several_ids(tmp_path, no_serve):
     store, cids = two_unfinished(tmp_path)
     assert server_main.main(["--resume", *cids, "--port", str(free_port()), "--data", str(store.root),
