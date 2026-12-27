@@ -91,7 +91,7 @@ closed. A page that gets either should let the person pick a cook (the overview)
       "meat_f": 92.7,                 // coolest meat probe heard within 3 min, or null
       "oven_f": 251.0,                // latest oven air reading heard within 3 min, or null
       "oven_setpoint_f": 250, "pull_temp_f": 118,
-      "serve_temp_f": null,           // the serving temperature the pull is worked out from, or null: with one, say "about" the pull
+      "serve_temp_f": null,           // the serving temperature the pull is worked out from, or null: with one, the pull changes during the cook
       "status": "on_track",           // prediction.status, or null before the first prediction
       "pull_time": "...", "dinner_ready_time": "...",   // from the prediction, or null
       "pull_due": null,               // prediction.fitted_params.pull_due in the low roast: show that the pull is due, not a time
@@ -244,7 +244,7 @@ Notes for page builders:
   `plan.cold_start`.
 * `plan.serve_temp_f` is the serving temperature the cook is planned from, or null: the center when it is carved, so after the sear. When it is set,
   `plan.pull_temp_f` is worked out by the engine and changes during the cook, by several degrees after an oven change:
-  always show the latest, as "about". It stops changing at the pull. A `pulltemp` command clears `serve_temp_f`. If a new
+  always show the latest. It stops changing at the pull. A `pulltemp` command clears `serve_temp_f`. If a new
   cook sends both, `serve_temp_f` wins. For
   these cooks `prediction.fitted_params.carryover_f` is the rise counted on.
 * `prediction.fitted_params.at_serve_temp` (after the pull) is true in the rest of a cook with no sear while every meat probe reads the serving

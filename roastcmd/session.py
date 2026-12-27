@@ -264,7 +264,7 @@ class CookSession:
                 raise ValueError("the roast is already out, so a serving temperature can't change the pull any more")
             self.eng.plan.serve_temp_f = float(f)
             self._save_plan()
-        return f"planned to serve at about {float(f):.0f} F: the pull temp is worked out from it"
+        return f"planned to serve at {float(f):.0f} F: the pull temp is worked out from it"
 
     def silence_alarm(self, alarm: str) -> str:
         """The cook has heard this pull alarm (its notice's `pull_alarm`): don't repeat it, on any screen."""

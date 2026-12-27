@@ -241,7 +241,7 @@ def test_setup_estimate_uses_the_serving_temperature():
     plan = pork_plan()
     p = CookEngine(PORK, plan).predict(T0)
     assert 135 <= plan.pull_temp_f <= 145
-    assert any(n.startswith(f"Pull at about {plan.pull_temp_f:.0f} F to serve at about 150 F") for n in p.notes)
+    assert any(n.startswith(f"Pull at {plan.pull_temp_f:.0f} F to serve at 150 F") for n in p.notes)
     q = planner.prior_cook_minutes(PORK, plan, 250)
     fixed = planner.prior_cook_minutes(PORK, replace(plan, serve_temp_f=None), 250)
     assert q[1] == pytest.approx(fixed[1], abs=3)

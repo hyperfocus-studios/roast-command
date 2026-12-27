@@ -237,8 +237,8 @@ class CookEngine:
                  f"{(start_f if start_f is not None else 38):.0f} F.",
                  oven_check(plan, self.readings, now)[1]]
         if serve is not None:
-            notes.append(f"Pull at about {plan.pull_temp_f:.0f} F to serve at about {serve:.0f} F. "
-                         "This is worked out again all through the cook." + self._low_pull_text())
+            notes.append(f"Pull at {plan.pull_temp_f:.0f} F to serve at {serve:.0f} F. "
+                         "The app updates this during the cook." + self._low_pull_text())
         pull = now + timedelta(minutes=q[1])
         rec = None
         mvt = None
@@ -547,12 +547,12 @@ class CookEngine:
                     and plan.pull_temp_f + counted > serve + 0.5)
             if not held:
                 counted = serve - plan.pull_temp_f
-            text = (f"Pull at about {plan.pull_temp_f:.0f} F to serve at about {serve:.0f} F: counts on "
+            text = (f"Pull at {plan.pull_temp_f:.0f} F to serve at {serve:.0f} F: counts on "
                     f"+{counted:.0f} F in the {rest_min:.0f} min rest{' and the sear' if planner.has_sear(plan) else ''}.")
             if held:
                 text += f" The pull is never set below {plan.pull_temp_f:.0f} F, so it may be served hotter."
             if fixed is not None:
-                text += " A cautious guess, not a prediction: go by the probe."
+                text += " Go by the probe."
             notes.append(text + self._low_pull_text())
             co = counted
         elif fixed is None:

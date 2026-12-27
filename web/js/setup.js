@@ -93,7 +93,7 @@ $('serveIn').addEventListener('input', () => {
 // The pull the server worked out for the serving temperature on the page, or null.
 const servePull = pv => (pv && pv.pullKey === pullKey() && pv.pull_temp_f != null ? Math.round(pv.pull_temp_f) : null);
 // The pull temperature in words, for the plan texts.
-const pullText = pv => (!serving ? `${st.pull}°F` : servePull(pv) != null ? `about ${servePull(pv)}°F` : 'the pull temperature');
+const pullText = pv => (!serving ? `${st.pull}°F` : servePull(pv) != null ? `${servePull(pv)}°F` : 'the pull temperature');
 function serveWords(pv) {
   const el = $('serveIn'), safe = prof && prof.safe_temp_f, bad = st.serve == null && (el.value !== '' || el.validity.badInput);
   const pull = servePull(pv), warn = bad ? [`Enter ${serveRange()}.${safe && Number(el.value) < safe ? ` This cut must reach ${safe}°F.` : ''}`] : pull != null ? [...(pv.notes || [])] : [];
@@ -101,7 +101,7 @@ function serveWords(pv) {
   el.setAttribute('aria-invalid', bad);
   $('serveHint').textContent = bad ? '' : st.serve == null ? `Enter ${serveRange()}.`
     : pull == null ? (offline ? 'The planner did not answer, so the pull temperature is not known yet.' : 'Working out the pull…')
-    : `Pull at about ${pull}°F, serve at about ${st.serve}°F after the rest${st.sear > 0 ? ' and the sear' : ''}. The app works the pull out again during the cook.${safe ? ' How much this cut rises is a cautious guess: go by the probe.' : ''}`;
+    : `Pull at ${pull}°F, serve at ${st.serve}°F after the rest${st.sear > 0 ? ' and the sear' : ''}. The app updates the pull during the cook.${safe ? ' Go by the probe.' : ''}`;
   if ($('serveWarn').textContent !== warn.join(' ')) $('serveWarn').textContent = warn.join(' ');
 }
 const PULL_RANGE = `a whole number from ${$('pullIn').min} to ${$('pullIn').max} °F`;

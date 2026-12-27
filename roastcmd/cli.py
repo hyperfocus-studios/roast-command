@@ -153,7 +153,7 @@ def format_prediction(p: Prediction, eng: CookEngine, now: datetime) -> str:
         L.append(" last: " + ",  ".join(parts))
     if phase in (Phase.SETUP, Phase.LOW_ROAST) and p.pull_time:
         left = (p.pull_time - now).total_seconds() / 60
-        L.append(f" PULL at {'about ' if plan.serve_temp_f is not None else ''}{plan.pull_temp_f:.0f} F:  ~{fmt_t(p.pull_time)}  (in {fmt_hm(left)})   "
+        L.append(f" PULL at {plan.pull_temp_f:.0f} F:  ~{fmt_t(p.pull_time)}  (in {fmt_hm(left)})   "
                  f"80% range {fmt_t(p.pull_time_lo)} - {fmt_t(p.pull_time_hi)}"
                  + ("   [if put in now]" if phase == Phase.SETUP else ""))
     elif p.pull_time:

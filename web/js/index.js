@@ -645,7 +645,7 @@ $('dinBtn').onclick = () => {
   run('dinner', { time: isoLocal(t) }, 'Dinner ' + when, `Change the dinner target to ${when}?`);
 };
 $('ptBtn').onclick = () => { const v = parseFloat($('ptIn').value); if (isNaN(v)) return toast('Enter a pull temp'); run('pulltemp', { temp_f: v }, 'Pull temp ' + v + '°F', `Change the pull temperature to ${v}°F?` + (V.state?.plan?.serve_temp_f != null ? ' It then stays there: the cook is no longer planned from the serving temperature.' : '')).then(() => { $('ptIn').value = ''; }); };
-$('svBtn').onclick = () => { const v = parseFloat($('svIn').value); if (isNaN(v)) return toast('Enter a serving temp'); run('servetemp', { temp_f: v }, 'Serving temp ' + v + '°F', `Plan to serve at about ${v}°F${hasSear(V.state?.plan) ? ', after the sear' : ''}? The app then works out the pull temperature, and updates it during the cook.`).then(() => { $('svIn').value = ''; }); };
+$('svBtn').onclick = () => { const v = parseFloat($('svIn').value); if (isNaN(v)) return toast('Enter a serving temp'); run('servetemp', { temp_f: v }, 'Serving temp ' + v + '°F', `Plan to serve at ${v}°F${hasSear(V.state?.plan) ? ', after the sear' : ''}? The app then works out the pull temperature, and updates it during the cook.`).then(() => { $('svIn').value = ''; }); };
 $('undoBtn').onclick = () => run('undo', {}, 'Undo', 'Undo the most recent phase, oven, door or manual-reading entry?');
 $('ctlBtn').onclick = () => { $('drawer').classList.add('open'); };
 $('drawerX').onclick = () => { $('drawer').classList.remove('open'); };

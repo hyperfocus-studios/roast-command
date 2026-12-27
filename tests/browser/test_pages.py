@@ -3047,19 +3047,19 @@ def test_setup_plans_from_a_serving_temperature(browser, live_one_oven):
     page.fill("#serveIn", "140")
     assert page.is_disabled("#startBtn") and "must reach 145°F" in page.inner_text("#serveWarn")
     page.fill("#serveIn", "150")
-    page.wait_for_function("/Pull at about 1[34]\\d°F, serve at about 150°F after the rest and the sear/.test(document.querySelector('#serveHint').textContent)")
-    assert "Core reaches about 1" in page.inner_text("#sched") and page.inner_text("#msg") == ""
+    page.wait_for_function("/Pull at 1[34]\\d°F, serve at 150°F after the rest and the sear/.test(document.querySelector('#serveHint').textContent)")
+    assert "Core reaches 1" in page.inner_text("#sched") and page.inner_text("#msg") == ""
     page.click('#by button[data-v="pull"]')                            # back again: the preset as it was
     page.wait_for_function("document.querySelector('#ansP').textContent.includes('to 140°F')")
     page.click('#by button[data-v="serve"]')
-    page.wait_for_function("document.querySelector('#ansP').textContent.includes('to about 1')")
+    page.wait_for_function("document.querySelector('#ansP').textContent.includes('to 1')")
     page.click("#startBtn")
     page.wait_for_url("**/?cook=*", timeout=15000)
     assert bodies[0]["plan"]["serve_temp_f"] == 150 and "pull_temp_f" not in bodies[0]["plan"]
     if page.is_visible("#modalOk"):
         page.click("#modalOk")
-    page.wait_for_function("/to about 1[34]\\d°F/.test(document.querySelector('.planline').textContent)", timeout=20000)
-    assert "serve at about 150°F" in page.inner_text(".planline")
+    page.wait_for_function("/to 1[34]\\d°F/.test(document.querySelector('.planline').textContent)", timeout=20000)
+    assert "serve at 150°F" in page.inner_text(".planline")
     page.evaluate("document.querySelector('.planline').click()")
     page.wait_for_function("document.querySelector('#planPanel').textContent.includes('Serve at150°F')")
     page.keyboard.press("Escape")
@@ -3067,7 +3067,7 @@ def test_setup_plans_from_a_serving_temperature(browser, live_one_oven):
     page.fill("#svIn", "160")
     page.click("#svBtn")
     page.click("#modalOk")
-    page.wait_for_function("document.querySelector('.planline').textContent.includes('serve at about 160°F')", timeout=20000)
+    page.wait_for_function("document.querySelector('.planline').textContent.includes('serve at 160°F')", timeout=20000)
     page.fill("#ptIn", "142")
     page.click("#ptBtn")
     assert "no longer planned from the serving temperature" in page.inner_text("#modalQ")
