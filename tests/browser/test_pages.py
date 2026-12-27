@@ -4434,12 +4434,14 @@ NUMERAL_PAGES = [("index.html", 1280, 800), ("phone.html", 390, 844), ("cooks.ht
                  ("record.html", 1280, 900), ("probes.html", 1280, 900), ("setup.html", 1280, 900), ("settings.html", 1280, 900),
                  ("sounds.html", 1280, 900), ("notifications.html", 1280, 900), ("faq.html", 1280, 900), ("styleguide.html", 1280, 900)]
 
-# Every element that holds a digit, with its own face. A heading or a brand is set in the display face (B612 Mono) by design.
+# Every element that holds a digit, with its own face. Only the page titles and cook names are skipped (B612 Mono by design); the brand and other headings must be Share Tech Mono.
+# What this cannot see: alarms and banners that are hidden until a cook raises them, and the 3D view's temperature labels
+# (canvas text in Consolas). It also skips the text inside <input>s, which the second loop in this script covers.
 _NUMERALS_JS = """() => {
   const out = [];
   for (const el of document.querySelectorAll('body *')) {
     if (['SCRIPT', 'STYLE', 'TITLE', 'OPTION', 'NOSCRIPT'].includes(el.tagName)) continue;
-    if (el.closest('h1,h2,h3,h4,.logo,.brand,.rc-tag,.pageh')) continue;
+    if (el.closest('h1.pageh,.card h3')) continue;   // the only B612 Mono text
     if (!el.getClientRects().length) continue;
     const own = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
     if (!/\\d/.test(own)) continue;
@@ -4447,6 +4449,12 @@ _NUMERALS_JS = """() => {
     out.push({ tag: el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\\s+/).join('.') : ''),
                text: own.slice(0, 40), family: c.fontFamily.split(',')[0].replace(/["']/g, '').trim(), weight: +c.fontWeight,
                synth: c.fontSynthesisWeight });
+  }
+  for (const el of document.querySelectorAll('input,textarea')) {
+    if (!el.getClientRects().length || !/\\d/.test(el.value || '') || ['checkbox', 'radio', 'range', 'color', 'file'].includes(el.type)) continue;
+    const c = getComputedStyle(el);
+    out.push({ tag: 'input#' + (el.id || el.name || el.type), text: el.value.slice(0, 40), family: c.fontFamily.split(',')[0].replace(/["']/g, '').trim(),
+               weight: +c.fontWeight, synth: c.fontSynthesisWeight });
   }
   return out;
 }"""

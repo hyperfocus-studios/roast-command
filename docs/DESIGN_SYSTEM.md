@@ -13,7 +13,7 @@ command, and every page follows. A designer can take the same file into Figma, P
 | Shared effects (scanlines, brackets, tags) | `web/css/look.css` |
 | Icons (interface icons and cuts) | `web/js/icons.js` (the one place to edit), `web/css/icons.css` |
 | App icon and favicon | `web/icons/` |
-| Fonts (B612 Mono for headings, Share Tech Mono for text and every figure; both OFL 1.1) | `web/fonts/` |
+| Fonts (B612 Mono for the large page titles and cook names, Share Tech Mono for everything else; both OFL 1.1) | `web/fonts/` |
 | The live style guide | `/styleguide.html` on a running server |
 | How to hand the tokens to a designer | `web/tokens/README.md` |
 
@@ -64,12 +64,16 @@ behind it, in every theme. axe-core also runs clean on every page in Night and D
 
 * **Share Tech Mono** (regular only) is the face of the interface and of every number: countdowns, temperatures, clocks,
   counts, table cells, chart labels. `--rc-font-numeric` resolves to it, so a figure uses the token and never a font name.
-* **B612 Mono** (`--rc-font-display`, regular and bold) is for headings and the brand only. Never set a figure in it:
+* **B612 Mono** (`--rc-font-display`, regular and bold) is used only for the large page titles (`h1.pageh`) and the cook names
+  on Home (`.card h3`). The brand and the other headings are in Share Tech Mono, so they have no bold either. The 3D view's
+  temperature labels are drawn on a canvas in Consolas. Never set a figure in B612 Mono:
   it is wider, its 1 has serifs and its punctuation cells are wide ("85. 7°F"), so it did not match the cook screen.
 * Digits have equal width (`font-variant-numeric: tabular-nums`, set on `body` and on the large figures in `look.css`), so a
   ticking value never shifts.
 * Share Tech Mono has no bold, so `look.css` sets `font-synthesis-weight: none`: the browser never fakes one. Emphasize a
-  figure with size, color or the glow, not weight. Headings in B612 Mono keep their real bold.
+  figure with size, color or the glow, not weight. Alarm text (`.alarm`, `.alarmcard`, `.lost`, `.ask`, `.banner-alarm`,
+  `.note.alarm`) is the exception: `look.css` sets `font-synthesis-weight: auto` on those so "PULL NOW" and "CONNECTION LOST"
+  keep a bold. Only the B612 Mono titles and cook names have a real bold.
 * `tests/browser/test_pages.py` walks every page and fails on a figure in another face or a synthesized bold.
 
 ## Icons

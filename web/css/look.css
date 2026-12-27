@@ -29,10 +29,11 @@ html[data-theme="day"][data-fx="on"] body::after{opacity:.1}
 
 /* figures: one monospaced face for every number the eye reads at a glance (Share Tech Mono, the face of the cook screen),
    with digits of equal width, so a ticking countdown never shifts and a temperature reads like a readout. B612 Mono is
-   the heading face only (--rc-font-display), never a figure. Share Tech Mono has one weight, so the page never fakes a
-   bold of it (a smeared 6 or 8 next to its clean neighbors): size, color and the glow carry the emphasis, and B612 Mono
-   headings keep their real bold. The selectors are the large figures on each page. */
+   the face of the large page titles and cook names only (--rc-font-display), never a figure. Share Tech Mono has one weight,
+   so the page never fakes a bold of it (a smeared 6 or 8 next to its clean neighbors): size, color and the glow carry the
+   emphasis. Alarm text is the exception (next rule): it keeps the browser's bold so it stands out most. The selectors are the large figures on each page. */
 html{font-synthesis-weight:none}
+.alarm,.alarmcard,.lost,.ask,.banner-alarm,.note.alarm{font-synthesis-weight:auto}   /* alarm text keeps its bold: it has to stand out most */
 body{font-variant-numeric:tabular-nums}
 html .count, html .stat b, html .core .v, html .big .a, html .rc-num, html .clk b, html .rd{
   font-family:var(--rc-font-numeric);font-variant-numeric:tabular-nums;font-weight:400;letter-spacing:0}
