@@ -20,7 +20,8 @@ Found a problem you are not fixing? Open an issue with the steps to reproduce it
 Versions are `MAJOR.MINOR.PATCH` and follow the milestones (`v0.2 Hardening` is released as
 `0.2.0`). The number lives in `roastcmd/__init__.py`.
 
-1. Open a pull request that sets `__version__` to the new number, and merge it.
+1. Open a pull request that sets `__version__` to the new number, and merge it. For a new minor version (0.3),
+   the same pull request also updates the image tag in `compose.yaml` (for example `:0.2` to `:0.3`).
 2. Tag that commit on `master` and push the tag:
 
    ```
@@ -31,11 +32,12 @@ Versions are `MAJOR.MINOR.PATCH` and follow the milestones (`v0.2 Hardening` is 
 
    Nothing checks that the tagged commit is on `master`, so always start from an up-to-date
    `master`. A signed tag (`git tag -s`) is welcome but not required.
-3. The Release workflow runs the tests and the backtest again, then publishes a GitHub release.
-   Its notes are generated from the merged pull requests, grouped by label, so label pull
-   requests before merging them.
+3. The Release workflow runs the tests and the backtest again, publishes a GitHub release, and then builds and
+   pushes the container image for that tag. Its notes are generated from the merged pull requests, grouped
+   by label, so label pull requests before merging them.
 
-If the tag and `__version__` disagree, or a check fails, nothing is published. Release tags are
+If the tag and `__version__` disagree, or a check fails, nothing is published. If only the image job fails, the
+release is already out: use "Re-run failed jobs" (not "Re-run all jobs", which stops at the existing release). Release tags are
 protected: once pushed, a `v*` tag cannot be deleted, moved or force-pushed, and there are no
 bypass actors. So check before you push the tag: `__version__` is the number you are tagging, `master`
 is up to date, and `python scripts/check.py --all` passes. If the workflow fails anyway and the

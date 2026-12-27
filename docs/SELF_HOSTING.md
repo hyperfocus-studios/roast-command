@@ -5,7 +5,8 @@ Python. Roast Command speaks plain HTTP and is meant for your home network, so k
 (see "Network and TLS").
 
 **Docker support is experimental in this release.** It works in the tests listed at the end, but it has had
-little use, and there is no published image: you build it yourself from this checkout.
+little use. From v0.2.1 on, each release also publishes an image to `ghcr.io/hyperfocus-studios/roast-command`
+(amd64 and arm64); the steps below build from the checkout, which always works.
 
 ## With Docker (compose)
 
@@ -122,10 +123,25 @@ Restore into an empty volume with `tar xzf` the other way round. Stop the server
 
 ## Updating
 
+With the published image (the tag in `compose.yaml` follows one minor version, for example `0.2`):
+
+```
+docker compose pull
+docker compose up -d
+```
+
+If `docker compose pull` prints an error, stop there: `up -d` would go on with the old image you already have.
+Fix the problem (network, registry) and pull again, or update from a checkout with `--build` as below.
+
+Or from a checkout:
+
 ```
 git pull
 docker compose up -d --build
 ```
+
+In a checkout, always add `--build`. Once an image is published, plain `docker compose up -d` runs the published
+image named in `compose.yaml`, not the code in your folder.
 
 The volume stays. After the update the key stays the same only if `ROAST_KEY` is set.
 
