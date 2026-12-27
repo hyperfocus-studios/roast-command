@@ -37,7 +37,9 @@ If a line is false without its "usually", don't just delete the word. Show the m
   give one time.
 - When an estimate stands in for a missing reading, say that it is an estimate. Users must never take it for a reading:
   "Estimated center: 128 F. No meat reading for 25 min."
-- Label a planned value as planned: "Planned preheat: 15 min".
+- Label a planned value as planned: "Planned preheat: 15 min". In an instruction, give the clock time: "Turn the oven on at 3:40 PM."
+- "May" is fine for a cause the app can't confirm. Give the evidence: "It may have moved: its reading jumped from 96 F to 118 F in
+  2 min."
 
 ### 3. Lead with the action
 
@@ -53,7 +55,8 @@ When users need to do something, the first words say what. The reason comes seco
 - **Put steps in the order users do them, and name the thing:** "Heat the oven to 500°F now. Take the meat probe out before the
   roast goes back in." With only "take the probe out", users could remove the oven probe that is watching the preheat.
 
-When there is nothing to do, state the status and stop: "The radio is not running".
+When there is nothing to do, state the status and stop: "The radio is not running". If the status is already on screen,
+leave the line out.
 
 ### 4. Be concise and don't repeat
 
@@ -69,7 +72,10 @@ Clear beats short here. Don't trim a food-safety line to match these rules, and 
 - Keep "Before serving, confirm the final temperature in the thickest part with a thermometer you trust" and lines like it.
 - Naming the safe temperature is fine: "NOT SAFE YET. The center reads 141°F and must reach 145°F." Always give the next step too: "If
   it stalls, put it back in the oven."
-- At the serving temperature, "Carve now" is fine with "check with a thermometer you trust" beside it. "Safe to eat" never is.
+- When a reading reaches the safe temperature, report it and keep the check: "The meat probe reads 165°F, the safe temperature for
+  chicken. Before serving, confirm the final temperature in the thickest part with a thermometer you trust."
+- At the serving temperature with no sear left, "Carve now" is fine with "check with a thermometer you trust" beside it. If a sear
+  is still planned, give the sear step instead. "Safe to eat" is never fine.
 - Say in the PR when a change touches safety text.
 
 ## Charts
