@@ -157,18 +157,25 @@ class CookEngine:
                 ph = e.phase
         return ph
 
+    def _marks(self) -> list[PhaseEvent]:
+        return [e for e in self.events if _note_kind(e) not in ("door", "setpoint")]
+
     def phase_start(self, phase: Phase) -> datetime | None:
-        """When the phase began: its first mark. The exception is the sear. Marking the sear preheat again
-        takes the roast back out, so a sear mark before the latest preheat mark was a false start and does not
-        count (#299). The low roast, the pull and the preheat keep their first mark: it is the real one."""
-        floor = None
+        """When the phase began: its first mark. The low roast, the pull and the first preheat keep their first
+        mark: it is the real one, and callers use the preheat as the pull time when no pull was logged. The
+        exception is the sear: marking the preheat or the rest again takes the roast back out, so the sear began
+        at the first sear mark after the latest of those (#299). Marks are compared by their place in the log,
+        not their time, so a sear and a preheat marked for the same minute keep the order they were marked in."""
+        marks = self._marks()
+        start = 0
         if phase == Phase.SEAR:
-            floor = max((e.t for e in self.events if e.phase == Phase.SEAR_PREHEAT
-                         and _note_kind(e) not in ("door", "setpoint")), default=None)
-        for e in self.events:
-            if e.phase == phase and _note_kind(e) not in ("door", "setpoint") and (floor is None or e.t > floor):
-                return e.t
-        return None
+            start = max((i + 1 for i, e in enumerate(marks) if e.phase in (Phase.SEAR_PREHEAT, Phase.REST)), default=0)
+        return next((e.t for e in marks[start:] if e.phase == phase), None)
+
+    def latest_preheat(self) -> datetime | None:
+        """The latest sear preheat mark, for the preheat timers: marking the preheat again restarts them (#299).
+        `phase_start(SEAR_PREHEAT)` is still the first mark."""
+        return next((e.t for e in reversed(self._marks()) if e.phase == Phase.SEAR_PREHEAT), None)
 
     @property
     def t_in(self) -> datetime | None:
@@ -705,7 +712,7 @@ class CookEngine:
         if self.phase_at(now) not in (Phase.REST, Phase.SEAR_PREHEAT) or pull is None or not planner.has_sear(self.plan):
             return None
         over = now >= pull + timedelta(minutes=self.plan.rest_min)
-        pre = self.phase_start(Phase.SEAR_PREHEAT)
+        pre = self.latest_preheat()
         marked = pre is not None
         oven, oven_f, target = self.sear_oven(now)
         # with no oven reading the alarm and the note go by the clock: the rest and the planned preheat (alerts "heated")
@@ -751,7 +758,7 @@ class CookEngine:
         if not planner.has_sear(plan):
             return None, None, (self.phase_start(Phase.DONE)
                                 or max(pull + timedelta(minutes=plan.rest_min), now))
-        pre, sear = self.phase_start(Phase.SEAR_PREHEAT), self.phase_start(Phase.SEAR)
+        pre, sear = self.latest_preheat(), self.phase_start(Phase.SEAR)
         if pre is None:
             pre = pull if sear else max(pull, now)
         if sear is None:

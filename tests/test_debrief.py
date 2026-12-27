@@ -729,3 +729,20 @@ def test_a_retaken_sear_ends_the_rest_at_the_real_sear():
         eng.add_event(PhaseEvent(t0 + timedelta(minutes=m), ph))
     assert eng.phase_start(Phase.SEAR) == t0 + timedelta(minutes=12)
     assert eng.post_pull_times(t0, t0 + timedelta(minutes=13))[1] == t0 + timedelta(minutes=12)
+
+
+def test_the_debrief_of_a_retaken_sear_counts_the_rest_to_the_real_sear(store):
+    """#299: sear 230 was a false start (preheat marked again at 235), the real sear 250: the rest is 50 min."""
+    events = [ev(0, Phase.LOW_ROAST, 250), ev(200, Phase.REST), ev(202, Phase.SEAR_PREHEAT, 550),
+              ev(230, Phase.SEAR), ev(235, Phase.SEAR_PREHEAT), ev(250, Phase.SEAR), ev(258, Phase.DONE)]
+    d = db.debrief(store, save(store, events=events))
+    assert d["rest"]["minutes"] == 50.0
+    assert d["dinner"]["t"] == at(258)
+
+
+def test_the_debrief_of_a_sear_taken_back_to_the_rest_counts_to_the_real_sear(store):
+    """#299: sear 230, the roast back to the rest (marked again 232), sear 250: the rest ends at 250."""
+    events = [ev(0, Phase.LOW_ROAST, 250), ev(200, Phase.REST), ev(202, Phase.SEAR_PREHEAT, 550),
+              ev(230, Phase.SEAR), ev(232, Phase.REST), ev(250, Phase.SEAR), ev(258, Phase.DONE)]
+    d = db.debrief(store, save(store, events=events))
+    assert d["rest"]["minutes"] == 50.0
