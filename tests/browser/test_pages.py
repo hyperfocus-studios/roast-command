@@ -4462,6 +4462,36 @@ def test_menu_stays_clickable_with_no_cook(browser, site, w, h):   # #351
 
 
 @pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+@pytest.mark.parametrize("w", [430, 390, 360, 320])
+def test_phone_core_temperature_keeps_its_unit_over_100f(browser, site, theme, w):
+    # #337: the Core number was a fixed 52px, so "123.3°F" ran out of its card and the F was cut off
+    ctx = browser.new_context(viewport={"width": w, "height": 844}, timezone_id="America/Los_Angeles")
+    ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
+    page = ctx.new_page()
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=_state()))
+    page.goto(f"{site}/phone.html?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    for value in ("123.3", "107.6", "43.3"):
+        page.evaluate("v => { document.getElementById('core').innerHTML = v + '<sup>°F</sup>'; }", value)
+        fit = page.evaluate("""() => {
+            const card = document.querySelector('.core').getBoundingClientRect(), v = document.getElementById('core');
+            const r = document.createRange(); r.selectNodeContents(v);
+            const t = r.getBoundingClientRect(), u = v.querySelector('sup').getBoundingClientRect();
+            return {cardRight: card.right, textRight: t.right, unitRight: u.right, clipped: v.scrollWidth > v.clientWidth,
+                    unitWidth: u.width, lines: v.getClientRects().length && Math.round(t.height / parseFloat(getComputedStyle(v).fontSize))};
+        }""")
+        assert fit["unitWidth"] > 0 and not fit["clipped"], (theme, w, value, fit)
+        assert fit["unitRight"] <= fit["cardRight"] - 1 and fit["textRight"] <= fit["cardRight"] - 1, (theme, w, value, fit)
+    # readable from across the kitchen: about 47px on a 390px phone, and nothing spills sideways
+    size = page.evaluate("parseFloat(getComputedStyle(document.getElementById('core')).fontSize)")
+    if w == 390:
+        assert 44 <= size <= 50, (theme, w, size)
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), (theme, w)
+    page.close()
+    ctx.close()
+
+
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
 def test_header_status_chips_are_readable_in_every_theme(browser, site, theme):
     """#345: RADIO OFF and VIEW ONLY sat on a fixed dark background, so in Day their text was 1.9 to 1."""
     st = _state(radio={"enabled": False}, can_control=False)
