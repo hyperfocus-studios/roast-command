@@ -344,7 +344,7 @@ function open(id) {
   draw();
 }
 const go = id => { history.replaceState(null, '', '#' + id); open(id); ($('t-' + id) || $('ck')).focus(); };
-const fromHash = () => { const id = decodeURIComponent(location.hash.slice(1)); return cooker(id) ? id : ''; };
+const fromHash = () => { const id = location.hash.slice(1); return cooker(id) ? id : ''; };   // ids are plain a-z, 0-9 and hyphens: nothing to decode
 
 $('pick').onclick = e => { const id = e.target.dataset.c; if (id) go(id); };
 $('pick').onchange = e => go(e.target.value);

@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import threading
-from datetime import datetime
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -136,9 +137,87 @@ def _cook_run(store: CookStore, cid: str, one_cooker: bool) -> dict[str, Any] | 
     return run_data(run, cid, f"{label[0].upper()}{label[1:]}, {run.t0:%b} {run.t0.day}")
 
 
+def _num(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _num_or_none(v: Any) -> bool:
+    return v is None or _num(v)
+
+
+def _text(v: Any) -> bool:
+    return isinstance(v, str) and bool(v)
+
+
+def _flag(v: Any) -> bool:
+    return isinstance(v, bool)
+
+
+def _day(v: Any) -> bool:
+    try:
+        return isinstance(v, str) and date.fromisoformat(v).isoformat() == v
+    except ValueError:
+        return False
+
+
+def _nums(v: Any) -> bool:
+    return isinstance(v, list) and bool(v) and all(map(_num, v))
+
+
+def _air(v: Any) -> bool:
+    return isinstance(v, list) and all(_nums(p) and len(p) == 2 for p in v)
+
+
+# What profile.json must hold, as in docs/SERVER.md "Cooker profiles": a check, or [fields] for a list of rows.
+RUN = {
+    "id": _text, "name": _text, "date": _day, "empty": _flag, "minutes": _num, "readings": _num,
+    "air": lambda v: _air(v) and bool(v),
+    "commands": [{"at_min": _num, "kind": _text, "setpoint_f": _num_or_none, "logged": _flag}],
+    "changes": [{"at_min": _num, "how": lambda v: v in ("cold", "in", "up", "down"), "setpoint_f": _num, "overshoot_f": _num,
+                 "at_least": _flag, "peak_min": _num, "settle_min": _num_or_none, "roast": _flag, "air": _air}],
+    "holds": [dict.fromkeys(("at_min", "setpoint_f", "offset_f", "swing_f", "period_min", "cycles"), _num)],
+    "doors": [{"at_min": _num, "from_f": _num, "to_f": _num, "share": _num, "back_min": _num_or_none, "logged": _flag, "air": _air}],
+    "cooldowns": [{"at_min": _num, "from_f": _num, "tau_min": lambda v: _num(v) and v > 0, "air": _air}],
+}
+SCORE = {
+    "run": _text, "start_min": _num, "end_min": _num, "with_f": _num, "without_f": _num,
+    "points": [{"now_min": _num, "t_min": _nums, "with_f": _nums, "without_f": _nums, "with_err_f": _num, "without_err_f": _num}],
+}
+
+
+def _check(row: Any, fields: dict[str, Any], where: str) -> None:
+    """ValueError naming the first field that is missing or is not what the page needs."""
+    if not isinstance(row, dict):
+        raise ValueError(f"{where} is not an object")
+    for name, want in fields.items():
+        v, at = row.get(name), f"{where}.{name}"
+        if isinstance(want, list):
+            if not isinstance(v, list):
+                raise ValueError(f"{at} is not a list")
+            for i, x in enumerate(v):
+                _check(x, want[0], f"{at}[{i}]")
+        elif name not in row or not want(v):
+            raise ValueError(f"{at} is missing or not usable")
+
+
+def read_profile(path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(runs, forecast) of a profile.json. ValueError when any part is not in the format, so the page can trust the rest."""
+    d = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(d, dict):
+        raise ValueError("it is not an object")
+    runs, forecast = d.get("runs", []), d.get("forecast", [])
+    _check({"runs": runs, "forecast": forecast}, {"runs": [RUN], "forecast": [SCORE]}, "profile")
+    if len({r["id"] for r in runs}) < len(runs) or len({t["run"] for t in forecast}) < len(forecast):
+        raise ValueError("a run is listed twice")
+    for t in forecast:
+        if not t["points"] or any(not len(p["t_min"]) == len(p["with_f"]) == len(p["without_f"]) for p in t["points"]):
+            raise ValueError(f"the forecast of {t['run']} has no points, or lists of different lengths")
+    return runs, forecast
+
+
 def status(runs: list[dict[str, Any]], forecast: list[dict[str, Any]]) -> dict[str, Any]:
     """Ready only when the profile's forecasts beat the app's own on runs it had not learned from."""
-    ready = len(forecast) >= READY_RUNS and (
+    ready = len({t["run"] for t in forecast}) >= READY_RUNS and (
         sum(t["with_f"] for t in forecast) < sum(t["without_f"] for t in forecast))
     return {"ready": ready, "runs": len(runs), "with_roast": sum(not r["empty"] for r in runs)}
 
@@ -201,16 +280,9 @@ class CookerRuns:
     def _saved(self, cooker_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         path: Path = self.cookers.root / cooker_id / "profile.json"
         try:
-            d = json.loads(path.read_text(encoding="utf-8"))
-            runs, forecast = d.get("runs", []), d.get("forecast", [])
-            for r in runs:
-                datetime.fromisoformat(r["date"])
-                _ = r["id"], r["name"], r["empty"], r["air"][0], [r[k][:0] for k in ("commands", "changes", "doors", "cooldowns", "holds")]
-            for t in forecast:
-                _ = t["run"], t["with_f"] + 0.0, t["without_f"] + 0.0, t["points"][0]["now_min"]
-            return runs, forecast
+            return read_profile(path)
         except FileNotFoundError:
-            return [], []
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
-            log.warning("%s is not a cooker profile, so its runs are not shown: %r", path, e)
-            return [], []
+            pass
+        except (OSError, ValueError, RecursionError) as e:
+            log.warning("%s is not a cooker profile, so nothing in it is shown: %s", path, e)
+        return [], []

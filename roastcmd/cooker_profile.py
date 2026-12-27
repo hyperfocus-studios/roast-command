@@ -1,7 +1,7 @@
 """Measure how a cooker behaves from its own air readings (#135).
 
-The Cookers page shows these measures (cooker_runs.py); no prediction uses them. It reads a calibration run or a saved cook and measures, for each stretch
-between two commands (set point, door, roast in or out, off):
+The Cookers page shows these measures (cooker_runs.py); no prediction uses them. It reads a calibration run or a saved
+cook and measures, for each stretch between two commands (set point, door, roast in or out, off):
 
 * climbs: how fast the air rises, how far it sails past the set point and for how long,
 * holds: mean minus set point, thermostat cycle and swing, over whole cycles only,
@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -117,11 +118,23 @@ def _jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def _one_probe(rows: list[dict]) -> list[dict]:
+    """The readings of the radio air probe heard most. Two probes hang in different spots, and a typed reading comes from
+    another thermometer: mixed together, each step between them would pass for a door or a thermostat cycle."""
+    count = Counter(r.get("probe_id") for r in rows if r.get("source") != "manual")
+    if not count:
+        return rows            # typed readings only
+    most = max(count, key=count.get)
+    return [r for r in rows if r.get("probe_id") == most and r.get("source") != "manual"]
+
+
 def load_run(path: str | Path, setpoint_f: float | None = None) -> Run:
     """A cook folder or a calibration log. ``setpoint_f`` is the set point in force at the start, when not logged."""
     path = Path(path)
     cook = path.is_dir()
     rows = [r for r in _jsonl(path / "readings.jsonl" if cook else path) if r["role"] == "ambient"]
+    if cook:
+        rows = _one_probe(rows)
     rows = [r for r in rows if r["temp_f"] < MAX_PROBE_F]
     if not rows:
         raise ValueError(f"{path} has no oven air readings")
@@ -196,16 +209,17 @@ def _cook_commands(events: list[dict], mins, cold: bool) -> list[Command]:
     for e in events:
         at, phase, new = mins(e["t"]), e["phase"], e.get("oven_setpoint_f")
         sp = new or sp
-        if phase == "low_roast" and e.get("note") == "door":
-            out.append(Command(at, "door", sp))
+        # A door or a set point can be logged in any phase, and carries that phase: it does not start it.
+        note = (e.get("note") or "").lower().split()[:1]
+        if note in (["door"], ["setpoint"]):
+            out.append(Command(at, note[0], sp))
         elif phase == "low_roast":
-            change = e.get("note") == "setpoint"
-            out.append(Command(at, "setpoint" if change else "load", sp, from_cold=cold and not change))
+            out.append(Command(at, "load", sp, from_cold=cold))
         elif phase in ("rest", "sear"):
             out.append(Command(at, "unload" if phase == "rest" else "load", sp))
         elif phase == "sear_preheat":
             out.append(Command(at, "setpoint", sp))
-        else:
+        elif phase == "done":
             out.append(Command(at, "off"))   # assumed: nobody logs the oven going off
     return out
 

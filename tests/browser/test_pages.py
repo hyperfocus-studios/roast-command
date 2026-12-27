@@ -4585,6 +4585,13 @@ def test_four_cookers_are_a_dropdown_and_one_without_runs_says_so(browser, site)
     assert not problems, "\n".join(problems)
 
 
+def test_a_broken_link_opens_the_usual_cooker(browser, site):
+    page, problems = _cookers(browser, site, hash_="#%E0%A4%A")
+    assert page.inner_text("#name").lower() == "kitchen oven"
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_one_cooker_has_nothing_to_choose_and_none_says_how_to_add_one(browser, site):
     page, problems = _cookers(browser, site, lambda cs: cs[:1])
     assert page.locator("#pick").is_hidden() and page.locator("#cmpL").is_hidden()

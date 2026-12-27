@@ -117,7 +117,8 @@ Saved ovens are in `data/cookers/` (gitignored). Like `data/radio/`, it sits nex
 `GET /api/cookers` plus `status`, `runs` and `forecast`. No prediction uses any of it. Fixture: `web/fixtures/cookers.json`,
 made-up ovens from `web/fixtures/make_cookers.py`; run that again after changing the format.
 
-* **`runs`**, oldest first: every closed cook whose `plan.cookers.low_roast` is this cooker, measured from its oven air
+* **`runs`**, oldest first: every closed cook whose `plan.cookers.low_roast` is this cooker, measured from the radio
+  air probe heard most
   (`roastcmd/cooker_runs.py`). Left out: imported cooks, cooks still running, and cooks with typed oven readings only. When the
   sear was in another cooker, the run ends at the pull.
 * **`status`**: `{ready, runs, with_roast}`. `ready` is true once at least 3 runs have forecast scores and the profile's average
@@ -125,8 +126,8 @@ made-up ovens from `web/fixtures/make_cookers.py`; run that again after changing
 * **`forecast`**: scores of forecasts made with the learned profile. Nothing in the app makes them yet.
 
 A cooker's folder can also hold `profile.json`, `{runs: [...], forecast: [...]}` in the same format, for runs that are not cooks
-(an empty-oven test), cooks that needed a correction, and all forecast scores. A cook listed there is not measured again. A file
-that does not read as this format is logged and ignored.
+(an empty-oven test), cooks that needed a correction, and all forecast scores. A cook listed there is not measured again. The
+whole file is ignored, with a warning in the server's log, if any part is not in this format or a run is listed twice.
 
 Minutes are from the run's first reading unless a row says otherwise. Every `air` is `[[minutes, F], ...]`, thinned.
 
