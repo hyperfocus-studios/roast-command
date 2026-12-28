@@ -219,7 +219,10 @@ Reading the probes needs an RTL-SDR dongle and `rtl_433` (`docs/RADIO_SETUP.md`)
 ## What is and is not tested
 
 Tested: the image builds, starts as a non-root user, passes its health check, serves the pages, runs the demo,
-and keeps cooks across a container restart (done with Docker 29 on macOS), and the published v0.2.1 image on a
-Linux server (amd64): start-up, typed cooks, restart and resume, export, and the volume backup. Not tested: the live
-radio in a container, a reverse proxy, arm64 hardware, Docker on Windows, and an upgrade from a volume made by a
-build from a checkout. Live cooks with real probes were tested on Windows 11 only.
+and keeps cooks across a container restart (done with Docker 29 on macOS). The published v0.2.2 image on a Linux
+server (amd64): start-up, typed cooks, restart and resume, export, the volume backup, the compose file with
+`ROAST_ALLOWED_HOSTS`, a bind-mounted data folder, and the first-run steps above as written. An upgrade from a volume
+made by 0.2.0 (built from its tag) or by 0.2.1 keeps the cook and can save to it. From another machine over
+Tailscale, a `*.ts.net` name gets 421 until `ROAST_ALLOWED_HOSTS` names it, then 200. Not tested: the live radio in a
+container, a reverse proxy, arm64 hardware, the phone view on a home Wi-Fi network, and Docker on Windows. Live cooks
+with real probes were tested on Windows 11 only.
