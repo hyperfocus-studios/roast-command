@@ -9,6 +9,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from roastcmd import device_models, heard
+from roastcmd.radio import RECEIVER_WORDS
 from roastcmd.heard import MAX_DEVICES, HeardRegistry, Sighting
 from roastcmd.server.app import Hub, create_app
 from roastcmd.store import CookStore
@@ -141,7 +142,7 @@ def test_without_a_radio_the_list_is_empty_and_says_so(tmp_path):
         assert c.get("/api/radio/heard").json() == {
             "radio": False, "running": False, "full": False, "others": 0, "devices": [],
             "summary": {"ours": 0, "others": 0, "lost": 0, "weak": 0, "connected": 0, "not_heard": 0,
-                        "radio_silent": False, "receiver_error": None, "worst": None},
+                        "radio_silent": False, "receiver_error": None, "receiver_message": None, "worst": None},
             "unheard": []}
 
 
@@ -153,6 +154,10 @@ def test_the_summary_carries_the_receiver_error_when_the_radio_has_one(tmp_path)
     hub.radio.receiver_error = "usb_claim_interface error -6"
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         assert c.get("/api/radio/heard", headers=KEY).json()["summary"]["receiver_error"] == "usb_claim_interface error -6"
+        sm = c.get("/api/radio/heard", headers=KEY).json()["summary"]
+        assert sm["receiver_message"] == RECEIVER_WORDS["other"][0]
+        hub.radio.receiver_kind = "busy"
+        assert c.get("/api/radio/heard", headers=KEY).json()["summary"]["receiver_message"] == RECEIVER_WORDS["busy"][0]
 
 
 def test_the_two_cook_demo_answers_instead_of_failing(tmp_path):
