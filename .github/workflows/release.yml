@@ -20,6 +20,8 @@ jobs:
     permissions:
       contents: write
       checks: read
+    outputs:
+      latest: ${{ steps.latest.outputs.latest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,10 +78,21 @@ jobs:
         run: |
           python -m roastcmd.backtest | tee backtest.txt
           grep -q -- '-> MET' backtest.txt
+      # A stable tag is the latest release only when no higher stable version exists. A patch of an older line
+      # (v0.2.2 after v0.3.0) must not become the latest release or move the image's :latest tag.
+      - name: Is this the newest stable release
+        id: latest
+        shell: bash
+        run: |
+          newest="$({ git tag --list 'v[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; echo "$GITHUB_REF_NAME"; } \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -Vu | tail -n 1)"
+          if [ "$newest" = "$GITHUB_REF_NAME" ]; then echo "latest=true" >> "$GITHUB_OUTPUT"; else echo "latest=false" >> "$GITHUB_OUTPUT"; fi
+          echo "newest stable version is $newest; $GITHUB_REF_NAME is latest: $(grep latest "$GITHUB_OUTPUT")"
       - name: Publish the release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          IS_LATEST: ${{ steps.latest.outputs.latest }}
         run: |
           flags=()
           files=(compose.yaml example.env)
@@ -94,6 +107,8 @@ jobs:
               files=(dist/compose.yaml example.env)
               ;;
           esac
+          # A patch of an older line must not take over "latest release" from a newer one
+          if [ "$IS_LATEST" = "false" ]; then flags+=(--latest=false); fi
           # Generated notes start at the stable release before this one, so a release after a candidate lists
           # everything since the last stable release, not just what changed since the candidate.
           previous="$({ git tag --list 'v[0-9]*' | grep -Ev -e '-' || true; echo "$GITHUB_REF_NAME"; } | sort -Vu \
@@ -106,8 +121,8 @@ jobs:
 
   # The container image, built from the same tagged commit once the tests, the backtest and the release have all
   # succeeded. A tag such as v0.2.1 publishes ghcr.io/<owner>/<repo>:0.2.1, :0.2 and :latest. A pre-release tag
-  # (v0.3.0-rc.1) publishes only its own tag and never moves :latest. Tagging a patch of an older line (say v0.2.2
-  # after v0.3.0) would move :latest back to the older line. See docs/SELF_HOSTING.md.
+  # (v0.3.0-rc.1) publishes only its own tag and never moves :latest. A patch of an older line (say v0.2.2 after
+  # v0.3.0) publishes :0.2.2 and moves :0.2, but not :latest, and is not marked the latest release. See docs/SELF_HOSTING.md.
   image:
     needs: release
     if: ${{ !cancelled() && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch') }}
@@ -130,10 +145,13 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/${{ github.repository }}
+          # The action adds "latest" to every stable tag by default; the rule below decides it instead
+          flavor: |
+            latest=false
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}
-            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') && needs.release.outputs.latest == 'true' }}
             type=raw,value=manual-test,enable=${{ github.event_name == 'workflow_dispatch' }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
