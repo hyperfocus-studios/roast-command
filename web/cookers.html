@@ -39,8 +39,8 @@
       <label>Type<select id="fKind"><option value="oven">Oven</option><option value="smoker">Smoker</option><option value="grill">Grill</option></select></label>
       <span class="ck-acts" id="fActs"><button type="submit" id="fSave">Save</button><button type="button" id="fCancel">Cancel</button><button type="button" id="fDelete">Delete</button></span>
     </div>
-    <div id="fAsk" role="group" aria-labelledby="fAskT" hidden><p id="fAskT"></p><span class="ck-acts"><button type="button" id="fKeep">Keep it</button><button type="button" class="danger" id="fSure">Delete cooker</button></span></div>
-    <p class="ck-sub" id="formNote"></p>
+    <div id="fAsk" role="group" aria-labelledby="fAskT" hidden><p id="fAskT"></p><label id="fToL">Move them to<select id="fTo"></select></label><span class="ck-acts"><button type="button" id="fKeep">Keep it</button><button type="button" class="danger" id="fSure">Delete cooker</button></span></div>
+    <div id="fMoved" hidden></div>
     <p class="ck-msg" id="formMsg" role="status"></p>
   </form>
   <div id="page" hidden>
@@ -72,6 +72,7 @@
       </div>
     </div>
   </div>
+  <section class="ck-p" id="lostP" aria-labelledby="lostH" hidden><h2 id="lostH">Runs without a cooker</h2><p class="ck-sub">From cookers you deleted. Move them to another cooker to add them to its charts.</p><div id="lostL"></div><p class="ck-msg" id="lostMsg" role="status"></p></section>
 </main>
 <div id="tip" hidden></div>
 <script type="module" src="js/cookers.js"></script>

@@ -400,7 +400,11 @@ Other endpoints:
     400 for a missing or bad name (1 to 40 characters) or kind, 409 for a name already used.
   * `POST /api/cookers/{id}` with `{"name"?: str, "kind"?: str}` changes it. The id never changes, even when the name does.
     400 and 409 as above, 404 for an id that is not saved.
-  * `POST /api/cookers/{id}/delete` deletes it. 409 while a cook recorded here names it, or while it has a `profile.json`.
+  * `POST /api/cookers/{id}/delete` with `{"move_to"?: id}` deletes it and keeps its cooks and runs: they go to `move_to`, or
+    stay without a cooker. 400 when `move_to` is not another saved cooker, 404 as above.
+  * `POST /api/cookers/{id}/move` with `{"to": id or null}` gives a deleted cooker's cooks and runs to a saved one; null takes
+    them out again. 404 when `id` is not a deleted cooker. Cooks keep the old id in `plan.cookers`; `cookers` in the
+    state then has the name and kind of the cooker they were moved to.
 * `plan.cookers` of `POST /api/cook`, e.g. `{"low_roast": "top-oven", "sear": "top-oven"}`, records which one a cook
   uses; an id that is not saved is a 400. No estimate depends on it yet.
 * `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook alongside any active cooks (a cook

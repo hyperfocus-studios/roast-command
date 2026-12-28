@@ -51,7 +51,9 @@ export async function getCookers() {
 }
 export const addCooker = (name, kind) => post('/api/cookers', { name, kind });
 export const editCooker = (id, name, kind) => post(`/api/cookers/${encodeURIComponent(id)}`, { name, kind });
-export const deleteCooker = id => post(`/api/cookers/${encodeURIComponent(id)}/delete`);
+// Its cooks and runs are kept: moved to the cooker `to`, or with null left for later
+export const deleteCooker = (id, to) => post(`/api/cookers/${encodeURIComponent(id)}/delete`, { move_to: to });
+export const moveCooker = (id, to) => post(`/api/cookers/${encodeURIComponent(id)}/move`, { to });
 // Why a cooker was not saved or deleted, for the line under its form
 export const cookerError = r => (r.status === 403 ? 'this page has no control key.' : r.status ? `${r.message}.` : r.ok ? 'this is a sample page.' : 'the server cannot be reached. Try again when it is running.');
 export const startCook = body => post('/api/cook', body);

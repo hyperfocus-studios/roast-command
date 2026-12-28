@@ -25,7 +25,7 @@ from .archive import own_cooks
 from .cooker_profile import GAP_MIN, SETTLE_BAND_F, Command, Run, door_dips, load_run, measure
 from .cookers import CookerStore, cooker_to_dict
 from .debrief import cook_label
-from .models import Phase
+from .models import Cooker, Phase
 from .store import CookStore
 
 log = logging.getLogger(__name__)
@@ -244,21 +244,45 @@ class CookerRuns:
         self._mx = threading.Lock()
         self._seen: dict[str, tuple[tuple, dict[str, Any] | None]] = {}
 
-    def catalog(self, running: set[str] = frozenset()) -> list[dict[str, Any]]:
-        """Every cooker with its runs, oldest first. ``running`` cooks are left out until they are closed."""
+    def catalog(self, running: set[str] = frozenset()) -> dict[str, list[dict[str, Any]]]:
+        """``cookers``: every saved cooker with its runs, oldest first, and those of the deleted cookers moved to it.
+        ``orphans``: the deleted cookers whose data has not been moved. ``running`` cooks are left out until they are closed."""
         with self._mx:
-            named = cooks_with_cookers(self.store)
+            homes = self.cookers.homes()
+            named = [(cid, {ph: homes[i].id if i in homes else i for ph, i in used.items()}) for cid, used in cooks_with_cookers(self.store)]
+            cooks = {i: sum(i in used.values() for _, used in named) for i in homes}
             mine = self._cooks_by_cooker(named, running)
             out = []
             for c in self.cookers.list():
-                saved, forecast = self._saved(c.id)
-                have = {r["id"] for r in saved}
-                live = [r for cid, one in mine.get(c.id, []) if cid not in have and (r := self._measured(cid, one))]
-                runs = sorted([*saved, *live], key=lambda r: r["date"])
-                forecast = [t for t in forecast if t["run"] in {r["id"] for r in runs}]
-                out.append({**cooker_to_dict(c), "cooks": sum(c.id in used.values() for _, used in named),
+                runs, forecast = self._runs_of(c.id, homes, mine)
+                out.append({**cooker_to_dict(c), "cooks": cooks[c.id],
+                            "moved_in": [{"id": m.id, "name": m.name} for m in self.cookers.moved_in(c.id)],
                             "status": status(runs, forecast), "runs": runs, "forecast": forecast})
-            return out
+            live = {c["id"] for c in out}
+            lost = [c for i, c in homes.items() if c.id == i and i not in live]   # deleted, and not moved anywhere
+            orphans = [{"id": c.id, "name": c.name, "kind": c.kind.value, "cooks": cooks[c.id], "runs": len(self._runs_of(c.id, homes, mine)[0])}
+                       for c in sorted(lost, key=lambda c: c.name.casefold())]
+            return {"cookers": out, "orphans": [o for o in orphans if o["cooks"] or o["runs"]]}
+
+    def _runs_of(self, cooker_id: str, homes: dict[str, Cooker], mine: dict[str, list[tuple[str, bool]]]) -> tuple[list, list]:
+        """(runs, forecast) of a cooker and of the ones moved to it."""
+        runs: dict[str, dict[str, Any]] = {}
+        forecast = []
+        for src in sorted((i for i, c in homes.items() if c.id == cooker_id), key=lambda i: (i != cooker_id, i)):
+            saved, scores = self._saved(src)
+            new = {}   # a run's id here: two cookers can use one id for different runs
+            for r in saved:
+                if r["id"] in runs and runs[r["id"]] == r:
+                    continue
+                new[r["id"]] = r["id"] if r["id"] not in runs else f"{src}-{r['id']}"
+                runs[new[r["id"]]] = {**r, "id": new[r["id"]]}
+            forecast += [{**t, "run": new[t["run"]]} for t in scores if t["run"] in new]
+            # a score can also be for a cook that is measured below, and not listed in the profile
+            forecast += [t for t in scores if t["run"] not in {r["id"] for r in saved}]
+        for cid, one in mine.get(cooker_id, []):
+            if cid not in runs and (r := self._measured(cid, one)):
+                runs[cid] = r
+        return sorted(runs.values(), key=lambda r: r["date"]), [t for t in forecast if t["run"] in runs]
 
     @staticmethod
     def _cooks_by_cooker(named: list[tuple[str, dict[str, str]]], running: set[str]) -> dict[str, list[tuple[str, bool]]]:

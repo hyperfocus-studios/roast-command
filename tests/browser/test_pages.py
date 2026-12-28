@@ -4859,12 +4859,44 @@ def test_setup_says_the_forecast_treats_a_grill_as_an_oven(browser, live_one_ove
     page.close()
 
 
-def test_a_cooker_with_cooks_says_why_it_cannot_be_deleted(browser, site):
-    page, problems = _cookers(browser, site)
+def test_deleting_a_cooker_with_runs_keeps_them_and_moves_them(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    fx = json.loads((ROOT / "web" / "fixtures" / "cookers.json").read_text(encoding="utf-8"))["cookers"]
+    for name, c in (("Top", fx[0]), ("Bottom", fx[1])):
+        cid = hub.cookers.add(name).id
+        (hub.cookers.root / cid / "profile.json").write_text(json.dumps({"runs": c["runs"], "forecast": []}), encoding="utf-8")
+    top, bottom = len(fx[0]["runs"]), len(fx[1]["runs"])
+    page, problems = _live_page(browser, 390, 844)
+    page.goto(f"{base}/cookers.html?key={LIVE_KEY}#top-oven")
     page.click("#editBtn")
-    assert page.is_hidden("#fDelete") and page.inner_text("#formNote") == "Used by 3 cooks, so it cannot be deleted."
+    page.click("#fDelete")
+    assert page.inner_text("#fAskT") == f"Delete Top? Its {top} runs are kept."
+    assert page.locator("#fTo option").all_inner_texts() == ["No cooker for now", "Bottom"]
+    page.click("#fSure")                                                 # left for later
+    page.wait_for_selector("#lostP")
+    assert f"Top (deleted): {top} runs" in page.inner_text("#lostL")
+    assert page.inner_text("#state").startswith("Still learning: " + str(bottom))
+    page.click("#lostL button")
+    page.wait_for_selector("#lostP", state="hidden")
+    assert page.inner_text("#state").startswith(f"Still learning: {top + bottom} runs")
+
+    page.click("#editBtn")                                               # and out again
+    assert "Includes the runs of Top (deleted)" in page.inner_text("#fMoved")
+    page.click("#fMoved button")
+    page.wait_for_selector("#lostP")
+    page.click("#editBtn")
+    page.click("#fDelete")
+    assert page.is_hidden("#fToL")                                       # no other cooker to move them to
+    page.click("#fSure")
+    page.wait_for_selector("#none")
+    assert page.locator("#lostL .ck-moves").count() == 2 and "Add a cooker first" in page.inner_text("#lostMsg")
+    assert page.evaluate("document.documentElement.scrollWidth") <= 391
+
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")                       # a deleted cooker is not offered
+    page.wait_for_selector("#cooker")
+    assert page.locator("#cooker option").all_inner_texts() == ["Not recorded", "Add a cooker\u2026"]
+    assert not problems, problems
     page.close()
-    assert not problems, "\n".join(problems)
 
 
 def test_the_phone_reaches_cookers_from_home(browser, site):

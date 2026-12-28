@@ -560,9 +560,9 @@ def test_a_cooker_is_edited_and_deleted_only_with_the_key(kitchen):
     assert [x["id"] for x in c.get("/api/cookers").json()["cookers"]] == ["top-oven"]
 
 
-def test_a_cooker_a_cook_names_is_not_deleted_and_is_offered_next_time(kitchen):
+def test_deleting_a_cooker_keeps_its_cooks_and_moves_them(kitchen):
     c, hub = kitchen
-    for name in ("Top", "Bottom"):
+    for name in ("Top", "Bottom", "Spare"):
         c.post("/api/cookers", json={"name": name}, headers=HEAD)
 
     def cook(**cookers):
@@ -570,16 +570,35 @@ def test_a_cooker_a_cook_names_is_not_deleted_and_is_offered_next_time(kitchen):
         assert r.status_code == 200, r.text
         return r.json()["cook_id"]
 
-    cid = cook(low_roast="top-oven", sear="bottom-oven")
+    def change(path, **body):
+        return c.post(f"/api/cookers/{path}", json=body, headers=HEAD).status_code
+
+    def page():
+        got = c.get("/api/cookers/profiles").json()
+        return {x["id"]: x["cooks"] for x in got["cookers"]}, {x["id"]: x["cooks"] for x in got["orphans"]}
+
+    def last():
+        return c.get("/api/cookers").json()["last_used"]
+
+    cid = cook(low_roast="top-oven", sear="top-oven")
     cook()                                              # a later cook that names none changes nothing
-    assert c.get("/api/cookers").json()["last_used"] == "top-oven"
-    for running in (True, False):
-        for oven in ("top-oven", "bottom-oven"):        # the sear's cooker counts too
-            r = c.post(f"/api/cookers/{oven}/delete", headers=HEAD)
-            assert r.status_code == 409 and "is used by 1 cook," in r.json()["message"]
-        if running:
-            c.post(f"/api/cooks/{cid}/close", headers=HEAD)
-    assert {x["id"]: x["cooks"] for x in c.get("/api/cookers/profiles").json()["cookers"]} == {"top-oven": 1, "bottom-oven": 1}
+    plan = (hub.store.path(cid) / "plan.json").read_bytes()
+    assert last() == "top-oven"
+    for bad in ("top-oven", "gone", 5):
+        assert change("top-oven/delete", move_to=bad) == 400
+    assert page() == ({"bottom-oven": 0, "spare-oven": 0, "top-oven": 1}, {})   # nothing was deleted
+    assert change("top-oven/delete") == 200
+    assert page() == ({"bottom-oven": 0, "spare-oven": 0}, {"top-oven": 1}) and last() is None
+    assert c.post("/api/cookers/top-oven/move", json={"to": "bottom-oven"}).status_code == 403
+    assert change("top-oven/move", to="top-oven") == 400 and change("spare-oven/move", to="bottom-oven") == 404
+    assert change("top-oven/move", to="bottom-oven") == 200
+    assert page() == ({"bottom-oven": 1, "spare-oven": 0}, {}) and last() == "bottom-oven"
+    assert c.get(f"/api/cooks/{cid}/state").json()["cookers"] == {"top-oven": {"name": "Bottom", "kind": "oven"}}
+    assert change("bottom-oven/delete", move_to="spare-oven") == 200             # with everything that was moved to it
+    assert page() == ({"spare-oven": 1}, {})
+    assert (hub.store.path(cid) / "plan.json").read_bytes() == plan              # no cook was rewritten
+    c.post("/api/cookers", json={"name": "Unused"}, headers=HEAD)
+    assert change("unused-oven/delete", move_to="spare-oven") == 200 and page() == ({"spare-oven": 1}, {})
 
 
 def test_a_cooker_deleted_while_a_cook_starts_is_refused(kitchen, monkeypatch):

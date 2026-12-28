@@ -35,7 +35,7 @@ POINT = {"now_min": 11, "t_min": [12], "with_f": [225], "without_f": [230], "wit
 
 
 def runs_of(kitchen, **kw):
-    [c] = CookerRuns(*kitchen).catalog(**kw)
+    [c] = CookerRuns(*kitchen).catalog(**kw)["cookers"]
     return c["runs"]
 
 
@@ -142,7 +142,7 @@ def test_a_saved_profile_adds_runs_and_scores_and_wins_over_the_cook(kitchen):
 
     def catalog(forecast):
         (cookers.root / OVEN / "profile.json").write_text(json.dumps({"runs": saved, "forecast": forecast}), encoding="utf-8")
-        return CookerRuns(*kitchen).catalog()[0]
+        return CookerRuns(*kitchen).catalog()["cookers"][0]
 
     got = catalog([score, {**score, "run": "gone"}])
     assert [x["id"] for x in got["runs"]] == ["test-1", "test-2", "test-3", CID]           # oldest first, the cook once
@@ -204,4 +204,24 @@ def test_the_fixture_has_the_format_the_server_sends(kitchen, tmp_path):
 
 def test_no_cookers_and_a_removed_cooker(kitchen):
     shutil.rmtree(kitchen[1].root)
-    assert CookerRuns(*kitchen).catalog() == []
+    assert CookerRuns(*kitchen).catalog() == {"cookers": [], "orphans": []}
+
+
+def test_moved_runs_join_the_other_cookers_own(kitchen):
+    """Two profiles can use one id for different runs; the same run in both is counted once."""
+    store, cookers = kitchen
+    fixture = json.loads((Path(__file__).resolve().parents[1] / "web" / "fixtures" / "cookers.json").read_text(encoding="utf-8"))
+    a, b, c = [r for x in fixture["cookers"] for r in x["runs"]][:3]
+    score = next(x["forecast"][0] for x in fixture["cookers"] if x["forecast"])
+    other = cookers.add("Other").id
+    for cid, runs in ((OVEN, [{**a, "id": "r1"}, {**c, "id": "r2"}]), (other, [{**b, "id": "r1"}, {**c, "id": "r2"}])):
+        (cookers.root / cid / "profile.json").write_text(json.dumps({"runs": runs, "forecast": [{**score, "run": "r1"}]}), encoding="utf-8")
+    cookers.remove(other, False)
+    got = CookerRuns(store, cookers).catalog()
+    assert [(o["id"], o["runs"], o["cooks"]) for o in got["orphans"]] == [(other, 2, 0)] and len(got["cookers"][0]["runs"]) == 3   # with the kitchen's own cook
+    cookers.move(other, OVEN)
+    got = CookerRuns(store, cookers).catalog()
+    [one] = got["cookers"]
+    assert got["orphans"] == [] and one["moved_in"] == [{"id": other, "name": "Other"}]
+    assert {r["id"]: r["name"] for r in one["runs"] if r["id"] not in store.list_cooks()} == {"r1": a["name"], "r2": c["name"], f"{other}-r1": b["name"]}
+    assert {t["run"] for t in one["forecast"]} == {"r1", f"{other}-r1"}

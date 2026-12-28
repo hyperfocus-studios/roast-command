@@ -119,14 +119,16 @@ Saved cookers are in `data/cookers/` (gitignored). Like `data/radio/`, it sits n
 
 ### Cooker profiles
 
-`GET /api/cookers/profiles` (no key) feeds the Cookers page (#135): `{cookers: [...]}`, each saved cooker as in
-`GET /api/cookers` plus `cooks` (how many cooks recorded here name it, for any phase), `status`, `runs` and `forecast`. No prediction uses any of it. Fixture: `web/fixtures/cookers.json`,
+`GET /api/cookers/profiles` (no key) feeds the Cookers page (#135): `{cookers: [...], orphans: [...]}`. `cookers` is each saved cooker as in
+`GET /api/cookers` plus `cooks` (how many cooks recorded here name it, for any phase), `moved_in` (`[{id, name}]`, deleted cookers whose data was moved to it, counted in with its own), `status`, `runs` and `forecast`. No prediction uses any of it. Fixture: `web/fixtures/cookers.json`,
 made-up ovens from `web/fixtures/make_cookers.py`; run that again after changing the format.
 
 * **`runs`**, oldest first: every closed cook whose `plan.cookers.low_roast` is this cooker, measured from the radio
   air probe heard most
   (`roastcmd/cooker_runs.py`). Left out: imported cooks, cooks still running, and cooks with typed oven readings only. When the
   sear was in another cooker, the run ends at the pull.
+* **`orphans`**: deleted cookers whose data has not been moved, `{id, name, kind, cooks, runs}` with the two as counts. A deleted
+  cooker with cooks or runs keeps its folder; `cooker.json` has `"deleted": true`, and `"moved_to"` once its data is moved.
 * **`status`**: `{ready, runs, with_roast}`. `ready` is true once at least 3 runs have forecast scores and the profile's average
   error is below the app's own.
 * **`forecast`**: scores of forecasts made with the learned profile. Nothing in the app makes them yet.

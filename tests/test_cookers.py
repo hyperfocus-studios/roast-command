@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from roastcmd.cookers import CookerExists, CookerInUse, CookerStore, NoCooker
+from roastcmd.cookers import CookerExists, CookerStore, NoCooker
 from roastcmd.limits import check_cook
 from roastcmd.models import CookerKind, CookPlan, Phase, Roast
 from roastcmd.store import CookStore, plan_from_dict, plan_to_dict
@@ -102,20 +102,46 @@ def test_editing_keeps_the_id_and_what_was_not_changed(tmp_path):
     assert cookers.get("top-oven").name == "UPPER"
 
 
-def test_a_cooker_with_saved_runs_is_not_deleted(tmp_path):
+def test_a_deleted_cooker_keeps_its_runs_and_they_can_be_moved(tmp_path):
     cookers = CookerStore(tmp_path)
-    cookers.add("Top"), cookers.add("Bottom")
+    for name in ("Top", "Bottom", "Spare"):
+        cookers.add(name)
     (tmp_path / "top-oven" / "profile.json").write_text("{}", encoding="utf-8")
-    with pytest.raises(CookerInUse, match="Top has saved runs"):
-        cookers.remove("top-oven")
-    (tmp_path / "bottom-oven" / ".DS_Store").write_text("x", encoding="utf-8")   # not a run, and not ours to delete
-    cookers.remove("bottom-oven")
-    assert (tmp_path / "bottom-oven" / ".DS_Store").exists()
-    (tmp_path / "bottom-oven" / ".DS_Store").unlink(), (tmp_path / "bottom-oven").rmdir()
-    assert [c.id for c in cookers.list()] == ["top-oven"]
+    (tmp_path / "spare-oven" / ".DS_Store").write_text("x", encoding="utf-8")     # not a run, and not ours to delete
+    cookers.remove("spare-oven", False)
+    assert "spare-oven" not in cookers.homes() and (tmp_path / "spare-oven" / ".DS_Store").exists()
+    cookers.remove("top-oven", False)
+    assert cookers.get("top-oven") is None and [c.id for c in cookers.list()] == ["bottom-oven"]
+    assert (tmp_path / "top-oven" / "profile.json").exists() and cookers.homes()["top-oven"].id == "top-oven"
     with pytest.raises(NoCooker):
-        cookers.remove("bottom-oven")
-    assert cookers.add("Bottom").id == "bottom-oven"
+        cookers.remove("top-oven", False)
+    with pytest.raises(NoCooker):
+        cookers.edit("top-oven", "Again")
+    assert cookers.add("Top").id == "top-oven-2"                                 # the name is free, the id is not
+    plan = ((Phase.LOW_ROAST, "top-oven"),)
+    assert cookers.for_plan(plan) == {"top-oven": {"name": "Top", "kind": "oven"}}
+
+    cookers.move("top-oven", "bottom-oven")
+    assert cookers.homes()["top-oven"].id == "bottom-oven" and [c.id for c in cookers.moved_in("bottom-oven")] == ["top-oven"]
+    assert cookers.for_plan(plan) == {"top-oven": {"name": "Bottom", "kind": "oven"}}
+    cookers.remove("bottom-oven", False)                                         # it holds the moved runs, so it stays on disk
+    cookers.move("bottom-oven", "top-oven-2")
+    assert cookers.homes()["top-oven"].id == "top-oven-2"                        # moved twice
+    cookers.move("top-oven", None)
+    assert cookers.homes()["top-oven"].id == "top-oven"
+    for bad in ("bottom-oven", "gone", "../x", 5, ""):
+        with pytest.raises(ValueError):
+            cookers.move("top-oven", bad)
+    with pytest.raises(NoCooker):
+        cookers.move("top-oven-2", None)                                         # not deleted
+
+
+def test_a_damaged_move_does_not_hang_or_fail(tmp_path):
+    cookers = CookerStore(tmp_path)
+    for cid, to in (("a-oven", "b-oven"), ("b-oven", "a-oven"), ("c-oven", ["a-oven"]), ("d-oven", "gone")):
+        (tmp_path / cid).mkdir()
+        (tmp_path / cid / "cooker.json").write_text(json.dumps({"name": cid, "deleted": True, "moved_to": to}), encoding="utf-8")
+    assert set(cookers.homes()) == {"a-oven", "b-oven", "c-oven", "d-oven"} and cookers.homes()["d-oven"].id == "d-oven"
 
 
 def test_a_damaged_or_outside_record_is_not_a_cooker(tmp_path):

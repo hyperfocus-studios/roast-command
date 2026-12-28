@@ -3,7 +3,7 @@
 // a run is added only when a cook is closed.
 // The page's text is worked out from the numbers. Names are typed by people, so they are escaped or set as text.
 import { getCookerProfiles, getOverview } from './state.js';
-import { addCooker, editCooker, deleteCooker, cookerError } from './commands.js';
+import { addCooker, editCooker, deleteCooker, moveCooker, cookerError } from './commands.js';
 import { $, esc } from './util.js';
 
 const RETRY_MS = 5000, ROOM_F = 70, NEAR_F = 10;
@@ -11,7 +11,7 @@ const C = { view: 'var(--view)', cmp: 'var(--compare)', model: 'var(--model)', p
 const CHAR_W = 7.3;                    // width of one 13px chart character, with a little room
 const HOW = { cold: 'cold start to ', in: 'roast in at ', up: 'turned up to ', down: 'turned down to ' };
 
-let cookers = [];
+let cookers = [], orphans = [], can = false;   // orphans: deleted cookers whose runs have no cooker; can: this page may change things
 let here = '', cmp = '', band = 0, bandBefore = 0, run = null, test = 0, when = 0;   // cmp: the cooker compared with, or ''
 
 // ---------------------------------------------------------------- numbers
@@ -389,22 +389,26 @@ function form(id) {
   $('addBtn').setAttribute('aria-expanded', id === ''); $('editBtn').setAttribute('aria-expanded', !!id);
   $('formMsg').textContent = '';
   if (id === null) return;
-  const c = id ? cooker(id) : { name: '', kind: 'oven', cooks: 0, runs: [] };
+  const c = id ? cooker(id) : { name: '', kind: 'oven', moved_in: [] };
   $('formH').textContent = id ? 'Edit ' + c.name : 'Add a cooker';
   $('fName').value = c.name; $('fKind').value = c.kind;
-  // a cooker with a history stays: its cooks point to it
-  const used = c.cooks ? `Used by ${count(c.cooks, 'cook')}` : c.runs.length ? `Has ${count(c.runs.length, 'run')}` : '';
-  $('fDelete').hidden = !id || !!used;
+  $('fDelete').hidden = !id;
   ask(false);
-  $('formNote').textContent = used && used + ', so it cannot be deleted.';
+  $('fMoved').hidden = !c.moved_in.length;
+  $('fMoved').innerHTML = c.moved_in.map(m => `<div class="ck-moves"><span>Includes the runs of ${esc(m.name)} (deleted)</span><button type="button" data-out="${esc(m.id)}">Take them out</button></div>`).join('');
   $('fName').focus();
 }
 const closeForm = () => { const back = editing ? 'editBtn' : 'addBtn'; form(null); $(back).focus(); };
+// What a cooker holds: "2 cooks and 6 runs", or '' for nothing
+const holds = (cooks, runs) => [cooks && count(cooks, 'cook'), runs && count(runs, 'run')].filter(Boolean).join(' and ');
 // Delete is asked about first, in the form: the question takes the place of its buttons
 function ask(on) {
   $('fActs').hidden = on; $('fAsk').hidden = !on;
   if (!on) return;
-  $('fAskT').textContent = `Delete ${nameOf(editing)}? Its name and type are lost. No cook uses it.`;
+  const c = cooker(editing), has1 = holds(c.cooks, c.runs.length), others = cookers.filter(x => x.id !== editing);
+  $('fAskT').textContent = `Delete ${c.name}? ` + (has1 ? `Its ${has1} are kept.` : 'It has no cooks or runs.');
+  $('fToL').hidden = !has1 || !others.length;
+  $('fTo').innerHTML = '<option value="">No cooker for now</option>' + others.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
   $('fKeep').focus();
 }
 async function change(send, then, failed = 'Not saved') {
@@ -434,16 +438,37 @@ $('form').onsubmit = e => {
 };
 $('fDelete').onclick = () => ask(true);
 $('fKeep').onclick = () => { ask(false); $('fDelete').focus(); };
-$('fSure').onclick = () => { const id = editing; change(() => deleteCooker(id), () => '', 'Not deleted'); };
+$('fSure').onclick = () => { const id = editing, to = $('fTo').value || null; change(() => deleteCooker(id, to), () => (to ? '#' + to : ''), 'Not deleted'); };
+$('fMoved').onclick = e => { const id = e.target.dataset.out, back = editing; if (id) change(() => moveCooker(id, null), () => '#' + back, 'Not taken out'); };
+
+// The runs of deleted cookers, at the foot of the page until they are moved
+function lost() {
+  $('lostP').hidden = !can || !orphans.length;
+  $('lostMsg').textContent = cookers.length ? '' : 'Add a cooker first.';
+  $('lostL').innerHTML = orphans.map(o => `<div class="ck-moves"><span>${esc(o.name)} (deleted): ${holds(o.cooks, o.runs)}</span>` + (cookers.length
+    ? `<select aria-label="Move the runs of ${esc(o.name)} to">${cookers.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><button type="button" data-move="${esc(o.id)}">Move</button>` : '') + '</div>').join('');
+}
+$('lostL').onclick = async e => {
+  const b = e.target.closest('[data-move]'); if (!b) return;
+  const to = b.previousElementSibling.value;
+  b.disabled = true;
+  const r = await moveCooker(b.dataset.move, to);
+  if (!r.ok || !r.cooker) { b.disabled = false; b.focus(); $('lostMsg').textContent = `Not moved: ${cookerError(r)}`; return; }
+  history.replaceState(null, '', '#' + to);
+  await load();
+  $('name').scrollIntoView({ block: 'center' }); $('editBtn').focus();
+};
 
 let watching = false;
 async function load() {
   try {
-    const got = (await getCookerProfiles()).cookers;
-    cookers = got.map(c => ({ ...c, runs: c.runs.map(r => ({ ...r, cooker: c.id })) }));
+    const got = await getCookerProfiles();
+    orphans = got.orphans;
+    cookers = got.cookers.map(c => ({ ...c, runs: c.runs.map(r => ({ ...r, cooker: c.id })) }));
   } catch (e) { $('lost').hidden = false; setTimeout(load, RETRY_MS); return; }
   $('lost').hidden = $('wait').hidden = true;
   $('none').hidden = cookers.length > 0; $('page').hidden = !cookers.length; $('top').hidden = false;
+  lost();
   if (!cookers.length) { here = cmp = ''; $('pick').hidden = $('cmpL').hidden = true; return; }
   open(fromHash() || cookers.reduce((a, b) => (b.runs.length > a.runs.length ? b : a)).id);   // the one with the most to show
   if (watching) return;
@@ -457,6 +482,6 @@ async function load() {
 load();
 // a view-only link is not offered buttons the server would refuse
 async function controls() {
-  try { $('addBtn').hidden = $('editBtn').hidden = !(await getOverview()).can_control; } catch (e) { setTimeout(controls, RETRY_MS); }
+  try { can = !!(await getOverview()).can_control; $('addBtn').hidden = $('editBtn').hidden = !can; lost(); } catch (e) { setTimeout(controls, RETRY_MS); }
 }
 controls();
