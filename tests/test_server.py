@@ -582,6 +582,18 @@ def test_a_cooker_a_cook_names_is_not_deleted_and_is_offered_next_time(kitchen):
     assert {x["id"]: x["cooks"] for x in c.get("/api/cookers/profiles").json()["cookers"]} == {"top-oven": 1, "bottom-oven": 1}
 
 
+def test_a_cooker_deleted_while_a_cook_starts_is_refused(kitchen, monkeypatch):
+    c, hub = kitchen
+    c.post("/api/cookers", json={"name": "Top"}, headers=HEAD)
+
+    def engine(*args):                                  # built after the first check and before the hub lock
+        hub.delete_cooker("top-oven")
+        return CookEngine(*args)
+    monkeypatch.setattr("roastcmd.server.app.CookEngine", engine)
+    r = c.post("/api/cook", json={**COOK, "plan": {**COOK["plan"], "cookers": {"low_roast": "top-oven"}}}, headers=HEAD)
+    assert r.status_code == 400 and "no saved cooker" in r.json()["message"] and hub.store.list_cooks() == []
+
+
 @pytest.mark.parametrize("cookers", [{"low_roast": "smoker"}, {"low_roast": 5}, {"rest": "top-oven"},
                                      {"nowhere": "top-oven"}, {"sear": "../cookers/top-oven"}, 0, False, "", []])
 def test_new_cook_refuses_cookers_it_cannot_use(kitchen, cookers):

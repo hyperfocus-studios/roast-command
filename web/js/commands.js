@@ -52,6 +52,8 @@ export async function getCookers() {
 export const addCooker = (name, kind) => post('/api/cookers', { name, kind });
 export const editCooker = (id, name, kind) => post(`/api/cookers/${encodeURIComponent(id)}`, { name, kind });
 export const deleteCooker = id => post(`/api/cookers/${encodeURIComponent(id)}/delete`);
+// Why a cooker was not saved or deleted, for the line under its form
+export const cookerError = r => (r.status === 403 ? 'this page has no control key.' : r.status ? `${r.message}.` : r.ok ? 'this is a sample page.' : 'the server cannot be reached. Try again when it is running.');
 export const startCook = body => post('/api/cook', body);
 
 // After a battery change the radio asks before following a new transmitter id: an alarm notice

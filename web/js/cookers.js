@@ -3,7 +3,7 @@
 // a run is added only when a cook is closed.
 // The page's text is worked out from the numbers. Names are typed by people, so they are escaped or set as text.
 import { getCookerProfiles, getOverview } from './state.js';
-import { addCooker, editCooker, deleteCooker } from './commands.js';
+import { addCooker, editCooker, deleteCooker, cookerError } from './commands.js';
 import { $, esc } from './util.js';
 
 const RETRY_MS = 5000, ROOM_F = 70, NEAR_F = 10;
@@ -395,16 +395,28 @@ function form(id) {
   // a cooker with a history stays: its cooks point to it
   const used = c.cooks ? `Used by ${count(c.cooks, 'cook')}` : c.runs.length ? `Has ${count(c.runs.length, 'run')}` : '';
   $('fDelete').hidden = !id || !!used;
+  ask(false);
   $('formNote').textContent = used && used + ', so it cannot be deleted.';
   $('fName').focus();
 }
 const closeForm = () => { const back = editing ? 'editBtn' : 'addBtn'; form(null); $(back).focus(); };
+// Delete is asked about first, in the form: the question takes the place of its buttons
+function ask(on) {
+  $('fActs').hidden = on; $('fAsk').hidden = !on;
+  if (!on) return;
+  $('fAskT').textContent = `Delete ${nameOf(editing)}? Its name and type are lost. No cook uses it.`;
+  $('fKeep').focus();
+}
 async function change(send, then, failed = 'Not saved') {
-  const b = [...$('form').querySelectorAll('button')];
+  const b = [...$('form').querySelectorAll('button')], from = document.activeElement;
   b.forEach(x => { x.disabled = true; });
   const r = await send();
   b.forEach(x => { x.disabled = false; });
-  if (!r.ok || !r.cooker) { $('formMsg').textContent = r.status === 403 ? `${failed}: this page has no control key.` : `${failed}: ${r.message}.`; return; }
+  if (!r.ok || !r.cooker) {
+    $('formMsg').textContent = `${failed}: ${cookerError(r)}`;
+    from.focus();                      // a disabled button loses it
+    return;
+  }
   form(null);
   history.replaceState(null, '', then(r.cooker) || location.pathname + location.search);
   await load();
@@ -416,10 +428,13 @@ $('fCancel').onclick = closeForm;
 $('form').onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); closeForm(); } };
 $('form').onsubmit = e => {
   e.preventDefault();
+  if ($('fActs').hidden) return;       // Enter in a field while the delete question is open
   const id = editing, name = $('fName').value, kind = $('fKind').value;
   change(() => (id ? editCooker(id, name, kind) : addCooker(name, kind)), c => '#' + c.id);
 };
-$('fDelete').onclick = () => { const id = editing; change(() => deleteCooker(id), () => '', 'Not deleted'); };
+$('fDelete').onclick = () => ask(true);
+$('fKeep').onclick = () => { ask(false); $('fDelete').focus(); };
+$('fSure').onclick = () => { const id = editing; change(() => deleteCooker(id), () => '', 'Not deleted'); };
 
 let watching = false;
 async function load() {
@@ -441,4 +456,7 @@ async function load() {
 }
 load();
 // a view-only link is not offered buttons the server would refuse
-getOverview().then(ov => { $('addBtn').hidden = $('editBtn').hidden = !ov.can_control; }, () => {});
+async function controls() {
+  try { $('addBtn').hidden = $('editBtn').hidden = !(await getOverview()).can_control; } catch (e) { setTimeout(controls, RETRY_MS); }
+}
+controls();

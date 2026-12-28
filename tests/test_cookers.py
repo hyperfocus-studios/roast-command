@@ -108,8 +108,11 @@ def test_a_cooker_with_saved_runs_is_not_deleted(tmp_path):
     (tmp_path / "top-oven" / "profile.json").write_text("{}", encoding="utf-8")
     with pytest.raises(CookerInUse, match="Top has saved runs"):
         cookers.remove("top-oven")
+    (tmp_path / "bottom-oven" / ".DS_Store").write_text("x", encoding="utf-8")   # not a run, and not ours to delete
     cookers.remove("bottom-oven")
-    assert [c.id for c in cookers.list()] == ["top-oven"] and not (tmp_path / "bottom-oven").exists()
+    assert (tmp_path / "bottom-oven" / ".DS_Store").exists()
+    (tmp_path / "bottom-oven" / ".DS_Store").unlink(), (tmp_path / "bottom-oven").rmdir()
+    assert [c.id for c in cookers.list()] == ["top-oven"]
     with pytest.raises(NoCooker):
         cookers.remove("bottom-oven")
     assert cookers.add("Bottom").id == "bottom-oven"

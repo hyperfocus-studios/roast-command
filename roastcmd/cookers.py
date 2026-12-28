@@ -116,18 +116,18 @@ class CookerStore:
             return c
 
     def remove(self, cooker_id: Any) -> Cooker:
-        """Delete a cooker that holds nothing but its own record. Whether a cook names it is the caller's to check."""
+        """Delete a cooker that has no profile.json; any other file in its folder is left there. Whether a cook names it is the caller's to check."""
         with self._mx:
             c = self.get(cooker_id)
             if c is None:
                 raise NoCooker(cooker_id)
             folder = self.root / c.id
-            if any(p.name != "cooker.json" for p in folder.iterdir()):
+            if (folder / "profile.json").exists():
                 raise CookerInUse(f"{c.name} has saved runs, so it cannot be deleted")
             (folder / "cooker.json").unlink()
             try:
                 folder.rmdir()
-            except OSError:   # Windows, while something looks into it: an empty folder is not a cooker
+            except OSError:   # another file is in it, or on Windows something has it open: a folder with no record is not a cooker
                 pass
             return c
 

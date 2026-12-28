@@ -1,6 +1,6 @@
 // Setup page: new-cook form, live plan preview (GET /api/plan_preview), start / resume.
 import { store, KEY, FIXTURE, getOverview } from './state.js';
-import { startCook, resumeCook, planPreview, getProfiles, getCookers, addCooker, getPastCooks } from './commands.js';
+import { startCook, resumeCook, planPreview, getProfiles, getCookers, addCooker, cookerError, getPastCooks } from './commands.js';
 import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel } from './util.js';
 import { prefs, save } from './prefs.js';
 
@@ -395,7 +395,9 @@ let cookerPicked = false;                                     // chosen on this 
 function cookerHint() {
   if (cookersFailed && cooker === 'none') return 'Your saved cookers could not be loaded, so this cook will not record one. Reload the page to try again.';
   if (cooker === 'add') return 'A name you will recognize, such as "Top oven"';
-  if (cooker !== 'none' && !cookerPicked) return 'The last one used. Change it if this cook is in another.';
+  const kind = cookers.find(c => c.id === cooker)?.kind, as = kind && kind !== 'oven' ? ' The forecast treats it as an oven.' : '';   // no estimate depends on the cooker yet
+  if (kind && !cookerPicked) return 'The last one used. Change it if this cook is in another.' + as;
+  if (as) return 'Saved with the cook.' + as;
   return cookers.length ? 'Saved with the cook' : 'Add your cooker to save it with each cook';
 }
 function showCookers() {
@@ -423,7 +425,7 @@ async function saveCooker() {
   $('cookerSave').disabled = true;
   const r = await addCooker($('cookerName').value, $('cookerKind').value);
   $('cookerSave').disabled = false;
-  if (!r.ok || !r.cooker) { $('cookerHint').textContent = r.status === 403 ? 'Not saved: this page has no control key.' : `Not saved: ${r.message}.`; return; }
+  if (!r.ok || !r.cooker) { $('cookerHint').textContent = `Not saved: ${cookerError(r)}`; return; }
   cookers = [...cookers, r.cooker].sort((a, b) => a.name.localeCompare(b.name));
   if (cooker === 'add') { cooker = r.cooker.id; $('cooker').focus(); }   // unless another was chosen meanwhile
   $('cookerName').value = '';
