@@ -1,0 +1,11 @@
+{
+  "profile": "prime-rib-preheated",
+  "pull_f": 118,
+  "sear": {
+    "sear_oven_f": 475,
+    "sear_min": 10,
+    "sear_preheat_min": 30,
+    "rest_min": 45
+  },
+  "why": "Its low oven, covered rest and hot sear are Ben's plan. 118 F is its medium-rare, and the reading at which he takes it out. The ten minutes come from the story, the 475 F and the 30 minutes to heat from the script. A 45 minute rest is our reading of his long rest. The story does not say if the roast has bones, so it is entered as boneless"
+}
