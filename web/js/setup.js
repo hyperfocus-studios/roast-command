@@ -387,31 +387,41 @@ function chickenPic(L, H) {
   <text x="${80 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${weightText()}</text>`;
 }
 
-// ---------------------------------------------------------------- which oven (#22)
-// Saved with the cook, so an oven's learned profile (#135) knows which readings are its own. It changes no estimate.
-// Only a label for now, so it is under Advanced and never holds up Start. It starts at "Not recorded", even with one
-// saved oven: a missing label can be filled in later, a wrong one would teach the wrong oven.
+// ---------------------------------------------------------------- the cooker (#22, #432)
+// The cooker the cook will be in: a saved one, or a new one saved from here. Managing them is on the Cookers page.
+// Only a label for now, so it never holds up Start. It starts with the last one used, and the hint says so.
 let cookers = null, cooker = 'none', cookersFailed = false;   // cookers: null until asked, [] when there are none; cooker: an id, 'none' or 'add'
+let cookerPicked = false;                                     // chosen on this page, so it is not replaced by the last one used
+function cookerHint() {
+  if (cookersFailed && cooker === 'none') return 'Your saved cookers could not be loaded, so this cook will not record one. Reload the page to try again.';
+  if (cooker === 'add') return 'A name you will recognize, such as "Top oven"';
+  if (cooker !== 'none' && !cookerPicked) return 'The last one used. Change it if this cook is in another.';
+  return cookers.length ? 'Saved with the cook' : 'Add your cooker to save it with each cook';
+}
 function showCookers() {
   const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
-  $('cooker').innerHTML = opt('none', 'Not recorded') + cookers.map(c => opt(c.id, c.name)).join('') + opt('add', 'Add an oven…');
+  $('cooker').innerHTML = opt('none', 'Not recorded') + cookers.map(c => opt(c.id, c.name)).join('') + opt('add', 'Add a cooker\u2026');
   $('cooker').value = cooker;
   $('cookerAdd').hidden = cooker !== 'add';
-  $('cookerHint').textContent = cookersFailed && cooker === 'none' ? 'Your saved ovens could not be loaded, so this cook will not record one. Reload the page to try again.' : cooker === 'add' ? 'A name you will recognize, such as "Top oven"' : cookers.length ? 'Saved with the cook' : 'Add your oven to save it with each cook';
+  $('cookerHint').textContent = cookerHint();
 }
 async function loadCookers() {
-  try { cookers = await getCookers(); cookersFailed = false; } catch (e) { console.warn(e); cookers = []; cookersFailed = true; }   // the page says so, and the cook can start without one
+  try {
+    const got = await getCookers();
+    cookers = got.cookers; cookersFailed = false;
+    if (!cookerPicked && cookers.some(c => c.id === got.last_used)) cooker = got.last_used;
+  } catch (e) { console.warn(e); cookers = []; cookersFailed = true; }   // the page says so, and the cook can start without one
   $('cookerFld').hidden = false;
   showCookers();
 }
 $('cooker').addEventListener('change', () => {
-  cooker = $('cooker').value; showCookers();
+  cooker = $('cooker').value; cookerPicked = true; showCookers();
   if (cooker === 'add') $('cookerName').focus();
 });
 async function saveCooker() {
   if ($('cookerSave').disabled) return;
   $('cookerSave').disabled = true;
-  const r = await addCooker($('cookerName').value);
+  const r = await addCooker($('cookerName').value, $('cookerKind').value);
   $('cookerSave').disabled = false;
   if (!r.ok || !r.cooker) { $('cookerHint').textContent = r.status === 403 ? 'Not saved: this page has no control key.' : `Not saved: ${r.message}.`; return; }
   cookers = [...cookers, r.cooker].sort((a, b) => a.name.localeCompare(b.name));
@@ -421,7 +431,8 @@ async function saveCooker() {
 }
 $('cookerSave').addEventListener('click', saveCooker);
 $('cookerName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); saveCooker(); } });
-// the same oven for the roast and the sear, as plan.json has it
+
+// the same cooker for the roast and the sear, as plan.json has it
 const cookerPlan = () => (cookers?.some(c => c.id === cooker) ? { cookers: { low_roast: cooker, ...(st.sear > 0 ? { sear: cooker } : {}) } } : {});
 
 // ---------------------------------------------------------------- probes (#100)

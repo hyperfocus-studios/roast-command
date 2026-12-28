@@ -505,10 +505,10 @@ HEAD = {"X-Roast-Key": KEY}
 
 def test_a_cook_records_the_oven_it_uses(kitchen):
     c, hub = kitchen
-    assert c.get("/api/cookers").json() == {"cookers": []}
+    assert c.get("/api/cookers").json() == {"cookers": [], "last_used": None}
     oven = c.post("/api/cookers", json={"name": "Top"}, headers=HEAD).json()["cooker"]
     assert (oven["id"], oven["name"], oven["kind"]) == ("top-oven", "Top", "oven")
-    assert c.get("/api/cookers").json() == {"cookers": [oven]}
+    assert c.get("/api/cookers").json() == {"cookers": [oven], "last_used": None}
     used = {"low_roast": "top-oven", "sear": "top-oven"}
     r = c.post("/api/cook", json={**COOK, "plan": {**COOK["plan"], "cookers": used}}, headers=HEAD)
     cid = r.json()["cook_id"]
@@ -528,7 +528,7 @@ def test_an_imported_cook_is_never_given_a_local_ovens_name(kitchen, tmp_path):
     used = {"low_roast": "top-oven"}
     cid = c.post("/api/cook", json={**COOK, "plan": {**COOK["plan"], "cookers": used}}, headers=HEAD).json()["cook_id"]
     other = Hub(CookStore(tmp_path / "other" / "cooks"), mode="live", key=KEY)
-    other.cookers.add_oven("Top!")
+    other.cookers.add("Top!")
     got = import_cook(other.store, export_cook(hub.store, cid))
     other.resume(got.cook_id)
     st = other.state()
@@ -541,7 +541,45 @@ def test_saving_an_oven_needs_the_key_and_a_new_name(kitchen):
     assert c.post("/api/cookers", json={}, headers=HEAD).status_code == 400
     assert c.post("/api/cookers", json={"name": "Top"}, headers=HEAD).status_code == 200
     r = c.post("/api/cookers", json={"name": "top"}, headers=HEAD)
-    assert r.status_code == 409 and "already an oven" in r.json()["message"]
+    assert r.status_code == 409 and "already a cooker" in r.json()["message"]
+
+
+def test_a_cooker_is_edited_and_deleted_only_with_the_key(kitchen):
+    c, hub = kitchen
+    made = c.post("/api/cookers", json={"name": "Weber", "kind": "grill"}, headers=HEAD).json()["cooker"]
+    url = f"/api/cookers/{made['id']}"
+    assert made["kind"] == "grill" and c.post("/api/cookers", json={"name": "X", "kind": "kiln"}, headers=HEAD).status_code == 400
+    assert c.post(url, json={"name": "Mine"}).status_code == 403 and c.post(url + "/delete").status_code == 403
+    got = c.post(url, json={"name": "Big Weber", "kind": "smoker"}, headers=HEAD).json()["cooker"]
+    assert (got["id"], got["name"], got["kind"]) == ("weber-grill", "Big Weber", "smoker")
+    c.post("/api/cookers", json={"name": "Top"}, headers=HEAD)
+    assert c.post(url, json={"name": "TOP"}, headers=HEAD).status_code == 409
+    assert c.post("/api/cookers/none", json={"name": "Y"}, headers=HEAD).status_code == 404
+    assert c.post("/api/cookers/none/delete", headers=HEAD).status_code == 404
+    assert c.post(url + "/delete", headers=HEAD).json()["ok"] is True
+    assert [x["id"] for x in c.get("/api/cookers").json()["cookers"]] == ["top-oven"]
+
+
+def test_a_cooker_a_cook_names_is_not_deleted_and_is_offered_next_time(kitchen):
+    c, hub = kitchen
+    for name in ("Top", "Bottom"):
+        c.post("/api/cookers", json={"name": name}, headers=HEAD)
+
+    def cook(**cookers):
+        r = c.post("/api/cook", json={**COOK, "plan": {**COOK["plan"], **({"cookers": cookers} if cookers else {})}}, headers=HEAD)
+        assert r.status_code == 200, r.text
+        return r.json()["cook_id"]
+
+    cid = cook(low_roast="top-oven", sear="bottom-oven")
+    cook()                                              # a later cook that names none changes nothing
+    assert c.get("/api/cookers").json()["last_used"] == "top-oven"
+    for running in (True, False):
+        for oven in ("top-oven", "bottom-oven"):        # the sear's cooker counts too
+            r = c.post(f"/api/cookers/{oven}/delete", headers=HEAD)
+            assert r.status_code == 409 and "is used by 1 cook," in r.json()["message"]
+        if running:
+            c.post(f"/api/cooks/{cid}/close", headers=HEAD)
+    assert {x["id"]: x["cooks"] for x in c.get("/api/cookers/profiles").json()["cookers"]} == {"top-oven": 1, "bottom-oven": 1}
 
 
 @pytest.mark.parametrize("cookers", [{"low_roast": "smoker"}, {"low_roast": 5}, {"rest": "top-oven"},

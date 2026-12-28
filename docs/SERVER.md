@@ -114,13 +114,13 @@ resume, alerts from before the stop are not replayed. One that came due in the l
 down is raised 20 s after the resume, when the pages have connected again. The CLI checks every 20 s while its radio runs,
 otherwise each time it shows the status.
 
-Saved ovens are in `data/cookers/` (gitignored). Like `data/radio/`, it sits next to the cooks folder: with
+Saved cookers are in `data/cookers/` (gitignored). Like `data/radio/`, it sits next to the cooks folder: with
 `--data /x/cooks` it is `/x/cookers/`. Back up the parent folder to keep both.
 
 ### Cooker profiles
 
 `GET /api/cookers/profiles` (no key) feeds the Cookers page (#135): `{cookers: [...]}`, each saved cooker as in
-`GET /api/cookers` plus `status`, `runs` and `forecast`. No prediction uses any of it. Fixture: `web/fixtures/cookers.json`,
+`GET /api/cookers` plus `cooks` (how many cooks recorded here name it, for any phase), `status`, `runs` and `forecast`. No prediction uses any of it. Fixture: `web/fixtures/cookers.json`,
 made-up ovens from `web/fixtures/make_cookers.py`; run that again after changing the format.
 
 * **`runs`**, oldest first: every closed cook whose `plan.cookers.low_roast` is this cooker, measured from the radio

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from roastcmd.cookers import CookerExists, CookerStore
+from roastcmd.cookers import CookerExists, CookerInUse, CookerStore, NoCooker
 from roastcmd.limits import check_cook
 from roastcmd.models import CookerKind, CookPlan, Phase, Roast
 from roastcmd.store import CookStore, plan_from_dict, plan_to_dict
@@ -45,7 +45,7 @@ def test_ovens_are_saved_and_listed_by_name(tmp_path):
     root = tmp_path / "cookers"
     ovens = CookerStore(root)
     assert ovens.list() == [] and not root.exists()   # looking makes no folder
-    top, bottom = ovens.add_oven("  Top  oven "), ovens.add_oven("Bottom")
+    top, bottom = ovens.add("  Top  oven "), ovens.add("Bottom")
     assert (top.id, top.name, top.kind) == ("top-oven", "Top oven", CookerKind.OVEN)
     assert bottom.id == "bottom-oven"
     assert json.loads((root / "top-oven" / "cooker.json").read_text(encoding="utf-8"))["kind"] == "oven"
@@ -54,7 +54,7 @@ def test_ovens_are_saved_and_listed_by_name(tmp_path):
 
 def test_oven_ids_stay_apart_and_are_safe_folder_names(tmp_path):
     ovens = CookerStore(tmp_path)
-    assert [ovens.add_oven(n).id for n in ("Top", "Top!", "con", "\u7089", "..")] == [
+    assert [ovens.add(n).id for n in ("Top", "Top!", "con", "\u7089", "..")] == [
         "top-oven", "top-oven-2", "con-oven", "oven", "oven-2"]
     assert len(ovens.list()) == 5
 
@@ -62,20 +62,62 @@ def test_oven_ids_stay_apart_and_are_safe_folder_names(tmp_path):
 @pytest.mark.parametrize("name", [None, 5, "", "   ", "a\x00b", "x" * 41])
 def test_a_bad_oven_name_is_refused(tmp_path, name):
     with pytest.raises(ValueError):
-        CookerStore(tmp_path / "c").add_oven(name)
+        CookerStore(tmp_path / "c").add(name)
     assert not (tmp_path / "c").exists()
 
 
 def test_the_same_oven_is_not_saved_twice(tmp_path):
     ovens = CookerStore(tmp_path)
-    ovens.add_oven("Top oven")
+    ovens.add("Top oven")
     with pytest.raises(CookerExists, match="top OVEN"):
-        ovens.add_oven("top OVEN")
+        ovens.add("top OVEN")
+
+
+def test_a_cooker_has_a_kind_and_its_id_follows_it(tmp_path):
+    cookers = CookerStore(tmp_path)
+    weber = cookers.add("Weber", "grill")
+    assert (weber.id, weber.kind) == ("weber-grill", CookerKind.GRILL) and cookers.get("weber-grill") == weber
+    assert cookers.add("Garage smoker", "smoker").id == "garage-smoker"
+    for kind in ("kiln", None, ["oven"], 5):
+        with pytest.raises(ValueError, match="kind must be one of oven, smoker, grill"):
+            cookers.add("Other", kind)
+    assert len(cookers.list()) == 2
+
+
+def test_editing_keeps_the_id_and_what_was_not_changed(tmp_path):
+    cookers = CookerStore(tmp_path)
+    cookers.add("Top"), cookers.add("Bottom")
+    path = tmp_path / "top-oven" / "cooker.json"
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "temp_max_f": 550}), encoding="utf-8")
+    assert cookers.edit("top-oven", "Upper").id == "top-oven"
+    got = cookers.edit("top-oven", None, "smoker")
+    assert (got.name, got.kind, got.temp_max_f) == ("Upper", CookerKind.SMOKER, 550) and cookers.get("top-oven") == got
+    assert cookers.edit("top-oven", "UPPER").name == "UPPER"          # its own name in other letters is not taken
+    with pytest.raises(CookerExists):
+        cookers.edit("top-oven", "bottom")
+    with pytest.raises(ValueError):
+        cookers.edit("top-oven", "  ")
+    with pytest.raises(NoCooker):
+        cookers.edit("../top-oven", "X")
+    assert cookers.get("top-oven").name == "UPPER"
+
+
+def test_a_cooker_with_saved_runs_is_not_deleted(tmp_path):
+    cookers = CookerStore(tmp_path)
+    cookers.add("Top"), cookers.add("Bottom")
+    (tmp_path / "top-oven" / "profile.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(CookerInUse, match="Top has saved runs"):
+        cookers.remove("top-oven")
+    cookers.remove("bottom-oven")
+    assert [c.id for c in cookers.list()] == ["top-oven"] and not (tmp_path / "bottom-oven").exists()
+    with pytest.raises(NoCooker):
+        cookers.remove("bottom-oven")
+    assert cookers.add("Bottom").id == "bottom-oven"
 
 
 def test_a_damaged_or_outside_record_is_not_a_cooker(tmp_path):
     ovens = CookerStore(tmp_path / "cookers")
-    ovens.add_oven("Top")
+    ovens.add("Top")
     for name, text in (("half", '{"name": "Ha'), ("list", "[]"), ("odd", '{"name": "Odd", "kind": "kiln"}')):
         (tmp_path / "cookers" / name).mkdir()
         (tmp_path / "cookers" / name / "cooker.json").write_text(text, encoding="utf-8")

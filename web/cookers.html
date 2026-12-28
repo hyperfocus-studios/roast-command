@@ -29,16 +29,25 @@
   <p id="wait" role="status">Loading…</p>
   <div id="none" hidden>
     <h1 class="pageh">Cookers</h1>
-    <p>No cookers yet. Each oven you save gets a page of what its cooks show.</p>
-    <a class="btn" id="addLink" href="setup.html" hidden>Add an oven under Advanced</a>
+    <p>No cookers yet. Each oven, smoker or grill you add gets a page of what its cooks show.</p>
   </div>
+  <div class="ck-top" id="top" hidden><span id="pick"></span><label id="cmpL">Compare with<select id="cmp"></select></label><button type="button" id="addBtn" aria-expanded="false" aria-controls="form" hidden>Add a cooker</button></div>
+  <form class="ck-p ck-form" id="form" aria-labelledby="formH" hidden>
+    <h2 id="formH"></h2>
+    <div class="ck-fields">
+      <label>Name<input id="fName" type="text" maxlength="40" placeholder="Top oven" autocomplete="off" aria-describedby="formMsg"></label>
+      <label>Type<select id="fKind"><option value="oven">Oven</option><option value="smoker">Smoker</option><option value="grill">Grill</option></select></label>
+      <span class="ck-acts"><button type="submit" id="fSave">Save</button><button type="button" id="fCancel">Cancel</button><button type="button" id="fDelete">Delete</button></span>
+    </div>
+    <p class="ck-sub" id="formNote"></p>
+    <p class="ck-msg" id="formMsg" role="status"></p>
+  </form>
   <div id="page" hidden>
-    <div class="ck-top"><span id="pick"></span><label id="cmpL">Compare with<select id="cmp"></select></label></div>
     <div id="panel">
-      <h1 class="pageh" id="name"></h1>
+      <div class="ck-title"><h1 class="pageh" id="name"></h1><button type="button" id="editBtn" aria-expanded="false" aria-controls="form" hidden>Edit</button></div>
       <p class="ck-lede" id="lede"></p>
       <span class="ck-state" id="state"></span>
-      <p id="noRuns" hidden>No runs yet. Cooks that record this cooker and have a radio probe in its air appear here once they are closed.</p>
+      <p id="noRuns" hidden>No runs yet. Choose this cooker when you set up a cook, and put a radio probe in its air. The run appears here once the cook is closed.</p>
       <div id="body">
         <div id="sel" hidden><span id="selT"></span><button type="button" id="selC">Show charts</button><button type="button" id="selX">Clear</button></div>
 

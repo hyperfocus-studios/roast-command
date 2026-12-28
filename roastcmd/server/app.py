@@ -25,11 +25,11 @@ from .. import planner, profiles
 from ..alerts import STEP_PHASES, Kitchen, active_alarm
 from ..archive import is_imported, own_cooks
 from ..cli import PHASE_CMDS, parse_clock
-from ..cooker_runs import CookerRuns
-from ..cookers import CookerExists, CookerStore, cooker_to_dict, cookers_dir
+from ..cooker_runs import CookerRuns, cooks_with_cookers
+from ..cookers import CookerExists, CookerInUse, CookerStore, NoCooker, cooker_to_dict, cookers_dir
 from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_serve_temp, check_when
-from ..models import CookPlan, Phase, Reading, Roast
+from ..models import Cooker, CookPlan, Phase, Reading, Roast
 from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_to_dict, reading_to_dict, roast_from_dict
@@ -927,6 +927,22 @@ class Hub:
             return s.silence_alarm(str(args["pull_alarm"]))
         raise ValueError(f"unknown command {cmd!r}")
 
+    def last_cooker(self) -> str | None:
+        """The cooker the newest cook that names one roasted in, if it is still saved. Setup starts with it."""
+        for _, used in reversed(cooks_with_cookers(self.store)):
+            if (c := self.cookers.get(used.get(Phase.LOW_ROAST.value))) is not None:
+                return c.id
+        return None
+
+    def delete_cooker(self, cooker_id: str) -> Cooker:
+        """Delete a cooker no cook names. The hub lock keeps a new cook from naming it in between."""
+        with self._mx:
+            n = sum(cooker_id in used.values() for _, used in cooks_with_cookers(self.store))
+            c = self.cookers.get(cooker_id)
+            if c is not None and n:
+                raise CookerInUse(f"{c.name} is used by {n} cook{'s' if n > 1 else ''}, so it cannot be deleted")
+            return self.cookers.remove(cooker_id)
+
     def new_cook(self, body: dict) -> str:
         """Start a cook alongside any already active."""
         now = self.now()
@@ -939,6 +955,9 @@ class Hub:
         # One hub lock from the probe check to the assignment, so no other cook can claim the probes in
         # between, and the cook is in `slots` before it holds them: no reading falls in a gap.
         with self._mx:
+            for _, c in plan.cookers:   # it may have been deleted since the check above (delete_cooker holds the same lock)
+                if self.cookers.get(c) is None:
+                    raise ValueError(f"cookers: there is no saved cooker {c!r}")
             claims = self._probe_claims(body)
             cid = self.store.create(roast, plan, now, str(body.get("label") or ""))
             try:
@@ -1286,23 +1305,39 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
 
     @app.get("/api/cookers")
     async def get_cookers():
-        return j({"cookers": [cooker_to_dict(c) for c in await asyncio.to_thread(hub.cookers.list)]})
+        saved, last = await asyncio.to_thread(lambda: (hub.cookers.list(), hub.last_cooker()))
+        return j({"cookers": [cooker_to_dict(c) for c in saved], "last_used": last})
 
     @app.get("/api/cookers/profiles")
     async def get_cooker_profiles():
         return j({"cookers": await asyncio.to_thread(hub.cooker_runs.catalog, set(hub.cook_ids()))})
 
-    @app.post("/api/cookers")
-    async def post_cooker(request: Request):
+    async def change_cooker(request: Request, done: str, change) -> Response:
+        """`change(body)` adds, edits or deletes a cooker and returns it; `done` starts the message."""
         if not has_key(key_of(request)):
             return j({"ok": False, "message": "control key required"}, 403)
+        body = await body_of(request)
         try:
-            c = await asyncio.to_thread(hub.cookers.add_oven, (await body_of(request)).get("name"))
+            c = await asyncio.to_thread(change, body)
+        except NoCooker:
+            return j({"ok": False, "message": "there is no such cooker"}, 404)
         except ValueError as e:
-            return j({"ok": False, "message": str(e)}, 409 if isinstance(e, CookerExists) else 400)
+            return j({"ok": False, "message": str(e)}, 409 if isinstance(e, (CookerExists, CookerInUse)) else 400)
         except OSError as e:
-            return j({"ok": False, "message": f"the oven could not be saved: {e.strerror}"}, 500)
-        return j({"ok": True, "message": f"saved {c.name}", "cooker": cooker_to_dict(c)})
+            return j({"ok": False, "message": f"the change could not be saved: {e.strerror}"}, 500)
+        return j({"ok": True, "message": f"{done} {c.name}", "cooker": cooker_to_dict(c)})
+
+    @app.post("/api/cookers")
+    async def post_cooker(request: Request):
+        return await change_cooker(request, "saved", lambda b: hub.cookers.add(b.get("name"), b.get("kind", "oven")))
+
+    @app.post("/api/cookers/{cooker_id}")
+    async def edit_cooker(cooker_id: str, request: Request):
+        return await change_cooker(request, "saved", lambda b: hub.cookers.edit(cooker_id, b.get("name"), b.get("kind")))
+
+    @app.post("/api/cookers/{cooker_id}/delete")
+    async def delete_cooker(cooker_id: str, request: Request):
+        return await change_cooker(request, "deleted", lambda b: hub.delete_cooker(cooker_id))
 
     @app.get("/api/plan_preview")
     async def get_plan_preview(request: Request):

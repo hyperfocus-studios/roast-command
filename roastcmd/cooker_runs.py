@@ -222,6 +222,20 @@ def status(runs: list[dict[str, Any]], forecast: list[dict[str, Any]]) -> dict[s
     return {"ready": ready, "runs": len(runs), "with_roast": sum(not r["empty"] for r in runs)}
 
 
+def cooks_with_cookers(store: CookStore) -> list[tuple[str, dict[str, str]]]:
+    """(cook id, its `plan.cookers`) of every cook recorded here that names a cooker, oldest first. An imported cook's
+    ids belong to another computer, so it is never counted."""
+    out = []
+    for cid in own_cooks(store):
+        try:
+            used = json.loads((store.path(cid) / "plan.json").read_text(encoding="utf-8")).get("cookers")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(used, dict) and (used := {k: v for k, v in used.items() if isinstance(v, str)}):
+            out.append((cid, used))
+    return out
+
+
 class CookerRuns:
     """The runs of every saved cooker. A cook is measured once, and again only when its files change."""
 
@@ -233,7 +247,8 @@ class CookerRuns:
     def catalog(self, running: set[str] = frozenset()) -> list[dict[str, Any]]:
         """Every cooker with its runs, oldest first. ``running`` cooks are left out until they are closed."""
         with self._mx:
-            mine = self._cooks_by_cooker(running)
+            named = cooks_with_cookers(self.store)
+            mine = self._cooks_by_cooker(named, running)
             out = []
             for c in self.cookers.list():
                 saved, forecast = self._saved(c.id)
@@ -241,23 +256,17 @@ class CookerRuns:
                 live = [r for cid, one in mine.get(c.id, []) if cid not in have and (r := self._measured(cid, one))]
                 runs = sorted([*saved, *live], key=lambda r: r["date"])
                 forecast = [t for t in forecast if t["run"] in {r["id"] for r in runs}]
-                out.append({**cooker_to_dict(c), "status": status(runs, forecast), "runs": runs, "forecast": forecast})
+                out.append({**cooker_to_dict(c), "cooks": sum(c.id in used.values() for _, used in named),
+                            "status": status(runs, forecast), "runs": runs, "forecast": forecast})
             return out
 
-    def _cooks_by_cooker(self, running: set[str]) -> dict[str, list[tuple[str, bool]]]:
-        """(cook id, whether the sear was in the same cooker) by the cooker of the low roast. An imported cook's ids
-        belong to another computer, so it is never counted."""
+    @staticmethod
+    def _cooks_by_cooker(named: list[tuple[str, dict[str, str]]], running: set[str]) -> dict[str, list[tuple[str, bool]]]:
+        """(cook id, whether the sear was in the same cooker) by the cooker of the low roast."""
         out: dict[str, list[tuple[str, bool]]] = {}
-        for cid in own_cooks(self.store):
-            if cid in running:
-                continue
-            try:
-                plan = json.loads((self.store.path(cid) / "plan.json").read_text(encoding="utf-8"))
-                used = plan.get("cookers") or {}
-                roast, sear = used.get(Phase.LOW_ROAST.value), used.get(Phase.SEAR.value)
-            except (OSError, ValueError, AttributeError):
-                continue
-            if isinstance(roast, str):
+        for cid, used in named:
+            roast, sear = used.get(Phase.LOW_ROAST.value), used.get(Phase.SEAR.value)
+            if roast is not None and cid not in running:
                 out.setdefault(roast, []).append((cid, sear in (None, roast)))
         return out
 

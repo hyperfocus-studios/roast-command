@@ -26,7 +26,7 @@ STEPS = [(1, "load", 225), (95, "setpoint", 250), (170, "door", 250)]
 def kitchen(tmp_path):
     """A saved oven and one closed cook in it."""
     store, cookers = CookStore(tmp_path / "cooks"), CookerStore(tmp_path / "cookers")
-    assert cookers.add_oven("Kitchen oven").id == OVEN
+    assert cookers.add("Kitchen oven").id == OVEN
     fx.write_cook(store, CID, OVEN, STEPS, 230, 1)
     return store, cookers
 

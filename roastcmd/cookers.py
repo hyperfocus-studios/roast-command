@@ -1,14 +1,14 @@
-"""The cook's own ovens: data/cookers/<id>/cooker.json, next to data/cooks/ (docs/adr/0001-cooks-cookers-probes.md, #22).
+"""The user's own cookers: data/cookers/<id>/cooker.json, next to data/cooks/ (docs/adr/0001-cooks-cookers-probes.md, #22).
 
-A cook names the oven it uses by id (`CookPlan.cookers`). So far this only records which oven a cook was in, so a
-learned oven profile (#135) knows whose readings it has: no prediction uses it.
+A cook names the cooker it uses by id (`CookPlan.cookers`). So far this only records which one a cook was in, so a
+learned profile (#135) knows whose readings it has: no prediction uses it.
 """
 from __future__ import annotations
 
 import json
 import re
 import threading
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +21,14 @@ _ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
 class CookerExists(ValueError):
     """There is already a cooker with this name."""
+
+
+class CookerInUse(ValueError):
+    """Something still needs this cooker, so it cannot be deleted."""
+
+
+class NoCooker(LookupError):
+    """There is no saved cooker with this id."""
 
 
 def cookers_dir(store: CookStore) -> Path:
@@ -37,15 +45,22 @@ def _name(raw: Any) -> str:
         raise ValueError("name must be text")
     name = " ".join(raw.split())
     if not name or not name.isprintable():
-        raise ValueError("give the oven a name")
+        raise ValueError("give the cooker a name")
     if len(name) > NAME_MAX:
         raise ValueError(f"name is too long (at most {NAME_MAX} characters)")
     return name
 
 
+def _kind(raw: Any) -> CookerKind:
+    try:
+        return CookerKind(raw)
+    except ValueError:
+        raise ValueError(f"kind must be one of {', '.join(k.value for k in CookerKind)}") from None
+
+
 class CookerStore:
     def __init__(self, root: str | Path):
-        self.root = Path(root)   # made with the first oven, not before
+        self.root = Path(root)   # made with the first cooker, not before
         self._mx = threading.Lock()
 
     def get(self, cooker_id: Any) -> Cooker | None:
@@ -67,21 +82,53 @@ class CookerStore:
         found = (self.get(p.name) for p in self.root.iterdir())
         return sorted((c for c in found if c), key=lambda c: c.name.casefold())
 
-    def add_oven(self, raw_name: Any) -> Cooker:
-        """Save a new oven. The id comes from the name and never changes, since cooks point at it."""
-        name = _name(raw_name)
+    def _free(self, name: str, cooker_id: str | None = None) -> None:
+        """CookerExists when a cooker other than ``cooker_id`` has this name."""
+        if any(c.name.casefold() == name.casefold() and c.id != cooker_id for c in self.list()):
+            raise CookerExists(f"there is already a cooker called {name}")
+
+    def add(self, raw_name: Any, raw_kind: Any = CookerKind.OVEN.value) -> Cooker:
+        """Save a new cooker. The id comes from the name and never changes, since cooks point at it."""
+        name, kind = _name(raw_name), _kind(raw_kind)
         with self._mx:
-            if any(c.name.casefold() == name.casefold() for c in self.list()):
-                raise CookerExists(f"there is already an oven called {name}")
+            self._free(name)
             # "Top" -> "top-oven": readable in a saved plan, and never a name Windows reserves ("con", "nul")
             slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-            base = slug if "oven" in slug else f"{slug}-oven".strip("-")
+            base = slug if kind.value in slug else f"{slug}-{kind.value}".strip("-")
             cid, i = base, 2
             while (self.root / cid).exists():
                 cid, i = f"{base}-{i}", i + 1
-            c = Cooker(id=cid, name=name)
+            c = Cooker(id=cid, name=name, kind=kind)
             (self.root / cid).mkdir(parents=True)
             _write_whole(self.root / cid / "cooker.json", json.dumps(cooker_to_dict(c), indent=2))
+            return c
+
+    def edit(self, cooker_id: Any, raw_name: Any = None, raw_kind: Any = None) -> Cooker:
+        """Change the name, the kind or both; None keeps what is saved. The id stays, so cooks still find it."""
+        with self._mx:
+            was = self.get(cooker_id)
+            if was is None:
+                raise NoCooker(cooker_id)
+            c = replace(was, name=was.name if raw_name is None else _name(raw_name),
+                        kind=was.kind if raw_kind is None else _kind(raw_kind))
+            self._free(c.name, c.id)
+            _write_whole(self.root / c.id / "cooker.json", json.dumps(cooker_to_dict(c), indent=2))
+            return c
+
+    def remove(self, cooker_id: Any) -> Cooker:
+        """Delete a cooker that holds nothing but its own record. Whether a cook names it is the caller's to check."""
+        with self._mx:
+            c = self.get(cooker_id)
+            if c is None:
+                raise NoCooker(cooker_id)
+            folder = self.root / c.id
+            if any(p.name != "cooker.json" for p in folder.iterdir()):
+                raise CookerInUse(f"{c.name} has saved runs, so it cannot be deleted")
+            (folder / "cooker.json").unlink()
+            try:
+                folder.rmdir()
+            except OSError:   # Windows, while something looks into it: an empty folder is not a cooker
+                pass
             return c
 
     def for_plan(self, cookers: tuple[tuple[Phase, str], ...]) -> dict[str, dict[str, str]]:

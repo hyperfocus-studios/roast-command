@@ -59,11 +59,14 @@
       <div class="wide fld" id="pullFld"><span>Pull temperature (center)</span><div class="seg" id="pull" role="group" aria-label="Pull temperature" aria-describedby="pullHint pullWarn"></div><div class="in" id="pullCustom" hidden><input id="pullIn" type="number" inputmode="numeric" step="1" min="90" max="210" aria-label="Custom pull temperature, °F" aria-describedby="pullHint pullWarn"><span>°F</span></div><span class="hint" id="pullHint"></span><span class="girthWarn" id="pullWarn" role="status"></span></div>
       <label>Oven start<div class="seg" id="cold" role="group" aria-label="Oven start"><button type="button" data-v="1">Cold start</button><button type="button" data-v="0">Preheated</button></div><span class="hint">Cold start: roast in a cold oven, then turn it on</span></label>
       <label><span id="ovenLabel">Low oven set point</span><div class="in"><input id="oven" type="number" inputmode="numeric" step="10"><span>°F</span></div><span class="hint" id="ovenHint"></span></label>
+      <div class="wide fld" id="cookerFld" hidden><label for="cooker">Cooker</label><div class="in"><select id="cooker" aria-describedby="cookerHint"></select></div>
+        <div class="addrow" id="cookerAdd" hidden><div class="in"><input id="cookerName" type="text" maxlength="40" placeholder="Top oven" aria-label="Name of the new cooker" aria-describedby="cookerHint"></div><div class="in kind"><select id="cookerKind" aria-label="Type of the new cooker"><option value="oven">Oven</option><option value="smoker">Smoker</option><option value="grill">Grill</option></select></div><button type="button" id="cookerSave">Save cooker</button></div>
+        <span class="hint" id="cookerHint" role="status"></span></div>
       <label>Dinner on the table<div class="in"><input id="dinner" type="time" step="300"></div><span class="hint">Leave blank for no target</span></label>
       <label>Label<div class="in"><input id="label" type="text" maxlength="40" placeholder="xmas"></div><span class="hint">Shows in the cook id and header</span></label>
     </form>
     <details>
-      <summary>Advanced: rest, <span data-sear>sear, </span>buffer, which oven</summary>
+      <summary>Advanced: rest, <span data-sear>sear, </span>buffer</summary>
       <div class="f" style="margin-top:12px">
         <label><span id="restLabel">Rest</span><div class="in"><input id="rest" type="number" step="5" min="0"><span>min</span></div></label>
         <label>Rest style<div class="seg" id="uncovered" role="group" aria-label="Rest style"><button type="button" data-v="1">Uncovered</button><button type="button" data-v="0">Tented</button></div><span class="hint">Tented: loosely covered with foil</span></label>
@@ -72,9 +75,6 @@
         <label data-sear>Sear<div class="in"><input id="sear" type="number" step="1" min="0"><span>min</span></div></label>
         <label>Safety buffer<div class="in"><input id="buffer" type="number" step="5" min="0"><span>min</span></div><span class="hint">Aim to finish roasting this early. 0 means aim for dinner on time.</span></label>
         <label>Convection<div class="seg" id="conv" role="group" aria-label="Convection"><button type="button" data-v="0">Off</button><button type="button" data-v="1">On</button></div></label>
-        <div class="wide fld" id="cookerFld" hidden><label for="cooker">Which oven</label><div class="in"><select id="cooker" aria-describedby="cookerHint"></select></div>
-          <div class="addrow" id="cookerAdd" hidden><div class="in"><input id="cookerName" type="text" maxlength="40" placeholder="Top oven" aria-label="Name of the new oven" aria-describedby="cookerHint"></div><button type="button" id="cookerSave">Save oven</button></div>
-          <span class="hint" id="cookerHint" role="status"></span></div>
       </div>
     </details>
     <div class="probesec" id="probeSec" aria-labelledby="probeH" hidden>
