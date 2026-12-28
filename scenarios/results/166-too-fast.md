@@ -12,7 +12,13 @@ when she looks. The app has no sirloin roast, so this uses its top loin.
 
 ## What the app got wrong
 
-No food safety mistake. The beef ends below the 145 F advised for whole beef, by Priya's choice.
+No food safety mistake by the app. What is advised and what the app says are two things here:
+
+- **Advised:** the USDA says 145 F, then a rest of at least 3 minutes, for whole cuts of beef. In `responds_well` the middle peaks at 132 F, below
+  that, by Priya's choice: she wants 130 F. In `does_nothing` it peaks at 169 F.
+- **The app:** it sets no safe temperature for beef, on purpose, so it does not mention 145 F or warn that 118 F ends below it.
+
+The rest are about the quality of dinner:
 
 - **No plan for the two hours to dinner.** At 16:40 a sound says "The rest is over ... Carve when you are ready". Dinner is at 18:30.
   Until then the page says "Resting: 0 min left ... Then carve and serve". This is #197 again.

@@ -29,8 +29,12 @@ thermometer, typed in when she reads it. The app has no lamb, so this uses its b
 
 ## What depends on our choices
 
-- The rib roast stands in for lamb, and we picked 125 F. The app gives beef no safe temperature. Lamb is advised to reach 145 F, so a lamb
-  profile would need to decide that.
+- The rib roast stands in for lamb, and we picked 125 F as the temperature to take it out.
+  - **Advised:** the USDA says 145 F, then a rest of at least 3 minutes, for whole cuts of lamb, and the same for beef. Our 125 F is below
+    that, by choice, because the story wants the lamb pink. Colette takes it out by her own judgment, and it ends below the advice too: the
+    middle peaks at 137 F in `responds_well` and 132 F in `does_nothing`.
+  - **The app:** it sets no safe temperature for beef, on purpose, so it does not mention 145 F or warn that 125 F ends below it. A lamb
+    profile would need to decide whether to set 145 F.
 - The ice water and oven air readings are not typed in with the own thermometer, because Colette knows they are not the meat. With probes they
   arrive by themselves. She could have typed the oven's air under "Oven air". Tried separately: 306 F at 17:41 gives "the oven runs 19 F cool", and
   277 F at 17:50 changes nothing, because it is more than 30 F low.
