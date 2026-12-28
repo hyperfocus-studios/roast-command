@@ -53,7 +53,13 @@ A tag cannot be taken back, and the container image is only really tested once i
 release with changes that need a real run (a new minor version, anything touching Docker or the release workflow),
 publish a release candidate first and tag the stable version only when the candidate has passed.
 
-1. **Cut the branch.** Branch from an up-to-date `master` as `release/X.Y` (for example `release/0.3`) and push it.
+1. **Cut the branch.** Run **Actions > Release start > Run workflow**. It works out the version, cuts `release/X.Y`
+   from `master`, sets `__version__`, runs CI on the branch and opens a "Release X.Y.Z" issue with the commands for
+   the rest and a line saying how the version was chosen. The version is the lowest open milestone above the newest
+   stable tag (`v0.2.2 ...` gives 0.2.2, `v0.3` gives 0.3.0), or, with no such milestone, a minor bump if a pull
+   request labeled `enhancement` was merged since that tag and a patch bump otherwise. If the labels ask for more
+   than the milestone, the issue says so: check that before tagging. To override, pick a `bump` or type a `version`.
+   By hand it is the same: branch from an up-to-date `master` as `release/X.Y` and push it.
    Pushes to `release/**` run the same checks as `master`. From now on only fixes go on the branch.
 2. **Tag the candidate.** Set `__version__` to the final number (`0.3.0`, not an rc number) on the branch, wait for
    CI, then tag `vX.Y.Z-rc.1` on the branch and push the tag. The workflow runs the same checks, publishes a
@@ -70,9 +76,13 @@ publish a release candidate first and tag the stable version only when the candi
 5. **Release.** When a candidate passes, tag `vX.Y.Z` on the same branch commit and write the release notes. Merge nothing
    else first. The branch stays for patches.
 
-A **hotfix** for a release already out is the same shape: fix on `master`, cherry-pick to `release/X.Y` (create it from
-the release tag, `git switch -c release/X.Y vX.Y.Z`, if it does not exist), set `__version__` to the next patch,
-tag `vX.Y.Z+1` (or an rc first if the fix is risky). A **roll forward** is always a new patch version. Never
+A **hotfix** for a release already out is the same shape: fix on `master`, cherry-pick to `release/X.Y`, tag
+`vX.Y.Z+1` (or an rc first if the fix is risky). **Actions > Release hotfix start** does the set-up: it works out the
+next patch of the newest release line (or the `line` you type, like `0.2`), creates `release/X.Y` from the newest
+stable tag if it does not exist, sets `__version__`, runs CI and opens the checklist. A pull request into `release/**`
+fails its check unless every commit is a `cherry-pick -x` of a commit on `master` (label it `release-only` for the
+rare change that is only for the branch, such as the version). A patch of an older line is never marked the latest
+release and never moves the image's `latest` tag. A **roll forward** is always a new patch version. Never
 move or reuse a tag.
 
 **Docker check list** (a candidate must pass all of it; a patch release that only changes docs can skip it):

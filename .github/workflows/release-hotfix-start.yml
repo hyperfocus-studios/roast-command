@@ -1,14 +1,16 @@
 name: Release hotfix start
 
-# One click: prepare a patch release (like 0.2.2) of a version that is already out. It uses `release/X.Y` if it exists,
-# or creates it from the newest stable tag of that minor version, sets `__version__`, runs CI and opens a checklist
-# issue. Fixes then go in as cherry-picks (CONTRIBUTING.md, "Release candidates and release branches").
+# One click: prepare a patch release (like 0.2.2) of a version that is already out. The version is the next patch of the
+# newest release line, or of the line you name (like 0.2, to patch an older line). It uses `release/X.Y` if it exists,
+# or creates it from the newest stable tag of that line, sets `__version__`, runs CI and opens a checklist issue.
+# Fixes then go in as cherry-picks (CONTRIBUTING.md, "Release candidates and release branches").
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: "Patch version to release, like 0.2.2 (no v, no -rc)"
-        required: true
+      line:
+        description: "Release line to patch, like 0.2. Leave empty for the newest line"
+        required: false
+        default: ""
         type: string
 
 permissions:
@@ -21,12 +23,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      VERSION: ${{ inputs.version }}
+      LINE: ${{ inputs.line }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Work out the version
+        shell: bash
+        run: |
+          git tag --list 'v*' > "$RUNNER_TEMP/tags.txt"
+          python3 scripts/release_branch.py next-hotfix --tags "$RUNNER_TEMP/tags.txt" --line "$LINE" > "$RUNNER_TEMP/chosen.txt"
+          echo "VERSION=$(sed -n 1p "$RUNNER_TEMP/chosen.txt")" >> "$GITHUB_ENV"
+          sed -n '2,$p' "$RUNNER_TEMP/chosen.txt" > "$RUNNER_TEMP/why.txt"
+          { echo "Version $(sed -n 1p "$RUNNER_TEMP/chosen.txt"), because:"; cat "$RUNNER_TEMP/why.txt"; } >> "$GITHUB_STEP_SUMMARY"
       - name: Check the version and find where to branch from
         shell: bash
         run: |
@@ -66,6 +76,6 @@ jobs:
       - name: Open the checklist
         shell: bash
         run: |
-          python3 scripts/release_branch.py checklist "$VERSION" --hotfix > checklist.md
+          python3 scripts/release_branch.py checklist "$VERSION" --hotfix --why "$RUNNER_TEMP/why.txt" > checklist.md
           gh issue create --title "Hotfix $VERSION" --body-file checklist.md
           echo "Prepared $BRANCH from $BASE. Next: cherry-pick the fix, then tag v$VERSION-rc.1 (see the issue)." >> "$GITHUB_STEP_SUMMARY"
