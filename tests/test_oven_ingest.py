@@ -23,6 +23,13 @@ def test_corrections_reach_the_oven_run(tmp_path):
     assert (145, "unload", 225.0) in seen and (155, "setpoint", 350.0) in seen and not any(m == SEAR for m, *_ in seen)
 
 
+@pytest.mark.parametrize("cold", [True, False])
+def test_a_cold_start_correction_reaches_the_oven_run(tmp_path, cold):
+    write_list(tmp_path, entry(make_cook(tmp_path), corrections={"cold_start": cold}))
+    run = oven_ingest.load_oven_run(tmp_path, RC.load_list(tmp_path)[0])
+    assert {c.from_cold for c in run.commands if c.kind == "load"} == {cold}
+
+
 class Inline:
     """A process pool that runs here, so the stand-ins below reach the code."""
     def __init__(self, *_):

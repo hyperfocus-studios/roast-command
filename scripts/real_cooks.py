@@ -11,7 +11,8 @@ so only a cook on this list is compared with others. A JSON array with one entry
      "corrections": {                   all optional; the saved log itself is never changed
         "pull": "2026-12-22T17:04:00-08:00",               when the roast really came out
         "drop_events": ["2026-12-25T14:38:25"],            buttons pressed by mistake (start of the time)
-        "oven_setpoints": [["2026-12-25T14:12:00-08:00", 350]]},   dialed but never logged
+        "oven_setpoints": [["2026-12-25T14:12:00-08:00", 350]],    dialed but never logged
+        "cold_start": false},                              the oven was preheated after all (or true: it was not)
      "note": "free text"}
 
 "oven" in "use", oven_until, start_setpoint_f and case are for the oven profile research (#135). They are accepted here
@@ -32,7 +33,7 @@ from roastcmd.store import CookStore  # noqa: E402
 
 LIST = Path("analysis") / "real_cooks.json"
 KEYS = {"path", "name", "oven", "oven_from", "use", "corrections", "oven_until", "start_setpoint_f", "case", "note"}
-FIXES = {"pull", "drop_events", "oven_setpoints"}
+FIXES = {"pull", "drop_events", "oven_setpoints", "cold_start"}
 
 
 @dataclass
@@ -76,6 +77,8 @@ def load_list(data: Path) -> list[RealCook]:
             raise ValueError(f"{where}: oven needs oven_from, which says who said so")
         if set(d.get("use", [])) - {"heat", "oven"}:
             raise ValueError(f"{where}: use may hold heat and oven")
+        if not isinstance(fixes.get("cold_start", False), bool):
+            raise ValueError(f"{where}: cold_start is true or false")
         for text in [fixes.get("pull"), d.get("oven_until"), *(t for t, _ in fixes.get("oven_setpoints", []))]:
             if text:
                 _time(text, where)
@@ -102,6 +105,7 @@ def load_cook(data: Path, cook: RealCook) -> tuple[Roast, CookPlan, list[Reading
         rest = next((e for e in events if e.phase == Phase.REST and not is_marker(e)), None)
         events = [e for e in events if e is not rest] + [replace(rest, t=t) if rest else PhaseEvent(t, Phase.REST)]
         events.sort(key=lambda e: e.t)
+    plan = replace(plan, cold_start=cook.corrections.get("cold_start", plan.cold_start))
     return roast, plan, readings, events
 
 

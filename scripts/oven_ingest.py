@@ -53,6 +53,10 @@ def load_oven_run(data: Path, cook: RC.RealCook) -> Run:
         _, _, _, events = CookStore((data / cook.path).parent).load(cook.id)
         gone = [(e.t - run.t0).total_seconds() / 60 for e in events if any(e.t.isoformat().startswith(d) for d in drops)]
         run.commands = [c for c in run.commands if not (c.logged and any(abs(c.m - g) < 0.01 for g in gone))]
+    if "cold_start" in cook.corrections:
+        for c in run.commands:
+            if c.kind == "load":
+                c.from_cold = cook.corrections["cold_start"]
     if pull := cook.corrections.get("pull"):
         out = next((c for c in run.commands if c.kind == "unload"), None)
         if out is None:

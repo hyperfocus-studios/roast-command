@@ -225,7 +225,9 @@ def corrected_debrief(data: Path, cook: RC.RealCook) -> dict:
         store = CookStore(tmp)
         shutil.copytree(data / cook.path, store.path(cook.id))
         if cook.corrections:
-            store.rewrite_events(cook.id, RC.load_cook(data, cook)[3])
+            _, plan, _, events = RC.load_cook(data, cook)
+            store.save_plan(cook.id, plan)
+            store.rewrite_events(cook.id, events)
         return debrief(store, cook.id)
 
 

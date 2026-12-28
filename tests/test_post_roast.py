@@ -59,7 +59,7 @@ def entry(cid, **more):
 
 @pytest.mark.parametrize("bad", [
     {"ovne": "top"}, {"oven_from": ""}, {"use": ["oven", "stuff"]}, {"path": "cooks/none"},
-    {"corrections": {"pull": "2026-01-02T14:00:00"}}, {"corrections": {"pul": "x"}}])
+    {"corrections": {"pull": "2026-01-02T14:00:00"}}, {"corrections": {"pul": "x"}}, {"corrections": {"cold_start": "no"}}])
 def test_a_slip_in_the_list_is_refused(tmp_path, bad):
     write_list(tmp_path, entry(make_cook(tmp_path)) | bad)
     with pytest.raises(ValueError):
@@ -76,6 +76,14 @@ def test_corrections_apply_without_touching_the_log(tmp_path):
     assert RC.pull_time(events) == at(PULL - 5) and Phase.SEAR not in [e.phase for e in events]
     assert [(a, f) for a, _, f in post_roast.spans(post_roast.engine(tmp_path, cook), cook)] == [(at(0), 225), (at(155), 350)]
     assert (tmp_path / "cooks" / cid / "events.jsonl").read_bytes() == before
+
+
+def test_a_preheated_oven_can_be_corrected(tmp_path):
+    cid = make_cook(tmp_path)
+    planned = post_roast.engine(tmp_path, RC.RealCook(f"cooks/{cid}", cid)).plan.cold_start
+    write_list(tmp_path, entry(cid, corrections={"cold_start": not planned}))
+    cook, = RC.load_list(tmp_path)
+    assert RC.load_cook(tmp_path, cook)[1].cold_start is not planned
 
 
 def test_a_dropped_event_must_match(tmp_path):
