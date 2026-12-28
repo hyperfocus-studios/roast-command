@@ -17,9 +17,12 @@ No food safety mistake. The beef ends below the 145 F advised for whole beef, by
 - **No plan for the two hours to dinner.** At 16:40 a sound says "The rest is over ... Carve when you are ready". Dinner is at 18:30.
   Until then the page says "Resting: 0 min left ... Then carve and serve". This is #197 again.
 - **The pull temperature does not follow the oven.** Its own note at 16:16 expects a rise of up to 21 F after the pull. From 118 F that is
-  139 F, well past the medium-rare that the 118 F choice promises. It gives both numbers and does not compare them.
+  139 F, well past the medium-rare that the 118 F choice promises. It gives both numbers and does not compare them. The engine can already do
+  better when it plans from a serving temperature. Tried separately with 130 F: the pull becomes 112 F, and the alarm comes at 16:24 with probes and
+  16:26 without. No page offers that at this commit.
 - **The oven advice fades again** (probes). 170 F at 15:37, then 180, 190 and 200 F, then "Keep oven at 250 F" at 15:49. The roast is about
-  100 minutes early all that time. This is #198 again, here without any change to dinner.
+  100 minutes early all that time. The advice does add "plan a longer rest", and later "rest a little longer (up to ~30 min)", but that is far
+  short of what two hours needs. This is #198 again, here without any change to dinner.
 - **It is about 100 minutes early, and nothing sounds until 14 minutes before the pull** (probes).
 
 ## What it did well
@@ -30,7 +33,8 @@ No food safety mistake. The beef ends below the 145 F advised for whole beef, by
 
 ## What depends on our choices
 
-- Top loin stands in for sirloin, and we picked its 118 F. Its 115 F choice would have been closer to right.
+- Top loin stands in for sirloin, and we picked its 118 F. Its 115 F choice would have been closer to right, and a serving
+  temperature closer still.
 - Going back into the oven to keep warm is not entered: the app has no step for it.
 - The rise of about 22 F is more than most real roasts show, says the script. With a smaller rise, 118 F would be a better choice.
 - "Runs 60 F hot" at 15:00 comes from the first minute of readings, just as the door opened. Not counted.

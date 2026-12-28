@@ -18,17 +18,17 @@ No food safety problem was found.
   18:30, none of them move. A cook who does as it says browns the roast at about 17:40, 50 minutes before anyone sits down. That is nearly what `does_nothing`
   does, and there the edges are at 90 F when it is served.
 - **It knows that this is too early.** The status is "Ahead" at 16:55 and 17:21, while the warnings press him to go faster.
-- **An alarm for the right plan.** In `responds_well` Ben waits on purpose, and at 17:37 gets its loudest sound for it. There is no way to say
-  "I am holding it".
+- **An alarm for the right plan.** In `responds_well` Ben waits on purpose, and at 17:37 gets its loudest sound for it. The pages have no way to say "I am holding it". The terminal
+  can set a longer rest (`restmin`), which moves these messages.
 - **5:30 with a full rest was a promise it could not keep.** Its forecast was 14 minutes early, and it does not say that a shorter rest is an option.
-- Small: at 14:32 to 14:42 the advice goes from 180 F to 225 F and back twice, then to 170 F.
-- Small: from 16:49 the status is "Behind" for the 5:30 dinner, with no advice.
+- Small: from 14:32 to 14:42 the advice goes from 180 F to 225 F, back to 180 F, then to 170 F.
+- Small: just before the pull, from about 16:46 with probes, the status is "Behind" for the 5:30 dinner, with no advice.
 
 ## What it did well
 
 - It said to take the roast out on temperature and did not hold it back when dinner moved later. That is the most important choice in the story.
 - The expected peak was right from 17:21: 133 F. The middle peaked at 134 F.
-- When the oven was really hot, at 18:21, it said "Roast in for the sear now", and at 18:32 "Sear time is up". Both were right on time (probes).
+- When the oven was really hot, at 18:21, it said "Roast in for the sear now", right on time (probes). Then "Searing: out at 18:32".
 
 ## What depends on our choices
 

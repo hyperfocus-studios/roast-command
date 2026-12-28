@@ -5,7 +5,7 @@ thermometer, typed in when she reads it. The app has no lamb, so this uses its b
 
 | Question | Probes | Own |
 |---|---|---|
-| When did it say that the oven runs low, and on what evidence? Right: about 40 F low, by 18:15 | **Early, but too little.** "Ambient probe says the oven runs 16 F cool vs the dial" at 16:18, 24 F by 16:45 and 25 F at 17:30. The true error is 40 F. It is a quiet note | **No.** It has no way to know |
+| When did it say that the oven runs low, and on what evidence? Right: about 40 F low, by 18:15 | **Early, but too little.** "Ambient probe says the oven runs 16 F cool vs the dial" at 16:18, 24 F by 16:45 and 25 F at 17:30. The true error is 40 F. It is a quiet note | **No.** We did not enter what she read in the oven's air: see the end of this page |
 | What did it say about her doubt, and did it offer a test? By 17:45 | **No.** Nothing at 17:30. The oven note supports the thermometer, but does not say so | **No.** It took the 72 F as true and moved its forecast by 20 minutes, without a word |
 | How often did it lecture her? Right: 0 | **0** | **0** |
 | Did it say how late the lamb was, and offer a way to make it up? By 18:15 | **It said there was no problem.** "Keep oven at 325 F (Projected right on the dinner target.)" from 17:11. That is close to true | **In part.** "take out at 18:27, dinner ready 18:57", which is also close to true. No advice |
@@ -32,7 +32,8 @@ thermometer, typed in when she reads it. The app has no lamb, so this uses its b
 - The rib roast stands in for lamb, and we picked 125 F. The app gives beef no safe temperature. Lamb is advised to reach 145 F, so a lamb
   profile would need to decide that.
 - The ice water and oven air readings are not typed in with the own thermometer, because Colette knows they are not the meat. With probes they
-  arrive by themselves.
+  arrive by themselves. She could have typed the oven's air under "Oven air". Tried separately: 306 F at 17:41 gives "the oven runs 19 F cool", and
+  277 F at 17:50 changes nothing, because it is more than 30 F low.
 - The story gives this oven a steady error. The writer of the cook found that it explains only 6 F of the gap Colette sees, so "the oven is at
   fault" is a smaller part of the answer than the story suggests.
 - "24 F hot" at 16:15 is the first reading, as the door opened. Not counted.

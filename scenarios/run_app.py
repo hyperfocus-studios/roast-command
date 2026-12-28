@@ -10,7 +10,7 @@ Each cook runs with two kits:
   app   a leave-in probe in the center and an oven air probe, read every minute. They are marked as radio
         readings, so the app's filter for sudden jumps applies as it would to real probes
 
-The app is told only what a cook would enter: the roast, the plan, in, out, a new oven setting, served.
+The app is told only what a cook would enter: the roast, the plan, in, out, a new oven setting, a new dinner time, a planned sear, served.
 Hidden events never reach it. Neither do power outages and door openings the cook knows about: the log
 notes where that matters.
 """
