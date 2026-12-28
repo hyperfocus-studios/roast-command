@@ -32,7 +32,7 @@ ABSOLUTE = re.compile(r"""['"`(]/(?:assets|roast3d)/""")
 # Every demo page, before anything else runs: without ?fixture=1 the app looks for a server and shows "connection lost",
 # so a shortened link (demo/ or demo/index.html) is sent to the same page in fixture mode. The home and phone pages replay.
 REDIRECT = r"""<script>(function(){var q=new URLSearchParams(location.search);if(q.get('fixture')!=='1'){q.set('fixture','1');
-if(!q.has('play')&&/(^|\/)(index|phone)\.html$|\/$/.test(location.pathname))q.set('play','1');
+if(!q.has('play')&&/(^|\/)(index|phone)\.html$|\/$/.test(location.pathname))q.set('play','1');if(!q.has('speed'))q.set('speed','120');
 location.replace(location.pathname+'?'+q+location.hash);}})();</script>
 <style>html{box-sizing:border-box;padding-top:30px}
 .demo-strip{position:fixed;top:0;left:0;right:0;height:30px;z-index:2147483000;display:flex;align-items:center;gap:.9em;
@@ -83,6 +83,10 @@ def build(out: Path) -> Path:
             shutil.copy2(f, out / f.name)
     shutil.copytree(ROOT / "web" / "roast3d", out / "roast3d", ignore=shutil.ignore_patterns("screens", "tools", "demo.html", "*.md"))
     shutil.copytree(ROOT / "web" / "vendor", out / "vendor", ignore=shutil.ignore_patterns("*.md"))
+    # the app's look: its tokens, its fonts (with their licenses) and the script that applies the saved theme before the first paint
+    shutil.copy2(ROOT / "web" / "css" / "tokens.css", out / "tokens.css")
+    shutil.copy2(ROOT / "web" / "js" / "theme-boot.js", out / "theme-boot.js")
+    shutil.copytree(ROOT / "web" / "fonts", out / "fonts", ignore=shutil.ignore_patterns("*.md"))
     (out / "assets").mkdir()
     for m in MODELS:
         shutil.copy2(ROOT / "assets" / f"{m}.glb", out / "assets")

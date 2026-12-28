@@ -2016,6 +2016,66 @@ def test_setup_takes_the_weight_in_pounds_and_ounces(browser, live_one_oven, lb,
     page.close()
 
 
+def test_setup_saves_an_oven_and_records_it_with_the_cook(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    bodies: list[dict] = []
+    page.on("request", lambda r: bodies.append(json.loads(r.post_data)) if r.url.endswith("/api/cook") and r.method == "POST" else None)
+
+    def open_setup():
+        page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+        page.wait_for_selector("#profile:not([disabled])")
+        assert page.is_hidden("#cookerFld")      # under Advanced
+        page.click("details > summary")
+        page.wait_for_selector("#cooker")
+
+    def start():
+        page.wait_for_selector("#startBtn:not([disabled])")
+        page.click("#startBtn")
+        page.wait_for_url("**/?cook=*", timeout=15000)
+
+    open_setup()
+    page.wait_for_selector("#startBtn:not([disabled])")
+    assert page.input_value("#cooker") == "none" and page.is_hidden("#cookerAdd")
+    page.select_option("#cooker", "add")
+    assert page.is_enabled("#startBtn")          # a label only: it never holds up Start
+    page.click("#cookerSave")
+    page.wait_for_function("document.querySelector('#cookerHint').textContent.startsWith('Not saved')")
+    page.fill("#cookerName", "Top")
+    page.press("#cookerName", "Enter")
+    page.wait_for_function("document.querySelector('#cooker').value === 'top-oven'")
+    assert page.is_hidden("#cookerAdd") and page.inner_text("#msg") == ""
+    with page.expect_response(lambda r: "/api/plan_preview" in r.url) as got:   # the plan still works with an oven chosen
+        page.fill("#start", "39")
+    assert got.value.ok
+    start()
+    assert bodies[-1]["plan"]["cookers"] == {"low_roast": "top-oven", "sear": "top-oven"}
+    page.wait_for_function("document.querySelector('#planLine').textContent.includes(' in Top')")
+
+    # a saved oven is offered, never chosen for the cook
+    open_setup()
+    assert page.locator("#cooker option").all_inner_texts() == ["Not recorded", "Top", "Add an oven…"]
+    assert page.input_value("#cooker") == "none"
+    page.check("#pk-none")
+    start()
+    assert "cookers" not in bodies[-1]["plan"]
+    assert not problems, problems
+    page.close()
+
+
+def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    hub.cookers.add_oven("Top")
+    page, _ = _live_page(browser)
+    page.route("**/api/cookers", lambda r: r.fulfill(status=500, body="{}"))
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("document.querySelector('#cookerHint').textContent.includes('could not be loaded')")
+    page.click("details > summary")
+    page.wait_for_selector("#startBtn:not([disabled])")   # it can still start, without an oven
+    assert page.is_visible("#cookerHint") and page.input_value("#cooker") == "none"
+    page.close()
+
+
 def test_setup_weight_unit_converts_and_is_remembered(browser, site):
     page, problems = _open(browser, site, "setup.html", 1280, 900)
     lb, lb_oz = "#weightUnit [data-u=lb]", "#weightUnit [data-u=lb_oz]"
@@ -3355,18 +3415,21 @@ def test_no_clip_for_a_phase_change_in_a_hidden_tab(browser, site):
     assert not problems, "\n".join(problems)
 
 
-@pytest.mark.parametrize("cookers, clip", [
-    ({"low_roast": "backyard-smoker", "sear": "backyard-smoker"}, None),
-    ({"low_roast": "backyard-smoker", "sear": "kitchen-oven"}, None),   # one oven is not enough
-    ({"low_roast": "Top Oven", "sear": "bottom-oven"}, "pull"),
-    (None, "pull"),   # no cooker named: an oven cook on purpose, until cookers have a type (#22)
+@pytest.mark.parametrize("cookers, kinds, clip", [
+    ({"low_roast": "backyard-smoker", "sear": "backyard-smoker"}, {}, None),
+    ({"low_roast": "backyard-smoker", "sear": "kitchen-oven"}, {}, None),   # one oven is not enough
+    ({"low_roast": "Top Oven", "sear": "bottom-oven"}, {}, "pull"),
+    ({"low_roast": "upstairs"}, {"upstairs": "oven"}, "pull"),          # a saved cooker goes by its kind, not its id
+    ({"low_roast": "pizza-oven"}, {"pizza-oven": "grill"}, None),
+    (None, {}, "pull"),   # no cooker named: an oven cook on purpose
 ])
-def test_the_dashboard_plays_clips_only_for_an_oven_cook(browser, site, cookers, clip):
+def test_the_dashboard_plays_clips_only_for_an_oven_cook(browser, site, cookers, kinds, clip):
     # the real page and the real viewer: from the cooker ids in the state to the clip
     st = _state(phase="low_roast")
     st["plan"].pop("cookers", None)
     if cookers:
         st["plan"]["cookers"] = cookers
+    st["cookers"] = {k: {"name": k, "kind": v} for k, v in kinds.items()}
     page = browser.new_page(viewport={"width": 1280, "height": 720})
     page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
     page.route("**/roast3d/roast3d.js", lambda r: r.fulfill(content_type="text/javascript", body="""
@@ -4620,4 +4683,87 @@ def test_a_retaken_sear_does_not_show_the_false_start_on_the_pages(browser, site
     shown = page.evaluate("import('/js/util.js').then(u => import('/js/state.js').then(s => { const p = u.phaseTimes(s.store.view.state); return [p.t.sear, p.actual.sear ?? null, new Date(s.store.view.state.now).getTime()]; }))")
     assert shown[1] is None and shown[0] - shown[2] == 9 * 60000, shown   # the schedule's sear, 9 min on, not the false start
     assert "0:00:00" not in page.inner_text("#count")
+    page.close()
+
+
+def _past_cook(hub, label, events=(), **plan):
+    """A pulled pork loin in the server's store, with `events` between the roast going in and the pull."""
+    from roastcmd.models import Phase, PhaseEvent, Roast
+    from roastcmd.profiles import plan_for
+    t = datetime.now().astimezone() - timedelta(days=3)
+    cid = hub.store.create(Roast(3.5, 9, 13, bone_in=False, cut="pork_loin"), plan_for("pork-loin", **plan), t, label)
+    for m, phase, sp, note in [(0, Phase.LOW_ROAST, plan["low_oven_f"], ""), *events, (90, Phase.REST, None, ""), (110, Phase.DONE, None, "")]:
+        hub.store.append_event(cid, PhaseEvent(t + timedelta(minutes=m), phase, sp, note))
+    return cid
+
+
+def test_setup_copies_a_past_cooks_settings(browser, live_one_oven):
+    from roastcmd.models import Phase
+    base, hub, _ = live_one_oven
+    cid = _past_cook(hub, "good one", [(40, Phase.LOW_ROAST, 325, "setpoint")], pull_temp_f=139, low_oven_f=310, rest_min=22, buffer_min=7)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#profile:not([disabled])")
+    page.wait_for_timeout(500)
+    assert page.is_hidden("#copyFld")                    # prime rib: no past cook of this profile
+    page.select_option("#profile", "pork-loin")
+    before = page.input_value("#oven")
+    page.fill("#length", "11")
+    page.select_option("#copyFrom", cid)
+    values = lambda: [page.input_value(f"#{k}") for k in ("pullIn", "oven", "rest", "buffer", "length", "dinner")]   # noqa: E731
+    assert values() == ["139", "310", "22", "7", "11", ""]          # the typed length stays
+    assert "from 310°F to 325°F" in page.inner_text("#copyHint")
+    page.wait_for_selector("#startBtn:not([disabled])")
+    assert "NOT SAFE" in page.inner_text("#pullWarn")               # a copied pull is checked like a typed one
+    page.select_option("#copyFrom", "")
+    assert page.input_value("#oven") == before and page.is_hidden("#pullCustom") and page.input_value("#length") == "11"
+    page.select_option("#copyFrom", cid)
+    page.select_option("#profile", "tri-tip")                       # another profile starts from its own settings
+    assert page.is_hidden("#copyFld") and page.input_value("#oven") != "310"
+    page.close()
+
+
+def test_debrief_cook_this_again_opens_setup_with_its_settings(browser, live_one_oven):
+    base, hub, _ = live_one_oven
+    cid = _past_cook(hub, "good one", pull_temp_f=145, low_oven_f=310)
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.goto(f"{base}/debrief.html?cook={cid}&key={LIVE_KEY}")
+    page.click("#againLink")
+    page.wait_for_function("id => document.getElementById('copyFrom')?.value === id", arg=cid)
+    assert page.input_value("#profile") == "pork-loin" and page.input_value("#oven") == "310"
+    assert page.evaluate("document.documentElement.scrollWidth") <= 391
+    page.wait_for_selector("#startBtn:not([disabled])")
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*")
+    assert [s.session.eng.plan.low_oven_f for s in hub.slots.values()] == [310]
+    page.goto(f"{base}/setup.html?from=nope&key={LIVE_KEY}")
+    page.wait_for_function("document.getElementById('copyHint').textContent.startsWith('Settings not copied')")
+    page.close()
+
+
+@pytest.mark.parametrize("slow", ["profiles", "cooks"])
+def test_setup_says_when_past_cooks_do_not_load(browser, live_one_oven, slow):
+    """In either load order: the reason stays on the page, and Start is held only until it is there."""
+    import time
+    base, hub, _ = live_one_oven
+    cid = _past_cook(hub, "good one", pull_temp_f=145, low_oven_f=310)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    held = []
+
+    def profiles(route):
+        if slow == "profiles":
+            time.sleep(1)
+        route.continue_()
+
+    page.route("**/api/profiles", profiles)
+    page.route("**/api/cooks", lambda r: held.append(r) if slow == "cooks" else r.fulfill(status=500, body="{}"))
+    page.goto(f"{base}/setup.html?from={cid}&key={LIVE_KEY}")
+    page.wait_for_selector("#profile:not([disabled])")
+    if slow == "cooks":
+        page.wait_for_function("document.getElementById('msg').textContent.startsWith('Wait: loading')")
+        assert page.is_disabled("#startBtn") and page.is_visible("#copyHint")
+        held[0].fulfill(status=500, body="{}")
+    page.wait_for_selector("#startBtn:not([disabled])")
+    assert page.is_visible("#copyHint") and "could not be loaded" in page.inner_text("#copyHint")
+    assert "Wait" not in page.inner_text("#msg")
     page.close()

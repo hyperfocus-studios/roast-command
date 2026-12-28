@@ -1,11 +1,8 @@
 # 0001: Cooks, cookers and probes
 
-Status: proposed, partly built (as of master at the time of writing, 2026-12-26). Built: several cooks at once, their
-routes, the overview and probe assignment (#21), and in `roastcmd/models.py` the `Cooker` dataclass and
-`CookPlan.cookers`, which the cook store saves and loads in `plan.json`. Not built: cooker records on disk
-(`data/cookers/`), `/api/cookers`, and any use of cookers by the engine or the planner; a new cook that names a
-cooker is refused for now (`roastcmd/limits.py`). The text below is as written before that work. Tracks #20; the
-work it describes is #21 to #24.
+Status: proposed, partly built (checked 2026-12-26). Several cooks at once, their routes, the overview and probe
+assignment are built; of separate cooker records, only saving an oven and naming it in a cook is built
+(`data/cookers/<id>/cooker.json`, `/api/cookers`). The text below is as written before that work. Tracks #20; the work it describes is #21 to #24.
 
 ## Why
 

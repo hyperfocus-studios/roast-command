@@ -1,0 +1,104 @@
+[
+  {
+    "at": "15:00",
+    "who": "Priya",
+    "what": "Puts the 4 lb sirloin roast in the oven, set to 250 F. An online recipe said three hours, so she plans to take it out at 6:00 and eat at 6:30.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "beef"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:01",
+    "who": "Oven",
+    "what": "Runs about 35 F hotter than its dial. Priya has always had a feeling that it runs hot, but she does not know by how much.",
+    "hidden": true,
+    "source": "timeline"
+  },
+  {
+    "at": "16:15",
+    "who": "Priya",
+    "what": "Checks the center of the roast. It is already at about 105 F, and she wants 130 F.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 20
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "who": "Priya",
+    "hidden": false,
+    "at": "16:16",
+    "what": "Thinks the last part must be slow, since the recipe said three hours. Leaves the oven as it is.",
+    "source": "action"
+  },
+  {
+    "at": "18:00",
+    "who": "Priya's in-laws",
+    "what": "Arrive.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "who": "Priya",
+    "hidden": false,
+    "at": "18:00",
+    "what": "Three hours are up. Checks the center, finds it far too hot, takes the roast out and covers it loosely with foil.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      },
+      {
+        "type": "take_out",
+        "food": "beef",
+        "tent": true
+      }
+    ],
+    "decided_by": {
+      "thermometer": "instant",
+      "at_least_f": 130
+    },
+    "source": "action"
+  },
+  {
+    "who": "Priya",
+    "hidden": false,
+    "at": "18:01",
+    "what": "Turns the oven off.",
+    "effect": {
+      "type": "oven_off"
+    },
+    "source": "action"
+  },
+  {
+    "who": "Priya",
+    "hidden": false,
+    "at": "18:30",
+    "what": "Carves and serves. The beef is hot, but gray all the way through.",
+    "effect": {
+      "type": "serve",
+      "food": "beef"
+    },
+    "source": "action"
+  }
+]

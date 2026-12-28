@@ -209,6 +209,23 @@ def test_covering_or_keeping_warm_is_not_a_new_pull_or_start():
         assert [(t, what) for t, what, _ in entries] == [("15:45", "in"), ("17:05", "out"), ("18:15", "served")]
 
 
+def test_a_planned_sear_is_entered_step_by_step():
+    script = SCRIPTS["178-the-dinner-that-kept-moving"]
+    plan = run_app.make_cook("178-the-dinner-that-kept-moving", script)[1]
+    assert (plan.sear_min, plan.sear_oven_f, plan.rest_min) == (10, 475, 45)
+    events = sim.merged_events(script, "responds_well")
+    steps = [(t, what) for t, what, _ in run_app.app_entries(events, sear=True) if what != "dinner"]
+    assert steps == [("12:45", "in"), ("15:17", "set"), ("16:52", "out"), ("17:52", "preheat"), ("18:22", "sear"),
+                     ("18:32", "served")]
+    assert not {"preheat", "sear"} & {what for _, what, _ in run_app.app_entries(events)}
+
+
+def test_a_thermometer_out_of_the_food_is_not_entered_as_the_center():
+    script = SCRIPTS["171-the-old-hand"]
+    times = {t for t, _ in run_app.looks(script, sim.merged_events(script, "responds_well"))}
+    assert times == {"17:30", "18:23"}   # not the ice water at 17:35 or the oven's air at 17:50
+
+
 def test_the_probes_go_in_with_the_food():
     r = run_app.run("163-the-late-guests", "does_nothing", "app", every=60)
     assert r["readings"] < 2 * (sim.to_minutes("18:45") - sim.to_minutes("14:00") + 1) + 1

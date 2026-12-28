@@ -95,6 +95,7 @@ The SVG files there cannot read the tokens, so their colors are typed in. When a
 fails: put the new value in the SVG files, then make the PNG and ICO files again. No test checks the PNG and ICO files.
 Every cut except the tri-tip is traced from a FLUX.2 klein 4B drawing (Apache 2.0 weights); the prime rib is also in the app
 icon. The rest is drawn by hand.
+The icon for the selfh.st listing is separate, in [`docs/brand/selfhst/`](brand/selfhst/README.md); the app does not use it.
 
 ## Relation to Material 3
 
@@ -127,7 +128,7 @@ in `tests/browser/test_pages.py`, which are typed in.
 
 ## Not covered yet
 
-* The menu, alerts, probe states and page headers still draw their own icons; they do not use `icons.js` yet.
+* Alerts, probe states and page headers still draw their own icons; only the menu and the style guide use `icons.js`.
 * Some drawing code in `web/js` (charts, the 3D roast) still has its own colors.
 * The Figma, Penpot and Tokens Studio import has not been tried with the real tools; the steps are in `web/tokens/README.md`.
 * Checked in Chromium only, not on a real phone, Safari, Firefox or a TV.
