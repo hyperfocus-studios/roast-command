@@ -1,0 +1,171 @@
+[
+  {
+    "at": "15:00",
+    "who": "Priya",
+    "what": "Puts the 4 lb sirloin roast in the oven, set to 250 F. An online recipe said three hours, so she plans to take it out at 6:00 and eat at 6:30.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "beef"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:01",
+    "who": "Oven",
+    "what": "Runs about 35 F hotter than its dial. Priya has always had a feeling that it runs hot, but she does not know by how much.",
+    "hidden": true,
+    "source": "timeline"
+  },
+  {
+    "at": "16:15",
+    "who": "Priya",
+    "what": "Checks the center of the roast. It is already at about 105 F, and she wants 130 F.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 20
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "who": "Priya",
+    "hidden": false,
+    "at": "16:17",
+    "what": "Sees that the roast is far ahead of the recipe and will pass 130 F long before 6:00. Knows it will also climb a lot after it comes out. Decides to stop it now and hold it until 6:30.",
+    "effect": {
+      "type": "mark",
+      "tag": "new_plan"
+    },
+    "source": "action"
+  },
+  {
+    "who": "Priya",
+    "hidden": false,
+    "at": "16:20",
+    "what": "Checks again: it is still climbing about 1 F a minute. Takes the roast out and covers it loosely with foil. Turns the oven down to 170 F, its lowest setting.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      },
+      {
+        "type": "take_out",
+        "food": "beef",
+        "tent": true
+      },
+      {
+        "type": "oven_on",
+        "set_f": 170
+      }
+    ],
+    "decided_by": {
+      "thermometer": "instant",
+      "at_least_f": 105
+    },
+    "source": "action"
+  },
+  {
+    "who": "Priya",
+    "hidden": false,
+    "at": "16:50",
+    "what": "Checks the center. It is near 130 F and still climbing slowly by itself, so the roast stays on the counter.",
+    "effect": {
+      "type": "spot_check",
+      "thermometer": "instant"
+    },
+    "decided_by": {
+      "thermometer": "instant",
+      "below_f": 135
+    },
+    "source": "action"
+  },
+  {
+    "who": "Priya",
+    "hidden": false,
+    "at": "17:25",
+    "what": "The center has stopped climbing at about 130 F. Puts the roast back in the oven to keep it warm. The dial says 170 F, but this oven runs hot, so she plans to check.",
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "beef"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      }
+    ],
+    "decided_by": {
+      "thermometer": "instant",
+      "at_least_f": 125,
+      "below_f": 132
+    },
+    "source": "action"
+  },
+  {
+    "at": "18:00",
+    "who": "Priya's in-laws",
+    "what": "Arrive.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "who": "Priya",
+    "hidden": false,
+    "at": "18:00",
+    "what": "Checks the center. It has dropped only a little, so the holding works.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 20
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      }
+    ],
+    "decided_by": {
+      "thermometer": "instant",
+      "at_least_f": 120,
+      "below_f": 133
+    },
+    "source": "action"
+  },
+  {
+    "who": "Priya",
+    "hidden": false,
+    "at": "18:30",
+    "what": "Takes the roast out, checks it, carves and serves at once. It has already rested.",
+    "effect": [
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      },
+      {
+        "type": "serve",
+        "food": "beef"
+      }
+    ],
+    "source": "action"
+  }
+]

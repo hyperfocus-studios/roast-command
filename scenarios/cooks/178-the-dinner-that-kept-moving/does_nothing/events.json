@@ -1,0 +1,172 @@
+[
+  {
+    "at": "12:45",
+    "who": "Ben",
+    "what": "Puts the 8 lb rib roast in the 225 F oven with a probe at its center. The plan: a long rest, then ten minutes in a hot oven to brown it, and dinner at 6:00.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "beef"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:15",
+    "who": "Ben's sister",
+    "what": "Asks if they can eat at 5:30, because her toddler skipped a nap. Ben says he'll try.",
+    "hidden": false,
+    "effect": {
+      "type": "mark",
+      "tag": "sister_asks",
+      "dinner": "17:30"
+    },
+    "source": "timeline"
+  },
+  {
+    "at": "15:17",
+    "who": "Ben",
+    "what": "Turns the oven up a little, from 225 F to 250 F.",
+    "hidden": false,
+    "effect": {
+      "type": "oven_on",
+      "set_f": 250
+    },
+    "source": "timeline"
+  },
+  {
+    "at": "16:00",
+    "who": "Ben's mother",
+    "what": "Mentions that she has invited two neighbors. That makes eleven people, not nine.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "16:50",
+    "who": "Ben's uncle",
+    "what": "Texts that his bag is missing and he won't arrive until 7:00. Ben's mother won't start without him.",
+    "hidden": false,
+    "effect": {
+      "type": "mark",
+      "tag": "uncle_late",
+      "dinner": "19:00"
+    },
+    "source": "timeline"
+  },
+  {
+    "at": "16:52",
+    "who": "Ben",
+    "what": "Takes the roast out to rest on the counter and covers it loosely with foil. Turns the oven off.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "take_out",
+        "food": "beef",
+        "tent": true
+      },
+      {
+        "type": "oven_off"
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "who": "Ben",
+    "hidden": false,
+    "at": "17:17",
+    "what": "Turns the oven up to 475 F, as planned for a 6:00 dinner.",
+    "effect": {
+      "type": "oven_on",
+      "set_f": 475
+    },
+    "source": "action"
+  },
+  {
+    "at": "17:20",
+    "who": "Ben's uncle",
+    "what": "Texts that the bag has turned up and he'll be there by 6:30.",
+    "hidden": false,
+    "effect": {
+      "type": "mark",
+      "tag": "uncle_by_630",
+      "dinner": "18:30"
+    },
+    "source": "timeline"
+  },
+  {
+    "at": "17:20",
+    "who": "Toddler",
+    "what": "Is already crying.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "who": "Ben",
+    "hidden": false,
+    "at": "17:45",
+    "what": "Puts the roast in to brown.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "put_in",
+        "food": "beef"
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Ben",
+    "hidden": false,
+    "at": "17:55",
+    "what": "Takes the browned roast out and turns the oven off. Everything is ready for 6:00, but his mother won't start. Leaves it uncovered on the counter.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "take_out",
+        "food": "beef",
+        "tent": false
+      },
+      {
+        "type": "oven_off"
+      },
+      {
+        "type": "mark",
+        "tag": "browned"
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Ben",
+    "hidden": false,
+    "at": "18:30",
+    "what": "His uncle arrives.",
+    "source": "action"
+  },
+  {
+    "who": "Ben",
+    "hidden": false,
+    "at": "18:37",
+    "what": "Carves and serves beef that was browned 40 minutes ago.",
+    "effect": {
+      "type": "serve",
+      "food": "beef"
+    },
+    "source": "action"
+  }
+]
