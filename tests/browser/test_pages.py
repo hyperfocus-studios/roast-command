@@ -3139,9 +3139,6 @@ _CHART_JS = """() => {
              pull: boxes.some(([n]) => n.startsWith('Pull 118')), dots: document.querySelectorAll('#tsvg circle').length }; }"""
 
 
-BIG_NAME = "Expand temperature chart, or shrink it back"   # the same in both states: aria-pressed says which one
-
-
 @pytest.mark.parametrize("w,h", [(1512, 860), (1280, 720), (390, 844)])
 def test_chart_gives_the_meat_more_room_and_a_larger_view(browser, site, w, h):
     page, problems = _fixture_cook(browser, site, w, h, lambda st: None)
@@ -3149,20 +3146,22 @@ def test_chart_gives_the_meat_more_room_and_a_larger_view(browser, site, w, h):
     # before #127 the axis ran from 30 to 140 F: 0.92, 0.68 and 1.42 px per degree at these sizes
     assert small["perDeg"] > {1512: 1.5, 1280: 1.1, 390: 2.3}[w]
     assert small["pull"] and small["dots"] == 3 and not small["hit"] and min(small["gaps"]) >= 14, small
-    assert _big_face(page) == ("open", "Expand" if w == 1512 else "")
+    assert _big_icon(page) == 0
     page.focus("#bigBtn")
     page.keyboard.press("Enter")
     _chart_settled(page)
     big = page.evaluate(_CHART_JS)
     assert big["lo"] <= 38 and big["perDeg"] > 3 and not big["hit"], big      # the whole cook, and still larger
     assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
-    assert _big_state(page) == (BIG_NAME, "true") and page.is_visible("#count")
-    assert _big_face(page) == ("back", "Shrink" if w > 390 else "")
+    assert _big_state(page) == ("Larger temperature chart of the whole cook", "true") and page.is_visible("#count")
+    assert _big_icon(page) == 1
+    box = page.locator("#bigBtn").bounding_box()
+    assert (box["width"], box["height"]) == ((44, 44) if w <= 900 else (36, 26)), box
     assert page.get_attribute("#bigBtn", "title") == "Back to the normal chart (Escape)"
     page.keyboard.press("Escape")
     assert page.get_attribute("#bigBtn", "title") == "Larger chart of the whole cook"
     _chart_settled(page)
-    assert _big_state(page) == (BIG_NAME, "false") and page.evaluate("document.activeElement.id") == "bigBtn"
+    assert _big_state(page) == ("Larger temperature chart of the whole cook", "false") and page.evaluate("document.activeElement.id") == "bigBtn"
     assert page.evaluate(_CHART_JS)["perDeg"] == pytest.approx(small["perDeg"])
     page.close()
     assert not problems, problems
@@ -3186,50 +3185,12 @@ def _big_state(page):
     return page.get_attribute("#bigBtn", "aria-label"), page.get_attribute("#bigBtn", "aria-pressed")
 
 
-def _big_face(page):
-    """The one face of the button that shows: its class, and its word ('' when only the icon is drawn)."""
-    faces = page.evaluate("""() => [...document.querySelectorAll('#bigBtn > span')].filter(e => getComputedStyle(e).visibility === 'visible')
-        .map(e => [e.className, parseFloat(getComputedStyle(e).fontSize) ? e.textContent : '', e.querySelector('svg').getBoundingClientRect().width])""")
-    assert len(faces) == 1 and faces[0][2] == 24, faces
-    return tuple(faces[0][:2])
-
-
-_HEAD_JS = """() => { const r = s => document.querySelector(s).getBoundingClientRect(), b = r('#bigBtn');
-    const keys = [...document.querySelectorAll('#tlegend > span')];
-    return { width: b.width, height: b.height, inside: b.right <= r('.charthead').right + 1, head: r('.charthead').height,
-             rows: new Set(keys.map(k => k.offsetTop)).size, cut: keys.some(k => k.scrollWidth > k.clientWidth + 1),
-             clear: Math.max(...keys.map(k => k.getBoundingClientRect().right)) <= b.left }; }"""
-
-
-@pytest.mark.parametrize("w,h", [(1512, 860), (1280, 720), (1100, 720), (768, 900), (390, 844)])
-def test_the_word_on_the_chart_button_never_costs_the_legend_room(browser, site, w, h):
-    page, problems = _fixture_cook(browser, site, w, h, lambda st: None)
-    for face in ("open", "back"):
-        with_word, got = page.evaluate(_HEAD_JS), _big_face(page)
-        assert got[0] == face and with_word["inside"] and with_word["clear"], (got, with_word)
-        if got[1]:
-            assert with_word["rows"] == 1 and not with_word["cut"], with_word
-        page.evaluate("document.querySelector('#bigBtn').classList.add('iconly')")
-        alone = page.evaluate(_HEAD_JS)   # the header is no taller than with the icon alone
-        assert with_word["head"] == alone["head"] and with_word["rows"] == alone["rows"], (with_word, alone)
-        assert alone["width"] == (44 if w <= 900 else 36), alone
-        if w <= 900:
-            assert with_word["height"] >= 44 and with_word["width"] >= 44, with_word
-        page.click("#bigBtn")
-        _chart_settled(page)
-    page.close()
-    assert not problems, problems
-
-
-def test_a_long_probe_name_takes_the_word_off_the_chart_button(browser, site):
-    def rename(st):
-        next(p for p in st["probes"] if p["probe_id"] == "tp08s-2")["label"] = "Second roast, thick end"
-    page, _ = _fixture_cook(browser, site, 1512, 860, rename)
-    assert _big_face(page) == ("open", "")
-    page.click("#bigBtn")   # the large chart has room for both
-    _chart_settled(page)
-    assert _big_face(page) == ("back", "Shrink")
-    page.close()
+def _big_icon(page):
+    """The one icon on the button, with no word beside it: 0 is enlarge, 1 is shrink."""
+    assert page.text_content("#bigBtn") == ""
+    widths = page.eval_on_selector_all("#bigBtn svg", "l => l.map(e => e.getBoundingClientRect().width)")
+    assert sorted(widths) == [0, 24], widths
+    return widths.index(24)
 
 
 @pytest.mark.parametrize("note,shown", [(PULL_NOW, ".alarmcard b"), (NOT_SAFE, "#notes .note span")])
@@ -3244,9 +3205,9 @@ def test_larger_chart_never_hides_an_alarm(browser, site, note, shown):
         page.wait_for_selector(top)
         page.keyboard.press("Escape")
         page.wait_for_selector(top, state="hidden")
-        assert _big_state(page) == (BIG_NAME, "true"), opener
+        assert _big_state(page) == ("Larger temperature chart of the whole cook", "true"), opener
     page.keyboard.press("Escape")
-    assert _big_state(page) == (BIG_NAME, "false")
+    assert _big_state(page) == ("Larger temperature chart of the whole cook", "false")
     page.close()
 
 
@@ -3305,7 +3266,7 @@ def test_chart_keeps_the_dot_of_a_reading_that_jumped_and_clips_lines(browser, s
     c = page.evaluate(_CHART_JS)
     assert c["dots"] == 3 and c["hi"] == 120, c
     assert page.locator("#tsvg .meatline[clip-path]").count() == 2 and page.locator("#earlier").count() == 1
-    assert page.text_content("#earlier") == "Earlier: expand"   # the word on the button
+    assert page.text_content("#earlier") == "Earlier: expand"
     page.click("#bigBtn")
     _chart_settled(page)
     assert page.locator("#earlier").count() == 0
