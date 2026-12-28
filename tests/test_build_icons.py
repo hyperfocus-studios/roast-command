@@ -15,8 +15,10 @@ spec.loader.exec_module(build_icons)
 
 # (file, point as a fraction of the width and height, token drawn there)
 SPOTS = {
-    "app-icon.svg": [((0.01, 0.01), "black"), ((0.5, 0.09), "red.700"), ((0.64, 0.11), "phosphor.500")],
-    "app-icon-maskable.svg": [((0.01, 0.01), "black"), ((0.5, 0.15), "red.700"), ((0.64, 0.16), "phosphor.500")],
+    "app-icon.svg": [((0.01, 0.01), "black"), ((0.5, 0.09), "red.700"), ((0.64, 0.11), "phosphor.500"),
+                    ((0.20, 0.25), "phosphor.600"), ((0.57, 0.45), "phosphor.300")],
+    "app-icon-maskable.svg": [((0.01, 0.01), "black"), ((0.5, 0.15), "red.700"), ((0.64, 0.16), "phosphor.500"),
+                              ((0.26, 0.22), "phosphor.600"), ((0.56, 0.52), "phosphor.300")],
     "favicon.svg": [((0.01, 0.01), "black"), ((0.25, 0.63), "red.700"), ((0.25, 0.16), "phosphor.500")],
 }
 PNG_SOURCE = {out: src for out, src, _ in build_icons.PNGS}
@@ -116,13 +118,51 @@ def test_ico_assembly_writes_a_valid_directory():
     assert list(ico_images(out)) == [(16, b"a" * 5), (32, b"b" * 7)]
 
 
+def test_each_ico_image_is_rgba():
+    """Windows' image decoder rejects an RGB image inside an ICO: PNG color type 6 is RGBA."""
+    for size, png in ico_images((ICONS / "favicon.ico").read_bytes()):
+        assert png[25] == 6, size
+
+
+def test_two_tokens_with_the_same_value_stop_the_script_and_are_named(monkeypatch):
+    monkeypatch.setattr(build_icons, "token", lambda name: "#123456" if name in ("red.700", "phosphor.500") else "#000000" if name == "black" else "#abcdef")
+    with pytest.raises(SystemExit) as e:
+        build_icons.svg_texts()
+    assert "red.700" in str(e.value) and "phosphor.500" in str(e.value)
+
+
+def test_without_a_browser_nothing_is_written_and_the_install_command_is_printed(monkeypatch, capsys):
+    before = {p.name: p.read_bytes() for p in ICONS.iterdir()}
+    new = {"black": "#111111", "red.700": "#222222", "phosphor.500": "#333333", "phosphor.600": "#444444", "phosphor.300": "#555555"}
+    monkeypatch.setattr(build_icons, "token", lambda name: new[name])   # the SVG files would change
+    monkeypatch.setattr(build_icons, "ICONS", ICONS)
+
+    def no_browser(jobs):
+        raise build_icons.BrowserMissing("Executable does not exist")
+    monkeypatch.setattr(build_icons, "draw_all", no_browser)
+    monkeypatch.setattr(build_icons.sys, "argv", ["build_icons.py"])
+    assert build_icons.main() == 1
+    assert {p.name: p.read_bytes() for p in ICONS.iterdir()} == before
+    assert build_icons.INSTALL in capsys.readouterr().err
+
+
+def test_check_names_the_file_that_is_wrong(monkeypatch, capsys):
+    new = {"black": "#111111", "red.700": "#222222", "phosphor.500": "#333333", "phosphor.600": "#444444", "phosphor.300": "#555555"}
+    monkeypatch.setattr(build_icons, "token", lambda name: new[name])
+    monkeypatch.setattr(build_icons.sys, "argv", ["build_icons.py", "--check"])
+    assert build_icons.main() == 1
+    err = capsys.readouterr().err
+    assert all(name in err for name in build_icons.FILES)
+
+
 def test_drawing_the_favicon_gives_the_token_colors():
-    """Draws with Chromium, so it needs requirements-browser.txt; without it this test is skipped."""
+    """Draws with Chromium, so it needs requirements-browser.txt; it is skipped only when the browser is missing."""
     pytest.importorskip("playwright.sync_api")
     svg = build_icons.svg_texts()["favicon.svg"]
     try:
-        png = build_icons.draw(svg, 32)
-    except Exception as e:   # no Chromium installed
+        png = build_icons.draw(svg, 32, rgba=True)
+    except build_icons.BrowserMissing as e:
         pytest.skip(f"Chromium is not available: {e}")
+    assert png[25] == 6
     for (fx, fy), name in SPOTS["favicon.svg"]:
         assert pixel(png, fx, fy) == rgb(build_icons.token(name)), name
