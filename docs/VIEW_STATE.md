@@ -246,7 +246,8 @@ Notes for page builders:
   `plan.pull_temp_f` is worked out by the engine and changes during the cook, by several degrees after an oven change:
   always show the latest. It stops changing at the pull. A `pulltemp` command clears `serve_temp_f`. If a new
   cook sends both, `serve_temp_f` wins. For
-  these cooks `prediction.fitted_params.carryover_f` is the rise counted on.
+  these cooks `prediction.fitted_params.carryover_f` is the rise counted on. The sear's part of it is provisional, not calibrated:
+  both seared roasts logged so far rose 0.7 to 1.7 F more than the model says (`docs/NEW_PROFILE.md`, step 4; #302).
 * `prediction.fitted_params.at_serve_temp` (after the pull) is true in the rest of a cook with no sear while every meat probe reads the serving
   temperature: show "carve now". It goes by the readings since the
   roast last came out of the oven, never the forecast. It is false with a silent or moved radio probe, after a hand check in this rest

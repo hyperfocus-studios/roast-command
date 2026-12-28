@@ -283,6 +283,24 @@ def test_plan_file_round_trip_and_older_plans():
     assert plan_from_dict(old).serve_temp_f is None
 
 
+@pytest.mark.parametrize("sear_min, pulled, after", [(8.0, False, 111.2), (8.0, True, 117.4), (0.0, False, 117.4)])
+def test_a_plan_saved_when_it_meant_the_end_of_the_rest_is_read_as_after_the_sear(tmp_path, sear_min, pulled, after):
+    """Releases 0.2.0 and 0.2.1 saved 130 F with this 117.4 F pull, for 130 F at the end of the rest. The file does not say
+    which meaning it has, so a roast still in the oven gets a new pull. One already pulled, or with no sear, does not."""
+    store, plan = CookStore(tmp_path), beef_plan(low_oven_f=250.0, sear_min=sear_min, pull_temp_f=117.4)
+    cid = store.create(BEEF, plan, T0)
+    eng = cook(BEEF, plan, truth(BEEF, 250), 150)
+    if pulled:
+        eng.add_event(PhaseEvent(T0 + mins(150), Phase.REST))
+    eng.plan = store.load(cid)[1]
+    assert (eng.plan.serve_temp_f, eng.plan.pull_temp_f) == (130.0, 117.4)       # loading changes nothing
+    s = CookSession(store, cid, eng)
+    s.predict(T0 + mins(151))
+    saved = store.load(cid)[1]
+    assert saved.serve_temp_f == 130.0
+    assert saved.pull_temp_f == pytest.approx(after, abs=0.3)
+
+
 def test_a_moving_pull_temp_does_not_make_the_profile_changed():
     assert "(changed)" not in display_info(PORK, pork_plan(pull_temp_f=137.2))["name"]
     assert "(changed)" in display_info(PORK, pork_plan(pull_temp_f=137.2, serve_temp_f=None))["name"]

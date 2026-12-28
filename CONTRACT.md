@@ -40,7 +40,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 - Serving temperature: `CookPlan.serve_temp_f` (None = pull at `pull_temp_f` as entered) is the temperature at the
   coolest meat probe's spot when it is carved: 10 min after the sear (`planner.STAND_MIN`), or with no sear at the end of the rest. When it is set, `CookEngine.predict` works out `pull_temp_f`
   again on every call until the pull and writes it to the plan, so everything else keeps reading `pull_temp_f`. The rise
-  it counts on is per cut (`profiles.Cut.serve_rise_share`, `serve_min_pull_f`); chicken can't have one. Typing a pull
+  it counts on is per cut (`profiles.Cut.serve_rise_share`, `serve_min_pull_f`), and its sear part is provisional (`physics.H_SEAR`, #302); chicken can't have one. Typing a pull
   temp clears it (`CookSession.set_pull_temp`); `CookSession.set_serve_temp` sets it until the pull. `limits.check_cook` refuses one below the cut's safe temperature.
 - Cookers: `Cooker` is an oven, smoker or grill. A cook can use several: `CookPlan.cookers` pairs each phase spent
   in a cooker with a cooker id, saved in `plan.json` as `{"low_roast": "smoker", "sear": "kitchen-oven"}` and

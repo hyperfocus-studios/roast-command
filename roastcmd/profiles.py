@@ -32,11 +32,11 @@ class Cut:
     # True = logged cooks, or simulated ones that follow the oven advice, back the roast times. Otherwise the range
     # shown before the cook stays cautious and wide (planner.setup_range_minutes). A new cut has to opt in.
     timing_checked: bool = False
-    # Planning from a serving temperature (CookPlan.serve_temp_f): the share of the model's rise in the rest to
-    # count on, or carryover_f if that is more, but never more than the model's rise. None = this cut can't have a
-    # serving temperature, so a new cut has to opt in. PROVISIONAL for pork: on the one hot-oven rest logged
-    # (2026-12-20, 12 min) the probes rose 0.74 and 0.52 times the model, and no pork rest has been logged to its
-    # peak (#128).
+    # Planning from a serving temperature (CookPlan.serve_temp_f): the share of the model's rise after the pull
+    # (the rest, and the sear if there is one) to count on, or carryover_f if that is more, but never more than the
+    # model's rise. None = this cut can't have a serving temperature, so a new cut has to opt in. PROVISIONAL for
+    # pork: on the one hot-oven rest logged (2026-12-20, 12 min) the probes rose 0.74 and 0.52 times the model, and no
+    # pork rest has been logged to its peak (#128).
     serve_rise_share: float | None = None
     # The lowest pull temp the engine may choose for a serving temperature. Food safety; provisional too (#128).
     serve_min_pull_f: float | None = None
