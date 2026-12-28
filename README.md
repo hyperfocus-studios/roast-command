@@ -19,7 +19,17 @@ on Windows 11 with Python 3.14, and CI also runs the tests on Ubuntu. See [Suppo
 
 ## Try it (no hardware needed)
 
-You need Python; it's developed and tested on 3.14.
+**With Docker** (nothing to install but Docker):
+
+```
+docker run --rm -p 127.0.0.1:8433:8433 ghcr.io/hyperfocus-studios/roast-command:0.2 --demo --loop
+```
+
+Then open <http://localhost:8433/>. It plays a simulated cook on repeat and saves nothing. (Inside Docker the
+server prints `<this machine's address>` in its links; use `localhost`.) To leave it running on a home server, see
+[Self-host it](#self-host-it). The image is published from v0.2.1 on.
+
+**With Python:** you need Python; it's developed and tested on 3.14.
 
 ```
 git clone https://github.com/hyperfocus-studios/roast-command.git
