@@ -40,6 +40,7 @@ SAME_SPOT_F = 5.0         # a probe taken out and put back may read this much mo
 SAME_SPOT_FOR = timedelta(minutes=30)   # how long the earlier level stays a fair comparison
 AGREE_F = 2.0             # a hand check this close to the probe agrees with it (about a thermometer's accuracy)
 CHECK_FOR = timedelta(minutes=10)       # and the two readings must be this close in time
+HAND_ROUND = timedelta(minutes=5)       # typed-in readings on one line this close together may be different spots (#346)
 
 
 def _limit(a: Reading, b: Reading) -> float:
@@ -170,12 +171,24 @@ def safe_peaks(trusted: Iterable[Reading], moves: dict[str, ProbeMove], safe_f: 
     `trusted`: the trusted readings since the pull. A probe that had already reached `safe_f` before it moved
     keeps that. One that had not is left out, and a hand check that disagreed with it counts instead, even
     one from before the pull.
+
+    A typed-in line can hold readings from different spots, so those taken within `HAND_ROUND` of each other
+    count as one round of checks and the lowest counts. A later round replaces an earlier one: the spot was
+    checked again (#346).
     """
     peaks: dict[str, float] = {}
+    rounds: dict[str, list[Reading]] = {}   # per typed-in line, the latest round of checks
     for r in trusted:
         m = moves.get(r.probe_id)
         if m is not None and m.began is not None and r.t > m.began:
             continue   # partway through the slip: the probe was already on its way out
+        if r.source == "manual":
+            rnd = rounds.setdefault(r.probe_id, [])
+            if rnd and r.t - rnd[-1].t > HAND_ROUND:
+                rnd.clear()
+            rnd.append(r)
+            peaks[r.probe_id] = min(x.temp_f for x in rnd)
+            continue
         peaks[r.probe_id] = max(r.temp_f, peaks.get(r.probe_id, r.temp_f))
     doubt = None
     for m in moves.values():

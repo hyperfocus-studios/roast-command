@@ -266,3 +266,18 @@ def test_a_low_check_before_the_pull_and_a_slip_in_the_rest_is_not_safe(tmp_path
     note = next(n for n in s.predict(T0 + timedelta(minutes=end)).notes if "NOT SAFE" in n or n.startswith("Reached"))
     assert note.startswith("NOT SAFE YET"), note
     assert db.debrief(store, cid)["temps"]["reached_safe"] is not True
+
+
+@pytest.mark.parametrize("temps", [(138, 147), (147, 138)])
+def test_close_hand_checks_on_one_line_count_the_lowest(temps):
+    from roastcmd.spikes import safe_peaks
+    rs = [rd(i, f, pid="manual-meat-1", source="manual") for i, f in enumerate(temps)]
+    trusted, mv = moved_probes(rs)
+    assert safe_peaks(trusted, mv, 145.0)[0] == {"manual-meat-1": 138.0}
+
+
+def test_a_hand_check_later_than_a_round_replaces_it():
+    from roastcmd.spikes import safe_peaks
+    rs = [rd(0, 138, pid="manual-meat-1", source="manual"), rd(12, 147, pid="manual-meat-1", source="manual")]
+    trusted, mv = moved_probes(rs)
+    assert safe_peaks(trusted, mv, 145.0)[0] == {"manual-meat-1": 147.0}
