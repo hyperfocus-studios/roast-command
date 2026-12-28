@@ -212,24 +212,28 @@ def test_resume_after_restart_restores_both(tmp_path):
 def test_a_slow_forecast_for_one_cook_does_not_hold_up_the_other(live):
     c, hub = live
     a, b = start(c, RIB), start(c, LOIN)
-    slow, real = threading.Event(), hub.find(a).eng.predict
+    slow, answered, real = threading.Event(), threading.Event(), hub.find(a).eng.predict
+    gave_up = []
 
     def slow_predict(now):
         slow.set()
-        time.sleep(3)
+        if not answered.wait(15):                 # held until cook b has answered, however slow the machine is
+            gave_up.append(now)
         return real(now)
     hub.find(a).eng.predict = slow_predict
     with c.websocket_connect(f"/ws?cook={b}") as ws:
         ws.receive_json()
-        assert cmd(c, a, "in").json()["ok"]
-        assert slow.wait(5)                       # cook a is busy forecasting, holding its lock
-        t0 = time.monotonic()
-        assert cmd(c, b, "pulltemp", {"temp_f": 128}).json()["ok"]
-        m = wait_for(ws, lambda m: m["type"] == "state" and m["state"]["plan"]["pull_temp_f"] == 128)
-        assert time.monotonic() - t0 < 1.5 and m["state"]["cook_id"] == b
-        ov = c.get("/api/overview").json()        # answers with a's last numbers while it is busy
-        assert [x["cook_id"] for x in ov["cooks"]] == [a, b]
-        assert time.monotonic() - t0 < 2.5
+        try:
+            assert cmd(c, a, "in").json()["ok"]
+            assert slow.wait(5)                   # cook a is busy forecasting, holding its lock
+            assert cmd(c, b, "pulltemp", {"temp_f": 128}).json()["ok"]
+            m = wait_for(ws, lambda m: m["type"] == "state" and m["state"]["plan"]["pull_temp_f"] == 128)
+            assert m["state"]["cook_id"] == b
+            ov = c.get("/api/overview").json()    # answers with a's last numbers while it is busy
+            assert [x["cook_id"] for x in ov["cooks"]] == [a, b]
+            assert not gave_up, "cook b had to wait for cook a's forecast"
+        finally:
+            answered.set()
 
 
 def test_sockets_get_their_own_cooks_readings_and_every_cooks_notices(live):

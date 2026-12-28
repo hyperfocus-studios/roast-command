@@ -603,19 +603,23 @@ def test_header_keeps_warning_chips_whole(browser, site, w, wide_font):
     if wide_font:   # CI has no Bahnschrift: the fallback font is wider
         page.add_style_tag(content="*{font-family:'DejaVu Sans',Verdana,sans-serif !important}")
         page.wait_for_timeout(300)
-    page.evaluate("document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class=\"a\">RADIO STOP</span><span class=\"w\">PROBE STALE ×1</span><span class=\"w\">DATA STALE</span>')")
-    chips = page.locator("#ann span.w, #ann span.a")
-    assert chips.count() == 4          # the fixture's own weak probe (PROBE WEAK ×1, #110) and the three above
-    for i in range(4):
-        chip = chips.nth(i)
-        assert chip.is_visible()
-        assert chip.evaluate("e => e.scrollWidth <= e.clientWidth"), chip.inner_text()
-        assert chip.evaluate("e => { const a = document.getElementById('ann').getBoundingClientRect(), r = e.getBoundingClientRect(); return r.left >= a.left - 1 && r.right <= a.right + 1 && r.top >= a.top - 1 && r.bottom <= a.bottom + 1; }"), chip.inner_text()
+    # added and measured in one step: the page redraws the header at least every 10 s, which takes the added chips away
+    got = page.evaluate("""() => {
+      const ann = document.getElementById('ann');
+      ann.insertAdjacentHTML('beforeend', '<span class="a">RADIO STOP</span><span class="w">PROBE STALE ×1</span><span class="w">DATA STALE</span>');
+      const box = e => e.getBoundingClientRect(), a = box(ann), cog = box(document.querySelector('.cog'));
+      const chips = [...ann.querySelectorAll('span.w, span.a')].map(e => { const r = box(e); return { text: e.innerText,
+        visible: r.width > 0 && r.height > 0 && getComputedStyle(e).visibility === 'visible', whole: e.scrollWidth <= e.clientWidth,
+        inside: r.left >= a.left - 1 && r.right <= a.right + 1 && r.top >= a.top - 1 && r.bottom <= a.bottom + 1 }; });
+      return { chips, mission: box(document.getElementById('mission')).width, page: document.documentElement.scrollWidth, cog: cog.right }; }""")
+    assert len(got["chips"]) == 4, got          # the fixture's own weak probe (PROBE WEAK ×1, #110) and the three above
+    for chip in got["chips"]:
+        assert chip["visible"] and chip["whole"] and chip["inside"], chip
     # the cook name keeps some width: with two cooks it is how you tell the dashboards apart
-    assert page.locator("#mission").bounding_box()["width"] >= 100
+    assert got["mission"] >= 100
     # nothing is pushed off the screen: the keys and the page both still fit
-    assert page.evaluate("document.documentElement.scrollWidth") <= w
-    assert page.locator(".cog").bounding_box()["x"] + page.locator(".cog").bounding_box()["width"] <= w
+    assert got["page"] <= w
+    assert got["cog"] <= w
     page.close()
 
 
