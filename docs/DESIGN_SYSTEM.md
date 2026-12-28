@@ -131,4 +131,6 @@ in `tests/browser/test_pages.py`, which are typed in.
 * Alerts, probe states and page headers still draw their own icons; only the menu and the style guide use `icons.js`.
 * Some drawing code in `web/js` (charts, the 3D roast) still has its own colors.
 * The Figma, Penpot and Tokens Studio import has not been tried with the real tools; the steps are in `web/tokens/README.md`.
+* The charts on the Cookers page give single values only to a mouse or a finger; the keyboard cannot reach them. The table at the
+  end of that page lists the set-point changes. Holds, door openings, cooling and the forecast lines have no table yet.
 * Checked in Chromium only, not on a real phone, Safari, Firefox or a TV.
