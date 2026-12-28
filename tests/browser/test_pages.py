@@ -5283,12 +5283,11 @@ def test_simulations_say_undercooked_and_not_finished(browser, live_one_oven):
     page.close()
 
 
-def test_simulations_on_a_slow_computer_say_how_long_and_what_was_left_out(browser, live_one_oven, monkeypatch):
+def test_simulations_on_a_slow_computer_say_how_long_and_can_be_stopped(browser, live_one_oven, monkeypatch):
     import time
     from concurrent.futures import Future
 
     from roastcmd import presim
-    from roastcmd.server import simulation_routes
     running = []
 
     def start(self):
@@ -5299,25 +5298,47 @@ def test_simulations_on_a_slow_computer_say_how_long_and_what_was_left_out(brows
     said = "document.querySelector('#simulations [data-msg]').textContent"
     page.clock.install()
     page.click("#simulations [data-run]")
-    assert page.evaluate(said) == "Starting…"
+    assert page.evaluate(said) == "Starting…" and page.is_hidden("#simulations [data-stop]")
     page.clock.fast_forward(11000)
     page.wait_for_function(f"{said} === 'Still starting. The computer that runs the app is slow or busy.'")
     end = time.monotonic() + 20
     while not running:
         assert time.monotonic() < end, "the server did not start a run"
         time.sleep(0.05)
-    run, late = running[0], [_sim_run(i, "169-ordinary-sunday", 118, -30) for i in range(14)]
-    run.futures[0].set_result(late[0])
+    under = {"off_plan": "under", "finished": False}
+    running[0].futures[0].set_result(_sim_run(0, "169-ordinary-sunday", 118, 20))
     page.wait_for_function(f"/^1 of 42 done. Estimated \\d+ min left$/.test({said})")
-    monkeypatch.setattr(simulation_routes, "LONG_S", 0.0)
-    page.wait_for_function(f"/^1 of 14 done/.test({said})")
-    for f, x in zip(run.futures[1:14], late[1:]):
-        f.set_result(x)
-    page.wait_for_function(f"{said} === 'To run them all, try again when the computer is less busy.'")
+    running[0].futures[1].set_result(_sim_run(1, "168-suspicious-reading", 97, 89, **under))
+    page.wait_for_function(f"/^2 of 42 done/.test({said})")
+    page.click("#simulations [data-stop]")      # what is done stays, and the server ends the rest
+    assert page.evaluate(said) == "Stopped after 2 of 42 runs."
     answer = page.inner_text("#simulations [data-answer]")
-    assert "0 of 14 finish by dinner" in answer
-    assert "slow or busy, so only 14 of 42 simulations ran and an earlier start was not tried." in answer
-    assert page.is_enabled("#simulations [data-run]") and page.is_visible("#simulations [data-run]") and _shows_limits(page)
+    assert "1 of 2 was undercooked" in answer and "1 of 2 finish by dinner" in answer and _shows_limits(page)
+    assert page.locator("#simulations [data-svg=ready] .d").count() == 2
+    end = time.monotonic() + 20
+    while not running[0]._closed:
+        assert time.monotonic() < end, "the server did not end the run"
+        time.sleep(0.05)
+    # again, and stopped before anything is done
+    assert page.is_hidden("#simulations [data-stop]") and page.is_enabled("#simulations [data-run]")
+    page.click("#simulations [data-run]")
+    page.clock.fast_forward(11000)
+    page.click("#simulations [data-stop]")
+    assert page.evaluate(said) == "Stopped before any run finished." and page.is_hidden("#simulations [data-out]")
+    # and in the second pass: all the runs are kept
+    monkeypatch.setattr(presim.Run, "again", lambda self, earlier: [Future() for _ in self.cooks])
+    page.click("#simulations [data-run]")
+    page.clock.fast_forward(11000)
+    end = time.monotonic() + 20
+    while len(running) < 3:
+        assert time.monotonic() < end, "the server did not start a run"
+        time.sleep(0.05)
+    for i, f in enumerate(running[2].futures):
+        f.set_result(_sim_run(i, "169-ordinary-sunday", 118, -30))
+    page.wait_for_function(f"{said} === 'Trying an earlier start…'")
+    page.click("#simulations [data-stop]")
+    assert page.evaluate(said) == "Stopped before an earlier start was tried."
+    assert "0 of 42 finish by dinner" in page.inner_text("#simulations [data-answer]")
     assert not problems, problems
     page.close()
 

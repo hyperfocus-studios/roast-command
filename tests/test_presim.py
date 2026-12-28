@@ -108,26 +108,13 @@ def test_every_story_meets_every_response():
     assert len({(c[4], r) for c, r in zip(run.cooks, run._responses)}) == n
 
 
-def test_a_shortened_run_has_every_story_and_the_slipped_probe_with_the_advice_missed():
-    run = presim.Run(ROAST, _plan(dinner_time=DINNER), DINNER, 42)
-    assert sorted(c[3] for c in run.cooks) == list(range(42))
-    for started, keep in ((1, 14), (14, 14), (15, 28), (29, 42)):
-        run = presim.Run(ROAST, _plan(dinner_time=DINNER), DINNER, 42)
-        run.futures = [presim.Future() for _ in run.cooks]
-        for f in run.futures[:started]:
-            f.set_running_or_notify_cancel()
-        assert run.shorten() == keep == len(run.cooks) == len(run._responses)
-        assert [f.cancelled() for f in run.futures] == [i >= keep for i in range(42)]
-        assert {c[4] for c in run.cooks} == set(presim.TWISTS)
-        assert ("168-suspicious-reading", "missed") in {(c[4], r) for c, r in zip(run.cooks, run._responses)}
-
-
-def test_the_slipped_probe_that_a_short_run_keeps_is_not_safe_for_pork():
+def test_a_pork_run_starts_with_a_not_safe_pull_in_case_it_is_stopped_early():
     roast = Roast(*profiles.CUTS["pork_loin"].example, bone_in=False, cut="pork_loin", start_temp_f=38.0)
     plan = profiles.plan_for("pork-loin", dinner_time=DINNER)
     run = presim.Run(roast, plan, planner.put_in_time(roast, plan)["put_in_at"], 42)
     i = [c[4] for c in run.cooks].index("168-suspicious-reading")
-    assert i < 14 and presim.one_run(*run.cooks[i], None, run._responses[i])["not_safe"]
+    assert i == 1 and sorted(c[3] for c in run.cooks) == list(range(42))
+    assert presim.one_run(*run.cooks[i], None, run._responses[i])["not_safe"]
 
 
 def test_every_story_is_cooked_or_says_why_not_and_keeps_its_words():

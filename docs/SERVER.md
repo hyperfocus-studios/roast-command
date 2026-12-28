@@ -426,10 +426,9 @@ When fewer than 9 of 10 finish by dinner, an earlier start is worth 10 min or mo
 run again with that start: `{trying, done}` after each (the minutes earlier, how many are done), then the result,
 `{earlier_min, on_time}`. `run` numbers the cooks from 1 in the order they are started.
 
-**On a slow or busy computer it does less.** After 60 s (`LONG_S`) the cooks that have not started are dropped, but the round of
-stories that is going is finished: `{fewer}` says how many cooks there will be, at least one for each story. The first round
-has the slipped probe with the advice missed, so a short run still shows that NOT SAFE pull for pork. If the first pass took
-over 60 s, or the second does, there is no result for the earlier start, only `{not_tried}` with its minutes. A run that stops early ends with a
+**Stopping early.** After 10 s the page estimates the time left and shows a Stop button. It closes the stream, which ends the
+run here, and the page keeps the cooks it has. The slipped probe with the advice missed is the second cook to start, so a
+pork run that is stopped early still shows that NOT SAFE pull, unless it is stopped before that cook is done. A run that stops early ends with a
 last line `{error}`.
 
 `GET /api/stories` returns the stories in `scenarios/stories/` as `[{id, title, fields, story, good_outcome, behind, yours,

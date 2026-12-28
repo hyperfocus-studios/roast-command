@@ -336,8 +336,8 @@ def _start_worker() -> None:
 class Run:
     """n simulations, computed in up to MAX_WORKERS processes of their own: it is seconds of solid work, and the
     server must keep answering. With a dinner time, each cook takes the next story in turn, and each round the next response.
-    A slow computer may do only the first rounds (`shorten`), so the second round goes first: it has the slipped probe with
-    the advice missed, which for pork is a NOT SAFE pull that a short run must show too.
+    The user may stop a slow run early, so the second round goes first: its second cook has the slipped probe with the advice
+    missed, which for pork is a NOT SAFE pull that a short run should show too.
 
     `start` and `close` may come from different threads. After `close`, which can be called at any time and more than
     once, no process is left, whatever was still being computed.
@@ -345,7 +345,7 @@ class Run:
 
     def __init__(self, roast: Roast, plan: CookPlan, t_in: datetime, n: int):
         ids = list(TWISTS) if plan.dinner_time else [None]
-        self._round = k = len(ids)
+        k = len(ids)
         seeds = [*range(k, 2 * k), *range(k), *range(2 * k, n)] if n >= 2 * k else range(n)
         self.cooks = [(roast, plan, t_in, s, ids[s % k]) for s in seeds]
         self._responses = [RESPONSES[(s % k + s // k) % len(RESPONSES)] for s in seeds]
@@ -380,17 +380,6 @@ class Run:
             more = self._submit(earlier_min, False)
             self.futures += more
             return more
-
-    def shorten(self) -> int:
-        """Drop the cooks that have not started, but finish the round, so that every story is still in it as often as the
-        others. How many cooks are left: the first ones of `futures`, and what `again` does."""
-        with self._lock:
-            started = max((i + 1 for i, f in enumerate(self.futures) if f.running() or f.done()), default=1)
-            keep = min(len(self.cooks), math.ceil(started / self._round) * self._round)
-            for f in self.futures[keep:]:
-                f.cancel()
-            self.cooks, self._responses = self.cooks[:keep], self._responses[:keep]
-            return keep
 
     def close(self) -> None:
         with self._lock:

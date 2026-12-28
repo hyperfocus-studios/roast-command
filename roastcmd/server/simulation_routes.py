@@ -9,7 +9,6 @@ import asyncio
 import json
 import logging
 import threading
-import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
@@ -31,7 +30,6 @@ CHECK_EVERY_S = 0.25        # how soon a run notices that a cook has started
 STOPPING = "the server is stopping"
 FAILED = "something went wrong on the server. Try again"         # the details are in the server log
 BAD_PLAN = "Could not read this plan. Check the measurements, the oven and the dinner time, then try again"
-LONG_S = 60.0               # after this a slow or busy computer does fewer runs, and no second pass
 WAIT_FOR_SLOT_S = 3.0       # a run the page has just left needs a moment to end
 
 
@@ -145,7 +143,6 @@ def add_simulation_routes(app: FastAPI, hub: Any, has_key: Callable[[Request], b
                     cooks += now_running
                     left, results = set(now_running), []
                     number = {f: i + 1 for i, f in enumerate(now_running)}
-                    began, shortened = time.monotonic(), False
                     while left:
                         done, left = await asyncio.wait(left, timeout=CHECK_EVERY_S, return_when=asyncio.FIRST_COMPLETED)
                         if simulations.stopped or cook_active(hub):
@@ -155,25 +152,12 @@ def add_simulation_routes(app: FastAPI, hub: Any, has_key: Callable[[Request], b
                             results.append(f.result())
                             yield json.dumps({"trying": earlier, "done": len(results)} if earlier
                                              else {**results[-1], "run": number[f]}) + "\n"
-                        if left and time.monotonic() - began > LONG_S:
-                            if earlier:
-                                yield json.dumps({"not_tried": earlier}) + "\n"
-                                return
-                            if not shortened:
-                                shortened = True
-                                keep = run.shorten()
-                                left -= set(now_running[keep:])
-                                if keep < len(now_running):
-                                    yield json.dumps({"fewer": keep}) + "\n"
                     if earlier:
                         yield json.dumps({"earlier_min": earlier, "on_time": sum(map(presim.on_time, results))}) + "\n"
                         return
                     want = presim.start_earlier(results)
                     earlier = min(want or 0, head["can_start_earlier_min"] // 5 * 5)
                     if not earlier:
-                        return
-                    if time.monotonic() - began > LONG_S:
-                        yield json.dumps({"not_tried": earlier}) + "\n"
                         return
                     batch = run.again(earlier)
             except Exception:           # the status line has gone out already, so the page is told in the stream

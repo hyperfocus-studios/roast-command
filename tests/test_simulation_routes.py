@@ -105,33 +105,6 @@ def test_a_plan_that_runs_late_is_cooked_again_with_an_earlier_start(server, mon
     assert sorted(x["run"] for x in cooks[:3]) == [1, 2, 3] and cooks[3:] == [{"trying": 20, "done": i} for i in (1, 2, 3)]
 
 
-def test_a_slow_computer_does_fewer_runs_and_no_second_pass(server, monkeypatch):
-    class Slow(_fake([-30] * 42)):
-        def start(self):
-            super().start()
-            self.futures[3:] = [Future() for _ in self.futures[3:]]
-
-        def shorten(self):
-            keep = super().shorten()
-            for f in self.futures[3:keep]:
-                f.set_result({"early_min": -30, "finished": True})
-            return keep
-    monkeypatch.setattr(presim, "Run", Slow)
-    monkeypatch.setattr(simulation_routes, "LONG_S", 0.0)
-    _, (_, *lines) = _run(server[0], _body(42))
-    assert sorted(x["run"] for x in lines if "run" in x) == list(range(1, 15))
-    assert [x for x in lines if "run" not in x] == [{"fewer": 14}, {"not_tried": 30}] and lines[-1] == {"not_tried": 30} and Slow.asked == []
-
-
-def test_a_second_pass_that_takes_too_long_is_given_up(server, monkeypatch):
-    class Slow(_fake([-30, -30])):
-        def again(self, earlier_min):
-            return [Future(), Future()]
-    monkeypatch.setattr(presim, "Run", Slow)
-    monkeypatch.setattr(simulation_routes, "LONG_S", 0.6)
-    assert _run(server[0], _body(2))[1][3:] == [{"not_tried": 30}]
-
-
 def test_no_earlier_start_when_the_plan_is_on_time_or_has_to_start_now(server, monkeypatch):
     c, *_ = server
     monkeypatch.setattr(presim, "Run", _fake([10, 5, 1]))

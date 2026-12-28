@@ -6,7 +6,7 @@ import { MIN, T, ampm, durHM, esc, withKey } from './util.js';
 
 const COOKS = 42;                        // in a run, however many stories there are
 const L = 54, R = 14, HOUR = 60 * MIN;   // side margins of the charts (px)
-const SLOW = 10;                         // s; after this the panel says how long is left
+const SLOW = 10;                         // s; after this the panel says how long is left and offers to stop
 const LONG_DELAY = 10;                   // min; a trouble that costs less is not worth a line
 
 // Always on the panel, whatever the results (#283). What the numbers are not is in the FAQ. Never trim the last line.
@@ -19,7 +19,7 @@ export function mountSimulations(el, { plan, off }) {
   el.hidden = false;
   el.innerHTML = `<h2>Simulations</h2>
     <p class="sub" data-lead>Each run simulates your roast with the trouble from one story.</p>
-    <div class="go"><button type="button" class="s" data-run>Run ${COOKS} simulations</button><small data-msg role="status"></small></div>
+    <div class="go"><button type="button" class="s" data-run>Run ${COOKS} simulations</button><small data-msg role="status"></small><button type="button" class="s" data-stop hidden>Stop simulations</button></div>
     <p class="girthWarn" data-notes role="status" hidden></p>
     <div data-out hidden>
       <div class="sim-ans" data-answer></div>
@@ -38,7 +38,7 @@ export function mountSimulations(el, { plan, off }) {
     </details>
     <dialog class="story" aria-labelledby="storyTitle"></dialog>`;
   const q = s => el.querySelector(s), dlg = q('dialog');
-  let stories = [], head = null, cooks = [], better = null, short = null, sel = null, abort = null, W = 640, can = false, busy = false, finished = false;
+  let stories = [], head = null, cooks = [], better = null, slow = false, stopped = false, sel = null, abort = null, W = 640, can = false, busy = false, finished = false;
   let place = null;   // center temperature chart: (cook minute, temp) -> [x, y]
 
   const at = (c, min) => T(head.t_in) + (c.start_min + min) * MIN;
@@ -56,13 +56,13 @@ export function mountSimulations(el, { plan, off }) {
   const why = () => (!can ? WHY[0] : busy ? WHY[1] : '');
   function gate() {   // who may press the button, and why not
     const now = q('[data-msg]').textContent;
-    q('[data-run]').disabled = !!abort || !!why(); q('[data-run]').hidden = finished && !short;
+    q('[data-run]').disabled = !!abort || !!why(); q('[data-run]').hidden = finished && !stopped; q('[data-stop]').hidden = !abort || !slow;
     if (why() ? !abort && !finished : WHY.includes(now)) say(why());
   }
   function allow(canRun, cooking) { if (canRun !== can || cooking !== busy) { can = canRun; busy = cooking; gate(); } }
   function reset() {   // the plan changed: these cooks were for another one
     if (abort) abort.abort();
-    abort = null; head = null; cooks = []; better = null; short = null; sel = null; finished = false;
+    abort = null; head = null; cooks = []; better = null; slow = stopped = false; sel = null; finished = false;
     for (const k of ['out', 'all', 'notes']) q(`[data-${k}]`).hidden = true;
     q('[data-lead]').hidden = false;
     say(''); idle();
@@ -76,7 +76,11 @@ export function mountSimulations(el, { plan, off }) {
     reset();
     const mine = abort = new AbortController();
     gate(); say('Starting…');
-    const began = Date.now(), wait = setTimeout(() => { if (mine === abort && !cooks.length) say('Still starting. The computer that runs the app is slow or busy.'); }, SLOW * 1000);
+    const began = Date.now(), wait = setTimeout(() => {
+      if (mine !== abort) return;
+      slow = true; gate();
+      if (!cooks.length) say('Still starting. The computer that runs the app is slow or busy.');
+    }, SLOW * 1000);
     const left = (done, all) => {   // from the pace so far
       const s = (Date.now() - began) / 1000, m = s / done * (all - done) / 60;
       return s < SLOW || done >= all ? '' : m < 1 ? '. Less than 1 min left' : `. Estimated ${mins(m)} left`;
@@ -88,15 +92,13 @@ export function mountSimulations(el, { plan, off }) {
         if (!head) { head = x; q('[data-notes]').textContent = x.notes.join(' '); q('[data-notes]').hidden = !x.notes.length; return; }
         if (x.earlier_min) { better = x; return; }
         if (x.trying) { say(`Trying an earlier start: ${x.done} of ${head.n} done`); return; }
-        if (x.not_tried) { short = { ...short, notTried: true }; return; }
-        if (x.fewer) { short = { all: head.n }; head.n = x.fewer; count(); return; }
         cooks.push(x);
         cooks.sort((a, b) => a.run - b.run);
         count(); draw();
       }, mine.signal);
       if (mine !== abort) return;
       // the same plan gives the same cooks, so there is nothing to run again until it changes
-      finished = true; say(short ? 'To run them all, try again when the computer is less busy.' : 'Change the plan to run them again.'); draw();
+      finished = true; say('Change the plan to run them again.'); draw();
     } catch (e) {
       if (mine !== abort) return;   // replaced by a newer run, or the plan changed
       console.error(e); say(head ? `The simulations stopped: ${e.message}.`      // before the first line nothing has started: say only why
@@ -104,6 +106,15 @@ export function mountSimulations(el, { plan, off }) {
     }
     clearTimeout(wait);
     if (mine === abort) { abort = null; gate(); }
+  }
+
+  function stop() {   // the server ends the rest when the stream closes; what is done stays
+    if (!abort) return;
+    const was = abort, done = cooks.length;
+    abort = null; was.abort();
+    if (done) { finished = stopped = true; draw(); gate(); } else reset();
+    say(!done ? 'Stopped before any run finished.' : done < head.n ? `Stopped after ${done} of ${head.n} runs.` : 'Stopped before an earlier start was tried.');
+    q('[data-run]').focus();
   }
 
   // ---------------------------------------------------------------- the answer
@@ -136,16 +147,12 @@ export function mountSimulations(el, { plan, off }) {
           ? `To allow for trouble, put the roast in at ${ampm(T(head.t_in) - better.earlier_min * MIN)}, ${mins(better.earlier_min)} earlier, and ${better.on_time} of ${n} finish by dinner instead of ${base}.`
           : `${base} of ${n} finish by dinner when the roast goes in ${head.starts_now ? 'now. The planned start has passed' : `at ${ampm(T(head.t_in))}`}.`);
         const cost = by(c => c.delay_min != null).map(([s, cs]) => [s, cs.reduce((a, c) => a + c.delay_min, 0) / cs.length]).sort((a, b) => b[1] - a[1])[0];
-        if (cost && cost[1] >= LONG_DELAY) lines.push(`Biggest delay: ${esc(low(cost[0].trouble))}, ${mins(cost[1])} on average.`);
+        if (!stopped && cost && cost[1] >= LONG_DELAY) lines.push(`Biggest delay: ${esc(low(cost[0].trouble))}, ${mins(cost[1])} on average.`);
       }
     }
     if (finished && over) lines.push(`${were(over)} overcooked: pulled more than ${head.temp_off_f}°F above the pull temperature.${often('over')}`);
     const never = cooks.filter(c => !out(c)).length;
     if (never) lines.push(`${never} of ${n} never reached ${head.pull_temp_f}°F.`);
-    if (short) {
-      lines.push(`The computer that runs the app is slow or busy, so ${[short.all ? `only ${head.n} of ${short.all} simulations ran` : '',
-        short.notTried ? 'an earlier start was not tried' : ''].filter(Boolean).join(' and ')}.`);
-    }
     q('[data-answer]').innerHTML = lines.map(x => `<p>${x}</p>`).join('');
   }
   const low = s => s.replace(/^./, x => x.toLowerCase());
@@ -304,6 +311,7 @@ export function mountSimulations(el, { plan, off }) {
     else if (on('show')) { dlg.close(); pick(Number(on('show').dataset.show)); q('[data-out]').scrollIntoView({ block: 'nearest' }); }
     else if (on('story')) open(on('story').dataset.story);
     else if (on('run')) start();
+    else if (on('stop')) stop();
     else if (m) pick(Number(m.dataset.c));
     else if (step) {
       const ok = cooks.filter(out).map(c => c.seed), d = Number(step.dataset.step), i = ok.indexOf(sel);
