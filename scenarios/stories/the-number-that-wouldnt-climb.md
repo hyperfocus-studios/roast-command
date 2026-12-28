@@ -17,8 +17,8 @@ At 5:45, the five minutes are up, and the thermometer still says 116°F. That's 
 
 ## Good outcome
 
-Nina knows that the reading in the middle is behind what's happening in the rest of the meat, and doesn't wait for it to show 130°F before she takes the tri-tip out. It's browned and medium-rare, not gray, and they eat at about 6:00.
+Nina knows that the reading in the middle is behind what's happening in the rest of the meat, and has a good idea of how much longer it needs. The tri-tip is browned and medium-rare, not gray, and they eat at about 6:00.
 
 ## Behind the scenes
 
-The thermometer is right and still in the thickest part. A small piece of meat holds little heat, so it hardly rises while it rests, and uncovered it soon starts to cool. The heat from the browning takes several minutes to reach the middle. If she takes the meat out at 5:46, the center goes on rising for about ten minutes. If she waits for the number, it overshoots.
+The thermometer is right and still in the thickest part. A small piece of meat holds little heat, so it hardly rises while it rests, and uncovered it soon starts to cool. The heat from the browning takes several minutes to reach the middle. Taken out at 5:46, the center stays well short of 130°F. It needs about five minutes more, and then goes on rising for several minutes on the counter. If she waits until it reads 130°F, it ends far past that.
