@@ -57,7 +57,7 @@ def test_the_command_line(capsys):
 
 
 TAGS = ["v0.1.0", "v0.2.0", "v0.2.1", "v0.3.0-rc.1", "not-a-version"]
-MILESTONES = ["v0.2 Hardening", "v0.2.2 Docker first run and release flow", "v0.3", "Someday"]
+MILESTONES = ["v0.2 Hardening", "v0.2.2 Docker first run and release flow", "v0.3", "Someday", "0.4 no v, so not a release"]
 
 
 def test_the_lowest_open_milestone_above_the_newest_tag_names_the_release():
@@ -141,3 +141,23 @@ def test_the_command_line_picks_the_version_and_the_checklist_says_why(tmp_path,
     assert rb.main(["next-hotfix", "--tags", str(tmp_path / "tags")]) == 0
     assert capsys.readouterr().out.splitlines()[0] == "0.2.2"
     assert rb.main(["next-version", "--tags", str(tmp_path / "tags"), "--bump", "nope"]) == 1
+
+
+def test_a_milestone_without_a_v_is_not_a_release_name():
+    assert rb.next_version(TAGS, ["0.3 ideas", "1.0 maybe"], [["bug"]])[0] == "0.2.2"
+
+
+def test_the_version_can_be_read_and_set_in_any_file(tmp_path, capsys):
+    f = tmp_path / "init.py"
+    f.write_text('"""x"""\n__version__ = "0.2.1"\n', encoding="utf-8")
+    assert rb.version_in(f.read_text(encoding="utf-8")) == "0.2.1"
+    assert rb.main(["version-of", str(f)]) == 0 and capsys.readouterr().out.strip() == "0.2.1"
+    assert rb.main(["set-version", "0.2.2", "--file", str(f)]) == 0
+    assert rb.version_in(f.read_text(encoding="utf-8")) == "0.2.2"
+    assert rb.main(["version-of", str(tmp_path / "missing.py")]) == 1
+    with pytest.raises(ValueError):
+        rb.version_in("x = 1")
+
+
+def test_the_final_tag_command_peels_the_candidate_tag():
+    assert "v0.3.0-rc.N^{}" in rb.checklist("0.3.0")

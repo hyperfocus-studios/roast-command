@@ -82,7 +82,14 @@ next patch of the newest release line (or the `line` you type, like `0.2`), crea
 stable tag if it does not exist, sets `__version__`, runs CI and opens the checklist. A pull request into `release/**`
 fails its check unless every commit is a `cherry-pick -x` of a commit on `master` (label it `release-only` for the
 rare change that is only for the branch, such as the version). A patch of an older line is never marked the latest
-release and never moves the image's `latest` tag. A **roll forward** is always a new patch version. Never
+release and never moves the image's `latest` tag.
+
+Two rules to know. **Release start cuts from `master` only while the branch does not exist.** Once `release/X.Y` exists,
+later patches (0.2.3 after 0.2.2) are cherry-picks only, so they cannot pick up unreleased work from `master`; Release
+start says so and points to Release hotfix start. **Release hotfix start stops if its starting tag is older than the
+release candidate rules** (a tag made before them, like v0.2.1, has a release workflow that would refuse an rc tag):
+use Release start for the first release of a line that way, as for 0.2.2. If a start workflow stops part-way after it
+made the branch, run it again: it carries on when the branch already has that version and there is no tag. A **roll forward** is always a new patch version. Never
 move or reuse a tag.
 
 **Docker check list** (a candidate must pass all of it; a patch release that only changes docs can skip it):

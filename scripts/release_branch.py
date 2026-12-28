@@ -5,7 +5,8 @@ release-branch-check.yml). The logic lives here so that it can be tested; the wo
                                                                   # prints the version, then why (lines start with "# ")
     python scripts/release_branch.py next-hotfix --tags T [--line 0.2]
     python scripts/release_branch.py branch 0.3.0                 # prints release/0.3
-    python scripts/release_branch.py set-version 0.3.0            # sets __version__ in roastcmd/__init__.py
+    python scripts/release_branch.py set-version 0.3.0 [--file F] # sets __version__ in roastcmd/__init__.py (or in F)
+    python scripts/release_branch.py version-of FILE              # prints the __version__ a file has
     python scripts/release_branch.py checklist 0.3.0 [--hotfix] [--why FILE]   # the tracking issue text
     python scripts/release_branch.py picked-from MESSAGE_FILE     # prints the commit ids a message says it came from
 """
@@ -18,7 +19,7 @@ from pathlib import Path
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 VERSION_FILE = Path(__file__).resolve().parent.parent / "roastcmd" / "__init__.py"
 STABLE_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
-MILESTONE = re.compile(r"^v?(\d+)\.(\d+)(?:\.(\d+))?(?![\d.])")
+MILESTONE = re.compile(r"^v(\d+)\.(\d+)(?:\.(\d+))?(?![\d.])")
 PICKED = re.compile(r"\(cherry picked from commit ([0-9a-f]{7,40})\)")
 
 
@@ -132,6 +133,13 @@ def branch_for(version: str) -> str:
     return f"release/{major}.{minor}"
 
 
+def version_in(source: str) -> str:
+    m = re.search(r'^__version__ = "([^"]*)"', source, flags=re.M)
+    if not m:
+        raise ValueError('no line like __version__ = "x.y.z" found')
+    return m[1]
+
+
 def set_version(source: str, version: str) -> str:
     parse_version(version)
     new, n = re.subn(r'^__version__ = "[^"]*"', f'__version__ = "{version}"', source, count=1, flags=re.M)
@@ -159,7 +167,7 @@ def checklist(version: str, hotfix: bool = False, why: str = "") -> str:
 - [ ] The Release workflow passed and published a pre-release and the image `{version}-rc.1`.
 - [ ] Docker check list passed on a machine that is not the development machine (CONTRIBUTING.md).
 - [ ] Release notes written (draft them from the generated list).
-- [ ] Tag the release on the same commit: `git tag -a v{version} -m "v{version}" v{version}-rc.N && git push origin v{version}`
+- [ ] Tag the release on the same commit: `git tag -a v{version} -m "v{version}" v{version}-rc.N^{{}} && git push origin v{version}`
 - [ ] The image answers anonymously: `docker pull ghcr.io/hyperfocus-studios/roast-command:{version}`
 - [ ] Master's `__version__` is ahead of `{version}` (a normal pull request) and this issue is closed.
 """
@@ -197,7 +205,10 @@ def main(argv: list[str]) -> int:
         elif cmd == "branch":
             print(branch_for(rest[0]))
         elif cmd == "set-version":
-            VERSION_FILE.write_text(set_version(VERSION_FILE.read_text(encoding="utf-8"), rest[0]), encoding="utf-8")
+            target = Path(options(rest[1:]).get("file", VERSION_FILE))
+            target.write_text(set_version(target.read_text(encoding="utf-8"), rest[0]), encoding="utf-8")
+        elif cmd == "version-of":
+            print(version_in(Path(rest[0]).read_text(encoding="utf-8")))
         elif cmd == "checklist":
             opts = options([a for a in rest[1:] if a != "--hotfix"])
             why = Path(opts["why"]).read_text(encoding="utf-8") if "why" in opts else ""
