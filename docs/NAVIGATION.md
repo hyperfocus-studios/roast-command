@@ -19,6 +19,7 @@ you meant, and the dashboard lost its way around.
 | `record.html` | **Record**: rank, trophies and totals | Record |
 | `notifications.html` | **Notifications**: the alerts kept for each cook | Notifications |
 | `probes.html` | **Probes**: what the radio hears | Probes (not on a phone) |
+| `cookers.html` | **Cookers**: how each saved oven or smoker behaves, from its own runs | Cookers (not on a phone) |
 | `settings.html` | **Settings**: every option of this browser (look, comfort, sound, alerts, sound set, units, Record, display, phone) | the cog at the foot of the menu, then "Settings page" in the popup |
 | `faq.html` | **FAQ**: short answers about measuring, probes and the forecast, each with its own link (`faq.html#weight`) | FAQ (not on a phone) |
 | `sounds.html` | Linked from nowhere; sound sets are chosen in Settings | none, and it does not draw the menu |
@@ -40,6 +41,7 @@ One file draws it, so no page links to a different set of pages. A mock-up is in
 - **Record**: rank and trophies.
 - **Notifications**: every kept alert, newest first, info hidden unless asked (`docs/VIEW_STATE.md` "Alerts").
 - **Probes** (#114): what the radio hears, health of each transmitter, our probes and the cooks that hold them, and the supported models. Read-only. Home carries a one-line health card that links here. On a phone (600 px or less) it is not on the bottom bar, since more than six labels do not fit at 360 px; the Home card is the way in (it is hidden when no radio is configured, so a phone with no radio has no link, and the page would only say there is no radio).
+- **Cookers** (#135): the profile of each saved cooker, read-only. Not on the phone bottom bar; a link at the foot of Home is the way in.
 - **FAQ** (#284): short answers in plain language, grouped by topic. Each question is a `<details>` with an `id`, so a link such as `faq.html#weight` opens it; the setup page's weight box links to that one in a new tab (so the typed form is kept), and Home has a small link at the foot because the phone menu does not show it. The text is in the page, so it works offline. Like Probes, it is not on the phone bottom bar.
 - **Settings** (the cog) at the foot, in every page. On the cook pages the sound key is not in the menu:
   sound is switched in the Settings popup, which also has a Full screen button (not on a phone). The key shows in
@@ -51,7 +53,7 @@ One file draws it, so no page links to a different set of pages. A mock-up is in
   carries `fixture`, `play` and `speed`; the control key lives in `sessionStorage`.
 - It **folds to icons** with the panel key at its top or the `[` key (ignored while typing in a field), and
   remembers that in `localStorage`. Under 900 px it starts folded. On a phone (600 px or less) it is a bottom
-  bar: Home, Start a cook, Past cooks, Record, Notifications, Settings (Probes and FAQ are left off: eight labels do not fit at 360 px).
+  bar: Home, Start a cook, Past cooks, Record, Notifications, Settings (Probes, Cookers and FAQ are left off: nine labels do not fit at 360 px).
 - **Full screen hides it** (the TV), and the sound key shows in the header there, since Settings is out of
   reach.
 - It follows the server: the overview is polled every 10 s, and a failed poll keeps what was drawn.

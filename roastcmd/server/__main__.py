@@ -16,7 +16,7 @@ from ..ingest.rtl433 import setup_logging
 from ..store import CookStore
 from .app import Hub, create_app
 from .guard import allowed_from_env, parse_allowed
-from .launch import keep_awake, open_when_ready, port_in_use, unfinished_cooks
+from .launch import base_url, in_container, keep_awake, open_when_ready, port_in_use, unfinished_cooks
 from .sim_rtl433 import SCENARIOS as SIM_SCENARIOS
 from .sim_rtl433 import main as sim_main
 
@@ -72,6 +72,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="demo: how many simulated cooks, on one clock (2: a rib roast and a top loin)")
     ap.add_argument("--shared-oven", action="store_true",
                     help="demo with --cooks 2: both cooks in one oven, sharing its air probe")
+    ap.add_argument("--history", action="store_true",
+                    help="demo: also make a year of simulated past cooks, for Past cooks, the Record and Notifications")
     ap.add_argument("--resume", nargs="*", metavar="COOK_ID",
                     help="resume these cooks (default: the most recent one)")
     ap.add_argument("--ask-resume", action="store_true",
@@ -89,6 +91,8 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--cooks is for --demo")
     if a.shared_oven and a.cooks < 2:
         ap.error("--shared-oven needs --demo --cooks 2")
+    if a.history and not a.demo:
+        ap.error("--history is for --demo")
     if a.radio_sim and (a.demo or a.replay or a.radio):
         ap.error("--radio-sim is a radio of its own: not with --radio, --demo or --replay")
     if a.sim_speed is not None and not a.radio_sim:
@@ -115,7 +119,14 @@ def main(argv: list[str] | None = None) -> int:
     if a.demo or a.replay:
         from .demo import demo_driver, multi_demo_driver, replay_driver
         tmp = tempfile.mkdtemp(prefix="roastcmd-")
-        store = CookStore(a.data if a.demo and a.data else tmp)
+        store = CookStore(a.data if a.demo and a.data else Path(tmp) / "cooks")   # ovens are saved beside the cooks folder
+        if a.history:
+            from .demo_history import add_history
+            try:
+                add_history(store, say=lambda text: print(text, flush=True))
+            except ValueError as e:
+                print(f"  ! {e}")
+                return 1
         hub = Hub(store, mode="demo" if a.demo else "replay", key=a.key)
         if a.demo and a.cooks > 1:
             hub.driver = multi_demo_driver(hub, store, a.seed, a.speed, a.loop, a.shared_oven)
@@ -151,8 +162,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  ! resume: {e}")
                 return 1
     app = create_app(hub, allow_hosts=parse_allowed(*a.allow_host) + allowed_from_env())
-    host = lan_ip() if a.host in ("0.0.0.0", "::") else a.host
-    base = f"http://{host}:{a.port}/"
+    container = in_container()
+    base = base_url(a.host, a.port, lan_ip() if a.host in ("0.0.0.0", "::") and not container else "", container,
+                    os.environ.get("ROAST_PUBLIC_URL", ""))
     print(f"Roast Command server ({hub.mode}{f', {a.speed:g}x' if hub.mode != 'live' else ''})"
           f"  cooks in {store.root}")
     print(f"  view:    {base}")

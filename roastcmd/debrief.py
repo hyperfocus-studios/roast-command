@@ -375,11 +375,38 @@ def _cook_forecasts(eng: CookEngine, records: list[Any], last_entry: datetime | 
     return _forecasts(records, eng.t_in, end)
 
 
+# What a new cook can copy from this one, by the names the profile and the plan use. The new roast's own numbers (weight,
+# size, starting temperature), its dinner time and its probes are left out.
+_SETUP_FIELDS = ("pull_temp_f", "cold_start", "low_oven_f", "rest_min", "rest_uncovered", "sear_oven_f",
+                 "sear_preheat_min", "sear_min", "buffer_min", "convection")
+
+
+def _setup(eng: CookEngine) -> dict[str, Any] | None:
+    """The cook's settings, for starting another like it. None until the roast is pulled, and for a cook from
+    before profiles were saved. The plan is not told when the oven is set differently during the cook, so the
+    oven temperatures are the logged ones where there are any."""
+    pull = _logged_pull(eng)
+    if eng.plan.profile is None or eng.t_in is None or pull is None:
+        return None
+    logged = [e for e in eng.events if e.oven_setpoint_f]
+    low = [e.oven_setpoint_f for e in logged if e.phase == Phase.LOW_ROAST and e.t <= pull]
+    sear = [e.oven_setpoint_f for e in logged if e.phase in (Phase.SEAR_PREHEAT, Phase.SEAR)]
+    out = {"profile": eng.plan.profile, "bone_in": eng.roast.bone_in,
+           **{k: getattr(eng.plan, k) for k in _SETUP_FIELDS}}
+    if low:
+        out["low_oven_f"] = low[0]
+    if sear:
+        out["sear_oven_f"] = sear[0]
+    steps = [f for i, f in enumerate(low) if i == 0 or f != low[i - 1]]
+    return {**out, "oven_changes_f": steps[1:]}
+
+
 def _summary(cid: str, eng: CookEngine) -> dict[str, Any]:
     return {"id": cid, "label": cook_label(cid), "created": _created(cid), "start": eng.t_in,
             "cut_name": profiles.cut_name(eng.roast.cut), "weight_lb": eng.roast.weight_lb,
             "finished": eng.phase_start(Phase.DONE) is not None,
-            "phase": (eng.phase_at(eng.events[-1].t) if eng.events else Phase.SETUP).value}
+            "phase": (eng.phase_at(eng.events[-1].t) if eng.events else Phase.SETUP).value,
+            "setup": _setup(eng)}
 
 
 def debrief(store: CookStore, cid: str) -> dict[str, Any]:
@@ -471,7 +498,7 @@ def list_cooks(store: CookStore) -> list[dict[str, Any]]:
             out.append(dict(entry))
         except Exception as e:  # whatever is wrong with one folder, the others must still show
             out.append({"id": cid, "label": cook_label(cid), "created": _created(cid), "start": None, "cut_name": None,
-                        "weight_lb": None, "finished": False, "phase": None, "error_min": None,
+                        "weight_lb": None, "finished": False, "phase": None, "setup": None, "error_min": None,
                         "problem": f"This cook's files could not be read ({type(e).__name__})."})
 
     def when(c: dict[str, Any]) -> tuple[float, str]:

@@ -59,8 +59,10 @@ changed here since the folder was made. Change the story's status in `README.md`
 
 **5. Set up the app.** Add `app_setup/<story>.json`: the `profile` and `pull_f` this cook would pick, and `why`. Use the app's
 own choices, in `roastcmd/profiles.py`, not the reading at which the script takes the food out. `make_cook` in `run_app.py` also
-assumes no sear, a hot oven and a covered rest: check that this fits the story.
+assumes a hot oven, a covered rest and, unless you add one, no sear: check that this fits the story.
 
+- A sear at the end: add `"sear"` with the cook's own `sear_oven_f`, `sear_min`, `sear_preheat_min` and `rest_min`. See #178. Turning
+  the oven up after the pull is then entered as the preheat, and putting the food back as the sear. One sear only.
 - A bone-in roast: add `"bone_in": true`. Left out, the app is told it is boneless.
 - The food is entered as going in once and coming out once. Putting it back to keep warm is left out on purpose. If a cook
   puts it back to finish cooking, `app_entries` in `run_app.py` needs a change first.

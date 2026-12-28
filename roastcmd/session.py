@@ -23,7 +23,7 @@ from .alerts import (BY_CLOCK, FIRST_READING, PULL_SOON, PULL_WARN_MIN, Kitchen,
                      ended_steps, first_reading_request, moved_alerts, no_meat_reading, possible_steps, pull_alerts,
                      step_alerts)
 from .engine import STALE_AFTER, CookEngine
-from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
+from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number, check_serve_temp
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .oven import oven_check, oven_ready_notice
 from .planner import has_sear
@@ -255,6 +255,16 @@ class CookSession:
             self.eng.plan.serve_temp_f = None   # a typed pull temp is meant to stay
             self._save_plan()
         return f"pull temp {float(f):.0f} F" + (" (no longer planned from a serving temperature)" if cleared else "")
+
+    def set_serve_temp(self, f: float) -> str:
+        """Plan from a serving temperature from now on: the next prediction works out the pull temp."""
+        with self.lock:
+            check_serve_temp(self.eng.roast.cut, f)
+            if self.eng.phase_at(self.now()) not in (Phase.SETUP, Phase.LOW_ROAST):
+                raise ValueError("the roast is already out, so a serving temperature can't change the pull any more")
+            self.eng.plan.serve_temp_f = float(f)
+            self._save_plan()
+        return f"planned to serve at {float(f):.0f} F: the pull temp is worked out from it"
 
     def silence_alarm(self, alarm: str) -> str:
         """The cook has heard this pull alarm (its notice's `pull_alarm`): don't repeat it, on any screen."""

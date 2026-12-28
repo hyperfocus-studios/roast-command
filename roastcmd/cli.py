@@ -14,7 +14,7 @@ Inside a cook, type `help` for commands. Quick reference:
                 type `in` when you TURN THE OVEN ON with the roast already inside
     sp 225      you changed the oven set point    door     you opened the oven door
     pull | preheat | sear | done                 phase changes
-    dinner 18:30 | pulltemp 120                  change the plan
+    dinner 18:30 | pulltemp 120 | servetemp 130  change the plan
     <Enter>     reprint the prediction           undo | hist | plan | help | q
     radio       live probe readings (with --radio; probe readings then arrive on their own)
     relink yes | relink no [id]   answer "a new transmitter ... Is it yours?" after a battery change
@@ -361,6 +361,8 @@ class Session:
                 print("  " + self.core.door(t))
             elif cmd == "dinner":
                 print("  " + self.core.set_dinner(parse_clock(" ".join(args), now)))
+            elif cmd in ("servetemp", "st"):
+                print("  " + self.core.set_serve_temp(float(args[0])))
             elif cmd in ("pulltemp", "pt"):
                 print("  " + self.core.set_pull_temp(float(args[0])))
             elif cmd == "restmin" and args:

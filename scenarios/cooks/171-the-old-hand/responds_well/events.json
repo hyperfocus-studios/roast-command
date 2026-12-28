@@ -1,0 +1,164 @@
+[
+  {
+    "at": "16:15",
+    "who": "Colette",
+    "what": "Puts the 6 lb leg of lamb in the oven, set to 325 F, with her daughter's thermometer in it. Reckons it will be ready to rest at about 6:15.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "lamb"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "16:15",
+    "who": "Oven",
+    "what": "Is set to 325 F but holds about 285 F. Colette moved in last month and does not know this.",
+    "hidden": true,
+    "source": "timeline"
+  },
+  {
+    "at": "17:30",
+    "who": "Colette",
+    "what": "The thermometer reads far below the 100 F or so she expects by now. The lamb looks a little pale. Her first thought is that the thermometer is wrong.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "who": "Colette",
+    "hidden": false,
+    "at": "17:32",
+    "what": "Pulls the probe out of the lamb and puts it in a glass of ice water, which is always 32 F. The lamb stays in the oven.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "move_thermometer",
+        "thermometer": "probe",
+        "to": "ice_water"
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Colette",
+    "hidden": false,
+    "at": "17:35",
+    "what": "The probe reads about 32 F, so the thermometer is right. Hangs it from the oven rack, clear of the metal and the lamb, and shuts the door.",
+    "effect": [
+      {
+        "type": "mark",
+        "tag": "thermometer_is_right"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "move_thermometer",
+        "thermometer": "probe",
+        "to": "oven",
+        "lag_s": 60
+      }
+    ],
+    "decided_by": {
+      "thermometer": "probe",
+      "below_f": 35
+    },
+    "source": "action"
+  },
+  {
+    "who": "Colette",
+    "hidden": false,
+    "at": "17:50",
+    "what": "Has watched the probe in the oven's air for a quarter of an hour. It rose to 306 F, fell to the 270s and is still far under 325 F. So the oven is at fault, by about 40 F. Decides to turn the dial up by 40 F, to 365 F, and to leave the lamb in a little longer.",
+    "effect": [
+      {
+        "type": "mark",
+        "tag": "knows_the_oven_is_low"
+      },
+      {
+        "type": "mark",
+        "tag": "decides_what_to_do"
+      },
+      {
+        "type": "oven_on",
+        "set_f": 365
+      }
+    ],
+    "decided_by": {
+      "thermometer": "probe",
+      "below_f": 305
+    },
+    "source": "action"
+  },
+  {
+    "who": "Colette",
+    "hidden": false,
+    "at": "17:51",
+    "what": "Puts the probe back in the thickest part of the lamb.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "move_thermometer",
+        "thermometer": "probe",
+        "depth_in": 2.375
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Colette",
+    "hidden": false,
+    "at": "18:23",
+    "what": "The probe reads 115 F and the lamb feels right to her. Takes it out, leaves the probe in and covers it loosely with foil. She knows a big leg climbs a good deal as it rests.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "take_out",
+        "food": "lamb",
+        "tent": true
+      }
+    ],
+    "decided_by": {
+      "thermometer": "probe",
+      "at_least_f": 115
+    },
+    "source": "action"
+  },
+  {
+    "who": "Colette",
+    "hidden": false,
+    "at": "18:24",
+    "what": "Turns the oven off.",
+    "effect": {
+      "type": "oven_off"
+    },
+    "source": "action"
+  },
+  {
+    "who": "Colette",
+    "hidden": false,
+    "at": "19:00",
+    "what": "Carves and serves at the planned time.",
+    "effect": {
+      "type": "serve",
+      "food": "lamb"
+    },
+    "source": "action"
+  }
+]

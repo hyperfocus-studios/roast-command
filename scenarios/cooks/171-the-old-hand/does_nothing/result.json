@@ -1,0 +1,32 @@
+{
+  "story": 171,
+  "version": "does_nothing",
+  "anchors": [
+    {
+      "at": "17:30",
+      "thermometer": "probe",
+      "reads_f": 72,
+      "tolerance_f": 2,
+      "quote": "At 5:30, the thermometer reads 72°F.",
+      "simulated_f": 72,
+      "passed": true
+    }
+  ],
+  "checks": [
+    {
+      "quote": "Colette can tell quickly whether the thermometer or the oven is at fault, while there's still time to make up the difference.",
+      "passed": false,
+      "expected": false,
+      "found": "thermometer_is_right: never; knows_the_oven_is_low: never"
+    },
+    {
+      "quote": "the lamb is pink and rested close to 7:00",
+      "passed": true,
+      "expected": true,
+      "found": "slowest-heating point peaked at 131.7 F; rested 45 min; served at 19:00"
+    }
+  ],
+  "for_a_person": [
+    "She decides what to do"
+  ]
+}
