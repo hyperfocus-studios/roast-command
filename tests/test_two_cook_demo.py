@@ -41,6 +41,13 @@ def run_to(drv: MultiDemoDriver, minutes: float) -> None:
     drv.step(START + timedelta(minutes=minutes))
 
 
+def hold_clock(hub, minutes: float) -> None:
+    """Stop the demo clock at `minutes` into the cook. At 600x it runs on while a test works, so a slow
+    machine would see the probes go stale (#374)."""
+    at = START + timedelta(minutes=minutes)
+    hub.clock.now = lambda: at
+
+
 # ---------------------------------------------------------------------- --demo --cooks 1
 
 def test_one_cook_demo_is_unchanged():
@@ -74,6 +81,7 @@ def test_two_ovens_each_cook_gets_only_its_own_probes(tmp_path):
 def test_overview_shows_two_cooks_and_their_probes(tmp_path):
     hub = demo_hub(tmp_path)
     run_to(hub.driver, 30)
+    hold_clock(hub, 30)
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         ov = c.get("/api/overview").json()
     rib, loin = hub.driver.sessions
