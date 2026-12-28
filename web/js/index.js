@@ -1,7 +1,7 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
-import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, allOvens, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName, PHASE_NAME } from './util.js';
+import { pullTemp, atServe, MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, allOvens, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName, PHASE_NAME } from './util.js';
 import { lookFor } from './looks.js';
 import { restOvenText } from './rest-oven.js';
 import { initAlerts, soundKey, placeKey } from './alerts.js';
@@ -91,9 +91,10 @@ function countTarget(d) {
   const { phase, pt, pull, P, plan } = d;
   switch (phase) {
     case 'setup': return ['Not in the oven yet · est. ' + roastName(plan).toLowerCase(), null, `Pull ~${ampm(pull)} <span>if in now</span>`];
-    case 'low_roast': if (pullDue(P)?.since) return ['Pull is due · check the meat', pull, `Due since about <span class="v">${ampm(T(pullDue(P).since))}</span> <span>at</span> ${f0(plan.pull_temp_f)}°F`];
-      return ['Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${f0(plan.pull_temp_f)}°F`];
+    case 'low_roast': if (pullDue(P)?.since) return ['Pull is due · check the meat', pull, `Due since about <span class="v">${ampm(T(pullDue(P).since))}</span> <span>at</span> ${pullTemp(plan)}`];
+      return ['Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${pullTemp(plan)}`];
     case 'rest': if (hasSear(plan)) { const end = restEnd(d.st, pt), r = restOvenText(d.st, end); return [r.label, end, r.line + expectedPeak(d.st)]; }
+      if (atServe(d.st)) return ['Ready · planned rest ends in', restEnd(d.st, pt), `Carve now: ${atServe(d.st)} · check with a thermometer you trust`];
       return ['Rest ends in', restEnd(d.st, pt), `Resting ${restStyle(plan)} · ` + (d.st.profile?.safe_temp_f ? `check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : 'then carve and serve') + expectedPeak(d.st, true)];
     case 'sear_preheat': return ['Roast back in for the sear in', pt.t.sear, (d.st.rest_oven ? restOvenText(d.st, pt.t.sear).line : `Oven heating to ${f0(plan.sear_oven_f)}°F`) + expectedPeak(d.st)];
     case 'sear': return ['Out of the oven in', pt.t.done ?? T(P.dinner_ready_time), `Searing at ${f0(plan.sear_oven_f)}°F · ${f0(plan.sear_min)} min`];
@@ -322,7 +323,7 @@ function drawT() {
   // pull-temp label under the line at the left edge (early times: the curves are still low there)
   // (over the line when the axis ends close below it, late in a rest)
   const pullY = y(pT) + (mTop + mH - y(pT) < fs * 2.8 ? -fs * .45 : fs * 1.25);
-  if (pT != null) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(pT)}" y2="${y(pT)}" stroke="var(--rc-status-crit-solid)" stroke-width="2"/><text x="${L + 6}" y="${pullY}" fill="${C('--ink')}" font-size="${fs}" font-weight="600" class="lb">Pull ${f0(pT)}°F</text>`;
+  if (pT != null) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(pT)}" y2="${y(pT)}" stroke="var(--rc-status-crit-solid)" stroke-width="2"/><text x="${L + 6}" y="${pullY}" fill="${C('--ink')}" font-size="${fs}" font-weight="600" class="lb">Pull ${pullTemp(plan)}</text>`;
   // forecast + pull-time range cone (median curve time-scaled to pull_time_lo / hi)
   const fc = (P.core_forecast || []).map(([t, v]) => [T(t), v]);
   if (d.phase === 'low_roast' && fc.length > 1 && pull != null && lo != null && hi != null && pull > fc[0][0]) {
@@ -605,6 +606,8 @@ function syncDrawer(d) {
   document.querySelectorAll('.phb').forEach(b => b.classList.toggle('cur', b.dataset.ph === d.phase));
   document.querySelectorAll('[data-cmd="preheat"], [data-cmd="sear"]').forEach(b => { b.hidden = !hasSear(d.plan); });
   if (document.activeElement !== $('spIn') && !$('spIn').value && d.st.oven_setpoint_f != null) $('spIn').placeholder = f0(d.st.oven_setpoint_f) + ' °F';
+  $('svRow').hidden = !(d.st.profile?.can_serve_temp && ['setup', 'low_roast'].includes(d.phase));
+  $('svIn').placeholder = d.plan.serve_temp_f != null ? f0(d.plan.serve_temp_f) + ' °F' : '°F';
   if (document.activeElement !== $('ptIn') && !$('ptIn').value) $('ptIn').placeholder = f0(d.plan.pull_temp_f) + ' °F';
 }
 // Right after Start, say which dinner time the plan got, so a time the setup page missed is caught
@@ -641,7 +644,8 @@ $('dinBtn').onclick = () => {
   const t = nextClock(v, V.now()), day = dayWord(t, V.now()), when = (day ? day + ' ' : '') + ampm(t);
   run('dinner', { time: isoLocal(t) }, 'Dinner ' + when, `Change the dinner target to ${when}?`);
 };
-$('ptBtn').onclick = () => { const v = parseFloat($('ptIn').value); if (isNaN(v)) return toast('Enter a pull temp'); run('pulltemp', { temp_f: v }, 'Pull temp ' + v + '°F', `Change the pull temperature to ${v}°F?`).then(() => { $('ptIn').value = ''; }); };
+$('ptBtn').onclick = () => { const v = parseFloat($('ptIn').value); if (isNaN(v)) return toast('Enter a pull temp'); run('pulltemp', { temp_f: v }, 'Pull temp ' + v + '°F', `Change the pull temperature to ${v}°F?` + (V.state?.plan?.serve_temp_f != null ? ' It then stays there: the cook is no longer planned from the serving temperature.' : '')).then(() => { $('ptIn').value = ''; }); };
+$('svBtn').onclick = () => { const v = parseFloat($('svIn').value); if (isNaN(v)) return toast('Enter a serving temp'); run('servetemp', { temp_f: v }, 'Serving temp ' + v + '°F', `Plan to serve at ${v}°F${hasSear(V.state?.plan) ? ', after the sear' : ''}? The app then works out the pull temperature, and updates it during the cook.`).then(() => { $('svIn').value = ''; }); };
 $('undoBtn').onclick = () => run('undo', {}, 'Undo', 'Undo the most recent phase, oven, door or manual-reading entry?');
 $('ctlBtn').onclick = () => { $('drawer').classList.add('open'); };
 $('drawerX').onclick = () => { $('drawer').classList.remove('open'); };

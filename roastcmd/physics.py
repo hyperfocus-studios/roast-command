@@ -48,6 +48,11 @@ IN = 0.0254
 H_CONVENTIONAL = 10.0
 H_CONVECTION = 30.0
 H_REST_TENTED = 7.0
+# The sear, for the rise after the rest. PROVISIONAL, and not a calibration result: it is the low end of profile_check's
+# assumed 20-35, not fitted to any cook. Two seared roasts were logged with the probes left in, and replayed the model
+# rises less than they did: top loin of 2026-12-19, +0.6 F against +1.3 to 1.5 by the end of the sear; prime rib of
+# 2026-12-25, center +0.7 F against +2.4 by 10 min after it (#302).
+H_SEAR = 20.0
 # Bare roast on the counter: more convection, radiation and evaporation. Was 10; the two tri-tips of 2026-12-22, the
 # only uncovered rests logged past their peak, cooled about twice as fast.
 H_REST_UNCOVERED = 20.0

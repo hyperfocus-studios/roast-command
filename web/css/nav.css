@@ -80,8 +80,9 @@ nav.rail{scrollbar-width:thin}
 nav.rail .cog-t{display:none}   /* the cog says it without a word; the phone bar keeps the word under it */
 @media (max-width:600px){html.has-rail::before{display:none}nav.rail .tools{flex:1;padding:0}nav.rail .tools .cog{flex:1;width:auto}nav.rail .cog-t{display:inline}}
 /* six labels on a phone: each entry is as wide as its label needs. On a narrow one, two or three words take two lines.
-   Probes and FAQ are not on the bar (eight would be too tight at 360 px); the card on Home links to Probes; the setup page and a link on Home (cooks.html) go to FAQ */
-@media (max-width:600px){nav.rail a,nav.rail .tools,nav.rail .tools .cog{flex:1 1 auto}nav.rail a[data-section="probes"],nav.rail a[data-section="faq"]{display:none}}
+   Probes, Cookers and FAQ are not on the bar (nine would be too tight at 360 px); the card on Home links to Probes, links at its foot
+   (cooks.html) to Cookers and FAQ, and the setup page to FAQ too */
+@media (max-width:600px){nav.rail a,nav.rail .tools,nav.rail .tools .cog{flex:1 1 auto}nav.rail a[data-section="probes"],nav.rail a[data-section="cookers"],nav.rail a[data-section="faq"]{display:none}}
 @media (max-width:380px){
   nav.rail a,nav.rail button.cog{font-size:10px;line-height:1.1;padding:3px 1px;gap:1px;text-align:center}
   nav.rail a .t{white-space:normal;width:min-content}
