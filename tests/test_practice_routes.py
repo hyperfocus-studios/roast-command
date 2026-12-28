@@ -149,7 +149,7 @@ def test_one_run_at_a_time(server, monkeypatch):
     monkeypatch.setattr(practice_routes, "WAIT_FOR_SLOT_S", 0.3)
     c, *_ = server
     s, _ = _start(c)
-    assert "already running" in _run(c, _body(1))[1][0]["error"]
+    assert "running on another screen" in _run(c, _body(1))[1][0]["error"]
     assert len(multiprocessing.active_children()) <= presim.MAX_WORKERS
     s.__exit__(None, None, None)
 
@@ -176,7 +176,7 @@ def test_a_cook_that_starts_while_a_run_waits_for_its_turn_stops_it(server, monk
         return True
     monkeypatch.setattr(practice_routes.Practice, "take", take)
     monkeypatch.setattr(presim.Run, "start", lambda self: pytest.fail("a run started"))
-    assert _run(c, _body(1))[1] == [{"error": "a cook started"}]
+    assert _run(c, _body(1))[1] == [{"error": practice_routes.BUSY_COOK}]
 
 
 def test_a_run_that_is_closed_first_never_starts():

@@ -22,7 +22,7 @@ from ..models import CookPlan, Phase, Roast
 from ..store import roast_from_dict
 from .guard import read_json
 
-BUSY_COOK = "Practice cooks are off while a cook is running"
+BUSY_COOK = "Finish or close the current cook first. Practice cooks are off so they can't slow it"
 CHECK_EVERY_S = 0.25        # how soon a run notices that a cook has started
 STOPPING = "the server is stopping"
 WAIT_FOR_SLOT_S = 3.0       # a run the page has just left needs a moment to end
@@ -118,13 +118,13 @@ def add_practice_routes(app: FastAPI, hub: Any, has_key: Callable[[Request], boo
 
         async def lines():      # the slot is taken in here: a stream that is never read must not keep it
             if not await practice.take():
-                why = STOPPING if practice.stopped else "practice cooks are already running on another screen"
+                why = STOPPING if practice.stopped else "Practice cooks are running on another screen. Try again when they finish"
                 yield json.dumps({"error": why}) + "\n"
                 return
             cooks: list[asyncio.Future] = []
             try:
                 if cook_active(hub):    # it started while this waited
-                    yield json.dumps({"error": "a cook started"}) + "\n"
+                    yield json.dumps({"error": BUSY_COOK}) + "\n"
                     return
                 yield json.dumps(head) + "\n"
                 await asyncio.to_thread(practice.start, run)

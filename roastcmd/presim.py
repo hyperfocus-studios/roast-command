@@ -240,9 +240,9 @@ def _result(oven: _Oven, pull: float | None, did: list, dinner: datetime | None)
 def check(roast: Roast, plan: CookPlan, with_stories: bool = False) -> None:
     """Raise ValueError, in words for the page, for a plan that can't be practiced. limits.check_cook comes first."""
     if plan.serve_temp_f is not None:
-        raise ValueError("Practice cooks need a pull temperature. This plan has a serving temperature")
+        raise ValueError("Choose a pull temperature first. Practice cooks can't use a serving temperature yet")
     if with_stories and plan.dinner_time is None:
-        raise ValueError("Practice cooks with a story need a dinner time")
+        raise ValueError("Set a dinner time first. Practice cooks with a story need one")
     if planner.prior_cook_minutes(roast, plan, plan.low_oven_f)[2] >= STEPS:
         raise ValueError(f"This roast would not reach {plan.pull_temp_f:.0f}°F in {STEPS // 60} hours, the longest a practice "
                          "cook runs. Check the measurements, the oven and the pull temperature")

@@ -5030,7 +5030,7 @@ def _wait_for_run(page):
 
 def _shows_limits(page) -> bool:
     text = page.inner_text("#practice .pclimits")
-    return all(x in text for x in ("flatter the app", "always follows the app's advice", "not the odds of a good dinner",
+    return all(x in text for x in ("flatter the app", "assume you follow all of its advice", "not the odds of a good dinner",
                                    "Before serving, confirm the final temperature in the thickest part with a thermometer you trust."))
 
 
@@ -5043,7 +5043,7 @@ def test_practice_cooks_run_with_stories_and_one_can_be_followed(browser, live_o
     _wait_for_run(page)
     n = page.locator("#practice [data-rows] tr").count()
     assert n == 3 * page.locator("#practice .st small").count() > 30
-    assert re.search(rf"\d+ of {n} following the app, \d+ of {n} without it", page.inner_text("#practice [data-lead]"))
+    assert re.search(rf"Went well: \d+ of {n} with the app, \d+ of {n} without it", page.inner_text("#practice [data-lead]"))
     assert _shows_limits(page) and page.locator("#practice svg[data-svg=meat] polyline").count() == n
     tiles = page.eval_on_selector_all('#practice [data-n]', 'xs => xs.map(x => [Number(x.querySelector("b").textContent), parseInt(x.lastChild.textContent)])')
     assert [sum(x) for x in zip(*tiles)] == [n, n]      # every cook is in exactly one tile, on both sides
@@ -5073,7 +5073,7 @@ def test_everyday_practice_cooks_run_without_a_dinner_time(browser, live_one_ove
     page.click("#practice [data-v=everyday]")
     page.click("#practice [data-run]")
     _wait_for_run(page)
-    assert "Set a dinner time to see the oven advice" in page.inner_text("#practice [data-lead]")
+    assert "Set a dinner time to include the app's oven advice" in page.inner_text("#practice [data-lead]")
     assert _shows_limits(page) and page.evaluate("document.documentElement.scrollWidth") <= 390 and not problems, problems
     page.close()
 
@@ -5086,14 +5086,15 @@ def test_practice_cooks_never_count_a_not_safe_pull_as_good(browser, live_one_ov
     tile = "#practice [data-n=%s]"
     assert int(page.inner_text(tile % "unsafe" + " b")) == 0 and not page.inner_text(tile % "unsafe").endswith("\n0 without the app")
     page.click("#practice [data-all] summary")
-    assert "NOT SAFE: it may never reach 145°F" in page.inner_text("#practice [data-rows]")
+    cells = [x for x in page.locator("#practice [data-rows] td").all_inner_texts() if "NOT SAFE" in x]
+    assert cells and all("it may never reach 145°F" in x and "ready" not in x for x in cells)
     # a plan that is itself too low
     page.click("#pull [data-v=custom]")
     page.fill("#pullIn", "125")
     page.click("#practice [data-run]")
     _wait_for_run(page)
     assert page.inner_text("#practice [data-notes]").startswith("NOT SAFE")
-    assert " 0 of 42 following the app" in page.inner_text("#practice [data-lead]") and int(page.inner_text(tile % "good" + " b")) == 0
+    assert " 0 of 42 with the app" in page.inner_text("#practice [data-lead]") and int(page.inner_text(tile % "good" + " b")) == 0
     assert not problems, problems
     page.close()
 
@@ -5113,7 +5114,7 @@ def test_practice_cooks_are_off_during_a_cook_and_stop_when_one_starts(browser, 
     page.click("#practice [data-run]")
     page.wait_for_function("/ of \\d+ done/.test(document.querySelector('#practice [data-msg]').textContent)", timeout=30000)
     post("/api/cook", RIB)
-    page.wait_for_function("document.querySelector('#practice [data-msg]').textContent.includes('Off while a cook is running')", timeout=20000)
+    page.wait_for_function("document.querySelector('#practice [data-msg]').textContent.includes('Finish or close the current cook first')", timeout=20000)
     assert page.is_disabled("#practice [data-run]")
     page.close()
 

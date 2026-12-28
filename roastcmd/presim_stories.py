@@ -34,34 +34,34 @@ class Twist:
 
 
 TWISTS: dict[str, Twist] = {
-    "163-the-late-guests": Twist("Two thirds of the way through, dinner moves 45 minutes later.", dinner=((0.66, 45),)),
+    "163-the-late-guests": Twist("Two thirds of the way through, dinner moves 45 min later.", dinner=((0.66, 45),)),
     "168-suspicious-reading": Twist(
         "Close to the end your meat probe slips and suddenly reads 31°F too high. Without the app, you believe it.",
         slip=(22, 31)),
     "176-lights-out": Twist(
-        "The power goes out for 45 minutes, two fifths of the way through. The oven stays off after that until somebody "
-        "notices: 25 minutes later, or when the app says to change the oven.", heat_out=(0.42, 45, 25)),
+        "The power goes out for 45 min, two fifths of the way through. The oven stays off after that until somebody "
+        "notices: 25 min later, or when the app says to change the oven.", heat_out=(0.42, 45, 25)),
     "177-the-handoff": Twist(
         "Your meat probe's battery dies near the end. Without the app, you go by the clock. With it, you check with "
         "another thermometer when the app says to.", probe_dies=0.8),
     "178-the-dinner-that-kept-moving": Twist(
-        "Dinner moves three times: 30 minutes earlier, then an hour later than first planned, then back to 30 minutes "
+        "Dinner moves three times: 30 min earlier, then an hour later than first planned, then back to 30 min "
         "later.", dinner=((0.45, -30), (0.85, 60), (0.98, 30))),
-    "171-the-old-hand": Twist("Your oven runs 40°F cooler than its dial, and nobody knows.", oven_off_f=-40),
-    "166-too-fast": Twist("Your oven runs 35°F hotter than its dial.", oven_off_f=35),
+    "171-the-old-hand": Twist("Your oven runs 40°F cooler than its set point, and nobody knows.", oven_off_f=-40),
+    "166-too-fast": Twist("Your oven runs 35°F hotter than its set point.", oven_off_f=35),
     "172-too-late-to-fix": Twist(
-        "You are on a long call when the roast is ready. Without the app's alarm, you look 20 minutes late.",
+        "You are on a long call when the roast is ready. Without the app's alarm, you look 20 min late.",
         looks_late_min=20),
     "173-the-beep-nobody-heard": Twist(
-        "The alarm sounds and nobody hears it. The roast stays in 15 minutes too long, with or without the app.",
+        "The alarm sounds and nobody hears it. The roast stays in 15 min too long, with or without the app.",
         hears_late_min=15),
     "174-the-recital": Twist(
-        "You are out for most of the roast. Somebody at home can take it out, but nobody changes the oven.",
+        "You are out for most of the roast. Somebody at home can pull it, but nobody changes the oven.",
         away=(0.08, 1.0)),
-    "175-two-on-the-grill": Twist("The heat dies a quarter of the way through and is out for 20 minutes.",
+    "175-two-on-the-grill": Twist("The heat dies a quarter of the way through and is out for 20 min.",
                                   heat_out=(0.28, 20, 0)),
     "180-the-first-turkey": Twist(
-        "It goes in 30 minutes late, the oven door is left open an inch for 45 minutes, and near the end somebody moves "
+        "It goes in 30 min late, the oven door is left open an inch for 45 min, and near the end somebody moves "
         "the meat probe to a spot that reads 19°F too high. You check that with a second thermometer.",
         starts_late_min=30, ajar=(0.3, 45), slip=(16, 19), doubts_slip=True),
     "late-then-early": Twist(
@@ -71,13 +71,13 @@ TWISTS: dict[str, Twist] = {
 }
 # Stories that can be read but not cooked yet
 NOT_COOKED = {
-    "165-the-roast-that-stopped-cooking": "A smoker stall: the heat model has no stall yet.",
-    "167-two-roasts-one-oven": "Two roasts in one oven: a practice cook has one.",
-    "170-ice-in-the-middle": "A frozen middle: the heat model has no thawing.",
-    "179-brisket-for-forty": "An overnight smoker cook with a stall: the heat model has no stall yet.",
-    "catching-up-too-hard": "It goes wrong in the rest, and a practice cook ends when the roast comes out.",
-    "the-number-that-wouldnt-climb": "It goes wrong in the sear, and a practice cook ends when the roast comes out.",
-    "the-wrong-oven": "It goes wrong in the sear, and a practice cook ends when the roast comes out.",
+    "165-the-roast-that-stopped-cooking": "A smoker stall. Practice cooks can't simulate one yet.",
+    "167-two-roasts-one-oven": "Two roasts in one oven. A practice cook has one.",
+    "170-ice-in-the-middle": "A frozen middle. Practice cooks can't simulate thawing yet.",
+    "179-brisket-for-forty": "An overnight smoker cook with a stall. Practice cooks can't simulate a stall yet.",
+    "catching-up-too-hard": "It goes wrong in the rest, and a practice cook ends at the pull.",
+    "the-number-that-wouldnt-climb": "It goes wrong in the sear, and a practice cook ends at the pull.",
+    "the-wrong-oven": "It goes wrong in the sear, and a practice cook ends at the pull.",
 }
 
 
