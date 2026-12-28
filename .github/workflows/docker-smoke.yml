@@ -1,9 +1,9 @@
 name: Docker smoke test
 
-# Builds the image from the commit and runs scripts/qa-docker.sh against it: health, user, pages, the host/origin/key
+# Builds the image from the commit and runs scripts/qa_docker.py against it: health, user, pages, the host/origin/key
 # refusals, a typed cook through a restart, export, a volume backup, the demo, the compose file and a ./data folder.
 # It runs only when something the image is made of changes. The same script tests a published image by hand:
-#   scripts/qa-docker.sh ghcr.io/hyperfocus-studios/roast-command:0.2.2-rc.1
+#   scripts/qa_docker.py ghcr.io/hyperfocus-studios/roast-command:0.2.2-rc.1
 on:
   push:
     branches: [master, "release/**"]
@@ -16,7 +16,8 @@ on:
       - roastcmd/**
       - web/**
       - assets/**
-      - scripts/qa-docker.sh
+      - scripts/qa_docker.py
+      - LICENSE
       - .github/workflows/docker-smoke.yml
   pull_request:
     paths: *paths
@@ -32,9 +33,10 @@ concurrency:
 
 jobs:
   smoke:
+    name: Docker smoke test
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - name: Smoke test the image built from this commit
-        run: scripts/qa-docker.sh
+        run: python3 scripts/qa_docker.py
