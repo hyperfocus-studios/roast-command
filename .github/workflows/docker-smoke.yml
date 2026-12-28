@@ -18,6 +18,7 @@ on:
       - assets/**
       - scripts/qa_docker.py
       - LICENSE
+      - THIRD-PARTY-NOTICES.md
       - .github/workflows/docker-smoke.yml
   pull_request:
     paths: *paths

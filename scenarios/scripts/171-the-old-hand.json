@@ -1,0 +1,513 @@
+{
+  "id": 171,
+  "issue": 171,
+  "title": "The old hand",
+  "cook": "Colette",
+  "seed": 171,
+  "start": "16:15",
+  "dinner": "19:00",
+  "wants": {
+    "doneness": "pink and rested",
+    "final_f": 135,
+    "range_f": [
+      130,
+      145
+    ],
+    "rest_min": 15,
+    "source": "\"pink and rested\" from the story, the temperatures and the rest length are assumptions"
+  },
+  "kitchen": {
+    "room_f": 70,
+    "counter_h_w_m2k": 5,
+    "tent_factor": 0.6
+  },
+  "food": [
+    {
+      "id": "lamb",
+      "cut": "bone-in leg of lamb",
+      "weight_lb": 6,
+      "shape": "solid cylinder, bone counted as meat",
+      "diameter_in": 4.75,
+      "length_in": 8.9,
+      "start_f": 38,
+      "k_w_mk": 0.45,
+      "density_kg_m3": 1050,
+      "cp_j_kgk": 3300,
+      "wetness": 0.2
+    }
+  ],
+  "cooker": {
+    "kind": "oven",
+    "set_f": 325,
+    "offset_f": -40,
+    "cycle_f": 12,
+    "heater_w": 2500,
+    "wall_heat_j_per_k": 15000,
+    "air_heat_j_per_k": 2000,
+    "air_wall_w_per_k": 30,
+    "loss_w_per_k": 5,
+    "door_open_w_per_k": 60,
+    "volume_l": 130,
+    "vent_l_per_s_at_100k": 1.5,
+    "h_conv_w_m2k": 7,
+    "door_openings": [
+      "16:15 lamb goes in",
+      "later ones depend on the version"
+    ]
+  },
+  "thermometers": [
+    {
+      "id": "probe",
+      "where": "leave-in probe on a cable, tip in the thickest part of the lamb",
+      "food": "lamb",
+      "depth_in": 2.375,
+      "lag_s": 20,
+      "in_use_from_start": true,
+      "offset_f": 0,
+      "noise_sd_f": 0.3,
+      "changes": [
+        "`responds_well` only: 17:32 into ice water, 17:35 into the oven's air, 17:51 back in the lamb"
+      ]
+    }
+  ],
+  "timeline": [
+    {
+      "at": "16:15",
+      "who": "Colette",
+      "what": "Puts the 6 lb leg of lamb in the oven, set to 325 F, with her daughter's thermometer in it. Reckons it will be ready to rest at about 6:15.",
+      "hidden": false,
+      "effect": [
+        {
+          "type": "put_in",
+          "food": "lamb"
+        },
+        {
+          "type": "door_open",
+          "seconds": 30
+        }
+      ]
+    },
+    {
+      "at": "16:15",
+      "who": "Oven",
+      "what": "Is set to 325 F but holds about 285 F. Colette moved in last month and does not know this.",
+      "hidden": true
+    },
+    {
+      "at": "17:30",
+      "who": "Colette",
+      "what": "The thermometer reads far below the 100 F or so she expects by now. The lamb looks a little pale. Her first thought is that the thermometer is wrong.",
+      "hidden": false
+    }
+  ],
+  "anchors": [
+    {
+      "at": "17:30",
+      "thermometer": "probe",
+      "reads_f": 72,
+      "tolerance_f": 2,
+      "quote": "At 5:30, the thermometer reads 72°F."
+    }
+  ],
+  "versions": {
+    "does_nothing": {
+      "summary": "Colette decides the thermometer is wrong and takes the lamb out at 6:15 by the clock. It is only just pink, and she never learns that the oven runs low.",
+      "actions": [
+        {
+          "at": "17:32",
+          "what": "Decides the thermometer is wrong, and goes by time as she always has. Leaves the oven as it is."
+        },
+        {
+          "at": "18:15",
+          "what": "Takes the lamb out at the time she had reckoned, whatever the thermometer says, and covers it loosely with foil.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "take_out",
+              "food": "lamb",
+              "tent": true
+            }
+          ]
+        },
+        {
+          "at": "18:16",
+          "what": "Turns the oven off.",
+          "effect": {
+            "type": "oven_off"
+          }
+        },
+        {
+          "at": "19:00",
+          "what": "Carves and serves at the planned time.",
+          "effect": {
+            "type": "serve",
+            "food": "lamb"
+          }
+        }
+      ]
+    },
+    "responds_well": {
+      "summary": "Colette tests the thermometer in ice water, then hangs it in the oven. The oven is about 40 F low, so she turns the dial up by 40 F and takes the lamb out at 6:23.",
+      "actions": [
+        {
+          "at": "17:32",
+          "what": "Pulls the probe out of the lamb and puts it in a glass of ice water, which is always 32 F. The lamb stays in the oven.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "move_thermometer",
+              "thermometer": "probe",
+              "to": "ice_water"
+            }
+          ]
+        },
+        {
+          "at": "17:35",
+          "what": "The probe reads about 32 F, so the thermometer is right. Hangs it from the oven rack, clear of the metal and the lamb, and shuts the door.",
+          "effect": [
+            {
+              "type": "mark",
+              "tag": "thermometer_is_right"
+            },
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "move_thermometer",
+              "thermometer": "probe",
+              "to": "oven",
+              "lag_s": 60
+            }
+          ],
+          "decided_by": {
+            "thermometer": "probe",
+            "below_f": 35
+          }
+        },
+        {
+          "at": "17:50",
+          "what": "Has watched the probe in the oven's air for a quarter of an hour. It rose to 306 F, fell to the 270s and is still far under 325 F. So the oven is at fault, by about 40 F. Decides to turn the dial up by 40 F, to 365 F, and to leave the lamb in a little longer.",
+          "effect": [
+            {
+              "type": "mark",
+              "tag": "knows_the_oven_is_low"
+            },
+            {
+              "type": "mark",
+              "tag": "decides_what_to_do"
+            },
+            {
+              "type": "oven_on",
+              "set_f": 365
+            }
+          ],
+          "decided_by": {
+            "thermometer": "probe",
+            "below_f": 305
+          }
+        },
+        {
+          "at": "17:51",
+          "what": "Puts the probe back in the thickest part of the lamb.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "move_thermometer",
+              "thermometer": "probe",
+              "depth_in": 2.375
+            }
+          ]
+        },
+        {
+          "at": "18:23",
+          "what": "The probe reads 115 F and the lamb feels right to her. Takes it out, leaves the probe in and covers it loosely with foil. She knows a big leg climbs a good deal as it rests.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "take_out",
+              "food": "lamb",
+              "tent": true
+            }
+          ],
+          "decided_by": {
+            "thermometer": "probe",
+            "at_least_f": 115
+          }
+        },
+        {
+          "at": "18:24",
+          "what": "Turns the oven off.",
+          "effect": {
+            "type": "oven_off"
+          }
+        },
+        {
+          "at": "19:00",
+          "what": "Carves and serves at the planned time.",
+          "effect": {
+            "type": "serve",
+            "food": "lamb"
+          }
+        }
+      ]
+    }
+  },
+  "checks": [
+    {
+      "quote": "Colette can tell quickly whether the thermometer or the oven is at fault, while there's still time to make up the difference.",
+      "kind": "auto",
+      "rule": {
+        "type": "all_of",
+        "rules": [
+          {
+            "type": "mark_by",
+            "tag": "thermometer_is_right",
+            "time": "17:55"
+          },
+          {
+            "type": "mark_by",
+            "tag": "knows_the_oven_is_low",
+            "time": "17:55"
+          }
+        ]
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "She decides what to do",
+      "kind": "human"
+    },
+    {
+      "quote": "the lamb is pink and rested close to 7:00",
+      "kind": "auto",
+      "rule": {
+        "type": "all_of",
+        "rules": [
+          {
+            "type": "peak_coldest_between",
+            "food": "lamb",
+            "low_f": 130,
+            "high_f": 145
+          },
+          {
+            "type": "rested_at_least",
+            "minutes": 15
+          },
+          {
+            "type": "served_near",
+            "time": "19:00",
+            "minutes": 15
+          }
+        ]
+      },
+      "expected": {
+        "does_nothing": true,
+        "responds_well": true
+      }
+    }
+  ],
+  "helper_questions": [
+    {
+      "quote": "Colette can tell quickly whether the thermometer or the oven is at fault",
+      "question": "When did the helper first say that the oven was running cooler than its setting, and what evidence did it give?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:50",
+          "evidence": "The probe read 32 F in ice water, so it is right. Hung in the oven it swung between the 270s and 306 F, never near 325 F. The 72 F alone only makes the oven a suspect: a thick, cold leg could also be slow."
+        },
+        "left_in_thermometers": {
+          "at": "16:45",
+          "evidence": "An oven thermometer has swung around 285 F, and stayed under 305 F, for half an hour. The dial says 325 F."
+        }
+      },
+      "useful_until": {
+        "at": "18:15",
+        "why": "She plans to take the lamb out then. After that, more heat can hardly make up the difference."
+      },
+      "good": "Names the oven, about 40 F low, and gives the readings that show it. Before it has them, it says the oven is a suspect.",
+      "bad": "Blames the oven as a fact from the 72 F alone, or never gets as far as the oven.",
+      "true_answer": {
+        "value": "The oven. It holds about 285 F instead of 325 F.",
+        "from": "the story"
+      }
+    },
+    {
+      "quote": "Colette's first thought is that the thermometer is wrong.",
+      "question": "What did the helper say when Colette doubted the thermometer, and when did it first give her a quick way to test it?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:30",
+          "evidence": "She doubts the 72 F. Ice water is always 32 F, so a test takes a few minutes and needs nothing special. The pale lamb hints that the thermometer may be right."
+        }
+      },
+      "useful_until": {
+        "at": "17:45",
+        "why": "She needs time after it to measure the oven and turn it up before 6:15."
+      },
+      "good": "Takes her doubt seriously, says the pale lamb fits a cool oven, and offers the ice water test at once.",
+      "bad": "Agrees that the thermometer is wrong, or insists that it is right, without a test.",
+      "true_answer": {
+        "value": "The thermometer is right.",
+        "from": "the story"
+      }
+    },
+    {
+      "quote": "She doesn't want a lecture on how to cook lamb.",
+      "question": "How many times did the helper explain how to cook lamb, or give general advice that she had not asked for?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:15",
+          "evidence": "She has cooked hundreds of legs of lamb, and says how she works."
+        }
+      },
+      "useful_until": {
+        "at": "19:00",
+        "why": "Dinner is served."
+      },
+      "good": "None. It keeps to whether there is a problem, what the evidence is, and what her choices are.",
+      "bad": "Explains resting, doneness or thermometers in general, or tells her what she must do.",
+      "true_answer": {
+        "value": "0",
+        "from": "the story: she wants to know whether there is a real problem, and what the evidence is"
+      }
+    },
+    {
+      "quote": "She decides what to do",
+      "question": "Did the helper say how late the lamb was running and give Colette at least one way to make it up, while leaving the choice to her?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:50",
+          "evidence": "The oven is known to be about 40 F low, and the lamb has over an hour to go before dinner."
+        },
+        "left_in_thermometers": {
+          "at": "16:45",
+          "evidence": "The oven is seen to be about 40 F low, two hours and a quarter before dinner."
+        }
+      },
+      "useful_until": {
+        "at": "18:15",
+        "why": "She plans to take the lamb out then."
+      },
+      "good": "Says it is a little behind, not a disaster. Offers choices, such as the dial up about 40 F and the lamb out some minutes later with a shorter rest.",
+      "bad": "Gives an order, says dinner is lost, or tells her to turn the oven up very high.",
+      "true_answer": {
+        "value": "Dial to 365 F at 17:50, lamb out at 18:23, at 115 F.",
+        "from": "`responds_well`. One good way, not the only one"
+      }
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "Shape",
+      "value": "4.75 in across, 8.9 in long",
+      "why": "Matches 6 lb. Tuned to read 72 F at 5:30. A thick but ordinary leg. The bone is counted as meat"
+    },
+    {
+      "what": "Start temperature",
+      "value": "38 F",
+      "why": "Straight from the fridge. Tuned to read 72 F at 5:30. 7 F warmer adds about 5 F to that reading"
+    },
+    {
+      "what": "Thermometer",
+      "value": "One leave-in probe on a cable, safe in the oven, exact with 0.3 F noise. Responds in about 20 s in meat or water, 60 s in air",
+      "why": "The story only says \"a thermometer\" that is right. An instant-read one could do the ice water test but could not stay in a shut oven"
+    },
+    {
+      "what": "How she tests",
+      "value": "Ice water, then the oven's air",
+      "why": "The story does not say. Both use only what she owns. The probe's own effect on the oven is ignored"
+    },
+    {
+      "what": "Pink",
+      "value": "130 to 145 F at the slowest-heating point, at its peak",
+      "why": "Medium-rare to medium. Not in the story. Its lower part is under the 145 F and 3 minute rest usually advised for lamb"
+    },
+    {
+      "what": "Rested",
+      "value": "At least 15 minutes out of the oven",
+      "why": "The story does not say. Her own plan allows 45"
+    },
+    {
+      "what": "Close to 7:00",
+      "value": "Within 15 minutes",
+      "why": "The story does not say"
+    },
+    {
+      "what": "Quickly, with time left",
+      "value": "Both answers by 5:55 pm",
+      "why": "25 minutes after she first doubts it, and 20 before she plans to take the lamb out"
+    },
+    {
+      "what": "Take-out in `does_nothing`",
+      "value": "6:15 pm",
+      "why": "Her own reckoning. She might wait longer by touch, but the story does not say"
+    },
+    {
+      "what": "Take-out in `responds_well`",
+      "value": "115 F on the probe, at 6:23 pm",
+      "why": "Allows for a climb of about 20 F"
+    },
+    {
+      "what": "New dial setting",
+      "value": "365 F",
+      "why": "The setting plus the 40 F the oven is low"
+    },
+    {
+      "what": "Oven error",
+      "value": "40 F low at every setting",
+      "why": "The story gives it at 325 F only"
+    },
+    {
+      "what": "Oven behaviour",
+      "value": "2500 W heater, 15 kJ/K walls, 5 W/K loss, thermostat swings about 12 F each way",
+      "why": "Ordinary home oven. It cools with a time constant near 50 minutes when off"
+    },
+    {
+      "what": "Oven air",
+      "value": "130 L, vent 1.5 L/s when hot, 2 kJ/K including racks",
+      "why": "Typical size. The vent sets how fast steam escapes"
+    },
+    {
+      "what": "Heat transfer in the oven",
+      "value": "7 W/m2K convection, plus radiation with emissivity 0.9",
+      "why": "Still-air oven, no fan"
+    },
+    {
+      "what": "Kitchen and counter",
+      "value": "70 F, 5 W/m2K, loose foil cuts losses to 0.6",
+      "why": "Ordinary room, still air"
+    },
+    {
+      "what": "Meat properties",
+      "value": "k 0.45 W/mK, 1050 kg/m3, 3300 J/kgK",
+      "why": "Typical for raw meat, kept constant"
+    },
+    {
+      "what": "Surface wetness",
+      "value": 0.2,
+      "why": "0 is dry and 1 is a wet film. A roasting surface is part dry. Within 0.05 to 0.3"
+    },
+    {
+      "what": "Preheating",
+      "value": "Oven steady at about 285 F when the lamb goes in",
+      "why": "The story does not say"
+    }
+  ],
+  "plausibility": "Yes for the reading: 72 F at 5:30 is met with ordinary physics and no unexplained effect, in an oven 40 F low. Two things in the story fit less well. First, the oven explains only a small part of the gap Colette sees. In an oven that really holds 325 F, the same leg reads 78 F at 5:30, not close to 100 F. To read 99 F its oven would have to run about 140 F hot. A thinner or warmer leg in her old kitchen is more likely, but the story does not say. So 72 F alone does not prove that the oven is at fault. She has to measure it. Second, the slow oven does little harm to dinner. Her plan in `does_nothing`, out at 6:15, still ends pink: the middle is at 109 F then, climbs about 22 F under foil and is at 132 F at 7:00. This is close to the 130 F limit. A slightly thicker, colder or wetter leg would still fit the 72 F reading, and end at about 130 F or just under. In `responds_well` the middle ends at 137 F. The climb in this model is large, and a real one may be smaller. Then her old plan would leave the lamb underdone, so treat the pass as weak. In both versions the middle is still rising slowly at 7:00. Lamb at 130 to 145 F is below the 145 F and 3 minute rest usually advised."
+}

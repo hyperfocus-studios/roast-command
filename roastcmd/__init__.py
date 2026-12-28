@@ -1,6 +1,7 @@
 """Roast Command: live roast-time prediction."""
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"
 # Where this version's source code is. A fork that is run for other people over a network changes this to its own source
-# (AGPL-3.0 section 13); the "Source and license" link in Settings and the About page follow it.
+# (AGPL-3.0 section 13); the "Source and license" link in the About section of Settings follows it. A release build sets the
+# ROAST_SOURCE_TAG environment variable to its tag, and the link then opens that tag under SOURCE_URL.
 SOURCE_URL = "https://github.com/hyperfocus-studios/roast-command"

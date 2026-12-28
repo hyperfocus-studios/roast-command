@@ -12,6 +12,7 @@ Install once: `pip install -r requirements.txt` (FastAPI + uvicorn).
 | Resume the latest cook recorded here (or the given ones) | `python -m roastcmd.server --radio --resume [COOK_ID ...]` |
 | Demo: synthetic 4-rib, cold-start 250 F cook at 60x | `python -m roastcmd.server --demo [--speed 60] [--seed 7] [--loop]` |
 | Demo with two simulated cooks on one clock (below) | `python -m roastcmd.server --demo --cooks 2 [--shared-oven]` |
+| Demo with a year of simulated past cooks (below) | `python -m roastcmd.server --demo --history` |
 | Replay a recorded cook | `python -m roastcmd.server --replay COOK_ID [--speed 60]` |
 
 Other options: `--host` (default `0.0.0.0`, all interfaces), `--port` (8433), `--exe` (rtl_433
@@ -65,12 +66,12 @@ probe (unchanged); the server says which cook holds each probe:
   minutes are than the best five minutes this run) and a `hint` when that drop is 10 dB or more (a guess for now: it
   says the distance, the oven door or the battery may be the cause, and leaves the battery out for a device that reports
   its own), and from the models table `name`, `tested` and `battery_reported` (null for a model not in it). The reply
-  also has `summary`: `{ours, others, connected, weak, lost, not_heard, radio_silent, receiver_error, worst}` for a dashboard card. It starts
+  also has `summary`: `{ours, others, connected, weak, lost, not_heard, radio_silent, receiver_error, receiver_message, worst}` for a dashboard card. It starts
   from the probe map: `ours` counts the map's transmitters, and `not_heard` is those nothing has been heard from since the
   server started (a flat battery at the start looks like this), which `worst` ranks first, then lost, weak and connected;
   among equals `worst` is one with a hint. "Connected" means the transmitter is heard, not that a probe is plugged in
   (an unplugged jack still counts). When rtl_433 itself prints nothing, every transmitter turns "lost", so the card should
-  check `radio_silent` first and say the radio is silent, as the pages do. `receiver_error` is what rtl_433 said when it keeps ending at once without printing (the `usb_open` or `usb_claim_interface` line when another program holds the USB receiver, "No supported devices found" when none is plugged in, otherwise its exit code; #274), otherwise null, and it clears when a run stays alive for 30 s or the radio is started again; the cook gets a notice too, and while it is set the silence notice, the Probes page and the home card leave out the advice to switch each transmitter off and on (the receiver message is the only advice), and every `not_heard` row's hint says what is wrong with the receiver, not that the battery is flat. A device that is not ours is named with "or a
+  check `radio_silent` first and say the radio is silent, as the pages do. `receiver_error` is what rtl_433 said when it keeps ending at once without printing (the `usb_open` or `usb_claim_interface` line when another program holds the USB receiver, "No supported devices found" when none is plugged in, otherwise its exit code; #274), otherwise null, and it clears when a run stays alive for 30 s or the radio is started again. `receiver_message` is what is wrong with the receiver in plain words, the same as the notice, and null while `receiver_error` is null; the Probes page and the home card show it with `receiver_error` in place of the advice to check the dongle and the antenna, also for a transmitter that was heard earlier in the cook (#312); the cook gets a notice too, and while it is set the silence notice, the Probes page and the home card leave out the advice to switch each transmitter off and on (the receiver message is the only advice), and every `not_heard` row's hint says what is wrong with the receiver, not that the battery is flat. A device that is not ours is named with "or a
   similar model", because the TP12 decoder also covers other ThermoPro models. `unheard` lists those never-heard
   transmitters in the shape of a device (with `probes`, `hint` and status `not_heard`, but no signal, first or last heard, or packet fields; `seconds_since` is a placeholder), so a page can show them.
   The 10 dB hint is a guess. In 4,795 packets from our logs (Dec 20 to 23) nothing was weaker than -12.1 dB, which looks like
@@ -80,7 +81,7 @@ probe (unchanged); the server says which cook holds each probe:
   Each of our devices carries `probes`: `{probe_id, probe, label, role, cook_ids, temp_f, read_at}` for
   the probes mapped to it, with the cooks that hold them. Other devices carry `[]`. The Probes page and the Home card read this.
 * `GET /api/about` gives `{version, source}`: this copy's version and the address of its source code (`SOURCE_URL` in
-  `roastcmd/__init__.py`, which a fork changes to its own). Settings shows it as "Source and license". Fixture: `web/fixtures/about.json`.
+  `roastcmd/__init__.py`, which a fork changes to its own; a release image opens its own tag, from the `ROAST_SOURCE_TAG` environment variable that the release build sets). Settings shows it as "Source and license". Fixture: `web/fixtures/about.json`.
 * `GET /api/radio/models` lists the supported probe models (`roastcmd/device_models.py`): `[{transport, model, name, band,
   probes, battery_reported, tested, note}]`. `tested` is `real cooks`, `decoder only` or `untested`.
 * `POST /api/probes/assign` with `{"probe_id", "cook_id", "action": "move" | "share" | "remove"}`
@@ -114,6 +115,42 @@ Each is raised once, and again only if an undo, a corrected time or a longer res
 resume, alerts from before the stop are not replayed. One that came due in the last 30 min while the app was
 down is raised 20 s after the resume, when the pages have connected again. The CLI checks every 20 s while its radio runs,
 otherwise each time it shows the status.
+
+Saved ovens are in `data/cookers/` (gitignored). Like `data/radio/`, it sits next to the cooks folder: with
+`--data /x/cooks` it is `/x/cookers/`. Back up the parent folder to keep both.
+
+### Cooker profiles
+
+`GET /api/cookers/profiles` (no key) feeds the Cookers page (#135): `{cookers: [...]}`, each saved cooker as in
+`GET /api/cookers` plus `status`, `runs` and `forecast`. No prediction uses any of it. Fixture: `web/fixtures/cookers.json`,
+made-up ovens from `web/fixtures/make_cookers.py`; run that again after changing the format.
+
+* **`runs`**, oldest first: every closed cook whose `plan.cookers.low_roast` is this cooker, measured from the radio
+  air probe heard most
+  (`roastcmd/cooker_runs.py`). Left out: imported cooks, cooks still running, and cooks with typed oven readings only. When the
+  sear was in another cooker, the run ends at the pull.
+* **`status`**: `{ready, runs, with_roast}`. `ready` is true once at least 3 runs have forecast scores and the profile's average
+  error is below the app's own.
+* **`forecast`**: scores of forecasts made with the learned profile. Nothing in the app makes them yet.
+
+A cooker's folder can also hold `profile.json`, `{runs: [...], forecast: [...]}` in the same format, for runs that are not cooks
+(an empty-oven test), cooks that needed a correction, and all forecast scores. A cook listed there is not measured again. The
+whole file is ignored, with a warning in the server's log, if any part is not in this format or a run is listed twice.
+
+Minutes are from the run's first reading unless a row says otherwise. Every `air` is `[[minutes, F], ...]`, thinned.
+
+| Part | Fields |
+|---|---|
+| run | `id`, `name`, `date`, `empty`, `minutes`, `readings`, `air`, `commands`, `changes`, `holds`, `doors`, `cooldowns` |
+| `commands` | `at_min`, `kind` (`setpoint`, `load`, `unload`, `door`, `off`, `other`), `setpoint_f` (null when off), `logged` (false: found in the readings) |
+| `changes` | `at_min`, `how` (`cold`, `in`, `up`, `down`), `setpoint_f`, `overshoot_f` (first peak), `at_least` (cut short, so a minimum), `peak_min` and `settle_min` (from the change; `settle_min` is null when not seen), `roast` (one was in), `air` (minutes from the change, F from the set point) |
+| `holds` | `at_min`, `setpoint_f`, `offset_f`, `swing_f` (half of peak to trough), `period_min`, `cycles` |
+| `doors` | `at_min`, `from_f`, `to_f`, `share` (of the heat above room), `back_min` (from opening), `logged`, `air` (minutes from opening, F from `from_f`) |
+| `cooldowns` | Empty runs only: `at_min`, `from_f`, `tau_min`, `air` (minutes from the start of cooling) |
+| `forecast` | `run` (its id), `start_min`, `end_min`, `with_f` and `without_f` (average error), `points` |
+| `points` | `now_min`, `t_min`, `with_f` and `without_f` (forecast air at each `t_min`), `with_err_f`, `without_err_f` |
+
+`with_f` and `without_f` must come from runs the profile had not learned from, or `ready` means nothing.
 
 Files in `data/radio/` (gitignored, next to `data/cooks/`):
 
@@ -164,6 +201,15 @@ later, `sear` when both the rest and the preheat are over, then `done`. After th
 holds, or with `--loop` it starts a new cook. Replay does the same with
 `data/cooks/<id>/readings.jsonl` and `events.jsonl` (and the cook folder's `rtl433_raw.jsonl`, for old
 cooks whose readings file has no radio readings), into a temp copy.
+
+### Demo with past cooks
+
+`--demo --history` first makes 25 simulated past cooks (`server/demo_history.py`), so Past cooks, the Record and
+Notifications have something to show. It works with `--cooks 2` too. The readings are simulated; the forecasts, alerts and
+debriefs are what the app makes of them. The dates count back from today and include the last of each holiday. 24 of
+the cooks count, one short of Lieutenant, so the demo's own cook earns that rank when it finishes. The server
+answers once they are made: 12 s on a Windows desktop, longer with fewer processor cores. They go in the demo's temp folder; with
+`--data`, that folder must have no cooks in it.
 
 ### Two-cook demo
 
@@ -268,7 +314,7 @@ knows its own network address. Fill in your host's address, or set `ROAST_PUBLIC
 Open the control URL on the device you will command from (the laptop or your phone). Anyone
 with the view URL sees everything but cannot change the cook. The key is new each run; pass
 `--key` to fix it, or set `ROAST_KEY` (`--key` wins; empty means a new key each run). Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
-`/debrief.html` (past cooks), `/record.html`, `/notifications.html`, `/probes.html`, `/settings.html`, `/faq.html`, `/assets/...`.
+`/debrief.html` (past cooks), `/record.html`, `/notifications.html`, `/probes.html`, `/cookers.html`, `/settings.html`, `/faq.html`, `/assets/...`.
 
 ### What the server refuses
 
@@ -295,6 +341,8 @@ The server is plain HTTP for a home network, with two checks against a web page 
 Every response carries `Referrer-Policy: no-referrer` (the key in a control URL is not sent on to other sites) and
 `X-Content-Type-Options: nosniff`. A JSON request body over 256 KB is refused with 413 (cook notes: 64 KB; a cook
 import: 32 MB).
+
+An AI agent can read your cooks through this server without the key: see [MCP.md](MCP.md).
 
 ## Phones on the LAN, and Windows Firewall
 

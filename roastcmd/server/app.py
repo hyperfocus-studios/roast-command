@@ -6,6 +6,8 @@ import json
 import logging
 import shutil
 import math
+import re
+import os
 import secrets
 import threading
 import time
@@ -23,12 +25,14 @@ from fastapi.staticfiles import StaticFiles
 from .. import SOURCE_URL, __version__, device_models, notices as notices_mod
 from .. import planner, profiles
 from ..alerts import STEP_PHASES, Kitchen, active_alarm
-from ..archive import own_cooks
+from ..archive import is_imported, own_cooks
 from ..cli import PHASE_CMDS, parse_clock
+from ..cooker_runs import CookerRuns
+from ..cookers import CookerExists, CookerStore, cooker_to_dict, cookers_dir
 from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_serve_temp, check_when
 from ..models import CookPlan, Phase, Reading, Roast
-from ..radio import ASSIGNMENTS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
+from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_to_dict, reading_to_dict, roast_from_dict
 from .awards_routes import add_awards_routes
@@ -177,6 +181,8 @@ class Hub:
         self.radio_cfg = radio  # {"exe", "probes", "gain"} (tests: also "args", "max_restarts") or None
         self.radio: RadioService | None = None
         self.radio_dir = radio_dir(store)
+        self.cookers = CookerStore(cookers_dir(store))
+        self.cooker_runs = CookerRuns(store, self.cookers)
         self.assignments = ProbeAssignments(None)
         self.radio_last: dict[str, Reading] = {}  # every mapped probe's last reading, assigned or not
         if radio:
@@ -567,6 +573,9 @@ class Hub:
                             **{k: sum(1 for d in cands if d["status"] == k) for k in rank},
                             "radio_silent": bool(r and r.silent_since),
                             "receiver_error": getattr(r, "receiver_error", None),   # the USB receiver can't be used (#274)
+                            # what is wrong with it, in the words of the notice (#312); null while receiver_error is
+                            "receiver_message": (RECEIVER_WORDS.get(getattr(r, "receiver_kind", ""), RECEIVER_WORDS["other"])[0]
+                                                 if getattr(r, "receiver_error", None) is not None else None),
                             "worst": None if worst is None else {k: worst[k] for k in ("transport", "model", "device_id", "name", "status", "hint")}},
                 "unheard": missing,
                 "others": len(rows) - len(ours)}
@@ -605,7 +614,7 @@ class Hub:
                 "cook_id": None, "cook_name": None, "phase": Phase.SETUP.value, "oven_setpoint_f": None,
                 "roast": None, "plan": None, "profile": None, "events": [], "prediction": None,
                 "prediction_history": [], "probes": [], "schedule": [], "radio": radio, "peak_temp_f": None,
-                "pull_alarm": None, "step_alerts": [], "rest_oven": None}
+                "pull_alarm": None, "step_alerts": [], "rest_oven": None, "cookers": {}}
         if include_readings:
             base["readings"] = []
         return base
@@ -620,6 +629,7 @@ class Hub:
         if sl is None:
             return jsonable(base)
         s, radio = sl.session, base["radio"]
+        imported = is_imported(self.store, sl.cid)   # its oven ids are another computer's: never name a local oven for them
         radio["relink"] = self._questions(sl.cid)
         with s.lock:
             now = s.now()
@@ -638,7 +648,7 @@ class Hub:
                 probes=s.probes(now), schedule=schedule_for(eng, pred),
                 peak_temp_f=(pred.fitted_params.get("peak_temp_f") if pred else None),
                 pull_alarm=active_alarm(s.pull_alarms), step_alerts=sorted(s.steps_up),
-                rest_oven=eng.rest_oven(now))
+                rest_oven=eng.rest_oven(now), cookers={} if imported else self.cookers.for_plan(eng.plan.cookers))
             if include_readings:
                 base["readings"] = [reading_to_dict(r) for r in eng.readings]
         return jsonable(base)
@@ -688,7 +698,7 @@ class Hub:
                 "profile": profiles.display_info(eng.roast, eng.plan),
                 "meat_f": min(meat) if meat else None, "oven_f": oven[-1] if oven else None,
                 "oven_setpoint_f": self._setpoint(eng, now, phase), "pull_temp_f": eng.plan.pull_temp_f,
-                "status": pred.status if pred else None,
+                "serve_temp_f": planner.serve_target_f(eng.plan, eng.roast.cut), "status": pred.status if pred else None,
                 "pull_time": pred.pull_time if pred else None,
                 "pull_due": pred.fitted_params.get("pull_due") if pred and phase == Phase.LOW_ROAST else None,
                 "dinner_ready_time": pred.dinner_ready_time if pred else None,
@@ -710,7 +720,7 @@ class Hub:
                 attention = self._attention(sl)
             cooks.append({**(sl.headline or {  # busy since it started: nothing measured to show yet
                 "cook_id": sl.cid, "name": sl.name, "phase": None, "profile": None, "meat_f": None,
-                "oven_f": None, "oven_setpoint_f": None, "pull_temp_f": None, "status": None,
+                "oven_f": None, "oven_setpoint_f": None, "pull_temp_f": None, "serve_temp_f": None, "status": None,
                 "pull_time": None, "pull_due": None, "dinner_ready_time": None, "probe_ids": []}), "attention": jsonable(attention)})
         active = {sl.cid for sl in slots}
         probes = []
@@ -911,6 +921,8 @@ class Hub:
             return s.set_dinner(dt)
         if cmd == "pulltemp":
             return s.set_pull_temp(float(args["temp_f"]))
+        if cmd == "servetemp":
+            return s.set_serve_temp(float(args["temp_f"]))
         if cmd == "undo":
             return s.undo()
         if cmd == "silence":
@@ -924,7 +936,7 @@ class Hub:
         p = profiles.get_profile(plan.profile)
         roast = roast_from_dict({"cut": p.cut, "bone_in": p.bone_in, **(body.get("roast") or {})})
         profiles.check_cut(roast.cut)
-        check_cook(roast, plan)
+        check_cook(roast, plan, [c.id for c in self.cookers.list()] if plan.cookers else ())
         eng = CookEngine(roast, plan)  # rejects a bad roast, so build it before anything is on disk
         # One hub lock from the probe check to the assignment, so no other cook can claim the probes in
         # between, and the cook is in `slots` before it holds them: no reading falls in a gap.
@@ -1016,6 +1028,10 @@ def plan_from_body(d: dict, now: datetime) -> CookPlan:
     kw = {k: v for k, v in d.items() if k in names and v is not None}
     if isinstance(kw.get("dinner_time"), str):
         kw["dinner_time"] = parse_dinner(kw["dinner_time"], now)
+    if "cookers" in kw:   # {"low_roast": "top-oven"}, as plan.json has it
+        if not isinstance(kw["cookers"], dict) or not all(isinstance(v, str) for v in kw["cookers"].values()):
+            raise ValueError("cookers must give a cooker id for each phase")
+        kw["cookers"] = tuple((Phase(k), v) for k, v in kw["cookers"].items())
     return profiles.plan_for(kw.pop("profile", None), **kw)
 
 
@@ -1035,6 +1051,11 @@ def _prior(roast_key: tuple, plan_key: tuple, oven_f: float, steered: bool):
     plan = CookPlan(**dict(plan_key))
     prior = planner.prior_cook_minutes(roast, plan, oven_f)
     return prior, planner.setup_range_minutes(roast, plan, oven_f, prior, steered)
+
+
+@lru_cache(maxsize=64)
+def _prior_pull(roast_key: tuple, plan_key: tuple, oven_f: float) -> float:
+    return planner.prior_pull_temp_f(Roast(**dict(roast_key)), CookPlan(**dict(plan_key)), oven_f)
 
 
 def _flag(v: str) -> bool:
@@ -1061,7 +1082,7 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
     flags = ("cold_start", "convection", "rest_uncovered")
     plan = plan_from_body({f.name: q[f.name] if f.name in ("dinner_time", "profile") else
                            _flag(q[f.name]) if f.name in flags else float(q[f.name])
-                           for f in fields(CookPlan) if f.name in q}, now)
+                           for f in fields(CookPlan) if f.name in q and f.name != "cookers"}, now)   # no estimate depends on the cooker
     if plan.serve_temp_f is not None:
         check_serve_temp(roast.cut, plan.serve_temp_f)
     rk = tuple(sorted(asdict(roast).items()))
@@ -1076,12 +1097,26 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
                 "put_in_by": put}
     main = row(plan.low_oven_f)
     table = [row(float(f)) for f in range(int(plan.oven_min_f), int(plan.oven_max_f) + 1, 10)]
-    unsafe = unsafe_pull_note(roast.cut, plan.pull_temp_f) if plan.serve_temp_f is None else None
+    if planner.serve_target_f(plan, roast.cut) is None:
+        pull, note = plan.pull_temp_f, unsafe_pull_note(roast.cut, plan.pull_temp_f)
+    else:
+        pull = round(_prior_pull(rk, pk, plan.low_oven_f), 1)
+        note = planner.low_pull_note(roast.cut, pull)
+        if pull <= planner.min_pull_f(roast.cut):
+            note += f"{' ' if note else ''}The pull is never set below {pull:.0f} F, so it may be served hotter."
     return jsonable({"prior_minutes": {k: main[k] for k in ("p10", "p50", "p90")},
-                     "put_in_by": main["put_in_by"], "table": table, "notes": [unsafe] if unsafe else []})
+                     "put_in_by": main["put_in_by"], "table": table, "pull_temp_f": pull, "notes": [note] if note else []})
 
 
 # ---------------------------------------------------------------------- app
+
+def source_link(tag: str | None = None) -> str:
+    """Where this copy's source is: SOURCE_URL at the release tag the image was built from, else SOURCE_URL as written."""
+    tag = (os.environ.get("ROAST_SOURCE_TAG", "") if tag is None else tag).strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", tag):
+        return SOURCE_URL
+    return f"{SOURCE_URL.rstrip('/')}/tree/{tag}"
+
 
 def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
                allow_hosts: list[str] | tuple[str, ...] = ()) -> FastAPI:
@@ -1245,7 +1280,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
 
     @app.get("/api/about")
     async def get_about():
-        return j({"version": __version__, "source": f"{SOURCE_URL}/tree/v{__version__}"})
+        return j({"version": __version__, "source": source_link()})
 
     @app.post("/api/radio/relink")
     async def post_relink(request: Request):
@@ -1262,6 +1297,26 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     @app.get("/api/profiles")
     async def get_profiles():
         return j(profiles.catalog())
+
+    @app.get("/api/cookers")
+    async def get_cookers():
+        return j({"cookers": [cooker_to_dict(c) for c in await asyncio.to_thread(hub.cookers.list)]})
+
+    @app.get("/api/cookers/profiles")
+    async def get_cooker_profiles():
+        return j({"cookers": await asyncio.to_thread(hub.cooker_runs.catalog, set(hub.cook_ids()))})
+
+    @app.post("/api/cookers")
+    async def post_cooker(request: Request):
+        if not has_key(key_of(request)):
+            return j({"ok": False, "message": "control key required"}, 403)
+        try:
+            c = await asyncio.to_thread(hub.cookers.add_oven, (await body_of(request)).get("name"))
+        except ValueError as e:
+            return j({"ok": False, "message": str(e)}, 409 if isinstance(e, CookerExists) else 400)
+        except OSError as e:
+            return j({"ok": False, "message": f"the oven could not be saved: {e.strerror}"}, 500)
+        return j({"ok": True, "message": f"saved {c.name}", "cooker": cooker_to_dict(c)})
 
     @app.get("/api/plan_preview")
     async def get_plan_preview(request: Request):

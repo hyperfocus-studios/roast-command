@@ -12,6 +12,7 @@ from roastcmd.engine import CookEngine
 from roastcmd.models import Phase, PhaseEvent, Roast
 from roastcmd.profiles import DEFAULT_PROFILE, catalog, plan_for
 from roastcmd.server.app import Hub, create_app, schedule_for
+from roastcmd.archive import export_cook, import_cook
 from roastcmd.server.demo import demo_driver
 from roastcmd.store import CookStore
 
@@ -21,7 +22,7 @@ TOP = {"now": str, "speed": (int, float), "mode": str, "can_control": bool, "coo
        "phase": str, "oven_setpoint_f": (int, float, type(None)), "roast": (dict, type(None)),
        "plan": (dict, type(None)), "profile": (dict, type(None)), "events": list, "readings": list, "prediction": (dict, type(None)),
        "prediction_history": list, "probes": list, "schedule": list, "radio": dict,
-       "peak_temp_f": (int, float, type(None)), "pull_alarm": (str, type(None)), "step_alerts": list, "rest_oven": (dict, type(None))}
+       "peak_temp_f": (int, float, type(None)), "pull_alarm": (str, type(None)), "step_alerts": list, "rest_oven": (dict, type(None)), "cookers": dict}
 PHASES = {"setup", "low_roast", "rest", "sear_preheat", "sear", "done"}
 
 
@@ -205,12 +206,21 @@ def test_cook_planned_from_a_serving_temperature(live):
     assert r.status_code == 400 and "not safe" in r.json()["message"]
     q = {"profile": "pork-rib-roast", "weight_lb": 5, "length_in": 8, "girth_in": 15.5}
     assert c.get("/api/plan_preview", params={**q, "serve_temp_f": 140}).status_code == 400
-    assert c.get("/api/plan_preview", params={**q, "serve_temp_f": 150}).status_code == 200
+    pv = c.get("/api/plan_preview", params={**q, "serve_temp_f": 150}).json()
+    assert 135 <= pv["pull_temp_f"] <= 145
+    low = c.get("/api/plan_preview", params={**q, "serve_temp_f": 145, "low_oven_f": 400}).json()
+    assert low["pull_temp_f"] == 135 and "don't carve until" in low["notes"][0] and "never set below 135" in low["notes"][0]
+    assert c.get("/api/plan_preview", params={**q, "pull_temp_f": 142}).json()["pull_temp_f"] == 142
     pork["plan"]["serve_temp_f"] = 150
     assert c.post("/api/cook", json=pork, headers=h).json()["ok"]
     hub.session.predict()
     plan = c.get("/api/state").json()["plan"]
     assert plan["serve_temp_f"] == 150 and 135 <= plan["pull_temp_f"] <= 145 and plan["pull_temp_f"] != 140
+    assert c.get("/api/overview").json()["cooks"][0]["serve_temp_f"] == 150
+    r = c.post("/api/command", json={"cmd": "servetemp", "args": {"temp_f": 144}}, headers=h)
+    assert not r.json()["ok"] and "not safe" in r.json()["message"]
+    assert c.post("/api/command", json={"cmd": "servetemp", "args": {"temp_f": 155}}, headers=h).json()["ok"]
+    assert c.get("/api/state").json()["plan"]["serve_temp_f"] == 155
     assert c.post("/api/command", json={"cmd": "pulltemp", "args": {"temp_f": 141}}, headers=h).json()["ok"]
     hub.session.predict()
     plan = c.get("/api/state").json()["plan"]
@@ -377,7 +387,8 @@ def test_profiles_reach_the_pages(live, monkeypatch):
     assert c.post("/api/cook", json={"roast": size, "plan": {"profile": p2.id, "rest_min": 20}}, headers=h).json()["ok"]
     st = c.get("/api/state").json()
     assert st["profile"] == {"id": "test-cut", "name": "Test cut", "cut": "test_cut", "cut_name": "test cut",
-                             "safe_temp_f": None, "safe_spot": "the thickest part", "visual": "other"}
+                             "safe_temp_f": None, "safe_spot": "the thickest part", "can_serve_temp": False,
+                             "visual": "other"}
     assert st["roast"]["cut"] == "test_cut" and st["roast"]["bone_in"] is False
     plan = st["plan"]
     assert (plan["pull_temp_f"], plan["low_oven_f"], plan["rest_min"]) == (125, 225, 20)
@@ -442,7 +453,8 @@ def test_cook_saved_before_profiles_still_shows(live):
     st = hub.state()
     assert st["plan"]["rest_uncovered"] is True     # followed the cold start
     assert st["profile"] == {"id": None, "name": None, "cut": "prime_rib", "cut_name": "prime rib",
-                             "safe_temp_f": None, "safe_spot": "the thickest part", "visual": "rib_roast"}
+                             "safe_temp_f": None, "safe_spot": "the thickest part", "can_serve_temp": True,
+                                 "visual": "rib_roast"}
 
 
 def test_browsers_revalidate_pages_after_an_update(tmp_path):
@@ -480,14 +492,66 @@ def test_demo_advances_and_predicts(tmp_path):
         assert st["schedule"] and st["schedule"][0]["phase"] == "low_roast"
 
 
-@pytest.mark.parametrize("cookers", [{"low_roast": "smoker"}, 0, False, "", [], {}])
-def test_new_cook_cannot_name_cookers_yet(live, cookers):
-    c, hub = live
-    before = set(hub.store.root.iterdir())
+@pytest.fixture
+def kitchen(tmp_path):
+    """A live server with a data folder of its own: ovens are saved beside the cooks folder."""
+    hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key=KEY)
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        yield c, hub
+
+
+HEAD = {"X-Roast-Key": KEY}
+
+
+def test_a_cook_records_the_oven_it_uses(kitchen):
+    c, hub = kitchen
+    assert c.get("/api/cookers").json() == {"cookers": []}
+    oven = c.post("/api/cookers", json={"name": "Top"}, headers=HEAD).json()["cooker"]
+    assert (oven["id"], oven["name"], oven["kind"]) == ("top-oven", "Top", "oven")
+    assert c.get("/api/cookers").json() == {"cookers": [oven]}
+    used = {"low_roast": "top-oven", "sear": "top-oven"}
+    r = c.post("/api/cook", json={**COOK, "plan": {**COOK["plan"], "cookers": used}}, headers=HEAD)
+    cid = r.json()["cook_id"]
+    assert json.loads((hub.store.path(cid) / "plan.json").read_text(encoding="utf-8"))["cookers"] == used
+    c.post("/api/command", json={"cmd": "pulltemp", "args": {"temp_f": 120}}, headers=HEAD)   # rewrites plan.json
+    c.post(f"/api/cooks/{cid}/close", headers=HEAD)
+    c.post("/api/cook/resume", json={"cook_id": cid}, headers=HEAD)
+    st = c.get("/api/state").json()
+    check_state(st)
+    assert st["plan"]["cookers"] == used and st["cookers"] == {"top-oven": {"name": "Top", "kind": "oven"}}
+
+
+def test_an_imported_cook_is_never_given_a_local_ovens_name(kitchen, tmp_path):
+    """The same id on two computers is two ovens."""
+    c, hub = kitchen
+    c.post("/api/cookers", json={"name": "Top"}, headers=HEAD)
+    used = {"low_roast": "top-oven"}
+    cid = c.post("/api/cook", json={**COOK, "plan": {**COOK["plan"], "cookers": used}}, headers=HEAD).json()["cook_id"]
+    other = Hub(CookStore(tmp_path / "other" / "cooks"), mode="live", key=KEY)
+    other.cookers.add_oven("Top!")
+    got = import_cook(other.store, export_cook(hub.store, cid))
+    other.resume(got.cook_id)
+    st = other.state()
+    assert st["plan"]["cookers"] == used and st["cookers"] == {}
+
+
+def test_saving_an_oven_needs_the_key_and_a_new_name(kitchen):
+    c, hub = kitchen
+    assert c.post("/api/cookers", json={"name": "Top"}).status_code == 403
+    assert c.post("/api/cookers", json={}, headers=HEAD).status_code == 400
+    assert c.post("/api/cookers", json={"name": "Top"}, headers=HEAD).status_code == 200
+    r = c.post("/api/cookers", json={"name": "top"}, headers=HEAD)
+    assert r.status_code == 409 and "already an oven" in r.json()["message"]
+
+
+@pytest.mark.parametrize("cookers", [{"low_roast": "smoker"}, {"low_roast": 5}, {"rest": "top-oven"},
+                                     {"nowhere": "top-oven"}, {"sear": "../cookers/top-oven"}, 0, False, "", []])
+def test_new_cook_refuses_cookers_it_cannot_use(kitchen, cookers):
+    c, hub = kitchen
+    c.post("/api/cookers", json={"name": "Top"}, headers=HEAD)
     body = {**COOK, "plan": {**COOK["plan"], "cookers": cookers}}
-    r = c.post("/api/cook", json=body, headers={"X-Roast-Key": KEY})
-    assert r.status_code == 400 and "cookers cannot be set yet" in r.text
-    assert set(hub.store.root.iterdir()) == before  # no half-written cook for resume to pick up
+    assert c.post("/api/cook", json=body, headers=HEAD).status_code == 400
+    assert hub.store.list_cooks() == [] and not list(hub.store.root.iterdir())  # no half-written cook to resume
 
 
 def test_radio_relink_needs_the_key_and_a_radio(live):
@@ -588,4 +652,26 @@ def test_about_gives_the_version_and_where_that_version_s_source_is(live):
     from roastcmd import SOURCE_URL, __version__
     c, _ = live
     a = c.get("/api/about").json()
-    assert a == {"version": __version__, "source": f"{SOURCE_URL}/tree/v{__version__}"}
+    assert a["version"] == __version__
+    assert a["source"].startswith(SOURCE_URL)
+
+
+def test_source_link_uses_the_tag_the_image_was_built_from(monkeypatch):
+    from roastcmd import SOURCE_URL
+    from roastcmd.server.app import source_link
+    monkeypatch.setenv("ROAST_SOURCE_TAG", "v0.3.0-rc.1")
+    assert source_link() == f"{SOURCE_URL}/tree/v0.3.0-rc.1"
+    for none in ("", "  ", "v1 /x", "../x", "a?b"):
+        monkeypatch.setenv("ROAST_SOURCE_TAG", none)
+        assert source_link() == SOURCE_URL     # no tag (or an odd one): SOURCE_URL as written, not a guessed tag
+    monkeypatch.delenv("ROAST_SOURCE_TAG")
+    assert source_link() == SOURCE_URL
+
+
+def test_about_follows_the_build_tag(live, monkeypatch):
+    from roastcmd import SOURCE_URL
+    c, _ = live
+    monkeypatch.setenv("ROAST_SOURCE_TAG", "v0.3.0-rc.1")
+    assert c.get("/api/about").json()["source"] == f"{SOURCE_URL}/tree/v0.3.0-rc.1"
+    monkeypatch.delenv("ROAST_SOURCE_TAG")
+    assert c.get("/api/about").json()["source"] == SOURCE_URL

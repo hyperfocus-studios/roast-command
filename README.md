@@ -10,6 +10,8 @@ Mission control for a reverse-seared prime rib. Roast Command predicts when the 
 its pull temperature, plans back from your dinner time, and recommends oven changes when you're
 running early or late. It reads wireless ThermoPro probes live, or you can type readings in.
 
+**[Try the demo in your browser](https://hyperfocus-studios.github.io/roast-command/demo/index.html?fixture=1&play=1)**, a simulated cook where nothing is saved. More: the [website](https://hyperfocus-studios.github.io/roast-command/) and [Discussions](https://github.com/hyperfocus-studios/roast-command/discussions).
+
 It also has experimental profiles for top loin, tri-tip, pork rib roast, pork loin and chicken.
 
 The demo needs only Python and a browser; live probes need an RTL-SDR USB dongle. It is developed and live-tested
@@ -39,7 +41,7 @@ python -m roastcmd.server --demo --open
 ```
 
 That plays a simulated cook at 60x speed in your browser. Add `--host 127.0.0.1` to keep it off
-your network.
+your network, and `--history` to start with a year of simulated past cooks and awards.
 
 ## Cook with it
 
@@ -170,6 +172,7 @@ opens the view link can see the cook; start it with `--host 127.0.0.1` to preven
 | `docs/COPY_STYLE.md` | How to write the text on pages, alerts and charts |
 | `docs/VIEW_STATE.md` | Server-to-browser data format |
 | `docs/SELF_HOSTING.md` | Docker or plain Python on a home server: key, backups, updating |
+| `docs/MCP.md` | Ask your own AI agent about a cook (read-only tools) |
 | `docs/RADIO_SETUP.md` | Setting up the RTL-SDR dongle and rtl_433 |
 | `docs/NEW_PROFILE.md` | How to add a cook profile and its 3D model |
 | `docs/POST_ROAST.md` | What to do after a roast: report, questions, write-up |
@@ -181,7 +184,7 @@ ignores.
 ## Contributing
 
 Most of the code can be worked on without any hardware. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, then open an
-issue or a pull request. Everyone taking part is asked to follow the [code of conduct](CODE_OF_CONDUCT.md).
+issue or a pull request. Questions and ideas go in [Discussions](https://github.com/hyperfocus-studios/roast-command/discussions); bugs go in issues. Everyone taking part is asked to follow the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Security
 
@@ -193,7 +196,8 @@ describes. It also says what is and is not in scope for a server that is plain H
 Copyright (c) 2026 Roast Command contributors. Roast Command is free software under the
 [GNU Affero General Public License, version 3 only](LICENSE) (AGPL-3.0-only). Run it, change it and share it. If you run a
 changed version for other people over a network, you must offer them its source code: change `SOURCE_URL` in
-`roastcmd/__init__.py` to point at your copy, and the "Source and license" link in Settings follows it. v0.3.0 is the first
-release under the AGPL-3.0. Earlier releases, up to v0.2.2, were published under the MIT license and stay available under it. The bundled third-party parts and their licenses
+`roastcmd/__init__.py` to point at your copy, and the "Source and license" link in Settings follows it. The FAQ
+links to our repository too (`web/faq.html`); point that at your copy as well. v0.3.0 is the first
+release under the AGPL-3.0. Releases before v0.3.0 were published under the MIT license and stay available under it. The bundled third-party parts and their licenses
 are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The name and logo are covered by
 [TRADEMARK.md](TRADEMARK.md). This project isn't affiliated with ThermoPro.

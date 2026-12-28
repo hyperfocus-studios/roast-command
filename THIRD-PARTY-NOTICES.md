@@ -30,16 +30,17 @@ closed-source or proprietary. Versions are the ones pinned in `requirements.txt`
 The full list for the image is the output of `pip list` inside it, and the license of each package is in its
 `*.dist-info` folder under `site-packages`.
 
-The numpy and scipy wheels bundle runtime libraries from GCC: **libgfortran** (GPL-3.0-or-later with the GCC Runtime
-Library Exception) and **libquadmath** (LGPL-2.1-or-later). They are shared libraries that the wheels ship unchanged. The
-exception allows this use, and we know of no conflict with the AGPL-3.0.
+The scipy wheel bundles runtime libraries from GCC: **libgfortran** (GPL-3.0-or-later with the GCC Runtime Library
+Exception) and **libquadmath** (LGPL-2.1-or-later). The numpy wheel bundles **OpenBLAS** (BSD-3-Clause) and **LAPACK**
+(BSD), and libgfortran code is built into the OpenBLAS library rather than shipped as a separate file. All are shipped
+unchanged. The exception allows this use, and we know of no conflict with the AGPL-3.0.
 
 ## Models, sounds, icons and drawings
 
 - **3D models** (`assets/`): made by us, from the Blender scripts in the repository.
 - **Sounds**: generated in code. There are no recorded samples.
 - **Interface icons and the tri-tip cut**: drawn by hand.
-- **The other cuts**: traced from drawings made with FLUX.2 klein 4B (the weights are Apache-2.0).
+- **The other cuts, the app icon and the favicon** (the icon and favicon use the prime rib drawing): traced from drawings made with FLUX.2 klein 4B (the weights are Apache-2.0).
 
 ## Used, but not part of this software
 
