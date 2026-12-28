@@ -29,12 +29,12 @@ bad() { echo "  FAIL  $1"; FAILS=$((FAILS + 1)); }
 expect() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (wanted $3, got $2)"; fi; }
 
 cleanup() {
-  docker rm -f "$P" "$P-demo" "$P-folder" >/dev/null 2>&1 || true
+  docker rm -f -v "$P" "$P-demo" "$P-folder" >/dev/null 2>&1 || true
   [ -f "$WORK/compose.yaml" ] && (cd "$WORK" && docker compose -p "$P-c" down -v >/dev/null 2>&1) || true
-  docker volume rm "$P-data" >/dev/null 2>&1 || true
+  docker volume rm "$P-data" "$P-compose-data" >/dev/null 2>&1 || true
+  # the folder may hold files owned by the container's user: remove it through the image, which goes last
+  [ -d "$WORK/data" ] && docker run --rm --user 0 --entrypoint rm -v "$WORK":/w "$IMAGE" -rf /w/data >/dev/null 2>&1 || true
   [ -n "$BUILT" ] && docker rmi "$BUILT" >/dev/null 2>&1 || true
-  # the folder may hold files owned by the container's user: remove it through the container
-  [ -d "$WORK/data" ] && docker run --rm --user 0 --entrypoint rm -v "$WORK":/w "${IMAGE:-$BUILT}" -rf /w/data >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -98,7 +98,12 @@ docker rm -f "$P-demo" >/dev/null
 echo "5. the compose file, with ROAST_ALLOWED_HOSTS from .env"
 CPORT="$(free_port)"
 # The compose file as shipped, with only the host port and the image changed to the one under test (no pull, no build).
-sed -e "s#127.0.0.1:8433:8433#127.0.0.1:$CPORT:8433#" -e "s#^\([[:space:]]*image:\).*#\1 $IMAGE#" -e '/^[[:space:]]*build: \./d' compose.yaml > "$WORK/compose.yaml"
+# The volume gets its own name: compose.yaml fixes it as roast-data, which would be a real person's cooks.
+sed -e "s#127.0.0.1:8433:8433#127.0.0.1:$CPORT:8433#" -e "s#^\([[:space:]]*image:\).*#\1 $IMAGE#" -e '/^[[:space:]]*build: \./d' \
+    -e "s#^\([[:space:]]*name:\) roast-data\$#\1 $P-compose-data#" -e "s#roast-data:/data#$P-compose-data:/data#" -e "s#^\([[:space:]]*\)roast-data:\$#\1$P-compose-data:#" compose.yaml > "$WORK/compose.yaml"
+if grep -v '^[[:space:]]*#' "$WORK/compose.yaml" | grep -q 'roast-data'; then
+  echo "refusing to go on: the compose copy still names the volume roast-data (someone's real cooks)"; exit 1
+fi
 cp example.env "$WORK/.env"   # the shipped file, then our values after it (the last one wins)
 printf 'ROAST_KEY=%s\nTZ=UTC\nROAST_ALLOWED_HOSTS=smoke.example.com\n' "$KEY" >> "$WORK/.env"
 if (cd "$WORK" && docker compose -p "$P-c" up -d >/dev/null 2>&1); then ok "docker compose up"; else bad "docker compose up failed"; fi
