@@ -23,13 +23,13 @@ Alerts, notes, and next steps use one form: **a command, then a short reason. Th
 - **15 words or fewer.** Go over only for a second step, or for readings users must compare.
 - **A PULL NOW or CHECK NOW line gives the state and nothing else:** "PULL NOW: pull temperature reached." The state must agree with
   the command beside it. When the probe is in doubt: "CHECK NOW: pull temperature reached, but probe move suspected."
+- **Use words a home cook knows.** Readers took "range" for the stove, and did not know "stalls" or "gray band".
 - **The command must work alone.** An alert also shows as a banner on other pages, without the note beside it. Only its reason may
   rely on the cook's own page.
 - **Put a condition before the step it controls:** "When oven is at 500 F, take meat probe out, put roast in, and mark the sear."
   Never order a step that is wrong when the check fails.
-- **No "the" before roast, oven, center, probe, or reading.** Setup, the FAQ, and food-safety lines keep it,
-  except in a shared line. Lines shown before the
-  roast goes in count as setup.
+- **No "the" before roast, oven, center, probe, or reading.** Setup, the FAQ, and food-safety lines keep it, except in a
+  shared line. Lines shown before the roast goes in count as setup.
 
 Leave out:
 
@@ -69,11 +69,12 @@ and the rest stays word for word. If a shared line is false in some state, that 
 | The rest, until it is over | Leave meat probe in. |
 | Check before carving (food safety) | Before carving, check the thickest part with a thermometer you trust. It must read N or higher. |
 | The same, for chicken | Before carving, check the thickest breast and thigh with a thermometer you trust. Both must read N or higher. |
+| It may not reach that temperature (food safety) | If the temperature stops rising before that, put the roast back in the oven. |
 | The same, in a label or an option | Check for N before carving |
 | The radio hears nothing | Check the USB receiver, then switch each transmitter off and on, 1 min apart. |
 | The radio has stopped | Check that rtl_433 is installed, then restart the server. |
 | Something did not load | Could not load N. Check that the server is running, then reload this page. (If the server gave a reason, show that instead. If a reload would lose typed work, leave it out and say the work is kept.) |
-| One probe is silent | Check N: plug, range, and batteries. No reading for N. |
+| One probe is silent | Check N: plug, distance, and batteries. No reading for N. |
 | Reason: readings have stopped | No meat reading for N. |
 | Reason: no reading yet | No meat reading since roast went in. (If one was typed in too early to use: "No meat reading for N.") |
 | Reason: a jump | Probe move suspected. |
@@ -143,8 +144,8 @@ to match these rules, and don't joke in one. A pull alert is not a food-safety l
 
 - Never say or hint that food is safe, or that the app is certified or approved. Report the reading and tell users to check.
 - Keep "Before serving, confirm the final temperature in the thickest part with a thermometer you trust" and lines like it.
-- Naming the safe temperature is fine: "NOT SAFE YET. The center reads 141°F and must reach 145°F." Always give the next step too: "If
-  it stalls, put it back in the oven."
+- Naming the safe temperature is fine: "NOT SAFE YET. The center reads 141°F and must reach 145°F." Always give the next step too: "If the
+  temperature stops rising before that, put the roast back in the oven."
 - When a reading reaches the safe temperature, report it and keep the check: "The meat probe reads 165°F, the safe temperature for
   chicken. Before serving, confirm the final temperature in the thickest part with a thermometer you trust."
 - At the serving temperature with no sear left, "Carve now" is fine with "check with a thermometer you trust" beside it. If a sear
@@ -180,7 +181,7 @@ to match these rules, and don't joke in one. A pull alert is not a food-safety l
 ## Mechanics
 
 - US spelling. Short sentences. No exclamation marks or emoji.
-- Use the Oxford comma in a list of three or more: "plug, range, and batteries".
+- Use the Oxford comma in a list of three or more: "plug, distance, and batteries".
 - Sentence case for headings, labels, and buttons: "Start cook". Capitals are for phase buttons (PULL, SEAR), alarm
   states (NOT SAFE YET, PULL NOW, CHECK NOW), and cockpit labels (FULL, CONTROL, CLOSE, RADIO OFF, CONNECTION LOST).
 - A button names its action: "Save notes", not "OK". In a sentence, users "tap" it.
