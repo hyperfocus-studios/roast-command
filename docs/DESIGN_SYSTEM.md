@@ -95,6 +95,7 @@ The SVG files there cannot read the tokens, so their colors are typed in. When a
 fails: put the new value in the SVG files, then make the PNG and ICO files again. No test checks the PNG and ICO files.
 Every cut except the tri-tip is traced from a FLUX.2 klein 4B drawing (Apache 2.0 weights); the prime rib is also in the app
 icon. The rest is drawn by hand.
+The icon for the selfh.st listing is separate, in [`docs/brand/selfhst/`](brand/selfhst/README.md); the app does not use it.
 
 ## Relation to Material 3
 
