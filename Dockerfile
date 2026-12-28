@@ -2,6 +2,9 @@
 # Python 3.14 is what the project is developed and tested on.
 FROM python:3.14-slim
 
+LABEL org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.source="https://github.com/hyperfocus-studios/roast-command"
+
 ENV ROAST_IN_CONTAINER=1 PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
 
 WORKDIR /app
@@ -15,7 +18,7 @@ RUN grep -viE '^(pytest|httpx)==' requirements.txt > /tmp/runtime.txt \
 COPY roastcmd ./roastcmd
 COPY web ./web
 COPY assets ./assets
-COPY LICENSE ./LICENSE
+COPY LICENSE THIRD-PARTY-NOTICES.md ./
 
 # Cooks live in /data/cooks (the radio log and probe map sit next to it in /data). Mount a volume there.
 RUN useradd --system --uid 10001 --home-dir /app roast \

@@ -3,7 +3,7 @@
 [![Tests](https://github.com/hyperfocus-studios/roast-command/actions/workflows/tests.yml/badge.svg)](https://github.com/hyperfocus-studios/roast-command/actions/workflows/tests.yml)
 [![Lint](https://github.com/hyperfocus-studios/roast-command/actions/workflows/lint.yml/badge.svg)](https://github.com/hyperfocus-studios/roast-command/actions/workflows/lint.yml)
 [![Release](https://img.shields.io/github/v/release/hyperfocus-studios/roast-command)](https://github.com/hyperfocus-studios/roast-command/releases)
-[![License: MIT](https://img.shields.io/github/license/hyperfocus-studios/roast-command)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/github/license/hyperfocus-studios/roast-command)](LICENSE)
 [![Python 3.14](https://img.shields.io/badge/python-3.14-blue)](https://www.python.org/)
 
 Mission control for a reverse-seared prime rib. Roast Command predicts when the roast will hit
@@ -190,5 +190,9 @@ describes. It also says what is and is not in scope for a server that is plain H
 
 ## License
 
-[MIT](LICENSE). The bundled three.js is also MIT
-([its license](web/vendor/three/LICENSE)). This project isn't affiliated with ThermoPro.
+Copyright (c) 2026 Mike Sharkey and Brian Valdes. Roast Command is free software under the
+[GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0). Run it, change it and share it. If you run a
+changed version for other people over a network, you must offer them its source code. Releases up to v0.2.1 were
+published under the MIT license and stay available under it. The bundled third-party parts and their licenses
+are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The name and logo are covered by
+[TRADEMARK.md](TRADEMARK.md). This project isn't affiliated with ThermoPro.
