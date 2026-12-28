@@ -172,6 +172,7 @@ opens the view link can see the cook; start it with `--host 127.0.0.1` to preven
 | `docs/COPY_STYLE.md` | How to write the text on pages, alerts and charts |
 | `docs/VIEW_STATE.md` | Server-to-browser data format |
 | `docs/SELF_HOSTING.md` | Docker or plain Python on a home server: key, backups, updating |
+| `docs/MCP.md` | Ask your own AI agent about a cook (read-only tools) |
 | `docs/RADIO_SETUP.md` | Setting up the RTL-SDR dongle and rtl_433 |
 | `docs/NEW_PROFILE.md` | How to add a cook profile and its 3D model |
 | `docs/POST_ROAST.md` | What to do after a roast: report, questions, write-up |

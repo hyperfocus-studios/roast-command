@@ -1,0 +1,3 @@
+# Only the tools for AI agents (python -m roastcmd.mcp, docs/MCP.md) need this; requirements.txt does not.
+# Exact version, like the others, so an update doesn't change the protocol side by surprise.
+mcp==2.4.1
