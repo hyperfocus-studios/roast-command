@@ -83,6 +83,10 @@ def build(out: Path) -> Path:
             shutil.copy2(f, out / f.name)
     shutil.copytree(ROOT / "web" / "roast3d", out / "roast3d", ignore=shutil.ignore_patterns("screens", "tools", "demo.html", "*.md"))
     shutil.copytree(ROOT / "web" / "vendor", out / "vendor", ignore=shutil.ignore_patterns("*.md"))
+    # the app's look: its tokens, its fonts (with their licenses) and the script that applies the saved theme before the first paint
+    shutil.copy2(ROOT / "web" / "css" / "tokens.css", out / "tokens.css")
+    shutil.copy2(ROOT / "web" / "js" / "theme-boot.js", out / "theme-boot.js")
+    shutil.copytree(ROOT / "web" / "fonts", out / "fonts", ignore=shutil.ignore_patterns("*.md"))
     (out / "assets").mkdir()
     for m in MODELS:
         shutil.copy2(ROOT / "assets" / f"{m}.glb", out / "assets")
