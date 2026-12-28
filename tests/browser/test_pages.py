@@ -4163,6 +4163,16 @@ def test_the_countdown_fits_inside_its_card_at_common_screen_sizes(browser, site
 DAY_PAGE = "b6c0a1"   # color.sage.300 in tokens.json, the Day page color
 
 
+@pytest.mark.parametrize("w", [1280, 390])
+def test_settings_theme_samples_keep_their_size(browser, site, w):
+    page, problems = _open(browser, site, "settings.html", w, 900)
+    dots = page.eval_on_selector_all(".set-sw-one i", "els => els.map(e => Math.round(e.getBoundingClientRect().width))")
+    assert len(dots) == 18 and set(dots) == {10}, dots   # the dots stay round, the label gives way instead
+    assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_settings_page_has_the_same_choices_as_the_dialog_and_they_share_one_saved_state(browser, site):
     page, problems = _open(browser, site, "settings.html", 1280, 900)
     assert page.text_content("h1") == "Settings" and page.locator("main").count() == 1
