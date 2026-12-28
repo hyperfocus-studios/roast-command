@@ -23,10 +23,10 @@ KEY = {"X-Roast-Key": "k"}
 ROAST = {"weight_lb": 9.6, "length_in": 9.5, "girth_in": 23, "ribs": 4, "start_temp_f": 38}
 
 
-def _body(n=2, stories=False, roast=None, **plan):
+def _body(n=2, roast=None, **plan):
     dinner = (datetime.now().astimezone() + timedelta(hours=9)).isoformat()
     return {"roast": {**ROAST, **(roast or {})}, "plan": {"profile": "prime-rib-cold-start", "dinner_time": dinner, **plan},
-            "n": n, "stories": stories}
+            "n": n}
 
 
 @pytest.fixture
@@ -70,7 +70,7 @@ def _run(c, body):
 def test_a_run_gives_the_plan_and_every_cook_and_saves_nothing(server, tmp_path):
     c, hub, _ = server
     before = sorted(tmp_path.rglob("*"))
-    code, (head, *cooks) = _run(c, _body(3, stories=True))
+    code, (head, *cooks) = _run(c, _body(3))
     assert code == 200 and sorted(x["seed"] for x in cooks) == [0, 1, 2]
     assert len({x["story"] for x in cooks}) == 3 and not head["starts_now"] and head["notes"] == []
     assert sorted(tmp_path.rglob("*")) == before and not hub.sessions
@@ -122,11 +122,11 @@ def test_a_pull_that_is_too_low_keeps_its_warning(server):
 
 
 @pytest.mark.parametrize("change,why", [
-    ({"n": 0}, "n must"), ({"n": 61}, "n must"), ({"n": "9"}, "n must"), ({"n": True}, "n must"), ({"stories": 1}, "stories must"),
+    ({"n": 0}, "n must"), ({"n": 61}, "n must"), ({"n": "9"}, "n must"), ({"n": True}, "n must"),
     ({"roast": {**ROAST, "weight_lb": 5000}}, "weight_lb"), ({"roast": {**ROAST, "girth_in": float("nan")}}, "girth_in"),
     ({"roast": {**ROAST, "cut": "whale"}}, "cut"), ({"roast": "big"}, ""), ({"plan": [1]}, ""), ({"plan": {"profile": "x"}}, ""),
     ({"plan": {"low_oven_f": 9999}}, "low_oven_f"), ({"plan": {"low_oven_f": 115}}, "16 hours"),
-    ({"plan": {"serve_temp_f": 130}}, "serving temperature"), ({"plan": {}, "stories": True}, "dinner time"),
+    ({"plan": {"serve_temp_f": 130}}, "serving temperature"), ({"plan": {}}, "dinner time"),
     ({"plan": {"dinner_time": "0001-01-01T00:00:00+00:00"}}, ""), ({"roast": {**ROAST, "weight_lb": 10**400}}, ""),
     ({"plan": {"dinner_time": "2099-01-01T18:00:00+00:00"}}, "two days")])
 def test_a_bad_or_huge_plan_is_refused(server, monkeypatch, change, why):

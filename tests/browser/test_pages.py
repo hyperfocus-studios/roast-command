@@ -5092,7 +5092,7 @@ def _wait_for_run(page):
 
 def _shows_limits(page) -> bool:
     text = page.inner_text("#practice .pclimits")
-    assert page.locator("#practice .pclimits a").get_attribute("href").endswith("#practice-cooks")
+    assert page.locator("#practice .pclimits a").get_attribute("href").endswith("#simulations")
     return all(x in text for x in ("Simulated roasts, not a forecast", "Not a food-safety check. Before serving, confirm the final temperature in the thickest part with a thermometer you trust."))
 
 
@@ -5104,7 +5104,7 @@ def test_practice_cooks_run_with_stories_and_one_can_be_followed(browser, live_o
     assert page.is_disabled("#practice [data-run]")     # a second press does nothing
     _wait_for_run(page)
     said = page.inner_text("#practice [data-answer]")
-    assert re.search(r"8 of 10 cooks finish between .+ dinner", said) and re.search(r"\d+ of 42 finish by dinner", said)
+    assert re.search(r"8 of 10 runs finish between .+ dinner", said) and re.search(r"\d+ of 42 finish by dinner", said)
     assert page.locator("#practice [data-svg=ready] .d").count() == 42
     assert page.is_hidden("#practice .st >> nth=0")     # compact: the rest is one tap away
     page.click("#practice [data-more] summary")
@@ -5130,14 +5130,18 @@ def test_practice_cooks_run_with_stories_and_one_can_be_followed(browser, live_o
     page.close()
 
 
-def test_everyday_practice_cooks_run_without_a_dinner_time(browser, live_one_oven):
+def test_practice_cooks_need_a_dinner_time_and_fit_a_phone(browser, live_one_oven):
     page, problems = _practice(browser, live_one_oven[0], dinner=False, w=390, h=844)
     page.click("#practice [data-run]")
-    assert "Set a dinner time first" in page.inner_text("#practice [data-msg]")
-    page.click("#practice [data-v=everyday]")
+    assert page.inner_text("#practice [data-msg]") == "Set a dinner time first."
+    page.fill("#dinner", page.evaluate("new Date(Date.now() + 9 * 36e5).toTimeString().slice(0, 5)"))
     page.click("#practice [data-run]")
     _wait_for_run(page)
-    assert re.search(r"8 of 10 cooks reach \d+°F in .+ Set a dinner time", page.inner_text("#practice [data-answer]"))
+    page.click("#practice [data-more] summary")
+    line = "getComputedStyle(document.querySelector('#practice svg[data-svg=meat] polyline%s')).opacity"
+    before = float(page.evaluate(line % ""))
+    page.click("#practice [data-step='1']")     # the one that is followed stands out from the rest
+    assert float(page.evaluate(line % ".on")) == 1 and float(page.evaluate(line % ":not(.on)")) < before
     assert _shows_limits(page) and page.evaluate("document.documentElement.scrollWidth") <= 390 and not problems, problems
     page.close()
 
@@ -5149,7 +5153,7 @@ def test_practice_cooks_never_count_a_not_safe_pull_as_good(browser, live_one_ov
     _wait_for_run(page)
     said = page.inner_text("#practice [data-answer]")
     assert re.search(r"NOT SAFE: \d+ of 42 were pulled too early and may never reach 145°F\. Before you pull, check", said)
-    assert "of the other cooks finish" in said
+    assert "of the other runs finish" in said
     page.click("#practice [data-more] summary")
     cells = [x for x in page.locator("#practice [data-rows] td").all_inner_texts() if "NOT SAFE" in x]
     assert cells and all("it may never reach 145°F" in x and "finished" not in x for x in cells)

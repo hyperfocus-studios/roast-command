@@ -392,12 +392,14 @@ or the Record.
 **What the numbers are not.** The roasts come from the same kind of heat model the engine uses, so a real roast is harder to
 predict, and the counts are not the odds of a good dinner. The person is assumed to follow the app's advice right away in a
 third of the cooks, 15 min late in a third, and to miss it in a third: there is no data behind that split. The FAQ says all
-this (`faq.html#practice-cooks`), and the panel links to it.
+this (`faq.html#simulations`), and the panel links to it.
 
-`POST /api/practice_cooks` needs the control key. The body is `{roast, plan, n, stories}`: `roast` and `plan` as in
-`POST /api/cook`, with the same limits, `n` from 1 to 60 (default 42). With `stories` true each cook borrows what goes wrong
-in one of the cooking stories, in turn; that needs a dinner time. Refused with a 400 and a reason: a plan outside the limits,
-one with a serving temperature, and one that does not reach its pull temperature in 16 hours.
+On the page these are called "Simulations", and one is a "run".
+
+`POST /api/practice_cooks` needs the control key. The body is `{roast, plan, n}`: `roast` and `plan` as in `POST /api/cook`,
+with the same limits, and `n` from 1 to 60 (default 42). Each cook borrows what goes wrong in one of the cooking stories, in
+turn. Refused with a 400 and a reason: a plan outside the limits, one without a dinner time or with a serving temperature,
+and one that does not reach its pull temperature in 16 hours.
 
 * **A real cook comes first.** With any cook active that is not done (a demo counts), the answer is a 409. A run stops as
   soon as a cook starts.
@@ -410,7 +412,7 @@ safe_temp_f, notes}`, then each cook as it finishes: `{seed, story, response, st
 door_min, pull_min, pull_f, early_min, not_safe, sets: [[min, set point]], out: [from, power back, on again] | null, did:
 [[min, "oven" | "oven_found_off" | "turned_up" | "check" | "slip" | "dinner", value]], curve: [[min, temp]]}`, with minutes
 from the roast going in. `notes` holds the NOT SAFE warning of a pull that is too low. `response` is what the person does
-with the app's advice, `now`, `late` or `missed` (null without a dinner time: the app then gives no oven advice).
+with the app's advice, `now`, `late` or `missed`.
 `start_min` is how late the roast goes in, `dinner` the time dinner ends up at, and `delay_min` how much later against
 dinner the story made this cook. `pull_f` is the simulated center temperature, whatever the probe says; `early_min` is how
 long before dinner it is finished, negative = late. `not_safe` is the rule of the NOT SAFE warning
@@ -421,6 +423,7 @@ run again with that start, and one more line gives the result: `{earlier_min, on
 last line `{error}`.
 
 `GET /api/stories` returns the stories in `scenarios/stories/` as `[{id, title, fields, story, good_outcome, behind, yours,
-trouble, not_cooked}]`: the text as paragraphs, `yours` = what the story does to the user's roast (`trouble`: in a few words), and `not_cooked` = why it can't be
-simulated. What each story does is in `roastcmd/presim_stories.py`: a new story needs an entry there. The Docker image has the
-stories; without the folder the list is empty and the panel offers only everyday cooks.
+trouble, not_cooked}]`: the text as paragraphs, `yours` = what the story does to the user's roast (`trouble`: in a few
+words), and `not_cooked` = why it can't be simulated. What each story does is in `roastcmd/presim_stories.py`: a new story
+needs an entry there. The Docker image has the stories; without the folder the runs still work, but have no titles or
+stories to read.

@@ -64,7 +64,7 @@ def test_an_unsafe_pull_never_counts_as_finished():
 
 def test_every_story_meets_every_response():
     n = 3 * len(presim.TWISTS)
-    run = presim.Run(ROAST, _plan(dinner_time=DINNER), DINNER, n, True)
+    run = presim.Run(ROAST, _plan(dinner_time=DINNER), DINNER, n)
     assert len({(c[4], r) for c, r in zip(run.cooks, run._responses)}) == n
 
 
@@ -120,7 +120,7 @@ def test_every_profile_can_be_practiced(p):
     w, length, girth = profiles.CUTS[p.cut].example
     roast = Roast(w, length, girth, bone_in=p.bone_in, cut=p.cut, start_temp_f=38.0)
     plan = profiles.plan_for(p.id, dinner_time=DINNER)
-    presim.check(roast, plan, True)
+    presim.check(roast, plan)
     for how in ("now", "missed"):
         c = presim.practice_cook(roast, plan, planner.put_in_time(roast, plan)["put_in_at"], 0, response=how)
         assert abs(c["pull_f"] - plan.pull_temp_f) < 3 and c["early_min"] > -60
@@ -144,10 +144,10 @@ def test_a_pull_the_app_calls_not_safe_is_marked():
 
 
 def test_a_plan_that_cannot_be_practiced_says_why():
-    for plan, stories, why in ((_plan(serve_temp_f=130.0), False, "serving temperature"), (_plan(), True, "dinner time"),
-                               (replace(_plan(), low_oven_f=110.0), False, "16 hours")):
+    for plan, why in ((_plan(serve_temp_f=130.0), "serving temperature"), (_plan(), "dinner time"),
+                      (replace(_plan(), low_oven_f=110.0), "16 hours")):
         with pytest.raises(ValueError, match=why):
-            presim.check(ROAST, plan, stories)
+            presim.check(ROAST, plan)
 
 
 def test_a_missing_stories_folder_gives_no_stories(monkeypatch, tmp_path):

@@ -283,15 +283,15 @@ def _result(oven: _Oven, pull: float | None, did: list, dinner: datetime | None)
             "curve": curve}
 
 
-def check(roast: Roast, plan: CookPlan, with_stories: bool = False) -> None:
+def check(roast: Roast, plan: CookPlan) -> None:
     """Raise ValueError, in words for the page, for a plan that can't be practiced. limits.check_cook comes first."""
     if plan.serve_temp_f is not None:
-        raise ValueError("Choose a pull temperature first. Practice cooks can't use a serving temperature yet")
-    if with_stories and plan.dinner_time is None:
-        raise ValueError("Set a dinner time first. Practice cooks with a story need one")
+        raise ValueError("Choose a pull temperature first. Simulations can't use a serving temperature yet")
     if planner.prior_cook_minutes(roast, plan, plan.low_oven_f)[2] >= STEPS:
-        raise ValueError(f"This roast would not reach {plan.pull_temp_f:.0f}°F in {STEPS // 60} hours, the longest a practice "
-                         "cook runs. Check the measurements, the oven and the pull temperature")
+        raise ValueError(f"This roast would not reach {plan.pull_temp_f:.0f}°F in {STEPS // 60} hours, the longest a simulation "
+                         "runs. Check the measurements, the oven and the pull temperature")
+    if plan.dinner_time is None:
+        raise ValueError("Set a dinner time first")
 
 
 def _start_worker() -> None:
@@ -316,14 +316,14 @@ def _start_worker() -> None:
 
 class Run:
     """n practice cooks, computed in up to MAX_WORKERS processes of their own: it is seconds of solid work, and the
-    server must keep answering. With stories, each cook takes the next story in turn, and each round the next response.
+    server must keep answering. With a dinner time, each cook takes the next story in turn, and each round the next response.
 
     `start` and `close` may come from different threads. After `close`, which can be called at any time and more than
     once, no process is left, whatever was still being computed.
     """
 
-    def __init__(self, roast: Roast, plan: CookPlan, t_in: datetime, n: int, with_stories: bool = False):
-        ids = list(TWISTS) if with_stories else [None]
+    def __init__(self, roast: Roast, plan: CookPlan, t_in: datetime, n: int):
+        ids = list(TWISTS) if plan.dinner_time else [None]
         self.cooks = [(roast, plan, t_in, s, ids[s % len(ids)]) for s in range(n)]
         self._responses = [RESPONSES[(s % len(ids) + s // len(ids)) % len(RESPONSES)] for s in range(n)]
         self.futures: list[Future] = []         # one a cook; each gives a `practice_cook` dict

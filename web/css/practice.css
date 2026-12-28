@@ -1,5 +1,4 @@
 /* Practice cooks on the setup page (js/practice.js) */
-#practice .seg{margin-bottom:14px}
 .pcans{margin-top:14px}
 .pcans p{margin:0 0 6px;max-width:none;color:var(--rc-text-primary)}
 #practice figure{margin:20px 0 0}
@@ -21,7 +20,9 @@
 #practice .m{stroke:var(--rc-series-probe1)}
 #practice .o{stroke:var(--rc-series-oven)}
 #practice polyline:hover{opacity:.8}
-#practice polyline.on{opacity:1;stroke-width:3.5}
+/* one is followed: it keeps its color, and the others step back */
+#practice .picked polyline:not(.on){stroke:var(--rc-text-muted);stroke-width:1;opacity:.22}
+#practice polyline.on{opacity:1;stroke-width:4}
 #practice .ev{fill:var(--rc-bg-card);stroke:var(--rc-text-primary);stroke-width:2.5}
 #practice h3{color:var(--rc-text-secondary);font-size:15px;margin:22px 0 8px}
 .pclimits{margin-top:16px;border:1px solid var(--rc-line);border-radius:5px;padding:10px 12px;color:var(--rc-text-secondary);font-size:15px}

@@ -73,13 +73,13 @@ TWISTS: dict[str, Twist] = {
 }
 # Stories that can be read but not cooked yet
 NOT_COOKED = {
-    "165-the-roast-that-stopped-cooking": "A smoker stall. Practice cooks can't simulate one yet.",
-    "167-two-roasts-one-oven": "Two roasts in one oven. A practice cook has one.",
-    "170-ice-in-the-middle": "A frozen middle. Practice cooks can't simulate thawing yet.",
-    "179-brisket-for-forty": "An overnight smoker cook with a stall. Practice cooks can't simulate a stall yet.",
-    "catching-up-too-hard": "It goes wrong in the rest, and a practice cook ends at the pull.",
-    "the-number-that-wouldnt-climb": "It goes wrong in the sear, and a practice cook ends at the pull.",
-    "the-wrong-oven": "It goes wrong in the sear, and a practice cook ends at the pull.",
+    "165-the-roast-that-stopped-cooking": "A smoker stall. Simulations can't simulate one yet.",
+    "167-two-roasts-one-oven": "Two roasts in one oven. A simulation has one.",
+    "170-ice-in-the-middle": "A frozen middle. Simulations can't simulate thawing yet.",
+    "179-brisket-for-forty": "An overnight smoker cook with a stall. Simulations can't simulate a stall yet.",
+    "catching-up-too-hard": "It goes wrong in the rest, and a simulation ends at the pull.",
+    "the-number-that-wouldnt-climb": "It goes wrong in the sear, and a simulation ends at the pull.",
+    "the-wrong-oven": "It goes wrong in the sear, and a simulation ends at the pull.",
 }
 
 

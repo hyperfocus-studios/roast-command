@@ -1,6 +1,6 @@
-// Practice cooks on the setup page: the planned roast simulated many times, to see how far the finish can move and whether
-// to put the roast in earlier. Each cook can borrow the trouble of one of the cooking stories (scenarios/stories/), which can
-// be read here. The cooks come from POST /api/practice_cooks and are drawn as they arrive.
+// Simulations on the setup page ("practice cooks" in the code): the planned roast simulated many times, to see how far the
+// finish can move and whether to put the roast in earlier. Each run borrows the trouble of one of the cooking stories
+// (scenarios/stories/), which can be read here. The runs come from POST /api/practice_cooks and are drawn as they arrive.
 import { practiceCooks, getStories } from './commands.js';
 import { MIN, T, ampm, durHM, esc, withKey } from './util.js';
 
@@ -10,36 +10,35 @@ const TEMP_OFF = 5;                      // pulled this far from the pull temper
 const LONG_DELAY = 10;                   // min; a trouble that costs less is not worth a line
 
 // Always on the panel, whatever the results (#283). What the numbers are not is in the FAQ. Never trim the last line.
-const LIMITS = () => `<p>Simulated roasts, not a forecast. <a class="lnk" href="${esc(withKey('faq.html'))}#practice-cooks" target="_blank" rel="noopener">How practice cooks work</a></p>
+const LIMITS = () => `<p>Simulated roasts, not a forecast. <a class="lnk" href="${esc(withKey('faq.html'))}#simulations" target="_blank" rel="noopener">How simulations work</a></p>
   <p class="safety">Not a food-safety check. Before serving, confirm the final temperature in the thickest part with a thermometer you trust.</p>`;
 
 // plan(): what Start would send, or null. off: no server to run them on, so no panel.
 export function mountPractice(el, { plan, off }) {
   if (off) return { reset() {}, allow() {} };
   el.hidden = false;
-  el.innerHTML = `<h2>Practice cooks</h2>
-    <div class="seg" data-mode role="group" aria-label="Kind of practice cooks"><button type="button" data-v="stories">With a story</button><button type="button" data-v="everyday">Everyday</button></div>
-    <p class="sub" data-lead></p>
-    <div class="go"><button type="button" class="s" data-run>Run ${COOKS} practice cooks</button><small data-msg role="status"></small></div>
+  el.innerHTML = `<h2>Simulations</h2>
+    <p class="sub" data-lead>Each run simulates your roast with the trouble from one story.</p>
+    <div class="go"><button type="button" class="s" data-run>Run ${COOKS} simulations</button><small data-msg role="status"></small></div>
     <p class="girthWarn" data-notes role="status" hidden></p>
     <div data-out hidden>
       <div class="pcans" data-answer></div>
       <figure data-readyfig><figcaption data-cap="ready"></figcaption><svg data-svg="ready" role="img"></svg></figure>
-      <div class="pcpick"><button type="button" data-step="-1" aria-label="Previous practice cook">‹</button>
-        <div data-one aria-live="polite"></div><button type="button" data-step="1" aria-label="Next practice cook">›</button></div>
+      <div class="pcpick"><button type="button" data-step="-1" aria-label="Previous run">‹</button>
+        <div data-one aria-live="polite"></div><button type="button" data-step="1" aria-label="Next run">›</button></div>
     </div>
     <div class="pclimits">${LIMITS()}</div>
     <details data-more><summary>Details</summary>
       <div data-stories hidden></div>
       <div data-all hidden>
         <figure><figcaption>Simulated center temperature</figcaption><svg data-svg="meat" role="img"></svg></figure>
-        <figure data-ovenfig><figcaption>Oven set point</figcaption><svg data-svg="oven" role="img"></svg></figure>
-        <h3>All practice cooks</h3><div class="pcscroll"><table class="tbl"><thead data-head></thead><tbody data-rows></tbody></table></div>
+        <figure><figcaption>Oven set point</figcaption><svg data-svg="oven" role="img"></svg></figure>
+        <h3>All runs</h3><div class="pcscroll"><table class="tbl"><thead data-head></thead><tbody data-rows></tbody></table></div>
       </div>
     </details>
     <dialog class="story" aria-labelledby="storyTitle"></dialog>`;
   const q = s => el.querySelector(s), dlg = q('dialog');
-  let mode = 'stories', stories = [], head = null, cooks = [], better = null, sel = null, abort = null, W = 640, can = false, busy = false, finished = false;
+  let stories = [], head = null, cooks = [], better = null, sel = null, abort = null, W = 640, can = false, busy = false, finished = false;
   let place = null;   // center temperature chart: (cook minute, temp) -> [x, y]
 
   const at = (c, min) => T(head.t_in) + (c.start_min + min) * MIN;
@@ -50,13 +49,10 @@ export function mountPractice(el, { plan, off }) {
   const story = id => stories.find(s => s.id === id);
 
   function idle() {
-    q('[data-mode]').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === mode));
-    q('[data-lead]').textContent = mode === 'stories' ? 'Each practice cook simulates your roast with the trouble from one story.'
-      : 'Each practice cook simulates your roast with small differences in the meat and the oven.';
     gate(); list();
   }
   const say = t => { q('[data-msg]').textContent = t; };
-  const WHY = ['This screen is view only. Open the control link to run practice cooks.', 'Finish or close the current cook first. Practice cooks are off so they can\'t slow it.'];
+  const WHY = ['This screen is view only. Open the control link to run simulations.', 'Finish or close the current cook first. Simulations are off so they can\'t slow it.'];
   const why = () => (!can ? WHY[0] : busy ? WHY[1] : '');
   function gate() {   // who may press the button, and why not
     const now = q('[data-msg]').textContent;
@@ -76,12 +72,12 @@ export function mountPractice(el, { plan, off }) {
     if (abort || why()) return;
     const p = plan();
     if (!p) { say('Enter the weight and the pull temperature first.'); return; }
-    if (mode === 'stories' && !p.plan.dinner_time) { say('Set a dinner time first, or choose Everyday.'); return; }
+    if (!p.plan.dinner_time) { say('Set a dinner time first.'); return; }
     reset();
     const mine = abort = new AbortController();
     gate(); say('Starting…');
     try {
-      await practiceCooks({ roast: p.roast, plan: p.plan, n: COOKS, stories: mode === 'stories' }, x => {
+      await practiceCooks({ roast: p.roast, plan: p.plan, n: COOKS }, x => {
         if (mine !== abort) return;
         if (!head) { head = x; q('[data-notes]').textContent = x.notes.join(' '); q('[data-notes]').hidden = !x.notes.length; return; }
         if (x.earlier_min) { better = x; return; }
@@ -95,7 +91,7 @@ export function mountPractice(el, { plan, off }) {
       finished = true; say('Change the plan to run them again.'); draw();
     } catch (e) {
       if (mine !== abort) return;   // replaced by a newer run, or the plan changed
-      console.error(e); say(head ? `Practice cooks stopped: ${e.message}.`      // before the first line nothing has started: say only why
+      console.error(e); say(head ? `The simulations stopped: ${e.message}.`      // before the first line nothing has started: say only why
         : e instanceof TypeError ? 'Could not reach the server. Check that it is running, then try again.' : `${e.message}.`);
     }
     abort = null; gate();
@@ -113,19 +109,16 @@ export function mountPractice(el, { plan, off }) {
   }
   function answer() {
     const n = cooks.length, done = cooks.filter(c => out(c) && !c.not_safe), unsafe = cooks.filter(c => c.not_safe).length, lines = [];
-    const who = `8 of 10 ${unsafe ? 'of the other cooks' : 'cooks'}`;
+    const who = `8 of 10 ${unsafe ? 'of the other runs' : 'runs'}`;
     if (unsafe) {
       lines.push(`<b>NOT SAFE:</b> ${unsafe} of ${n} were pulled too early and may never reach ${head.safe_temp_f}°F.${head.notes.length ? '' : ' Before you pull, check the center with a second thermometer.'}`);
     }
-    if (done.length && !head.dinner) {
-      const m = done.map(c => c.pull_min).sort((a, b) => a - b);
-      lines.push(`<b>${who} reach ${head.pull_temp_f}°F in ${durHM(share(m, .1))} to ${durHM(share(m, .9))}.</b> Set a dinner time to see when to put the roast in.`);
-    } else if (done.length) {
+    if (done.length) {
       const e = done.map(c => c.early_min).sort((a, b) => b - a), base = cooks.filter(onTime).length;
       lines.push(`<b>${who} finish ${span(share(e, .1), share(e, .9))}.</b>`);
       if (finished) {
         lines.push(better && better.on_time > base
-          ? `Put the roast in at ${ampm(T(head.t_in) - better.earlier_min * MIN)}, ${mins(better.earlier_min)} earlier, and ${better.on_time} of ${n} finish by dinner instead of ${base}.`
+          ? `To allow for trouble, put the roast in at ${ampm(T(head.t_in) - better.earlier_min * MIN)}, ${mins(better.earlier_min)} earlier, and ${better.on_time} of ${n} finish by dinner instead of ${base}.`
           : `${base} of ${n} finish by dinner when the roast goes in ${head.starts_now ? 'now. The planned start has passed' : `at ${ampm(T(head.t_in))}`}.`);
         const cost = by(c => c.delay_min != null).map(([s, cs]) => [s, cs.reduce((a, c) => a + c.delay_min, 0) / cs.length]).sort((a, b) => b[1] - a[1])[0];
         if (cost && cost[1] >= LONG_DELAY) lines.push(`Biggest delay: ${esc(low(cost[0].trouble))}, ${mins(cost[1])} on average.`);
@@ -145,12 +138,12 @@ export function mountPractice(el, { plan, off }) {
 
   // ---------------------------------------------------------------- drawing
   function draw() {
-    const all = cooks.filter(out), dinner = head.dinner != null;
+    const all = cooks.filter(out);
     q('[data-lead]').hidden = true; q('[data-out]').hidden = false; q('[data-all]').hidden = !all.length;
     W = q('[data-out]').clientWidth || W;
     answer();
-    q('[data-readyfig]').hidden = !dinner || !all.length;
-    if (all.length) { if (dinner) drawReady(all); drawCurves(all, dinner); }
+    q('[data-readyfig]').hidden = !all.length;
+    if (all.length) { drawReady(all); drawCurves(all); }
     list(); one(); table();
   }
 
@@ -177,12 +170,12 @@ export function mountPractice(el, { plan, off }) {
     });
     const step = b - a > 200 || W < 420 ? 60 : 30;
     for (let m = Math.ceil(a / step) * step; m <= b; m += step) g += `<line class="${m ? 'g' : 'din'}" x1="${x(m)}" x2="${x(m)}" y1="${m ? 10 : 2}" y2="${y}"/><text class="t" x="${x(m)}" y="${y + 15}" text-anchor="middle">${m ? (m > 0 ? '+' : '−') + (Math.abs(m) % 60 ? Math.abs(m) + ' min' : Math.abs(m) / 60 + ' h') : 'dinner'}</text>`;
-    svg('ready', y + 22, g + s, 'Finish time of each practice cook, compared with its dinner time');
+    svg('ready', y + 22, g + s, 'Finish time of each run, compared with its dinner time');
     q('[data-cap=ready]').innerHTML = 'Finish time, compared with dinner <span>· <i class="k late"></i> late, <i class="k temp"></i> pulled at the wrong temperature</span>';
   }
 
   // center temperature and oven set point, on the same clock
-  function drawCurves(all, steered) {
+  function drawCurves(all) {
     const rs = all.map(c => [c, c]), a = T(head.t_in), b = Math.max(...rs.map(([c, r]) => at(c, r.pull_min))) + 10 * MIN;
     const x = t => L + (t - a) / (b - a) * (W - L - R), H = 190, top = 10, pull = head.pull_temp_f;
     const lo = Math.floor(Math.min(...rs.map(([, r]) => r.curve[0][1])) / 10) * 10, hi = Math.max(pull, ...rs.map(([, r]) => r.pull_f)) + 4;
@@ -193,10 +186,8 @@ export function mountPractice(el, { plan, off }) {
     s += `<line class="pull" x1="${L}" x2="${W - R}" y1="${y(pull)}" y2="${y(pull)}"/><text class="t" x="${L - 6}" y="${y(pull) + 4}" text-anchor="end">${pull}°</text>`;
     for (const [c, r] of rs) s += `<polyline class="m" data-c="${c.seed}" points="${r.curve.map(([m, f]) => pt(place(c, m, f))).join(' ')}"/>`;
     s += unit((top + H) / 2);
-    svg('meat', H + 22, s, 'Center temperature in each practice cook');
+    svg('meat', H + 22, s, 'Center temperature in each run');
 
-    q('[data-ovenfig]').hidden = !steered;
-    if (!steered) return;
     const sps = rs.flatMap(([, r]) => r.sets.map(p => p[1])), h = 120, min = Math.min(...sps), max = Math.max(...sps), pad = Math.max(10, (max - min) * .1);
     const anyOff = rs.some(([, r]) => r.out), floor = anyOff ? h - 24 : h, yo = f => (f == null ? h - 6 : floor - (f - min + pad) / (max - min + 2 * pad) * (floor - 8));
     let o = ticks(a, b, x, 8, h), prev = Infinity;
@@ -213,7 +204,7 @@ export function mountPractice(el, { plan, off }) {
       o += `<polyline class="o" data-c="${c.seed}" points="${pts.map(([m, f]) => pt([x(at(c, m)), yo(f)])).join(' ')}"/>`;
     }
     o += unit(h / 2);
-    svg('oven', h + 22, o, 'Oven set point in each practice cook');
+    svg('oven', h + 22, o, 'Oven set point in each run');
   }
 
   // ---------------------------------------------------------------- one cook, in words
@@ -223,9 +214,10 @@ export function mountPractice(el, { plan, off }) {
     if (!out(c)) return `never reaches ${head.pull_temp_f}°F`;
     const o = tempOff(c), f = `pulled at ${Math.round(c.pull_f)}°F`;
     if (o === 'unsafe') return `${f}. NOT SAFE: it may never reach ${head.safe_temp_f}°F`;      // never "finished"
-    return f + (o ? ` (${o}cooked)` : '') + (c.early_min == null ? '' : `, finished ${mins(Math.abs(c.early_min))} ${c.early_min < 0 ? 'after' : 'before'} dinner`);
+    return f + (o ? ` (${o}cooked)` : '') + (`, finished ${mins(Math.abs(c.early_min))} ${c.early_min < 0 ? 'after' : 'before'} dinner`);
   }
-  const summary = c => `Cook ${c.seed + 1}${c.story ? ` · ${story(c.story)?.title}` : ''}: ${ending(c)}`;
+  const summary = c => `Run ${c.seed + 1}${title(c, ' · ')}: ${ending(c)}`;
+  const title = (c, sep) => { const s = story(c.story); return s ? sep + s.title : ''; };   // none without the scenarios folder
   function events(c) {
     const e = [[0, `Roast goes in${c.start_min ? `, ${c.start_min} min late` : ''}`]];
     let sp = c.sets[0][1];
@@ -251,8 +243,9 @@ export function mountPractice(el, { plan, off }) {
   const timeline = c => `<ol class="tl">${events(c).map(([m, t]) => `<li><time>${m == null ? '--' : ampm(at(c, m))}</time><span>${esc(t)}</span></li>`).join('')}</ol>`;
   function one() {
     const c = cooks.find(x => x.seed === sel), s = c && story(c.story), off = c ? Math.round(c.oven_off_f) : 0;
-    q('[data-one]').innerHTML = !c ? '<p>Tap a mark to follow one cook.</p>'
-      : `<p><b>Cook ${c.seed + 1}</b>${s ? ` · <button type="button" class="lnk" data-story="${esc(s.id)}">${esc(s.title)}</button>` : ''} · ${Math.abs(off) < 3 ? 'oven within 3°F of its set point' : `oven runs ${Math.abs(off)}°F ${off > 0 ? 'hot' : 'cool'}`}</p>${c.response ? `<p>${ACTS[c.response]}</p>` : ''}${timeline(c)}`;
+    q('[data-one]').innerHTML = !c ? '<p>Tap a mark to follow one run.</p>'
+      : `<p><b>Run ${c.seed + 1}</b>${s ? ` · <button type="button" class="lnk" data-story="${esc(s.id)}">${esc(s.title)}</button>` : ''} · ${Math.abs(off) < 3 ? 'oven within 3°F of its set point' : `oven runs ${Math.abs(off)}°F ${off > 0 ? 'hot' : 'cool'}`}</p><p>${ACTS[c.response]}</p>${timeline(c)}`;
+    q('[data-all]').classList.toggle('picked', !!c);
     el.querySelectorAll('svg .ev').forEach(m => m.remove());
     el.querySelectorAll('svg [data-c]').forEach(m => m.classList.toggle('on', Number(m.dataset.c) === sel));
     el.querySelectorAll('svg polyline.on').forEach(m => m.parentNode.append(m));   // on top of the others
@@ -261,8 +254,8 @@ export function mountPractice(el, { plan, off }) {
     q('[data-svg=meat]').insertAdjacentHTML('beforeend', events(c).slice(1).filter(([m]) => m != null).map(([m, t]) => { const [cx, cy] = place(c, m, temp(m)); return `<circle class="ev" cx="${cx}" cy="${cy}" r="5"><title>${esc(t)}</title></circle>`; }).join(''));
   }
   function table() {
-    q('[data-head]').innerHTML = '<tr><th>Cook</th><th>Result</th></tr>';
-    q('[data-rows]').innerHTML = cooks.map(c => `<tr data-c="${c.seed}"><td>${c.seed + 1}${c.story ? ` ${esc(story(c.story)?.title)}` : ''}</td><td>${ending(c)}</td></tr>`).join('');
+    q('[data-head]').innerHTML = '<tr><th>Run</th><th>Result</th></tr>';
+    q('[data-rows]').innerHTML = cooks.map(c => `<tr data-c="${c.seed}"><td>${c.seed + 1}${esc(title(c, ' '))}</td><td>${ending(c)}</td></tr>`).join('');
   }
 
   // ---------------------------------------------------------------- the stories
@@ -280,19 +273,18 @@ export function mountPractice(el, { plan, off }) {
       <h3>A good outcome</h3>${ps(s.good_outcome)}
       ${s.behind.length ? `<details><summary>Behind the scenes</summary>${ps(s.behind)}</details>` : ''}
       <h3>On your roast</h3><p>${esc(s.yours || `Not simulated. ${s.not_cooked}`)}</p>
-      ${mine.map(c => `<section><h4>Cook ${c.seed + 1} <button type="button" class="lnk" data-show="${c.seed}">Show on the chart</button></h4>${timeline(c)}</section>`).join('')}
-      ${s.yours && !mine.length ? '<p class="meta">Run the practice cooks to see how yours turns out.</p>' : ''}`;
+      ${mine.map(c => `<section><h4>Run ${c.seed + 1} <button type="button" class="lnk" data-show="${c.seed}">Show on the chart</button></h4>${timeline(c)}</section>`).join('')}
+      ${s.yours && !mine.length ? '<p class="meta">Run the simulations to see how yours turns out.</p>' : ''}`;
     if (!dlg.open) dlg.showModal();
     dlg.scrollTop = 0;
   }
 
   const pick = seed => { sel = seed; one(); };
   el.addEventListener('click', e => {
-    const on = a => e.target.closest(`[data-${a}]`), step = on('step'), m = on('c'), v = e.target.closest('[data-mode] button');
+    const on = a => e.target.closest(`[data-${a}]`), step = on('step'), m = on('c');
     if (e.target === dlg || on('close')) dlg.close();
     else if (on('show')) { dlg.close(); pick(Number(on('show').dataset.show)); q('[data-out]').scrollIntoView({ block: 'nearest' }); }
     else if (on('story')) open(on('story').dataset.story);
-    else if (v) { mode = v.dataset.v; reset(); }
     else if (on('run')) start();
     else if (m) pick(Number(m.dataset.c));
     else if (step) {
@@ -303,7 +295,6 @@ export function mountPractice(el, { plan, off }) {
   new ResizeObserver(() => { if (head && cooks.length && q('[data-out]').clientWidth !== W) draw(); }).observe(el);
   idle();
   getStories().then(s => { stories = s; }).catch(e => console.error(e)).then(() => {
-    if (!stories.some(s => !s.not_cooked)) { mode = 'everyday'; q('[data-mode]').hidden = true; }   // no scenarios folder
     if (!head) idle();
   });
   return { reset, allow };
