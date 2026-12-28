@@ -39,7 +39,7 @@
 
 /* charts */
 .ck-p svg{display:block;width:100%;overflow:visible;touch-action:pan-y}
-.ck-p svg text{font:13px var(--font);font-variant-numeric:tabular-nums;fill:var(--ink3)}
+.ck-p svg text{font:13px var(--rc-font-numeric);font-variant-numeric:tabular-nums;fill:var(--ink3)}
 .ck-p svg text.l{fill:var(--ink)}
 .ck-key{display:flex;flex-wrap:wrap;gap:4px 18px;color:var(--ink2);font-size:14px;margin:6px 0 0}
 .ck-key span{display:inline-flex;align-items:center;gap:7px}

@@ -4523,6 +4523,8 @@ def test_a_cooker_shows_its_charts_and_says_what_they_show(browser, site, w, h):
     for chart in ("sig", "peak", "hold", "door", "cool", "fc"):
         assert page.locator(f"#{chart} path, #{chart} circle").count() > 1, chart
         assert page.get_attribute(f"#{chart}", "aria-label")
+    face, token = page.evaluate("[getComputedStyle(document.querySelector('#sig text')).fontFamily, getComputedStyle(document.documentElement).getPropertyValue('--rc-font-numeric')]")
+    assert face == token.strip()                                        # chart values are in the numeral face
     assert not _bad_numbers(page)
     assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
     page.close()
