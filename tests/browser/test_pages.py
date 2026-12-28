@@ -5008,3 +5008,13 @@ def test_setup_says_when_past_cooks_do_not_load(browser, live_one_oven, slow):
     assert page.is_visible("#copyHint") and "could not be loaded" in page.inner_text("#copyHint")
     assert "Wait" not in page.inner_text("#msg")
     page.close()
+
+
+def test_closed_settings_drawer_casts_no_shadow(browser, site):   # #331
+    page = browser.new_page(viewport={"width": 1000, "height": 700})
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    assert page.evaluate("getComputedStyle(document.getElementById('drawer')).boxShadow") == "none"
+    page.evaluate("document.getElementById('drawer').classList.add('open')")
+    assert page.evaluate("getComputedStyle(document.getElementById('drawer')).boxShadow") != "none"
+    page.close()

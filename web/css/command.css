@@ -157,8 +157,8 @@ svg text.lb{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linej
 .nocook p{color:var(--ink2);font-size:18px}
 .nocook a{display:inline-block;margin-top:12px;padding:14px 28px;border-radius:6px;background:var(--rc-accent-solid);color:var(--rc-text-on-accent);font-weight:700;font-size:20px;text-decoration:none}
 /* control drawer */
-.drawer{position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);z-index:30;background:var(--rc-bg-card);border-left:1px solid var(--line);box-shadow:-20px 0 60px #000a;padding:18px 20px;overflow:auto;transform:translateX(105%);transition:transform .2s}
-.drawer.open{transform:none}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);z-index:30;background:var(--rc-bg-card);border-left:1px solid var(--line);padding:18px 20px;overflow:auto;transform:translateX(105%);transition:transform .2s}
+.drawer.open{transform:none;box-shadow:-20px 0 60px #000a}
 .drawer h3{margin:18px 0 8px;font-size:13px;letter-spacing:.08em;color:var(--ink3);text-transform:uppercase}
 .drawer .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .drawer input,.drawer select{font:600 18px var(--font);color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:5px;min-height:44px;padding:0 10px;width:7em}
