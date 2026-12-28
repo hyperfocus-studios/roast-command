@@ -1,6 +1,6 @@
 """Runs one part of the browser tests, so CI can share them between jobs (.github/workflows/tests.yml).
 
-``BROWSER_SHARD=1/2`` runs the first of two parts. Tests are dealt out in turn, so every test is in exactly one
+``BROWSER_SHARD=1/4`` runs the first of four parts. Tests are dealt out in turn, so every test is in exactly one
 part. Without it, all the tests run.
 """
 from __future__ import annotations
