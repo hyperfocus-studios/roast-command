@@ -3756,14 +3756,30 @@ def test_the_probe_pages_say_the_radio_is_silent_instead_of_calling_everything_l
 
 def test_the_probe_pages_leave_out_the_switch_off_advice_while_the_receiver_has_an_error(browser, site):
     def chg(fx):
-        fx["summary"].update(radio_silent=True, receiver_error="usb_claim_interface error -6")
+        fx["summary"].update(radio_silent=True, receiver_error="usb_claim_interface error -6", receiver_message="No USB receiver was found. Is it plugged in?")
     page, problems = _heard_variant(browser, site, "probes.html", chg)
-    assert "not really lost" in page.inner_text("#ours") and "off and on" not in page.inner_text("#ours")
+    assert "No USB receiver was found" in page.inner_text("#ours") and "off and on" not in page.inner_text("#ours")
     page.close()
     page, _ = _heard_variant(browser, site, "cooks.html", chg)
-    assert "printed nothing" in page.inner_text("#pcMore") and "off and on" not in page.inner_text("#pcMore")
+    assert "No USB receiver was found" in page.inner_text("#pcMore") and "off and on" not in page.inner_text("#pcMore")
     page.close()
     assert not problems, "\n".join(problems)
+
+def test_the_probe_pages_say_what_is_wrong_with_the_receiver_even_when_transmitters_were_heard_earlier(browser, site):
+    """#312: the receiver's own words and error replace the dongle-and-antenna advice."""
+    def chg(fx):
+        fx["summary"].update(radio_silent=True, receiver_error="usb_claim_interface error -6",
+                             receiver_message="The USB receiver could not be opened. Another program may be using it.")
+    page, problems = _heard_variant(browser, site, "probes.html", chg)
+    ours = page.inner_text("#ours")
+    assert "The USB receiver could not be opened" in ours and "usb_claim_interface error -6" in ours and "antenna" not in ours
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", chg)
+    more = page.inner_text("#pcMore")
+    assert "The USB receiver could not be opened" in more and "usb_claim_interface error -6" in more and "antenna" not in more
+    page.close()
+    assert not problems, "\n".join(problems)
+
 
 # ---------------------------------------------------------------- readable text in every theme (#259)
 # axe and the token test cannot see states that are not on screen (an alarm, a battery-change question, a tooltip), so
