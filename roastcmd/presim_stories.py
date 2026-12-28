@@ -1,6 +1,6 @@
-"""What the cooking stories (scenarios/stories/) do to a practice cook (presim.py).
+"""What the cooking stories (scenarios/stories/) do to a simulated cook (presim.py).
 
-A story is about somebody else's roast. A practice cook keeps the user's roast and plan and borrows only what goes wrong.
+A story is about somebody else's roast. A simulated cook keeps the user's roast and plan and borrows only what goes wrong.
 The stories know nothing about the app, so the translation lives here, not in scenarios/. Times are shares of the
 expected roast time, so that an outage two fifths into Ruth's roast lands two fifths into any other.
 

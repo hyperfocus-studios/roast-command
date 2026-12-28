@@ -5072,127 +5072,127 @@ def test_setup_says_when_past_cooks_do_not_load(browser, live_one_oven, slow):
     page.close()
 
 
-# ---------------------------------------------------------------- practice cooks on the setup page (#283)
-def _practice(browser, base, key=LIVE_KEY, dinner=True, w=1280, h=900):
+# ---------------------------------------------------------------- simulations on the setup page (#283)
+def _simulations(browser, base, key=LIVE_KEY, dinner=True, w=1280, h=900):
     page = browser.new_page(viewport={"width": w, "height": h})
     problems: list[str] = []
     page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
     page.on("console", lambda m: problems.append(f"console error: {m.text}") if m.type == "error" else None)
     page.goto(f"{base}/setup.html" + (f"?key={key}" if key else ""))
     page.wait_for_selector("#profile:not([disabled])")
-    page.wait_for_selector("#practice [data-stories] .st", state="attached")
+    page.wait_for_selector("#simulations [data-stories] .st", state="attached")
     if dinner:   # nine hours ahead on the page's clock
         page.fill("#dinner", page.evaluate("new Date(Date.now() + 9 * 36e5).toTimeString().slice(0, 5)"))
     return page, problems
 
 
 def _wait_for_run(page):
-    page.wait_for_function("document.querySelector('#practice [data-msg]').textContent.startsWith('Change the plan')", timeout=90000)
+    page.wait_for_function("document.querySelector('#simulations [data-msg]').textContent.startsWith('Change the plan')", timeout=90000)
 
 
 def _shows_limits(page) -> bool:
-    text = page.inner_text("#practice .pclimits")
-    assert page.locator("#practice .pclimits a").get_attribute("href").endswith("#simulations")
+    text = page.inner_text("#simulations .sim-limits")
+    assert page.locator("#simulations .sim-limits a").get_attribute("href").endswith("#simulations")
     return all(x in text for x in ("Simulated roasts, not a forecast", "Not a food-safety check. Before serving, confirm the final temperature in the thickest part with a thermometer you trust."))
 
 
-def test_practice_cooks_run_with_stories_and_one_can_be_followed(browser, live_one_oven):
+def test_simulations_run_with_stories_and_one_can_be_followed(browser, live_one_oven):
     base, hub, _ = live_one_oven
-    page, problems = _practice(browser, base)
+    page, problems = _simulations(browser, base)
     assert _shows_limits(page)                  # before a run too
-    page.click("#practice [data-run]")
-    assert page.is_disabled("#practice [data-run]")     # a second press does nothing
+    page.click("#simulations [data-run]")
+    assert page.is_disabled("#simulations [data-run]")     # a second press does nothing
     _wait_for_run(page)
-    said = page.inner_text("#practice [data-answer]")
+    said = page.inner_text("#simulations [data-answer]")
     assert re.search(r"8 of 10 runs finish between .+ dinner", said) and re.search(r"\d+ of 42 finish by dinner", said)
-    assert page.locator("#practice [data-svg=ready] .d").count() == 42
-    assert page.is_hidden("#practice .st >> nth=0")     # compact: the rest is one tap away
-    page.click("#practice [data-more] summary")
-    n = page.locator("#practice [data-rows] tr").count()
-    assert n == 42 and page.locator("#practice .sts").evaluate("x => x.clientHeight") < 300
-    assert _shows_limits(page) and page.locator("#practice svg[data-svg=meat] polyline").count() == n
+    assert page.locator("#simulations [data-svg=ready] .d").count() == 42
+    assert page.is_hidden("#simulations .st >> nth=0")     # compact: the rest is one tap away
+    page.click("#simulations [data-more] summary")
+    n = page.locator("#simulations [data-rows] tr").count()
+    assert n == 42 and page.locator("#simulations .sts").evaluate("x => x.clientHeight") < 300
+    assert _shows_limits(page) and page.locator("#simulations svg[data-svg=meat] polyline").count() == n
     # a story: its own words, what it does to this roast, and its cooks
-    page.click("#practice .st[data-story='168-suspicious-reading']")
-    dlg = page.locator("#practice dialog[open]")
+    page.click("#simulations .st[data-story='168-suspicious-reading']")
+    dlg = page.locator("#simulations dialog[open]")
     assert "A good outcome" in dlg.inner_text() and "reads 31°F too high" in dlg.inner_text()
     assert dlg.locator("section").count() == 3
     dlg.locator("section", has_text="as the app says").locator("[data-show]").first.click()    # follow one of them
-    assert page.locator("#practice dialog[open]").count() == 0
-    one = page.inner_text("#practice [data-one]")
+    assert page.locator("#simulations dialog[open]").count() == 0
+    one = page.inner_text("#simulations [data-one]")
     assert "The meat probe slips" in one and "check with another thermometer" in one and "You follow the app's advice" in one
-    assert page.locator("#practice svg[data-svg=meat] polyline.on").count() == 1
-    page.click("#practice [data-step='1']")
-    assert page.inner_text("#practice [data-one]") != one
+    assert page.locator("#simulations svg[data-svg=meat] polyline.on").count() == 1
+    page.click("#simulations [data-step='1']")
+    assert page.inner_text("#simulations [data-one]") != one
     # another plan: these cooks were for the old one
     page.fill("#length", "10")
-    assert page.is_hidden("#practice [data-out]") and page.is_enabled("#practice [data-run]")
+    assert page.is_hidden("#simulations [data-out]") and page.is_enabled("#simulations [data-run]")
     assert not hub.sessions and not problems, problems
     page.close()
 
 
-def test_practice_cooks_need_a_dinner_time_and_fit_a_phone(browser, live_one_oven):
-    page, problems = _practice(browser, live_one_oven[0], dinner=False, w=390, h=844)
-    page.click("#practice [data-run]")
-    assert page.inner_text("#practice [data-msg]") == "Set a dinner time first."
+def test_simulations_need_a_dinner_time_and_fit_a_phone(browser, live_one_oven):
+    page, problems = _simulations(browser, live_one_oven[0], dinner=False, w=390, h=844)
+    page.click("#simulations [data-run]")
+    assert page.inner_text("#simulations [data-msg]") == "Set a dinner time first."
     page.fill("#dinner", page.evaluate("new Date(Date.now() + 9 * 36e5).toTimeString().slice(0, 5)"))
-    page.click("#practice [data-run]")
+    page.click("#simulations [data-run]")
     _wait_for_run(page)
-    page.click("#practice [data-more] summary")
-    line = "getComputedStyle(document.querySelector('#practice svg[data-svg=meat] polyline%s')).opacity"
+    page.click("#simulations [data-more] summary")
+    line = "getComputedStyle(document.querySelector('#simulations svg[data-svg=meat] polyline%s')).opacity"
     before = float(page.evaluate(line % ""))
-    page.click("#practice [data-step='1']")     # the one that is followed stands out from the rest
+    page.click("#simulations [data-step='1']")     # the one that is followed stands out from the rest
     assert float(page.evaluate(line % ".on")) == 1 and float(page.evaluate(line % ":not(.on)")) < before
     assert _shows_limits(page) and page.evaluate("document.documentElement.scrollWidth") <= 390 and not problems, problems
     page.close()
 
 
-def test_practice_cooks_never_count_a_not_safe_pull_as_good(browser, live_one_oven):
-    page, problems = _practice(browser, live_one_oven[0])
+def test_simulations_never_count_a_not_safe_pull_as_good(browser, live_one_oven):
+    page, problems = _simulations(browser, live_one_oven[0])
     page.select_option("#profile", "pork-loin")
-    page.click("#practice [data-run]")
+    page.click("#simulations [data-run]")
     _wait_for_run(page)
-    said = page.inner_text("#practice [data-answer]")
+    said = page.inner_text("#simulations [data-answer]")
     assert re.search(r"NOT SAFE: \d+ of 42 were pulled too early and may never reach 145°F\. Before you pull, check", said)
     assert "of the other runs finish" in said
-    page.click("#practice [data-more] summary")
-    cells = [x for x in page.locator("#practice [data-rows] td").all_inner_texts() if "NOT SAFE" in x]
+    page.click("#simulations [data-more] summary")
+    cells = [x for x in page.locator("#simulations [data-rows] td").all_inner_texts() if "NOT SAFE" in x]
     assert cells and all("it may never reach 145°F" in x and "finished" not in x for x in cells)
     # a plan that is itself too low
     page.click("#pull [data-v=custom]")
     page.fill("#pullIn", "125")
-    page.click("#practice [data-run]")
+    page.click("#simulations [data-run]")
     _wait_for_run(page)
-    assert page.inner_text("#practice [data-notes]").startswith("NOT SAFE")
-    said = page.inner_text("#practice [data-answer]")
+    assert page.inner_text("#simulations [data-notes]").startswith("NOT SAFE")
+    said = page.inner_text("#simulations [data-answer]")
     assert said.startswith("NOT SAFE") and not re.search(r"([1-9]|\d\d) of 42 finish by dinner", said)
     assert not problems, problems
     page.close()
 
 
-def test_practice_cooks_are_view_only_without_the_key(browser, live_one_oven):
-    page, problems = _practice(browser, live_one_oven[0], key="")
-    page.wait_for_function("document.querySelector('#practice [data-msg]').textContent.includes('view only')")
-    assert page.is_disabled("#practice [data-run]") and _shows_limits(page)
-    page.click("#practice [data-more] summary")
-    page.click("#practice .st[data-story='the-wrong-oven']")    # the stories can still be read
-    assert "Not simulated" in page.inner_text("#practice dialog[open]") and not problems, problems
+def test_simulations_are_view_only_without_the_key(browser, live_one_oven):
+    page, problems = _simulations(browser, live_one_oven[0], key="")
+    page.wait_for_function("document.querySelector('#simulations [data-msg]').textContent.includes('view only')")
+    assert page.is_disabled("#simulations [data-run]") and _shows_limits(page)
+    page.click("#simulations [data-more] summary")
+    page.click("#simulations .st[data-story='the-wrong-oven']")    # the stories can still be read
+    assert "Not simulated" in page.inner_text("#simulations dialog[open]") and not problems, problems
     page.close()
 
 
-def test_practice_cooks_are_off_during_a_cook_and_stop_when_one_starts(browser, live_one_oven):
+def test_simulations_are_off_during_a_cook_and_stop_when_one_starts(browser, live_one_oven):
     base, hub, post = live_one_oven
-    page, _ = _practice(browser, base)
-    page.click("#practice [data-run]")
-    page.wait_for_function("/ of \\d+ done/.test(document.querySelector('#practice [data-msg]').textContent)", timeout=30000)
+    page, _ = _simulations(browser, base)
+    page.click("#simulations [data-run]")
+    page.wait_for_function("/ of \\d+ done/.test(document.querySelector('#simulations [data-msg]').textContent)", timeout=30000)
     post("/api/cook", RIB)
-    page.wait_for_function("document.querySelector('#practice [data-msg]').textContent.includes('Finish or close the current cook first')", timeout=20000)
-    assert page.is_disabled("#practice [data-run]")
+    page.wait_for_function("document.querySelector('#simulations [data-msg]').textContent.includes('Finish or close the current cook first')", timeout=20000)
+    assert page.is_disabled("#simulations [data-run]")
     page.close()
 
 
-def test_practice_cooks_need_a_server(browser, site):
+def test_simulations_need_a_server(browser, site):
     page, _ = _open(browser, site, "setup.html", 1280, 900)
-    assert page.is_hidden("#practice")
+    assert page.is_hidden("#simulations")
     page.close()
 
 

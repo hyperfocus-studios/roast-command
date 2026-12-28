@@ -15,7 +15,7 @@ RUN grep -viE '^(pytest|httpx)==' requirements.txt > /tmp/runtime.txt \
 COPY roastcmd ./roastcmd
 COPY web ./web
 COPY assets ./assets
-# The practice cooks on the setup page read the stories.
+# The simulations on the setup page read the stories.
 COPY scenarios/stories ./scenarios/stories
 COPY LICENSE ./LICENSE
 

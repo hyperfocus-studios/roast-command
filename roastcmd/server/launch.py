@@ -46,12 +46,12 @@ def keep_awake():
 
 def make_server(app, host: str, port: int):
     """The web server for `create_app`. When it is told to stop, uvicorn first waits for every open response, and only
-    then runs the app's own shutdown. Practice cooks stream for seconds, so they are ended before that wait."""
+    then runs the app's own shutdown. Simulations stream for seconds, so they are ended before that wait."""
     import uvicorn
 
     class Server(uvicorn.Server):
         async def shutdown(self, sockets=None) -> None:
-            await asyncio.to_thread(app.state.practice.stop)
+            await asyncio.to_thread(app.state.simulations.stop)
             await super().shutdown(sockets)
     return Server(uvicorn.Config(app, host=host, port=port, log_level="warning"))
 

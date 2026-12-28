@@ -1,6 +1,6 @@
-"""Practice cooks for the setup page: cook the planned roast many times before it goes in.
+"""Simulations for the setup page: cook the planned roast many times before it goes in.
 
-Each practice cook is a roast that measures the same but behaves a little differently: how fast it takes heat, how
+Each simulated cook is a roast that measures the same but behaves a little differently: how fast it takes heat, how
 far off the oven dial is, the thermostat's cycle, a door opening, where the probe sits. The real `CookEngine` watches
 its (noisy) probes and gives advice: another oven temperature, or a check with a second thermometer. The simulated
 person acts on it right away, acts late or misses it (RESPONSES), in turn. A cook can also borrow the trouble of one of
@@ -11,8 +11,8 @@ The point is the plan: how far the finish can move, and whether to put the roast
 The roast is drawn from the engine's own kind of heat model, so the engine finds these cooks easier than real ones.
 `sim.py`, which uses a different model, stays the generator for backtests; it can't take a given roast or oven changes.
 
-Nothing here reads or writes a cook: a practice cook exists only in the numbers it returns. The server's side (who may
-start a run, and when) is in server/practice_routes.py.
+Nothing here reads or writes a cook: a simulated cook exists only in the numbers it returns. The server's side (who may
+start a run, and when) is in server/simulation_routes.py.
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ from .physics import c2f, default_params, f2c, first_crossing, simulate, temp_at
 from .presim_stories import TWISTS, Twist
 
 STEPS = planner.PRIOR_STEPS     # minutes simulated at most
-# Spreads (1 sd) of what differs between practice cooks. All are judgment values except the first.
+# Spreads (1 sd) of what differs between simulations. All are judgment values except the first.
 SD_SHARE = 0.55                 # of the fitter's priors; at full size they are wider than simulated prime ribs need
 SD_OVEN_F = 10.0                # oven air against the dial
 SD_FLUX_WM2 = 40.0              # surface heat the engine's model has no term for, fading over FLUX_TAU_H
@@ -214,9 +214,9 @@ def _pull_advised(oven: _Oven, expected_min: float, wait_min: int) -> tuple[floa
     return None, did
 
 
-def practice_cook(roast: Roast, plan: CookPlan, t_in: datetime, seed: int, story: str | None = None,
+def one_run(roast: Roast, plan: CookPlan, t_in: datetime, seed: int, story: str | None = None,
                   expected_min: float | None = None, response: str = "now", cost: bool = False) -> dict:
-    """One practice cook. Minutes count from the roast going in.
+    """One simulated cook. Minutes count from the roast going in.
 
     ``story``: a presim_stories.TWISTS id, whose events happen to this roast (it needs a dinner time).
     ``expected_min``: the planned roast time.
@@ -284,7 +284,7 @@ def _result(oven: _Oven, pull: float | None, did: list, dinner: datetime | None)
 
 
 def check(roast: Roast, plan: CookPlan) -> None:
-    """Raise ValueError, in words for the page, for a plan that can't be practiced. limits.check_cook comes first."""
+    """Raise ValueError, in words for the page, for a plan that can't be simulated. limits.check_cook comes first."""
     if plan.serve_temp_f is not None:
         raise ValueError("Choose a pull temperature first. Simulations can't use a serving temperature yet")
     if planner.prior_cook_minutes(roast, plan, plan.low_oven_f)[2] >= STEPS:
@@ -315,7 +315,7 @@ def _start_worker() -> None:
 
 
 class Run:
-    """n practice cooks, computed in up to MAX_WORKERS processes of their own: it is seconds of solid work, and the
+    """n simulations, computed in up to MAX_WORKERS processes of their own: it is seconds of solid work, and the
     server must keep answering. With a dinner time, each cook takes the next story in turn, and each round the next response.
 
     `start` and `close` may come from different threads. After `close`, which can be called at any time and more than
@@ -326,7 +326,7 @@ class Run:
         ids = list(TWISTS) if plan.dinner_time else [None]
         self.cooks = [(roast, plan, t_in, s, ids[s % len(ids)]) for s in range(n)]
         self._responses = [RESPONSES[(s % len(ids) + s // len(ids)) % len(RESPONSES)] for s in range(n)]
-        self.futures: list[Future] = []         # one a cook; each gives a `practice_cook` dict
+        self.futures: list[Future] = []         # one a cook; each gives a `one_run` dict
         self._pool: ProcessPoolExecutor | None = None
         self._processes: list = []
         self._closed = False
@@ -345,7 +345,7 @@ class Run:
             self._processes = list(self._pool._processes.values())
 
     def _submit(self, earlier_min: int, cost: bool) -> list[Future]:
-        return [self._pool.submit(practice_cook, roast, plan, t_in - timedelta(minutes=earlier_min), seed, story,
+        return [self._pool.submit(one_run, roast, plan, t_in - timedelta(minutes=earlier_min), seed, story,
                                   self._expected, how, cost)
                 for (roast, plan, t_in, seed, story), how in zip(self.cooks, self._responses)]
 

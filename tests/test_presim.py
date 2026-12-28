@@ -1,4 +1,4 @@
-"""Practice cooks for the setup page (roastcmd/presim.py). The server's side is in test_practice_routes.py."""
+"""Simulations for the setup page (roastcmd/presim.py). The server's side is in test_simulation_routes.py."""
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
@@ -17,7 +17,7 @@ def _plan(**kw):
 
 def test_the_same_seed_is_the_same_cook():
     plan = _plan(dinner_time=DINNER)
-    a, b = (presim.practice_cook(ROAST, plan, DINNER - timedelta(hours=5), 4) for _ in range(2))
+    a, b = (presim.one_run(ROAST, plan, DINNER - timedelta(hours=5), 4) for _ in range(2))
     assert a == b
     assert plan == _plan(dinner_time=DINNER)
 
@@ -25,25 +25,25 @@ def test_the_same_seed_is_the_same_cook():
 def test_the_app_raises_the_oven_when_a_start_is_late_and_missing_it_costs_time():
     plan = _plan(dinner_time=DINNER)
     start = planner.put_in_time(ROAST, plan)["put_in_at"] + timedelta(minutes=70)
-    now, late, missed = (presim.practice_cook(ROAST, plan, start, 1, response=r) for r in presim.RESPONSES)
+    now, late, missed = (presim.one_run(ROAST, plan, start, 1, response=r) for r in presim.RESPONSES)
     assert missed["sets"] == [[0.0, plan.low_oven_f]]
     assert now["sets"][-1][1] > plan.low_oven_f and now["early_min"] > missed["early_min"]
     assert late["sets"][1][0] == now["sets"][1][0] + presim.ACT_LATE_MIN
 
 
 def test_without_a_dinner_time_the_oven_is_left_alone():
-    c = presim.practice_cook(ROAST, _plan(), DINNER, 1)
+    c = presim.one_run(ROAST, _plan(), DINNER, 1)
     assert c["response"] is None and c["early_min"] is None and c["pull_min"] > 60 and len(c["sets"]) == 1
 
 
 def test_a_roast_that_never_gets_there_has_no_pull():
-    c = presim.practice_cook(ROAST, replace(_plan(), low_oven_f=110.0), DINNER, 1)
+    c = presim.one_run(ROAST, replace(_plan(), low_oven_f=110.0), DINNER, 1)
     assert c["pull_min"] is None and not presim.on_time(c)
 
 
 def _story(sid, seed=0, response="now", **kw):
     plan = _plan(dinner_time=DINNER)
-    return presim.practice_cook(ROAST, plan, planner.put_in_time(ROAST, plan)["put_in_at"], seed, sid, None, response, **kw)
+    return presim.one_run(ROAST, plan, planner.put_in_time(ROAST, plan)["put_in_at"], seed, sid, None, response, **kw)
 
 
 def _cook(early, not_safe=False):
@@ -115,14 +115,14 @@ def test_somebody_turning_the_oven_up_is_undone_only_by_following_the_app():
 
 
 @pytest.mark.parametrize("p", profiles.PROFILES, ids=lambda p: p.id)
-def test_every_profile_can_be_practiced(p):
+def test_every_profile_can_be_simulated(p):
     """Every cut: with and without a sear, with a safe temperature, from a cold and a preheated oven."""
     w, length, girth = profiles.CUTS[p.cut].example
     roast = Roast(w, length, girth, bone_in=p.bone_in, cut=p.cut, start_temp_f=38.0)
     plan = profiles.plan_for(p.id, dinner_time=DINNER)
     presim.check(roast, plan)
     for how in ("now", "missed"):
-        c = presim.practice_cook(roast, plan, planner.put_in_time(roast, plan)["put_in_at"], 0, response=how)
+        c = presim.one_run(roast, plan, planner.put_in_time(roast, plan)["put_in_at"], 0, response=how)
         assert abs(c["pull_f"] - plan.pull_temp_f) < 3 and c["early_min"] > -60
 
 
@@ -135,7 +135,7 @@ def test_a_pull_the_app_calls_not_safe_is_marked():
         at = planner.put_in_time(roast, plan)["put_in_at"]
         for seed in range(6):
             for how in ("now", "missed"):
-                c = presim.practice_cook(roast, plan, at, seed, "177-the-handoff", None, how)
+                c = presim.one_run(roast, plan, at, seed, "177-the-handoff", None, how)
                 assert c["not_safe"] == (c["pull_f"] < 140), c["pull_f"]
                 seen.add((pull_f, how, c["not_safe"]))
     # planned at 140: by the clock some come out too early, with the app none does. Planned at 125: with the app all do.
@@ -143,7 +143,7 @@ def test_a_pull_the_app_calls_not_safe_is_marked():
     assert not _story("168-suspicious-reading", response="missed")["not_safe"]    # beef has no safe temperature in the app
 
 
-def test_a_plan_that_cannot_be_practiced_says_why():
+def test_a_plan_that_cannot_be_simulated_says_why():
     for plan, why in ((_plan(serve_temp_f=130.0), "serving temperature"), (_plan(), "dinner time"),
                       (replace(_plan(), low_oven_f=110.0), "16 hours")):
         with pytest.raises(ValueError, match=why):

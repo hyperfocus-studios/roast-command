@@ -1,7 +1,7 @@
-// Simulations on the setup page ("practice cooks" in the code): the planned roast simulated many times, to see how far the
+// Simulations on the setup page: the planned roast simulated many times, to see how far the
 // finish can move and whether to put the roast in earlier. Each run borrows the trouble of one of the cooking stories
-// (scenarios/stories/), which can be read here. The runs come from POST /api/practice_cooks and are drawn as they arrive.
-import { practiceCooks, getStories } from './commands.js';
+// (scenarios/stories/), which can be read here. The runs come from POST /api/simulations and are drawn as they arrive.
+import { runSimulations, getStories } from './commands.js';
 import { MIN, T, ampm, durHM, esc, withKey } from './util.js';
 
 const COOKS = 42;                        // in a run, however many stories there are
@@ -14,7 +14,7 @@ const LIMITS = () => `<p>Simulated roasts, not a forecast. <a class="lnk" href="
   <p class="safety">Not a food-safety check. Before serving, confirm the final temperature in the thickest part with a thermometer you trust.</p>`;
 
 // plan(): what Start would send, or null. off: no server to run them on, so no panel.
-export function mountPractice(el, { plan, off }) {
+export function mountSimulations(el, { plan, off }) {
   if (off) return { reset() {}, allow() {} };
   el.hidden = false;
   el.innerHTML = `<h2>Simulations</h2>
@@ -22,18 +22,18 @@ export function mountPractice(el, { plan, off }) {
     <div class="go"><button type="button" class="s" data-run>Run ${COOKS} simulations</button><small data-msg role="status"></small></div>
     <p class="girthWarn" data-notes role="status" hidden></p>
     <div data-out hidden>
-      <div class="pcans" data-answer></div>
+      <div class="sim-ans" data-answer></div>
       <figure data-readyfig><figcaption data-cap="ready"></figcaption><svg data-svg="ready" role="img"></svg></figure>
-      <div class="pcpick"><button type="button" data-step="-1" aria-label="Previous run">‹</button>
+      <div class="sim-pick"><button type="button" data-step="-1" aria-label="Previous run">‹</button>
         <div data-one aria-live="polite"></div><button type="button" data-step="1" aria-label="Next run">›</button></div>
     </div>
-    <div class="pclimits">${LIMITS()}</div>
+    <div class="sim-limits">${LIMITS()}</div>
     <details data-more><summary>Details</summary>
       <div data-stories hidden></div>
       <div data-all hidden>
         <figure><figcaption>Simulated center temperature</figcaption><svg data-svg="meat" role="img"></svg></figure>
         <figure><figcaption>Oven set point</figcaption><svg data-svg="oven" role="img"></svg></figure>
-        <h3>All runs</h3><div class="pcscroll"><table class="tbl"><thead data-head></thead><tbody data-rows></tbody></table></div>
+        <h3>All runs</h3><div class="sim-scroll"><table class="tbl"><thead data-head></thead><tbody data-rows></tbody></table></div>
       </div>
     </details>
     <dialog class="story" aria-labelledby="storyTitle"></dialog>`;
@@ -77,7 +77,7 @@ export function mountPractice(el, { plan, off }) {
     const mine = abort = new AbortController();
     gate(); say('Starting…');
     try {
-      await practiceCooks({ roast: p.roast, plan: p.plan, n: COOKS }, x => {
+      await runSimulations({ roast: p.roast, plan: p.plan, n: COOKS }, x => {
         if (mine !== abort) return;
         if (!head) { head = x; q('[data-notes]').textContent = x.notes.join(' '); q('[data-notes]').hidden = !x.notes.length; return; }
         if (x.earlier_min) { better = x; return; }

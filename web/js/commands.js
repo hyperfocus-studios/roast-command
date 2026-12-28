@@ -103,16 +103,16 @@ export async function planPreview(params) {
   return r.json();
 }
 
-// The cooking stories the practice cooks can borrow from (roastcmd/presim_stories.py).
+// The cooking stories the simulations can borrow from (roastcmd/presim_stories.py).
 export async function getStories() {
   const r = await fetch('/api/stories');
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
 
-// Practice cooks (POST /api/practice_cooks): calls onLine for the plan they share, then for each cook as it finishes.
-export async function practiceCooks(body, onLine, signal) {
-  const r = await fetch('/api/practice_cooks', { method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'X-Roast-Key': KEY }, body: JSON.stringify(body) });
+// Simulations (POST /api/simulations): calls onLine for the plan they share, then for each cook as it finishes.
+export async function runSimulations(body, onLine, signal) {
+  const r = await fetch('/api/simulations', { method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'X-Roast-Key': KEY }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || 'HTTP ' + r.status);
   const rd = r.body.pipeThrough(new TextDecoderStream()).getReader();
   for (let buf = ''; ;) {

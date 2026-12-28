@@ -1,0 +1,60 @@
+/* Simulations on the setup page (js/simulations.js) */
+.sim-ans{margin-top:14px}
+.sim-ans p{margin:0 0 6px;max-width:none;color:var(--rc-text-primary)}
+#simulations figure{margin:20px 0 0}
+#simulations figcaption{color:var(--rc-text-secondary);font-size:15px;font-weight:600;margin-bottom:4px}
+#simulations figcaption span,#simulations h3 span{color:var(--rc-text-muted);font-weight:400}
+#simulations figcaption .k{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--rc-status-warn)}
+#simulations figcaption .k.temp{border-radius:0;background:var(--rc-status-crit)}
+#simulations svg{display:block;width:100%;height:auto}
+#simulations .g{stroke:var(--rc-grid);stroke-width:1}
+#simulations .t{fill:var(--rc-text-muted);font-size:12px}
+#simulations .din{stroke:var(--rc-status-warn);stroke-width:2}
+#simulations .pull{stroke:var(--rc-series-pull);stroke-width:1.5;stroke-dasharray:5 4}
+#simulations .d,#simulations polyline{cursor:pointer}
+#simulations .d{fill:var(--rc-series-probe1)}
+#simulations .d.late{fill:var(--rc-status-warn)}
+#simulations .d.temp{fill:var(--rc-status-crit)}
+#simulations .d.on{stroke:var(--rc-text-primary);stroke-width:3}
+#simulations polyline{fill:none;stroke-width:1.5;opacity:.35;stroke-linejoin:round}
+#simulations .m{stroke:var(--rc-series-probe1)}
+#simulations .o{stroke:var(--rc-series-oven)}
+#simulations polyline:hover{opacity:.8}
+/* one is followed: it keeps its color, and the others step back */
+#simulations .picked polyline:not(.on){stroke:var(--rc-text-muted);stroke-width:1;opacity:.22}
+#simulations polyline.on{opacity:1;stroke-width:4}
+#simulations .ev{fill:var(--rc-bg-card);stroke:var(--rc-text-primary);stroke-width:2.5}
+#simulations h3{color:var(--rc-text-secondary);font-size:15px;margin:22px 0 8px}
+.sim-limits{margin-top:16px;border:1px solid var(--rc-line);border-radius:5px;padding:10px 12px;color:var(--rc-text-secondary);font-size:15px}
+.sim-limits p{margin:0;max-width:none}
+.sim-limits .safety{margin-top:8px}
+.sim-limits b{color:var(--rc-text-primary)}
+.sim-pick{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:12px;align-items:center;margin-top:16px;padding:10px;background:var(--rc-bg-raised);border:1px solid var(--rc-line);border-radius:5px}
+.sim-pick p{margin:0;color:var(--rc-text-primary);font-size:15px}
+.sim-pick>button{min-height:44px;font:600 22px var(--rc-font-sans);color:var(--rc-text-primary);background:transparent;border:1px solid var(--rc-line);border-radius:5px;cursor:pointer}
+.sim-scroll{overflow:auto;max-height:264px;border:1px solid var(--rc-line);border-radius:5px}
+.sim-scroll .tbl td{font-size:14px;text-align:left}.sim-scroll .tbl th{text-align:left}
+.tl{list-style:none;margin:8px 0;padding:0;display:grid;gap:4px;font-size:15px;color:var(--rc-text-primary)}
+.tl li{display:grid;grid-template-columns:5.4em minmax(0,1fr);gap:8px}
+.tl time{color:var(--rc-text-muted);font-variant-numeric:tabular-nums}
+#simulations details>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--rc-text-secondary);font-size:15px;font-weight:600}
+#simulations details>summary::before{content:"+";margin-right:10px}
+#simulations details[open]>summary::before{content:"-"}
+.lnk{font:inherit;color:var(--rc-status-info);background:none;border:0;padding:4px 0;text-decoration:underline;cursor:pointer}
+.sts{max-height:264px;overflow-y:auto;border:1px solid var(--rc-line);border-radius:5px}
+.st{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center;justify-content:space-between;width:100%;min-height:44px;text-align:left;font:400 14px/1.4 var(--rc-font-sans);color:var(--rc-text-secondary);background:var(--rc-bg-raised);border:0;border-bottom:1px solid var(--rc-line);padding:6px 12px;cursor:pointer}
+.st:last-child{border-bottom:0}
+.st:hover b{text-decoration:underline}
+.st b{color:var(--rc-text-primary);font-size:15px}
+.story{width:min(680px,calc(100vw - 24px));max-height:88vh;overflow:auto;padding:20px 24px;color:var(--rc-text-primary);background:var(--rc-bg-card);border:1px solid var(--rc-line);border-radius:6px}
+.story::backdrop{background:#000a}
+.story header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0;border:0}
+.story h2{font-size:24px;color:var(--rc-text-primary);margin:0}
+.story h4{margin:14px 0 0;font-size:15px}
+.story .meta{color:var(--rc-text-muted);margin:4px 0 12px}
+.story .txt{font-size:17px;line-height:1.6}
+.story header button{min-width:44px;min-height:44px;font:400 26px var(--rc-font-sans);color:var(--rc-text-primary);background:none;border:1px solid var(--rc-line);border-radius:5px;cursor:pointer}
+@media (max-width:520px){
+.sim-pick{grid-template-columns:1fr 1fr}
+.sim-pick>div{grid-column:1/-1;grid-row:2}
+}

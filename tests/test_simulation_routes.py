@@ -1,4 +1,4 @@
-"""Who may run practice cooks, and that nothing is left behind (roastcmd/server/practice_routes.py)."""
+"""Who may run simulations, and that nothing is left behind (roastcmd/server/simulation_routes.py)."""
 import json
 import multiprocessing
 import os
@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from roastcmd import presim
-from roastcmd.server import practice_routes
+from roastcmd.server import simulation_routes
 from roastcmd.server.app import Hub, create_app
 from roastcmd.server.launch import make_server
 from roastcmd.store import CookStore
@@ -63,7 +63,7 @@ def _no_workers():
 
 
 def _run(c, body):
-    r = c.post("/api/practice_cooks", json=body)
+    r = c.post("/api/simulations", json=body)
     return r.status_code, [json.loads(x) for x in r.text.splitlines()]
 
 
@@ -132,7 +132,7 @@ def test_a_pull_that_is_too_low_keeps_its_warning(server):
 def test_a_bad_or_huge_plan_is_refused(server, monkeypatch, change, why):
     monkeypatch.setattr(presim.Run, "start", lambda self: pytest.fail("a run started"))
     c, *_ = server
-    r = c.post("/api/practice_cooks", content=json.dumps({**_body(), **change}))
+    r = c.post("/api/simulations", content=json.dumps({**_body(), **change}))
     assert r.status_code == 400 and why in r.json()["message"], r.text
 
 
@@ -140,22 +140,22 @@ def test_a_view_only_screen_cannot_start_a_run(server, monkeypatch):
     monkeypatch.setattr(presim.Run, "start", lambda self: pytest.fail("a run started"))
     c, *_ = server
     for key in ("", "wrong"):
-        assert c.post("/api/practice_cooks", json=_body(), headers={"X-Roast-Key": key}).status_code == 403
+        assert c.post("/api/simulations", json=_body(), headers={"X-Roast-Key": key}).status_code == 403
     assert c.get("/api/stories", headers={"X-Roast-Key": ""}).status_code == 200
 
 
 def test_no_run_while_a_cook_is_active(server):
     c, hub, _ = server
     hub.new_cook(_body())
-    r = c.post("/api/practice_cooks", json=_body())
-    assert r.status_code == 409 and r.json()["message"] == practice_routes.BUSY_COOK
+    r = c.post("/api/simulations", json=_body())
+    assert r.status_code == 409 and r.json()["message"] == simulation_routes.BUSY_COOK
     assert c.post("/api/command", json={"cmd": "done"}).json()["ok"]
     assert _run(c, _body(1))[0] == 200
 
 
 def _start(c, n=60):
     """A run that is going: (the stream, its lines)."""
-    s = c.stream("POST", "/api/practice_cooks", json=_body(n))
+    s = c.stream("POST", "/api/simulations", json=_body(n))
     lines = s.__enter__().iter_lines()
     assert json.loads(next(lines))["n"] == n
     _until(multiprocessing.active_children, "no run started")
@@ -184,7 +184,7 @@ def test_leaving_the_page_ends_the_run_and_frees_the_slot(server):
 
 
 def test_one_run_at_a_time(server, monkeypatch):
-    monkeypatch.setattr(practice_routes, "WAIT_FOR_SLOT_S", 0.3)
+    monkeypatch.setattr(simulation_routes, "WAIT_FOR_SLOT_S", 0.3)
     c, *_ = server
     s, _ = _start(c)
     assert "running on another screen" in _run(c, _body(1))[1][0]["error"]
@@ -200,7 +200,7 @@ def test_stopping_the_server_ends_a_run_at_once(server):
     stop()
     assert time.monotonic() - t < 4
     rest = [json.loads(x) for x in lines]
-    assert rest[-1] == {"error": practice_routes.STOPPING} and len(rest) < 50
+    assert rest[-1] == {"error": simulation_routes.STOPPING} and len(rest) < 50
     s.__exit__(None, None, None)
     _no_workers()
 
@@ -212,9 +212,9 @@ def test_a_cook_that_starts_while_a_run_waits_for_its_turn_stops_it(server, monk
         self._slot.acquire()
         hub.new_cook(_body())
         return True
-    monkeypatch.setattr(practice_routes.Practice, "take", take)
+    monkeypatch.setattr(simulation_routes.Simulations, "take", take)
     monkeypatch.setattr(presim.Run, "start", lambda self: pytest.fail("a run started"))
-    assert _run(c, _body(1))[1] == [{"error": practice_routes.BUSY_COOK}]
+    assert _run(c, _body(1))[1] == [{"error": simulation_routes.BUSY_COOK}]
 
 
 def test_a_run_that_is_closed_first_never_starts():
@@ -263,7 +263,7 @@ def test_workers_end_with_a_server_that_was_killed(tmp_path):
     """Killed, so nothing of ours runs in it any more."""
     f = tmp_path / "killed.py"
     f.write_text(KILLED, encoding="utf-8")
-    root = str(practice_routes.presim_stories.STORY_DIR.parents[1])
+    root = str(simulation_routes.presim_stories.STORY_DIR.parents[1])
     p = subprocess.Popen([sys.executable, str(f)], stdout=subprocess.PIPE, text=True, env={**os.environ, "PYTHONPATH": root})
     try:
         pids = [int(x) for x in p.stdout.readline().split()]

@@ -1,4 +1,4 @@
-"""Practice cooks for the setup page: `POST /api/practice_cooks` and `GET /api/stories` (docs/SERVER.md, "Practice cooks").
+"""Simulations for the setup page: `POST /api/simulations` and `GET /api/stories` (docs/SERVER.md, "Simulations").
 
 The simulation is roastcmd/presim.py. This decides who may start a run and when. A real cook always comes first: no run
 starts while any cook is active, and one that is going stops as soon as a cook starts. Nothing is saved.
@@ -32,8 +32,8 @@ def cook_active(hub: Any) -> bool:
     return any(s.eng.phase_at(s.now()) != Phase.DONE for s in hub.sessions)
 
 
-def practice_run(roast: Roast, plan: CookPlan, n: Any, now: datetime) -> tuple[dict[str, Any], presim.Run]:
-    """(the plan the cooks share, for the page; the run, not started). ValueError for a plan that can't be practiced."""
+def make_run(roast: Roast, plan: CookPlan, n: Any, now: datetime) -> tuple[dict[str, Any], presim.Run]:
+    """(the plan the cooks share, for the page; the run, not started). ValueError for a plan that can't be simulated."""
     if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= presim.MAX_COOKS:
         raise ValueError(f"n must be a whole number from 1 to {presim.MAX_COOKS}")
     presim.check(roast, plan)
@@ -51,7 +51,7 @@ def practice_run(roast: Roast, plan: CookPlan, n: Any, now: datetime) -> tuple[d
     return head, presim.Run(roast, plan, t_in, n)
 
 
-class Practice:
+class Simulations:
     """The one run the server allows at a time. A `finish` for every `take` that gave the slot. It is free again only once
     the run's processes have ended, so there are never more than presim.MAX_WORKERS of them."""
 
@@ -87,16 +87,16 @@ class Practice:
             run.close()
 
 
-def add_practice_routes(app: FastAPI, hub: Any, has_key: Callable[[Request], bool], reply: Callable[..., Any],
-                        plan_from_body: Callable[[dict, datetime], CookPlan]) -> Practice:
-    practice = Practice()
+def add_simulation_routes(app: FastAPI, hub: Any, has_key: Callable[[Request], bool], reply: Callable[..., Any],
+                        plan_from_body: Callable[[dict, datetime], CookPlan]) -> Simulations:
+    simulations = Simulations()
 
     @app.get("/api/stories")
     async def get_stories():
         return reply(await asyncio.to_thread(presim_stories.stories))
 
-    @app.post("/api/practice_cooks")
-    async def post_practice_cooks(request: Request):
+    @app.post("/api/simulations")
+    async def post_simulations(request: Request):
         if not has_key(request):
             return reply({"ok": False, "message": "control key required"}, 403)
         body = await read_json(request)
@@ -110,15 +110,15 @@ def add_practice_routes(app: FastAPI, hub: Any, has_key: Callable[[Request], boo
             roast = roast_from_dict({"cut": p.cut, "bone_in": p.bone_in, **(body.get("roast") or {})})
             profiles.check_cut(roast.cut)
             check_cook(roast, plan)
-            return practice_run(roast, plan, body.get("n", 42), now)
+            return make_run(roast, plan, body.get("n", 42), now)
         try:
             head, run = await asyncio.to_thread(prepare)
         except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as e:
             return reply({"ok": False, "message": str(e)}, 400)
 
         async def lines():      # the slot is taken in here: a stream that is never read must not keep it
-            if not await practice.take():
-                why = STOPPING if practice.stopped else "Simulations are running on another screen. Try again when they finish"
+            if not await simulations.take():
+                why = STOPPING if simulations.stopped else "Simulations are running on another screen. Try again when they finish"
                 yield json.dumps({"error": why}) + "\n"
                 return
             cooks: list[asyncio.Future] = []
@@ -127,7 +127,7 @@ def add_practice_routes(app: FastAPI, hub: Any, has_key: Callable[[Request], boo
                     yield json.dumps({"error": BUSY_COOK}) + "\n"
                     return
                 yield json.dumps(head) + "\n"
-                await asyncio.to_thread(practice.start, run)
+                await asyncio.to_thread(simulations.start, run)
                 earlier, batch = 0, run.futures
                 while True:             # the plan as it is, then once more with the earlier start that it suggests
                     now_running = [asyncio.wrap_future(f) for f in batch]
@@ -135,8 +135,8 @@ def add_practice_routes(app: FastAPI, hub: Any, has_key: Callable[[Request], boo
                     left, results = set(now_running), []
                     while left:
                         done, left = await asyncio.wait(left, timeout=CHECK_EVERY_S, return_when=asyncio.FIRST_COMPLETED)
-                        if practice.stopped or cook_active(hub):
-                            yield json.dumps({"error": STOPPING if practice.stopped else "a cook started"}) + "\n"
+                        if simulations.stopped or cook_active(hub):
+                            yield json.dumps({"error": STOPPING if simulations.stopped else "a cook started"}) + "\n"
                             return
                         for f in done:
                             results.append(f.result())
@@ -157,6 +157,6 @@ def add_practice_routes(app: FastAPI, hub: Any, has_key: Callable[[Request], boo
                     if not f.cancel() and not f.cancelled():
                         f.exception()
                 # also when the page went away. In its own thread, because this may be a canceled task that can't wait
-                threading.Thread(target=practice.finish, args=(run,)).start()
+                threading.Thread(target=simulations.finish, args=(run,)).start()
         return StreamingResponse(lines(), media_type="application/x-ndjson")
-    return practice
+    return simulations

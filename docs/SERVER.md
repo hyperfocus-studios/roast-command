@@ -383,7 +383,7 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
 * Example of real demo output mid-cook: `docs/examples/state_demo.json` (from an older version: it lacks fields added since,
   such as `cook_name`, `profile`, `step_alerts` and `rest_oven`).
 
-## Practice cooks
+## Simulations
 
 The setup page can cook the planned roast many times before it goes in (`roastcmd/presim.py`, #283), to show how far the
 finish can move and whether to put the roast in earlier. Nothing is saved: a run never touches the cooks folder, a real cook
@@ -396,7 +396,7 @@ this (`faq.html#simulations`), and the panel links to it.
 
 On the page these are called "Simulations", and one is a "run".
 
-`POST /api/practice_cooks` needs the control key. The body is `{roast, plan, n}`: `roast` and `plan` as in `POST /api/cook`,
+`POST /api/simulations` needs the control key. The body is `{roast, plan, n}`: `roast` and `plan` as in `POST /api/cook`,
 with the same limits, and `n` from 1 to 60 (default 42). Each cook borrows what goes wrong in one of the cooking stories, in
 turn. Refused with a 400 and a reason: a plan outside the limits, one without a dinner time or with a serving temperature,
 and one that does not reach its pull temperature in 16 hours.
