@@ -113,7 +113,11 @@ def test_the_api_lists_ours_and_a_neighbors_with_the_signal(tmp_path):
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         end = time.monotonic() + 15
         body = c.get("/api/radio/heard", headers=KEY).json()
-        while time.monotonic() < end and not (len(body["devices"]) == 2 and all(p["temp_f"] is not None for p in body["devices"][0]["probes"])):
+
+        def heard_it_all(b):   # both devices, our reading, and both of the neighbor's packets (#380)
+            return (len(b["devices"]) == 2 and all(p["temp_f"] is not None for p in b["devices"][0]["probes"])
+                    and b["devices"][1]["packets"] == 2)
+        while time.monotonic() < end and not heard_it_all(body):
             time.sleep(0.1)       # the device is noted a moment before its reading reaches the server
             body = c.get("/api/radio/heard", headers=KEY).json()
         view_only = c.get("/api/radio/heard").json()

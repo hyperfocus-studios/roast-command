@@ -1,7 +1,10 @@
-# Roast Command, self-hosted. `docker compose up -d`, then open http://localhost:8433/.
+# Roast Command, self-hosted. In a checkout run `docker compose up -d --build`, then open http://localhost:8433/.
 # Read docs/SELF_HOSTING.md first: the control key, backups and the radio are explained there.
 services:
   roast:
+    # Once a release has published its image, `docker compose pull` fetches it, and plain `docker compose up -d`
+    # runs that image, not the code in this folder. In a checkout, always add `--build`.
+    image: ghcr.io/hyperfocus-studios/roast-command:0.2
     build: .
     # Plain HTTP with a control key, meant for a home network. 127.0.0.1 keeps it on this machine.
     # To reach it from your phone, use your LAN address ("192.168.1.20:8433:8433"). Do not use plain
@@ -16,6 +19,11 @@ services:
     # Your time zone (from .env, e.g. TZ=America/Los_Angeles). Alert times and the date a cook is saved under use it.
     environment:
       TZ: ${TZ:-UTC}
+      # The address you open in the browser (from .env, e.g. ROAST_PUBLIC_URL=http://roast.home:8433), so the
+      # links printed in `docker compose logs` are whole. Empty prints a placeholder to fill in.
+      ROAST_PUBLIC_URL: ${ROAST_PUBLIC_URL:-}
+      # Extra host names to answer to (from .env), for a Tailscale name or a domain behind a proxy. See example.env.
+      ROAST_ALLOWED_HOSTS: ${ROAST_ALLOWED_HOSTS:-}
     volumes:
       - roast-data:/data
     restart: unless-stopped

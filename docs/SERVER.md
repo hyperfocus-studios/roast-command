@@ -12,6 +12,7 @@ Install once: `pip install -r requirements.txt` (FastAPI + uvicorn).
 | Resume the latest cook recorded here (or the given ones) | `python -m roastcmd.server --radio --resume [COOK_ID ...]` |
 | Demo: synthetic 4-rib, cold-start 250 F cook at 60x | `python -m roastcmd.server --demo [--speed 60] [--seed 7] [--loop]` |
 | Demo with two simulated cooks on one clock (below) | `python -m roastcmd.server --demo --cooks 2 [--shared-oven]` |
+| Demo with a year of simulated past cooks (below) | `python -m roastcmd.server --demo --history` |
 | Replay a recorded cook | `python -m roastcmd.server --replay COOK_ID [--speed 60]` |
 
 Other options: `--host` (default `0.0.0.0`, all interfaces), `--port` (8433), `--exe` (rtl_433
@@ -113,6 +114,9 @@ resume, alerts from before the stop are not replayed. One that came due in the l
 down is raised 20 s after the resume, when the pages have connected again. The CLI checks every 20 s while its radio runs,
 otherwise each time it shows the status.
 
+Saved ovens are in `data/cookers/` (gitignored). Like `data/radio/`, it sits next to the cooks folder: with
+`--data /x/cooks` it is `/x/cookers/`. Back up the parent folder to keep both.
+
 Files in `data/radio/` (gitignored, next to `data/cooks/`):
 
 | File | What |
@@ -162,6 +166,15 @@ later, `sear` when both the rest and the preheat are over, then `done`. After th
 holds, or with `--loop` it starts a new cook. Replay does the same with
 `data/cooks/<id>/readings.jsonl` and `events.jsonl` (and the cook folder's `rtl433_raw.jsonl`, for old
 cooks whose readings file has no radio readings), into a temp copy.
+
+### Demo with past cooks
+
+`--demo --history` first makes 25 simulated past cooks (`server/demo_history.py`), so Past cooks, the Record and
+Notifications have something to show. It works with `--cooks 2` too. The readings are simulated; the forecasts, alerts and
+debriefs are what the app makes of them. The dates count back from today and include the last of each holiday. 24 of
+the cooks count, one short of Lieutenant, so the demo's own cook earns that rank when it finishes. The server
+answers once they are made: 12 s on a Windows desktop, longer with fewer processor cores. They go in the demo's temp folder; with
+`--data`, that folder must have no cooks in it.
 
 ### Two-cook demo
 
@@ -259,6 +272,10 @@ At startup the server prints:
   control: http://192.168.1.23:8433/?key=Xy12...
 ```
 
+In a Docker container the server prints `<this machine's address>` in place of the address, because the container only
+knows its own network address. Fill in your host's address, or set `ROAST_PUBLIC_URL` (for example
+`http://roast.home:8433`) to have the links printed whole.
+
 Open the control URL on the device you will command from (the laptop or your phone). Anyone
 with the view URL sees everything but cannot change the cook. The key is new each run; pass
 `--key` to fix it, or set `ROAST_KEY` (`--key` wins; empty means a new key each run). Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
@@ -278,8 +295,8 @@ The server is plain HTTP for a home network, with two checks against a web page 
   (`https://roast.example.com`), start with `--allow-host roast.example.com` (repeatable) or set
   `ROAST_ALLOWED_HOSTS=roast.example.com,*.ts.net` (comma separated; `*.` matches any name under that domain).
   In the compose setup (`docs/SELF_HOSTING.md`), add `"--allow-host", "roast.example.com"` to the end of the existing
-  `command:` list (replacing the list loses the data folder and the key), or put `ROAST_ALLOWED_HOSTS: roast.example.com`
-  under `environment:`; `ROAST_ALLOWED_HOSTS` in `.env` alone does nothing. A name like `roast` (the service) has no dots,
+  `command:` list (replacing the list loses the data folder and the key), or set `ROAST_ALLOWED_HOSTS=roast.example.com` in `.env`
+  (`compose.yaml` passes it to the container; see `example.env`). A name like `roast` (the service) has no dots,
   so pages load, but if a proxy sends `Host: roast`, commands and live updates get a 403: pass the public name through.
 * **Origin.** A WebSocket, or a POST, PUT, PATCH or DELETE, that carries an `Origin` header is refused (403) unless
   that origin is the request's own `Host`. Requests with no `Origin` (curl, scripts) are not affected. If a proxy

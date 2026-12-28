@@ -32,6 +32,8 @@ const theme = document.getElementById('theme');
 theme.onchange = () => { if (theme.value === 'night') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', theme.value); setTimeout(() => { document.getElementById('semantic').replaceChildren(...semantic.map(swatch)); drawPairs(); }, 0); };
 
 document.getElementById('fs').textContent = get('--rc-font-sans');
+document.getElementById('fn').textContent = get('--rc-font-numeric');
+document.getElementById('fd').textContent = get('--rc-font-display');
 const SAMPLES = { '2xs': 'MONO TAG · NAV GROUP', xs: 'Legend, tooltip, small label', sm: 'Notes and section headings', base: 'Body text for every page', md: 'Recommendation title, pull-at line', lg: 'Card title, status word', xl: 'Page heading', display: '128.6°' };
 document.getElementById('scale').append(...Object.entries(SAMPLES).map(([k, s]) => el('div', { className: 'scalerow' }, el('span', {}, `type-${k} ${get('--rc-type-' + k)}`), el('div', { style: `font-size:var(--rc-type-${k});${k === 'display' ? 'font-weight:700;line-height:.95' : ''}` }, s))));
 document.getElementById('spaces').append(...[1, 2, 3, 4, 5, 6, 7].map(n => el('div', {}, el('i', { style: `width:var(--rc-space-${n});height:var(--rc-space-${n})` }), `space-${n} ${get('--rc-space-' + n)}`)));

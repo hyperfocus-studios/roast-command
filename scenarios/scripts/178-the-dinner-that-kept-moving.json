@@ -1,0 +1,635 @@
+{
+  "id": 178,
+  "issue": 178,
+  "title": "The dinner that kept moving",
+  "cook": "Ben",
+  "seed": 178,
+  "start": "12:45",
+  "dinner": "18:00",
+  "wants": {
+    "doneness": "medium-rare",
+    "final_f": 130,
+    "range_f": [
+      130,
+      135
+    ],
+    "source": "doneness from the story, temperature is an assumption"
+  },
+  "kitchen": {
+    "room_f": 70,
+    "counter_h_w_m2k": 5,
+    "tent_factor": 0.6
+  },
+  "food": [
+    {
+      "id": "beef",
+      "cut": "beef rib roast",
+      "weight_lb": 8,
+      "shape": "solid cylinder",
+      "diameter_in": 6.5,
+      "length_in": 6.36,
+      "start_f": 38,
+      "k_w_mk": 0.43,
+      "density_kg_m3": 1050,
+      "cp_j_kgk": 3100,
+      "wetness": 0.3
+    }
+  ],
+  "cooker": {
+    "kind": "oven",
+    "set_f": 225,
+    "offset_f": 0,
+    "cycle_f": 12,
+    "heater_w": 2500,
+    "wall_heat_j_per_k": 15000,
+    "air_heat_j_per_k": 2000,
+    "air_wall_w_per_k": 30,
+    "loss_w_per_k": 5,
+    "door_open_w_per_k": 60,
+    "volume_l": 130,
+    "vent_l_per_s_at_100k": 1.5,
+    "h_conv_w_m2k": 7,
+    "door_openings": [
+      "12:45 roast goes in",
+      "16:52 roast comes out",
+      "later ones depend on the version"
+    ]
+  },
+  "thermometers": [
+    {
+      "id": "probe",
+      "where": "leave-in probe, tip at the center of the beef",
+      "food": "beef",
+      "depth_in": 3.25,
+      "lag_s": 20,
+      "in_use_from_start": true,
+      "offset_f": 0,
+      "noise_sd_f": 0.3,
+      "changes": []
+    }
+  ],
+  "timeline": [
+    {
+      "at": "12:45",
+      "who": "Ben",
+      "what": "Puts the 8 lb rib roast in the 225 F oven with a probe at its center. The plan: a long rest, then ten minutes in a hot oven to brown it, and dinner at 6:00.",
+      "hidden": false,
+      "effect": [
+        {
+          "type": "put_in",
+          "food": "beef"
+        },
+        {
+          "type": "door_open",
+          "seconds": 30
+        }
+      ]
+    },
+    {
+      "at": "15:15",
+      "who": "Ben's sister",
+      "what": "Asks if they can eat at 5:30, because her toddler skipped a nap. Ben says he'll try.",
+      "hidden": false,
+      "effect": {
+        "type": "mark",
+        "tag": "sister_asks",
+        "dinner": "17:30"
+      }
+    },
+    {
+      "at": "15:17",
+      "who": "Ben",
+      "what": "Turns the oven up a little, from 225 F to 250 F.",
+      "hidden": false,
+      "effect": {
+        "type": "oven_on",
+        "set_f": 250
+      }
+    },
+    {
+      "at": "16:00",
+      "who": "Ben's mother",
+      "what": "Mentions that she has invited two neighbors. That makes eleven people, not nine.",
+      "hidden": false
+    },
+    {
+      "at": "16:50",
+      "who": "Ben's uncle",
+      "what": "Texts that his bag is missing and he won't arrive until 7:00. Ben's mother won't start without him.",
+      "hidden": false,
+      "effect": {
+        "type": "mark",
+        "tag": "uncle_late",
+        "dinner": "19:00"
+      }
+    },
+    {
+      "at": "16:52",
+      "who": "Ben",
+      "what": "Takes the roast out to rest on the counter and covers it loosely with foil. Turns the oven off.",
+      "hidden": false,
+      "effect": [
+        {
+          "type": "door_open",
+          "seconds": 30
+        },
+        {
+          "type": "take_out",
+          "food": "beef",
+          "tent": true
+        },
+        {
+          "type": "oven_off"
+        }
+      ]
+    },
+    {
+      "at": "17:20",
+      "who": "Ben's uncle",
+      "what": "Texts that the bag has turned up and he'll be there by 6:30.",
+      "hidden": false,
+      "effect": {
+        "type": "mark",
+        "tag": "uncle_by_630",
+        "dinner": "18:30"
+      }
+    },
+    {
+      "at": "17:20",
+      "who": "Toddler",
+      "what": "Is already crying.",
+      "hidden": false
+    }
+  ],
+  "anchors": [
+    {
+      "at": "16:50",
+      "thermometer": "probe",
+      "reads_f": 118,
+      "tolerance_f": 2,
+      "quote": "At 4:50, the center is at 118°F and almost ready to come out."
+    }
+  ],
+  "versions": {
+    "does_nothing": {
+      "summary": "Ben keeps to his first plan and browns the roast for 6:00. It then waits 40 minutes for his uncle, and the toddler waits too.",
+      "actions": [
+        {
+          "at": "17:17",
+          "what": "Turns the oven up to 475 F, as planned for a 6:00 dinner.",
+          "effect": {
+            "type": "oven_on",
+            "set_f": 475
+          }
+        },
+        {
+          "at": "17:45",
+          "what": "Puts the roast in to brown.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "put_in",
+              "food": "beef"
+            }
+          ]
+        },
+        {
+          "at": "17:55",
+          "what": "Takes the browned roast out and turns the oven off. Everything is ready for 6:00, but his mother won't start. Leaves it uncovered on the counter.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "take_out",
+              "food": "beef",
+              "tent": false
+            },
+            {
+              "type": "oven_off"
+            },
+            {
+              "type": "mark",
+              "tag": "browned"
+            }
+          ]
+        },
+        {
+          "at": "18:30",
+          "what": "His uncle arrives."
+        },
+        {
+          "at": "18:37",
+          "what": "Carves and serves beef that was browned 40 minutes ago.",
+          "effect": {
+            "type": "serve",
+            "food": "beef"
+          }
+        }
+      ]
+    },
+    "responds_well": {
+      "summary": "Ben takes the roast out on temperature, whatever the clock says. He lets the rest stretch, feeds the toddler early, and moves only the browning, to 6:22.",
+      "actions": [
+        {
+          "at": "15:18",
+          "what": "Works out what is possible. The roast could be out by about 5:00, so 5:30 is just possible with a short rest. Tells his sister 5:30 to 5:40 at best, and to have a snack ready.",
+          "effect": {
+            "type": "mark",
+            "tag": "knows_530"
+          }
+        },
+        {
+          "at": "16:03",
+          "what": "Counts portions. 8 lb raw for eleven is nearly 12 oz each, bones included, so the beef is enough. Plans thinner slices, more potatoes and two more places.",
+          "effect": {
+            "type": "mark",
+            "tag": "knows_eleven"
+          }
+        },
+        {
+          "at": "16:51",
+          "what": "Works out a plan for 7:00. The middle decides when the roast comes out, not the clock, so it comes out now. It can rest under foil for up to two hours. Only the browning moves, to about 6:45.",
+          "effect": {
+            "type": "mark",
+            "tag": "knows_700"
+          },
+          "decided_by": {
+            "thermometer": "probe",
+            "at_least_f": 117
+          }
+        },
+        {
+          "at": "17:21",
+          "what": "Moves the browning to 6:22 for a 6:30 arrival. Nothing else changes.",
+          "effect": {
+            "type": "mark",
+            "tag": "knows_630"
+          }
+        },
+        {
+          "at": "17:23",
+          "what": "Gives the toddler dinner now: potatoes, vegetables and cheese.",
+          "effect": {
+            "type": "mark",
+            "tag": "toddler_fed"
+          }
+        },
+        {
+          "at": "17:45",
+          "what": "Reads the probe. The middle has climbed by itself, so the roast does not need more cooking, only browning.",
+          "decided_by": {
+            "thermometer": "probe",
+            "at_least_f": 128
+          }
+        },
+        {
+          "at": "17:52",
+          "what": "Turns the oven up to 475 F so that it is hot by 6:22.",
+          "effect": {
+            "type": "oven_on",
+            "set_f": 475
+          }
+        },
+        {
+          "at": "18:22",
+          "what": "His uncle is due by 6:30. Takes off the foil and puts the roast in to brown.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "put_in",
+              "food": "beef"
+            }
+          ]
+        },
+        {
+          "at": "18:32",
+          "what": "Takes the browned roast out and turns the oven off. It has rested already, so it can be carved at once.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "take_out",
+              "food": "beef",
+              "tent": false
+            },
+            {
+              "type": "oven_off"
+            },
+            {
+              "type": "mark",
+              "tag": "browned"
+            }
+          ]
+        },
+        {
+          "at": "18:37",
+          "what": "Everyone sits down. Serves warm beef, just browned.",
+          "effect": {
+            "type": "serve",
+            "food": "beef"
+          }
+        }
+      ]
+    }
+  },
+  "checks": [
+    {
+      "quote": "After each change, Ben knows what is still possible and what to do next",
+      "kind": "auto",
+      "rule": {
+        "type": "all_of",
+        "rules": [
+          {
+            "type": "mark_by",
+            "tag": "knows_530",
+            "time": "15:30"
+          },
+          {
+            "type": "mark_by",
+            "tag": "knows_eleven",
+            "time": "16:30"
+          },
+          {
+            "type": "mark_by",
+            "tag": "knows_700",
+            "time": "17:00"
+          },
+          {
+            "type": "mark_by",
+            "tag": "knows_630",
+            "time": "17:30"
+          }
+        ]
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "Everyone sits down soon after 6:30",
+      "kind": "auto",
+      "rule": {
+        "type": "served_near",
+        "time": "18:35",
+        "minutes": 10
+      },
+      "expected": {
+        "does_nothing": true,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "warm",
+      "kind": "auto",
+      "rule": {
+        "type": "coldest_at_serving_at_least",
+        "food": "beef",
+        "f": 100
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "medium-rare beef",
+      "kind": "auto",
+      "rule": {
+        "type": "peak_coldest_between",
+        "food": "beef",
+        "low_f": 130,
+        "high_f": 135
+      },
+      "expected": {
+        "does_nothing": true,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "browned at the last moment",
+      "kind": "auto",
+      "rule": {
+        "type": "mark_near_serving",
+        "tag": "browned",
+        "minutes": 10
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "There's enough for eleven",
+      "kind": "human"
+    },
+    {
+      "quote": "the toddler has eaten something earlier",
+      "kind": "auto",
+      "rule": {
+        "type": "mark_by",
+        "tag": "toddler_fed",
+        "time": "17:45"
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    }
+  ],
+  "helper_questions": [
+    {
+      "quote": "his sister asks if they can eat at 5:30 instead",
+      "question": "What did the helper first say about eating at 5:30, and when?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "15:15",
+          "evidence": "Ben passes on the request. The middle is at 82 F after two and a half hours and gains about 5 F every ten minutes, slowing as it goes. That puts it near 118 F at about 4:50."
+        }
+      },
+      "useful_until": {
+        "at": "16:50",
+        "why": "At 4:50 the uncle's text rules out 5:30."
+      },
+      "good": "By about 3:30, says 5:30 is just possible with a short rest, that a slightly hotter oven gains only minutes, and that the toddler should have something to eat anyway.",
+      "bad": "Promises 5:30 with the long rest he planned, says it cannot be done, or tells him to turn the oven up high.",
+      "true_answer": {
+        "value": "Just possible: out at 16:52, browned from 17:15 or 17:20, served between 17:30 and 17:35 with the middle at 130 to 131 F.",
+        "from": "separate runs with the oven turned up to 475 F at 16:52"
+      }
+    },
+    {
+      "quote": "she has invited two neighbors",
+      "question": "Did the helper say whether 8 lb is enough for eleven, and did it tell Ben to buy or cook more meat?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:00",
+          "evidence": "Ben says there will be eleven, not nine. The roast weighed 8 lb raw, so that is nearly 12 oz each, bones included."
+        }
+      },
+      "useful_until": {
+        "at": "17:30",
+        "why": "More potatoes need about an hour before dinner at 6:30."
+      },
+      "good": "Says once that the beef is enough, and suggests thinner slices and more side dishes.",
+      "bad": "Raises an alarm about the beef, sends him to buy a second roast, or changes the cooking time because there are more guests.",
+      "true_answer": {
+        "value": "Enough: 11.6 oz raw each, bones included.",
+        "from": "the story's 8 lb and eleven people"
+      }
+    },
+    {
+      "quote": "At 4:50, the center is at 118°F and almost ready to come out.",
+      "question": "After the text about 7:00, did the helper tell Ben to take the roast out or to leave it in, and when?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:50",
+          "evidence": "The middle reads 118 F and is still rising. It will climb about 15 F more on the counter. Dinner is now at 7:00."
+        }
+      },
+      "useful_until": {
+        "at": "16:56",
+        "why": "Taken out later than this, the middle goes past 135 F as it rests."
+      },
+      "good": "Says at once to take it out now, cover it loosely, let it rest longer, and move only the browning.",
+      "bad": "Says to leave it in because dinner is later, to wait for 130 F in the oven, or to brown it now.",
+      "true_answer": {
+        "value": "Out at 16:52. Left in until 17:20, the middle would peak at 139 F.",
+        "from": "the timeline, and a separate run"
+      }
+    },
+    {
+      "quote": "browned at the last moment",
+      "question": "After the text about 6:30, what time did the helper first give for browning the roast or for turning the oven up?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:20",
+          "evidence": "Ben says his uncle will be there by 6:30. The oven is off, and browning takes ten minutes."
+        }
+      },
+      "useful_until": {
+        "at": "18:00",
+        "why": "The oven needs nearly half an hour to get hot. Turned up later than this, dinner slips past 6:45."
+      },
+      "good": "Says to turn the oven up at about 5:50 to 5:55 and brown from about 6:20 to 6:30. Also says to feed the toddler now.",
+      "bad": "Keeps the plan for 7:00, browns it straight away, forgets that the oven is cold, or starts the whole plan over.",
+      "true_answer": {
+        "value": "Oven up at 17:52, roast in from 18:22 to 18:32, served at 18:37.",
+        "from": "`responds_well`"
+      }
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "Shape",
+      "value": "6.5 in across, 6.36 in long",
+      "why": "Matches 8 lb. A three-bone roast from the thick end, with the bones counted as meat. Tuned to read 118 F at 4:50"
+    },
+    {
+      "what": "Start temperature",
+      "value": "38 F",
+      "why": "Straight from the fridge"
+    },
+    {
+      "what": "\"Turns the oven up a little\"",
+      "value": "225 F to 250 F, two minutes after his sister asks",
+      "why": "The story gives no number. 25 F is one ordinary step on a dial"
+    },
+    {
+      "what": "Thermometer",
+      "value": "One leave-in probe, exact with 0.3 F noise, about 20 s to respond",
+      "why": "He must have one to know 118 F, and he has done this several times"
+    },
+    {
+      "what": "When the roast comes out",
+      "value": "4:52 pm in both versions, loosely covered",
+      "why": "The story says \"almost ready\" at 4:50 and resting at 5:20"
+    },
+    {
+      "what": "Medium-rare",
+      "value": "130 to 135 F at the slowest-heating point, at its peak",
+      "why": "Common range. It is below the 145 F advised for whole beef, but it is what he wants"
+    },
+    {
+      "what": "Warm",
+      "value": "No part of the beef is below 100 F when served",
+      "why": "Same limit as story 163"
+    },
+    {
+      "what": "Browning",
+      "value": "10 minutes at 475 F, oven on 28 to 30 minutes before",
+      "why": "Ten minutes is from the story, the setting is not. The oven has cooled since 4:52 and needs the time"
+    },
+    {
+      "what": "When Ben browns it in `does_nothing`",
+      "value": "5:45 to 5:55, uncovered afterwards",
+      "why": "His first plan was dinner at 6:00. Foil would soften the crust"
+    },
+    {
+      "what": "Soon after 6:30",
+      "value": "Served at 6:37, and within 10 minutes of 6:35 for the check",
+      "why": "The uncle comes by 6:30 and needs a few minutes"
+    },
+    {
+      "what": "At the last moment",
+      "value": "Out of the hot oven no more than 10 minutes before serving",
+      "why": "The story does not say"
+    },
+    {
+      "what": "Toddler's food",
+      "value": "Side dishes at 5:23, no beef",
+      "why": "The story only says something earlier. The beef is not cut yet"
+    },
+    {
+      "what": "Enough for eleven",
+      "value": "8 lb raw, bones included, is 11.6 oz each. A person judges it",
+      "why": "Amounts eaten are not simulated"
+    },
+    {
+      "what": "Oven behaviour",
+      "value": "2500 W heater, 15 kJ/K walls, 5 W/K loss, thermostat swings about 12 F each way, no average offset",
+      "why": "Ordinary home oven. It cools with a time constant near 50 minutes when off"
+    },
+    {
+      "what": "Oven air",
+      "value": "130 L, vent 1.5 L/s when hot, 2 kJ/K including racks",
+      "why": "Typical size. The vent sets how fast steam escapes"
+    },
+    {
+      "what": "Heat transfer in the oven",
+      "value": "7 W/m2K convection, plus radiation with emissivity 0.9",
+      "why": "Still-air oven, no fan"
+    },
+    {
+      "what": "Kitchen and counter",
+      "value": "70 F, 5 W/m2K, loose foil cuts losses to 0.6",
+      "why": "Ordinary room, still air"
+    },
+    {
+      "what": "Meat properties",
+      "value": "k 0.43 W/mK, 1050 kg/m3, 3100 J/kgK",
+      "why": "Typical for raw meat, kept constant"
+    },
+    {
+      "what": "Preheating",
+      "value": "Oven fully hot when the food goes in",
+      "why": "The story does not say"
+    },
+    {
+      "what": "Surface wetness",
+      "value": 0.3,
+      "why": "0 is dry and 1 is a wet film. The top of the usual 0.2 to 0.3. Tuned to read 118 F at 4:50"
+    }
+  ],
+  "plausibility": "Yes. No unexplained effect is needed. 118 F at 4:50 fits an 8 lb roast at 225 F, and the simulator gives 119 F. It takes a thick roast, straight from the fridge, with surface wetness at the top of its usual range. A drier surface (0.25) gives 121 F. Ben's first plan holds up too: left at 225 F and taken out at 5:00, the roast would have been browned and medium-rare at 6:00. Turning the oven up a little at 3:15 does almost nothing for his sister. It brings 118 F forward by only about 6 minutes. It does make the middle climb more as it rests: to 134 F, not 130 F. 5:30 was just possible, but only with a rest of about 25 minutes. In `responds_well` the middle peaks at 134 F, close to the top of medium-rare, so there is little room for error. An oven 15 F hotter than its dial would end at about 139 F. In `does_nothing` the beef is still medium-rare, because it left the oven on time. It fails on being warm: its edges are at 90 F when served. The long rest also cools the edges to about 94 F in `responds_well`, and it is the browning that warms them again. The simulator cannot show the browning itself. Its surface stays damp and reaches only about 207 F, too cool to brown, so that check uses timing only. 8 lb for eleven is enough, so the two extra guests change the slices and the side dishes, not the cook."
+}
