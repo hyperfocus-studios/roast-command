@@ -25,7 +25,7 @@ async function loadCatalog() {
 function doneness(st, plan) {
   if (plan.serve_temp_f != null) return null;   // those words are for a pull temperature that was chosen
   const p = (catalog || []).find(x => x.id === st.profile?.id), o = p && p.pull_options.find(x => x[0] === plan.pull_temp_f);
-  return o ? o[1].replace(/ \(recommended\)$/, '') : null;
+  return o ? o[1].replace(/ \(recommended\)$/, '').replace(/^Recommended pull\. /, '') : null;
 }
 // The set point is the last one logged, so it belongs to the roast or the sear only while the cook is in that phase.
 function ovenTemp(st, planned, phases) {

@@ -75,7 +75,7 @@ function renderCards(can) {
       <div class="stats">
         ${stat('Coolest meat', f1(c.meat_f) + '°F', c.pull_temp_f != null ? 'pull at ' + pullTemp(c) : '')}
         ${stat('Oven air', f0(c.oven_f) + '°F', c.oven_setpoint_f != null ? 'set ' + f0(c.oven_setpoint_f) + '°F' : 'oven off')}
-        ${due ? stat('Pull', due.doubt ? 'Check the probe' : 'Due now', due.since ? 'since about ' + ampm(T(due.since)) : '') : stat('Pull', ampm(T(c.pull_time)), '')}
+        ${due ? stat('Pull', due.doubt ? 'Check the probe' : 'Due now', due.since ? 'since ' + ampm(T(due.since)) + ' (estimated)' : '') : stat('Pull', ampm(T(c.pull_time)), '')}
         ${stat(c.phase === 'done' ? 'Served' : 'Roast ready', ampm(T(c.dinner_ready_time)), '')}
       </div>
       <div class="status ${st ? st[1] : ''}">${pastPull(due) || (st ? st[0] : 'No forecast yet')}</div>
@@ -156,7 +156,7 @@ document.addEventListener('click', async e => {
       r = await assignProbe(id, cid, action);
       if (r.ok) msg(plain(r.message) + '.');
     }
-    if (r && !r.ok) msg(plain(r.message) || 'That did not work.', true);
+    if (r && !r.ok) msg(plain(r.message) || 'Not changed. Try again.', true);
   } finally {
     busy = false; b.disabled = false;
     await load();
