@@ -528,6 +528,7 @@ function render(full) {
   const st = V.state;
   if (!st) return;
   $('nocook').hidden = !!st.cook_id;
+  document.querySelector('.app').inert = !st.cook_id;   // keep Tab out of the page behind the no-cook screen
   if (st.cook_id || !look) setLook(lookFor(st.profile?.visual));   // no cook: keep the current look
   if (!st.cook_id) return;
   const d = derive();
@@ -620,7 +621,7 @@ function checkDinner() {
     if (ok == null || ok === (dinner != null)) return;
     const t = new Date(dinner ?? V.now());
     $('dinIn').value = dinner != null ? p2(t.getHours()) + ':' + p2(t.getMinutes()) : '';
-    $('drawer').classList.add('open'); $('dinIn').focus();
+    setDrawer(true); $('dinIn').focus();
   });
 }
 const PH_Q = { in: 'Roast is IN the oven and the oven is ON?', pull: 'PULL the roast now? Starts the rest.', preheat: 'Start the SEAR PRE-HEAT (oven to sear temp)?', sear: 'Roast back IN for the SEAR?', done: 'Mark the cook DONE (served)?' };
@@ -643,13 +644,15 @@ $('dinBtn').onclick = () => {
 };
 $('ptBtn').onclick = () => { const v = parseFloat($('ptIn').value); if (isNaN(v)) return toast('Enter a pull temp'); run('pulltemp', { temp_f: v }, 'Pull temp ' + v + '°F', `Change the pull temperature to ${v}°F?`).then(() => { $('ptIn').value = ''; }); };
 $('undoBtn').onclick = () => run('undo', {}, 'Undo', 'Undo the most recent phase, oven, door or manual-reading entry?');
-$('ctlBtn').onclick = () => { $('drawer').classList.add('open'); };
-$('drawerX').onclick = () => { $('drawer').classList.remove('open'); };
+// the closed drawer is only slid off screen, so inert keeps its buttons out of the Tab order
+function setDrawer(open) { $('drawer').classList.toggle('open', open); $('drawer').inert = !open; }
+$('ctlBtn').onclick = () => setDrawer(true);
+$('drawerX').onclick = () => setDrawer(false);
 // Escape closes the box if one is open, and only that, so focus goes back to a button that is still on screen
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (!$('modal').hidden && modalEsc) { modalEsc(); return; }
-  $('drawer').classList.remove('open');
+  setDrawer(false);
 });
 $('rec').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
