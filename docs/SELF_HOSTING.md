@@ -6,17 +6,30 @@ Python. Roast Command speaks plain HTTP and is meant for your home network, so k
 
 **Docker support is experimental in this release.** It works in the tests listed at the end, but it has had
 little use. From v0.2.1 on, each release also publishes an image to `ghcr.io/hyperfocus-studios/roast-command`
-(amd64 and arm64); the steps below build from the checkout, which always works.
+(amd64 and arm64). The quickstart below runs that image; the checkout steps build from your folder instead.
 
 ## With Docker (compose)
+
+**Quickest, from a release (no clone).** Download `compose.yaml` and `example.env` from the
+[latest release](https://github.com/hyperfocus-studios/roast-command/releases/latest) into an empty folder, then:
+
+```
+cp example.env .env        # then edit ROAST_KEY and TZ in .env
+docker compose up -d
+```
+
+Put the output of `openssl rand -hex 16` in `ROAST_KEY`. If you leave it empty, the key changes on every restart
+and the bookmark on your phone stops working.
+
+This runs the published image (published images start with v0.2.1). Open <http://localhost:8433/> to watch. To
+start a cook, open `http://localhost:8433/?key=<your ROAST_KEY>`: the plain address is view-only.
+
+**From a checkout** (to run the code in the folder):
 
 ```
 git clone https://github.com/hyperfocus-studios/roast-command.git
 cd roast-command
-cat > .env <<EOF
-ROAST_KEY=$(openssl rand -hex 16)
-TZ=America/Los_Angeles
-EOF
+cp example.env .env        # then edit ROAST_KEY and TZ in .env
 docker compose up -d --build
 ```
 
@@ -25,7 +38,7 @@ docker compose up -d --build
 on UTC, so alert times are announced in UTC (a 2:23 PM Pacific pull as 10:23 PM) and a dinner finished at
 8 PM on Dec 25 is recorded under Dec 26.
 
-Open <http://localhost:8433/>. This is the mode with no hardware: you type readings in. For a simulated cook
+This is the mode with no hardware: you type readings in. For a simulated cook
 instead, swap in the `--demo` line that is commented out in `compose.yaml` (it saves nothing to your cooks).
 
 By default `compose.yaml` publishes the port on `127.0.0.1`, so only the machine itself can reach it. To use it
@@ -67,8 +80,8 @@ on every start, unless you pass `--key`. In a container that means:
   key, and the bookmark on your phone stops working. Read the new link in `docker compose logs`
   (`control: http://<this machine's address>:8433/?key=...`). The server cannot know the host's address from
   inside the container, so replace `<this machine's address>` with your host's address and its published port, and
-  keep the `?key=`. To have the logs print a working link, set `ROAST_PUBLIC_URL: http://roast.home:8433` under
-  `environment:` (use the address you open in the browser).
+  keep the `?key=`. To have the logs print a working link, put `ROAST_PUBLIC_URL=http://roast.home:8433` in `.env` (use the
+  address you open in the browser). `compose.yaml` already passes it on, so leave `environment:` alone.
 * With `ROAST_KEY` set in `.env`, the key stays the same. The key is then visible to anyone who can run
   `docker inspect` on the host (it shows environment variables; reading the key from a file instead would be a
   follow-up), and `.env` is in `.gitignore` and `.dockerignore`, so it is not committed or put in the image.
@@ -96,6 +109,22 @@ cooks page (`/cooks.html`) and resume it there.
   under `restart: unless-stopped` that would loop. So compose does not use it. Add it by hand (after your
   first cook is saved) only if you want the latest cook picked up automatically.
 
+### A folder instead of the volume
+
+By default cooks are kept in a Docker named volume, `roast-data`. It needs nothing from you. If you would rather have
+a folder you can see (`./data`), the container runs as user 10001, not as root, so on a Linux host a folder you made
+as yourself is read-only to it and the server stops with `PermissionError: /data/cooks`. Make the folder first and give
+it to that user (Docker Desktop on macOS and Windows does not need the `chown`):
+
+```
+mkdir -p data && sudo chown 10001:10001 data
+```
+
+then change the volume line in `compose.yaml` to `- ./data:/data`. A checkout may already have a `data/` folder
+(plain Python keeps its cooks in `data/cooks/`): `chown` it only if you want the container to use it. Cooks already in
+the volume do not move to the folder, and the other way round. Keep the folder out of a synced cloud drive while a cook
+is running.
+
 ## Backup and restore
 
 Copy a cook with the app's own export, which checks the file on the way back in
@@ -110,16 +139,27 @@ docker compose exec roast python -m roastcmd.archive import /data/cook-COOK_ID.z
 
 The zip leaves out the raw radio log unless you add `--raw`. An import never replaces a cook; a taken id gets
 a new one. In the container the command line needs `--data /data/cooks`, as above, because its default is a
-folder inside the image. To back up everything at once, archive the volume:
+folder inside the image. To back up everything at once, archive the volume, or your `./data` folder if you use one. Stop the server first (`docker compose stop`).
 
 ```
+# the named volume (it is called roast-data exactly, so this is the one compose uses)
 docker run --rm -v roast-data:/data -v "$PWD":/backup alpine tar czf /backup/roast-data.tgz -C /data .
+# a ./data folder
+docker run --rm -v "$PWD/data":/data -v "$PWD":/backup alpine tar czf /backup/roast-data.tgz -C /data .
 ```
 
 Check the archive before you rely on it: `tar tzf roast-data.tgz | head` should list `./cooks/` and your cook
-folders. (The volume is named `roast-data` exactly, so the command above reads the one compose uses.)
+folders.
 
-Restore into an empty volume with `tar xzf` the other way round. Stop the server while you do it.
+To restore, stop the server and extract into an empty volume or folder the other way round, then start it again:
+
+```
+docker run --rm -v roast-data:/data -v "$PWD":/backup alpine tar xzf /backup/roast-data.tgz -C /data
+# or, for a folder:
+docker run --rm -v "$PWD/data":/data -v "$PWD":/backup alpine tar xzf /backup/roast-data.tgz -C /data
+```
+
+The files keep their owner (user 10001), so nothing else is needed.
 
 ## Updating
 
@@ -160,10 +200,8 @@ The volume stays. After the update the key stays the same only if `ROAST_KEY` is
   nginx), and the server must be told the name, or it answers 421 with "Roast Command does not answer to the name
   'roast.example.com'" and the fix. Start it with `--allow-host roast.example.com` (repeatable, and `*.example.com`
   matches any name under that domain) or set `ROAST_ALLOWED_HOSTS=roast.example.com` (comma separated). In compose,
-  add `"--allow-host", "roast.example.com"` to the end of the existing `command:` list in `compose.yaml` (do not
-  replace the list: it holds the data folder and the key), or add `ROAST_ALLOWED_HOSTS: roast.example.com` under
-  `environment:`. Putting `ROAST_ALLOWED_HOSTS` in `.env` alone does nothing: `compose.yaml` passes only the
-  variables it lists under `environment:` to the container. Use `$http_host`, not `$host`, in nginx: `$host` drops the
+  put `ROAST_ALLOWED_HOSTS=roast.example.com` in `.env`: `compose.yaml` already passes it to the container, so do
+  not add it under `environment:` again (a repeated key is an error). Use `$http_host`, not `$host`, in nginx: `$host` drops the
   port, so on any port other than 443 commands and live updates get a 403. A browser request or WebSocket whose `Origin` is not the
   same as its `Host` is refused with 403, which a proxy that rewrites `Host` can cause. Names a proxy reaches the
   container by inside Docker (the service name `roast`) have no dots, so pages load; but if the proxy sends
@@ -181,6 +219,7 @@ Reading the probes needs an RTL-SDR dongle and `rtl_433` (`docs/RADIO_SETUP.md`)
 ## What is and is not tested
 
 Tested: the image builds, starts as a non-root user, passes its health check, serves the pages, runs the demo,
-and keeps cooks across a container restart (done with Docker 29 on macOS). Not tested: the live radio in a
-container, a reverse proxy, other CPU types than the one it was built on, and Windows or Linux hosts. Live cooks
-with real probes were tested on Windows 11 only.
+and keeps cooks across a container restart (done with Docker 29 on macOS), and the published v0.2.1 image on a
+Linux server (amd64): start-up, typed cooks, restart and resume, export, and the volume backup. Not tested: the live
+radio in a container, a reverse proxy, arm64 hardware, Docker on Windows, and an upgrade from a volume made by a
+build from a checkout. Live cooks with real probes were tested on Windows 11 only.

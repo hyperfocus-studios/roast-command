@@ -1,7 +1,8 @@
 name: Release
 
-# Pushing a tag such as v0.2.0 runs the checks again and, if they pass, publishes a GitHub
-# release with notes generated from the merged pull requests. See CONTRIBUTING.md.
+# Pushing a tag such as v0.2.0 (or a release candidate, v0.3.0-rc.1) checks that the commit is on master or a
+# release/* branch with green CI, runs the tests and the backtest again, and publishes a GitHub release with notes
+# generated from the merged pull requests. A release candidate is marked as a pre-release. See CONTRIBUTING.md.
 #
 # The image job can also be started by hand (Actions > Release > Run workflow) to check that the image builds
 # without publishing anything: a manual run builds but never pushes, never logs in to the registry, and skips the
@@ -11,26 +12,61 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
   release:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
+      checks: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Tag is v1.2.3 or v1.2.3-rc.1
+        shell: bash
+        run: |
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.(0|[1-9][0-9]*))?$ ]]; then
+            echo "::error::tag $GITHUB_REF_NAME is not vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N"
+            exit 1
+          fi
+      - name: Tagged commit is on master or a release branch
+        shell: bash
+        run: |
+          if ! git branch -r --contains "$GITHUB_SHA" | grep -Eq '^[[:space:]]*origin/(master|release/.+)$'; then
+            echo "::error::$GITHUB_SHA is not on master or a release/* branch; tag a commit that has been merged"
+            exit 1
+          fi
+      # The four names must match the required checks in the "Protect master" ruleset. A commit can have several
+      # runs of a check (a re-run, or a second push of the same commit): the newest one, by id, decides.
+      - name: Required checks passed on the tagged commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" --jq .check_runs)"
+          failed=0
+          for name in "pytest (windows-latest)" "pytest (ubuntu-latest)" "unused and undefined names" "browser smoke test"; do
+            result="$(jq -r --arg n "$name" '[.[] | select(.name == $n)] | max_by(.id) | .conclusion // "missing"' <<<"$runs")"
+            if [ "$result" != "success" ]; then
+              echo "::error::check '$name' on $GITHUB_SHA is '$result'. Wait for CI on that commit (or run it), then re-run this workflow."
+              failed=1
+            fi
+          done
+          exit $failed
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
           cache: pip
       - run: python -m pip install -r requirements.txt
-      - name: Tag matches roastcmd.__version__
+      - name: Tag matches roastcmd.__version__ (ignoring -rc.N)
         shell: bash
         run: |
           version="$(python -c 'import roastcmd; print(roastcmd.__version__)')"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+          tagged="${GITHUB_REF_NAME#v}"
+          tagged="${tagged%%-rc.*}"
+          if [ "$tagged" != "$version" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match roastcmd.__version__ ($version)"
             exit 1
           fi
@@ -44,7 +80,29 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "Roast Command $GITHUB_REF_NAME"
+        run: |
+          flags=()
+          files=(compose.yaml example.env)
+          # A tag with a dash (v0.3.0-rc.1) is a pre-release: marked as one and never the latest release. Its
+          # compose.yaml names the exact candidate tag, because a candidate never publishes the :0.3 tag.
+          case "$GITHUB_REF_NAME" in
+            *-*)
+              flags+=(--prerelease)
+              mkdir -p dist
+              sed -E "s#^([[:space:]]*image: ghcr\.io/[^:]+):[0-9]+\.[0-9]+\$#\1:${GITHUB_REF_NAME#v}#" compose.yaml > dist/compose.yaml
+              grep -q "roast-command:${GITHUB_REF_NAME#v}\$" dist/compose.yaml
+              files=(dist/compose.yaml example.env)
+              ;;
+          esac
+          # Generated notes start at the stable release before this one, so a release after a candidate lists
+          # everything since the last stable release, not just what changed since the candidate.
+          previous="$({ git tag --list 'v[0-9]*' | grep -Ev -e '-' || true; echo "$GITHUB_REF_NAME"; } | sort -Vu \
+            | grep -x -B1 -e "$GITHUB_REF_NAME" | sed -n 1p)"
+          if [ -n "$previous" ] && [ "$previous" != "$GITHUB_REF_NAME" ]; then
+            flags+=(--notes-start-tag "$previous")
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "Roast Command $GITHUB_REF_NAME" "${flags[@]}" "${files[@]}"
 
   # The container image, built from the same tagged commit once the tests, the backtest and the release have all
   # succeeded. A tag such as v0.2.1 publishes ghcr.io/<owner>/<repo>:0.2.1, :0.2 and :latest. A pre-release tag
