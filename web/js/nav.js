@@ -8,8 +8,7 @@
 // cook a link means. Start is drawn only once the overview says this page may control, so a view-only link is
 // never offered a page that would refuse it. The menu folds to icons (the panel key, or "[") and remembers it.
 import { getOverview } from './state.js';
-import { initSettings } from './settings.js';
-import { soundApi, armUnlock } from './alerts.js';
+import { armUnlock } from './alerts.js';
 import { withKey, esc, cookLabel } from './util.js';
 import { icon as svg } from './icons.js';   // the page also needs css/icons.css
 
@@ -71,11 +70,9 @@ export function mountNav(here, mount = document.body) {
   if (document.querySelector('nav.rail')) return null;     // one menu, one "[" key
   HERE = here;
   armUnlock();                                             // a page with no alerts of its own still unlocks sound on the first tap
-  const settings = initSettings({ sound: soundApi });      // Settings are saved in this browser, so they belong to the menu, not to a cook
-  tools.innerHTML = `<button type="button" class="item cog" title="Settings" aria-label="Settings" aria-haspopup="dialog">${svg('settings')}<span class="t cog-t">Settings</span></button>`;
-  const cog = tools.querySelector('.cog');
-  if (here === 'settings') { cog.removeAttribute('aria-haspopup'); cog.setAttribute('aria-current', 'page'); cog.onclick = () => scrollTo({ top: 0 }); }   // already on the page
-  else cog.onclick = () => settings.open();
+  // Settings are saved in this browser, so they belong to the menu, not to a cook. The cog is a link to the page (#292).
+  tools.innerHTML = `<a class="item cog" href="${esc(withKey('settings.html'))}" title="Settings" aria-label="Settings"${here === 'settings' ? ' aria-current="page"' : ''}>${svg('settings')}<span class="t cog-t">Settings</span></a>`;
+  if (here === 'settings') tools.querySelector('.cog').onclick = e => { e.preventDefault(); scrollTo({ top: 0 }); };   // already on the page
   const nav = document.createElement('nav');
   nav.className = 'rail'; nav.setAttribute('aria-label', 'Sections');
   const draw = ov => {

@@ -473,28 +473,22 @@ def test_an_expected_peak_never_hides_the_safe_temperature(browser, site):
 
 
 @pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("index.html", 1280, 800), ("phone.html", 390, 844)])
-def test_settings_panel_opens_saves_and_closes(browser, site, page_name, w, h):
+def test_the_cog_opens_the_settings_page_and_a_choice_is_saved(browser, site, page_name, w, h):
     page, problems = _open(browser, site, page_name, w, h)
-    assert page.is_hidden(".set-wrap")
-    # the key is on screen, not pushed off the header
+    # the cog is on screen, and it is a link: no dialog, nothing over the cook
     assert page.locator(".cog").bounding_box()["x"] + page.locator(".cog").bounding_box()["width"] <= w
+    assert page.locator(".set-wrap").count() == 0
     page.click(".cog")
-    assert page.is_visible(".set-wrap")
-    # the panel fits the screen on a phone
-    box = page.locator(".set-panel").bounding_box()
-    assert box["x"] >= 0 and box["x"] + box["width"] <= w
+    page.wait_for_url("**/settings.html*")
+    assert page.text_content("h1") == "Settings" and page.locator("[role=dialog]").count() == 0
     # a choice is saved in this browser and survives a reload
     page.locator("input[aria-label='Info makes a sound']").check()
     page.locator("input[aria-label='Volume']").fill("40")
-    page.keyboard.press("Escape")
-    assert page.is_hidden(".set-wrap")
     saved = page.evaluate("JSON.parse(localStorage.getItem('rc-settings'))")
     assert saved["levels"]["info"] is True and saved["volume"] == 40
     page.reload()
     page.wait_for_timeout(1500)
-    page.click(".cog")
     assert page.locator("input[aria-label='Info makes a sound']").is_checked()
-    # the keys in the header still fit on a phone
     if w == 390:
         assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
     page.close()
@@ -509,6 +503,7 @@ def test_settings_ignore_a_hand_edited_value(browser, site):
     page.goto(f"{site}/index.html?fixture=1")
     page.wait_for_timeout(1500)
     page.click(".cog")
+    page.wait_for_url("**/settings.html*")
     assert page.locator("input[aria-label='Volume']").input_value() == "80"   # the default
     page.close()
     assert not problems, "\n".join(problems)
@@ -583,6 +578,7 @@ def test_a_setting_never_silences_the_alarm(browser, site):
     # the alarm has a floor and no switch; the other levels still follow the volume
     assert page.evaluate("import('/js/prefs.js').then(m => [m.gain('alarm'), m.gain('warn'), m.prefs.levels.alarm])") == [0.09, 0, None]
     page.click(".cog")
+    page.wait_for_selector("input[aria-label='Warning makes a sound']")
     assert page.locator("input[aria-label='Alarm makes a sound']").count() == 0
     page.close()
 
@@ -643,11 +639,6 @@ def test_speaker_key_says_when_only_the_alarm_sounds(browser, site):
         amber = page.evaluate("""() => { const t = document.createElement('i'); t.style.color = 'var(--warn)'; document.body.append(t);
           const c = getComputedStyle(t).color; t.remove(); return [c, getComputedStyle(document.querySelector('header.top .snd')).color]; }""")
         assert amber[0] == amber[1], amber
-        # changing it in the settings updates the key without a reload
-        page.click(".cog")
-        page.locator("input[aria-label='Volume']").fill("60")
-        page.locator("input[aria-label='Warning makes a sound']").check()
-        assert page.get_attribute("header.top .snd", "aria-label").startswith("Sound on. Alerts play a sound.")
         page.close()
 
 
@@ -656,6 +647,7 @@ def test_sound_switch_agrees_with_the_key_before_the_first_tap(browser, site):
     _fake_fullscreen(page)
     assert "not enabled" in page.get_attribute("header.top .snd", "aria-label")
     page.evaluate("document.querySelector('.cog').click()")   # opened without a tap: a real one would unlock the audio
+    page.wait_for_selector("input[aria-label='Sound on']")
     assert not page.locator("input[aria-label='Sound on']").is_checked()
     page.close()
 
@@ -816,13 +808,16 @@ def test_sound_toggle_keeps_keyboard_focus(browser, site):
     page.close()
 
 
-def test_settings_panel_is_a_dialog_that_traps_tab_and_labels_rows(browser, site):
+def test_settings_is_a_page_not_a_dialog_so_tab_leaves_it_and_rows_are_labels(browser, site):
     page, _ = _open(browser, site, "index.html", 1512, 860)
     page.click(".cog")
-    assert page.locator(".set-panel[role=dialog]").count() == 1
-    for _ in range(40):
+    page.wait_for_selector("#settings .set-row")
+    assert page.locator("[role=dialog], [aria-modal]").count() == 0
+    left = False
+    for _ in range(60):                  # a dialog would keep Tab inside; the page lets it reach the menu
         page.keyboard.press("Tab")
-        assert page.evaluate("!!document.activeElement.closest('.set-panel')")
+        left = left or page.evaluate("!document.activeElement.closest('#settings')")
+    assert left
     # tapping the name checks the box
     before = page.locator("input[aria-label='Info makes a sound']").is_checked()
     page.locator(".set-row b", has_text="Info").click()
@@ -2105,9 +2100,12 @@ def test_setup_weight_unit_converts_and_is_remembered(browser, site):
     page.wait_for_selector("#profile:not([disabled])")
     assert boxes() == ("9", "9.6")                    # the unit is saved, the weight is not
     page.click(".cog")                                # the settings have the same choice, and the page follows it
-    assert page.locator(".set-panel input[aria-label='Weight in pounds and ounces']").is_checked()
-    page.locator(".set-panel input[aria-label='Weight in decimal pounds']").check()
-    page.keyboard.press("Escape")
+    page.wait_for_url("**/settings.html*")
+    assert page.locator("input[aria-label='Weight in pounds and ounces']").is_checked()
+    page.locator("input[aria-label='Weight in decimal pounds']").check()
+    page.go_back()
+    page.reload()
+    page.wait_for_selector("#profile:not([disabled])")
     assert boxes()[0] == "9.6" and page.is_hidden("#weightOz")
     assert page.evaluate("JSON.parse(localStorage.getItem('rc-settings')).weightUnit") == "lb"
     assert not problems, problems
@@ -2297,7 +2295,7 @@ def test_holding_enter_on_a_confirmed_button_asks_once(browser, site):
 
 def _rail(page):
     page.wait_for_selector("nav.rail a")
-    return page.evaluate("() => [...document.querySelectorAll('nav.rail a')].map(a => [a.querySelector('.t').textContent, a.getAttribute('href'), a.getAttribute('aria-current')])")
+    return page.evaluate("() => [...document.querySelectorAll('nav.rail a:not(.cog)')].map(a => [a.querySelector('.t').textContent, a.getAttribute('href'), a.getAttribute('aria-current')])")
 
 
 @pytest.mark.parametrize("page_name,here", [("cooks.html", "Home"), ("setup.html", "Start a cook"), ("debrief.html", "Past cooks")])
@@ -2401,7 +2399,7 @@ def test_on_a_phone_the_menu_is_a_bottom_bar_that_covers_nothing(browser, site, 
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
     assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).every(a => a.getBoundingClientRect().height >= 44)")
     assert page.evaluate("getComputedStyle(document.body).paddingBottom") != "0px"   # the page leaves room
-    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 5   # Home, Start, Past cooks, Record, Notifications (Probes is off the bar)
+    assert page.evaluate("[...document.querySelectorAll('nav.rail a:not(.cog)')].filter(a => a.offsetParent).length") == 5   # Home, Start, Past cooks, Record, Notifications (Probes is off the bar)
     page.close()
 
 
@@ -2412,7 +2410,7 @@ def test_on_a_narrow_phone_the_menu_labels_do_not_run_into_each_other(browser, s
     _rail(page)
     if font:                                                 # a phone without the page's first font falls back to a wider one
         page.add_style_tag(content=f"nav.rail *{{font-family:{font}!important}}")
-    boxes = page.eval_on_selector_all("nav.rail a .t, nav.rail .cog-t", """els => els.filter(e => e.offsetParent).map(e => {
+    boxes = page.eval_on_selector_all("nav.rail a:not(.cog) .t, nav.rail .cog-t", """els => els.filter(e => e.offsetParent).map(e => {
         const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(); return [r.left, r.right]; })""")
     boxes = sorted(b for b in boxes if b[1] > b[0])
     assert len(boxes) == 6 and boxes[0][0] >= 0 and boxes[-1][1] <= width
@@ -2479,7 +2477,7 @@ def test_sound_key_shows_only_while_sound_is_locked_then_goes(browser, site):
     if page.locator("header.top .snd.snd-ask").count():
         page.close()
         pytest.skip("this browser would not start audio")
-    assert page.locator(".snd").count() == 0                  # unlocked: sound is switched in the Settings popup
+    assert page.locator(".snd").count() == 0                  # unlocked: sound is switched on the Settings page
     _fake_fullscreen(page)                                    # the menu is hidden there, so the key shows in the header
     assert page.locator("header.top .snd").count() == 1
     page.evaluate("""() => { Object.defineProperty(document, 'fullscreenElement', {configurable: true, get: () => null});
@@ -2590,9 +2588,12 @@ def test_escape_first_does_not_use_up_the_unlock(browser, site):
     page.close()
 
 
-def test_sound_switch_is_on_when_the_first_tap_opens_settings(browser, site):
-    page = _locked(browser, site, "cooks.html", 1280, 900, "nav.rail .cog")
-    page.click("nav.rail .cog")
+def test_sound_switch_on_the_settings_page_is_ticked_by_the_first_tap(browser, site):
+    page = _locked(browser, site, "settings.html", 1280, 900, "#settings .set-row")
+    if page.locator("input[aria-label='Sound on']").is_checked():
+        page.close()
+        pytest.skip("this browser started audio without a tap")
+    page.mouse.click(900, 700)                                # the first tap anywhere unlocks sound, and the box follows
     page.wait_for_function("document.querySelector(\"input[aria-label='Sound on']\").checked", timeout=3000)
     page.close()
 
@@ -2613,6 +2614,7 @@ def test_home_sound_switch_matches_what_the_page_can_play(browser, site):
     page.mouse.click(700, 500)                                # a tap anywhere on Home unlocks sound
     page.wait_for_timeout(500)
     page.click("nav.rail .cog")
+    page.wait_for_selector("input[aria-label='Sound on']")
     box = page.locator("input[aria-label='Sound on']")
     if not box.is_checked():
         page.close()
@@ -2666,12 +2668,14 @@ def test_settings_has_a_full_screen_row_on_a_laptop_but_not_a_phone(browser, sit
     page = browser.new_page(viewport={"width": 1280, "height": 800})
     page.goto(f"{site}/{name}?fixture=1")
     page.click("nav.rail .cog")
-    assert page.locator(".set-panel button", has_text="Full screen").count() == 1
+    page.wait_for_selector("#settings .set-row")
+    assert page.locator("#settings button", has_text="Full screen").count() == 1
     page.close()
     page = browser.new_page(viewport={"width": 390, "height": 800})
     page.goto(f"{site}/phone.html?fixture=1")
     page.click("nav.rail .cog")
-    assert page.locator(".set-panel button", has_text="Full screen").count() == 0
+    page.wait_for_selector("#settings .set-row")
+    assert page.locator("#settings button", has_text="Full screen").count() == 0
     page.close()
 
 
@@ -2718,15 +2722,26 @@ def test_menu_scrolls_only_when_it_cannot_fit(browser, site, w, h):
 
 
 @pytest.mark.parametrize("name", ["cooks.html", "setup.html", "debrief.html", "index.html", "phone.html"])
-def test_settings_opens_as_a_popup_on_every_page(browser, site, name):
+def test_the_cog_goes_to_the_settings_page_from_every_page(browser, site, name):
     page = browser.new_page(viewport={"width": 1280, "height": 800})
     page.goto(f"{site}/{name}?fixture=1")
+    page.wait_for_selector("nav.rail .cog")
+    assert page.get_attribute("nav.rail .cog", "href").startswith("/settings.html") and "fixture=1" in page.get_attribute("nav.rail .cog", "href")
     page.click("nav.rail .cog")
-    assert page.evaluate("getComputedStyle(document.querySelector('.set-wrap')).position") == "fixed"
-    box = page.locator(".set-panel").bounding_box()
-    assert 0 <= box["y"] < 400 and box["width"] <= 520   # in view, not dropped at the foot of the page
-    page.keyboard.press("Escape")
-    assert page.evaluate("document.querySelector('.set-wrap').hidden")
+    page.wait_for_url("**/settings.html*")
+    assert page.text_content("h1") == "Settings" and "fixture=1" in page.url   # the link keeps fixture like the menu does
+    assert page.locator(".set-wrap, [role=dialog]").count() == 0
+    page.close()
+
+
+def test_the_phone_bar_has_a_settings_entry_that_opens_the_page(browser, site):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.goto(f"{site}/phone.html?fixture=1")
+    page.wait_for_selector("nav.rail .cog")
+    assert page.locator("nav.rail .cog .cog-t").is_visible() and page.inner_text("nav.rail .cog .cog-t") == "Settings"
+    page.click("nav.rail .cog")
+    page.wait_for_url("**/settings.html*")
+    assert page.text_content("h1") == "Settings" and page.evaluate("document.documentElement.scrollWidth") <= 390
     page.close()
 
 
@@ -3251,7 +3266,7 @@ def test_larger_chart_never_hides_an_alarm(browser, site, note, shown):
     _change(page, f"st.prediction.notes = [{note!r}]")
     assert note in page.locator(shown).all_inner_texts() and _in_sight(page, shown), _why_hidden(page, shown)
     # Escape closes what is on top first, and only that
-    for opener, top in (("#ctlBtn", ".drawer.open"), ("#planLine", "dialog.plan[open]"), ("nav.rail .cog", ".set-wrap:not([hidden])")):
+    for opener, top in (("#ctlBtn", ".drawer.open"), ("#planLine", "dialog.plan[open]")):
         page.locator(opener).first.click()
         page.wait_for_selector(top)
         page.keyboard.press("Escape")
@@ -4082,6 +4097,7 @@ def test_high_contrast_is_a_choice_in_settings_and_survives_a_reload(browser, si
     page, problems = _open(browser, site, page_name, w, h)
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") in (None, "day")   # the default follows the device
     page.click(".cog")
+    page.wait_for_url("**/settings.html*")
     page.locator("input[aria-label='High contrast']").check()
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
     assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(0, 0, 0)"
@@ -4089,8 +4105,10 @@ def test_high_contrast_is_a_choice_in_settings_and_survives_a_reload(browser, si
     page.reload()
     page.wait_for_timeout(1000)
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"   # set before first paint, no flash
-    page.click(".cog")
     assert page.locator("input[aria-label='High contrast']").is_checked()
+    page.goto(f"{site}/{page_name}?fixture=1")                                                 # the dashboard and the phone page follow it
+    page.wait_for_timeout(1000)
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
     page.close()
     assert not problems, "\n".join(problems)
 
@@ -4108,10 +4126,11 @@ def test_match_this_device_follows_a_request_for_more_contrast(browser, site):
 @pytest.mark.parametrize("page_name", ["index.html", "phone.html"])
 def test_reduce_motion_in_settings_stops_every_animation_and_is_remembered(browser, site, page_name):
     page, problems = _open(browser, site, page_name, 1280, 800)
+    page.click(".cog")
+    page.wait_for_url("**/settings.html*")
     probe = "const d = document.createElement('div'); d.id = 'mo'; d.style.animation = 'rc-pulse 1s infinite'; d.style.transition = 'color 2s'; document.body.append(d);"
     page.evaluate(probe)
     assert page.evaluate("getComputedStyle(document.getElementById('mo')).animationName") != "none"   # the probe does animate by default
-    page.click(".cog")
     page.locator("input[aria-label='Reduce motion']").check()
     assert page.evaluate("document.documentElement.getAttribute('data-motion')") == "reduce"
     assert page.evaluate("getComputedStyle(document.getElementById('mo')).animationName") == "none"
@@ -4119,7 +4138,6 @@ def test_reduce_motion_in_settings_stops_every_animation_and_is_remembered(brows
     page.reload()
     page.wait_for_timeout(1000)
     assert page.evaluate("document.documentElement.getAttribute('data-motion')") == "reduce"
-    page.click(".cog")
     page.locator("input[aria-label='Reduce motion']").uncheck()
     assert page.evaluate("document.documentElement.getAttribute('data-motion')") is None
     page.close()
@@ -4225,7 +4243,7 @@ def test_the_countdown_fits_inside_its_card_at_common_screen_sizes(browser, site
 DAY_PAGE = "b6c0a1"   # color.sage.300 in tokens.json, the Day page color
 
 
-def test_settings_page_has_the_same_choices_as_the_dialog_and_they_share_one_saved_state(browser, site):
+def test_settings_page_has_every_choice_and_the_saved_state_follows_the_browser(browser, site):
     page, problems = _open(browser, site, "settings.html", 1280, 900)
     assert page.text_content("h1") == "Settings" and page.locator("main").count() == 1
     sections = [t.lower() for t in page.locator(".setpage h2").all_inner_texts()]
@@ -4236,11 +4254,10 @@ def test_settings_page_has_the_same_choices_as_the_dialog_and_they_share_one_sav
     page.locator("input[aria-label='High contrast']").check()
     page.locator("input[aria-label='Reduce motion']").check()
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
-    page.click("nav.rail .cog")   # on the page itself the cog does not open the dialog
-    assert page.is_hidden(".set-wrap")
-    page.goto(f"{site}/cooks.html?fixture=1")   # another page, same browser: the dialog shows what the page saved
+    page.goto(f"{site}/cooks.html?fixture=1")   # another page, same browser: the cog leads to the page, which shows what was saved
     page.wait_for_timeout(1500)
     page.click(".cog")
+    page.wait_for_url("**/settings.html*")
     assert page.locator("input[aria-label='High contrast']").is_checked() and page.locator("input[aria-label='Reduce motion']").is_checked()
     page.close()
     assert not problems, "\n".join(problems)
@@ -4253,9 +4270,9 @@ def test_the_cog_on_the_settings_page_scrolls_to_the_top_and_is_marked_as_the_cu
     cog = page.locator("nav.rail .cog")
     assert cog.get_attribute("aria-current") == "page" and cog.get_attribute("aria-haspopup") is None
     assert page.evaluate("getComputedStyle(document.querySelector('nav.rail .cog')).boxShadow") != "none"   # a visible marker, not only for a screen reader
-    cog.click()                                                            # on the page itself the cog does not open the dialog
+    cog.click()                                                            # on the page itself the cog does not reload it
     page.wait_for_function("scrollY === 0", timeout=3000)
-    assert page.is_hidden(".set-wrap")
+    assert page.locator("nav.rail .cog").get_attribute("href").startswith("/settings.html")
     page.close()
     assert not problems, "\n".join(problems)
 
@@ -4286,12 +4303,10 @@ def test_the_full_screen_button_on_the_settings_page_leaves_full_screen_when_it_
     assert not problems, "\n".join(problems)
 
 
-def test_the_dialog_links_to_the_settings_page(browser, site):
-    page, problems = _open(browser, site, "cooks.html", 1280, 800)
-    page.click(".cog")
-    page.get_by_role("link", name="Settings page").click()
-    page.wait_for_url("**/settings.html*")
-    assert page.text_content("h1") == "Settings" and "fixture=1" in page.url   # the link keeps fixture and key like the menu does
+def test_the_settings_page_has_no_link_to_itself_left_over_from_the_popup(browser, site):
+    page, problems = _open(browser, site, "settings.html", 1280, 900)
+    assert page.get_by_text("All settings are on the").count() == 0
+    assert page.locator("#settings a[href*='settings.html']").count() == 0
     page.close()
     assert not problems, "\n".join(problems)
 
