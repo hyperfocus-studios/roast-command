@@ -32,7 +32,7 @@ ABSOLUTE = re.compile(r"""['"`(]/(?:assets|roast3d)/""")
 # Every demo page, before anything else runs: without ?fixture=1 the app looks for a server and shows "connection lost",
 # so a shortened link (demo/ or demo/index.html) is sent to the same page in fixture mode. The home and phone pages replay.
 REDIRECT = r"""<script>(function(){var q=new URLSearchParams(location.search);if(q.get('fixture')!=='1'){q.set('fixture','1');
-if(!q.has('play')&&/(^|\/)(index|phone)\.html$|\/$/.test(location.pathname))q.set('play','1');
+if(!q.has('play')&&/(^|\/)(index|phone)\.html$|\/$/.test(location.pathname))q.set('play','1');if(!q.has('speed'))q.set('speed','120');
 location.replace(location.pathname+'?'+q+location.hash);}})();</script>
 <style>html{box-sizing:border-box;padding-top:30px}
 .demo-strip{position:fixed;top:0;left:0;right:0;height:30px;z-index:2147483000;display:flex;align-items:center;gap:.9em;
