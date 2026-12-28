@@ -582,3 +582,10 @@ def test_resume_cli_prints_a_damaged_cook_and_exits_nonzero(tmp_path, capsys):
     assert main(["--data", str(tmp_path / "cooks"), "--port", str(port), "--resume", cid]) == 1
     out = capsys.readouterr().out
     assert "resume:" in out and "could not be loaded" in out and "Traceback" not in out
+
+
+def test_about_gives_the_version_and_where_that_version_s_source_is(live):
+    from roastcmd import SOURCE_URL, __version__
+    c, _ = live
+    a = c.get("/api/about").json()
+    assert a == {"version": __version__, "source": f"{SOURCE_URL}/tree/v{__version__}"}

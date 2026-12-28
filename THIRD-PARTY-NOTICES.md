@@ -1,6 +1,7 @@
 # Third-party notices
 
-Roast Command is under the [AGPL-3.0](LICENSE). It includes or uses the following. Each is open source, and none is
+Copyright (c) 2026 Roast Command contributors. Roast Command is under the [GNU Affero General Public License, version 3
+only](LICENSE) (AGPL-3.0-only), from v0.3.0 on; releases before it are under the MIT license. It includes or uses the following. Each is open source, and none is
 closed-source or proprietary. Versions are the ones pinned in `requirements.txt` and `web/vendor/`.
 
 ## Bundled in the repository and the image
@@ -15,8 +16,8 @@ closed-source or proprietary. Versions are the ones pinned in `requirements.txt`
 
 | Package | License |
 |---|---|
-| numpy | BSD-3-Clause (its wheels also carry 0BSD, MIT, Zlib and CC0 parts) |
-| scipy | BSD-3-Clause |
+| numpy | BSD-3-Clause (its wheels also carry 0BSD, MIT, Zlib and CC0 parts, and libgfortran code, below) |
+| scipy | BSD-3-Clause (its wheels also carry libgfortran and libquadmath, below) |
 | fastapi, starlette | MIT, BSD-3-Clause |
 | uvicorn | BSD-3-Clause |
 | pydantic, pydantic-core, annotated-types, annotated-doc, typing-inspection | MIT |
@@ -28,6 +29,17 @@ closed-source or proprietary. Versions are the ones pinned in `requirements.txt`
 
 The full list for the image is the output of `pip list` inside it, and the license of each package is in its
 `*.dist-info` folder under `site-packages`.
+
+The numpy and scipy wheels bundle runtime libraries from GCC: **libgfortran** (GPL-3.0-or-later with the GCC Runtime
+Library Exception) and **libquadmath** (LGPL-2.1-or-later). They are shared libraries that the wheels ship unchanged. The
+exception allows this use, and we know of no conflict with the AGPL-3.0.
+
+## Models, sounds, icons and drawings
+
+- **3D models** (`assets/`): made by us, from the Blender scripts in the repository.
+- **Sounds**: generated in code. There are no recorded samples.
+- **Interface icons and the tri-tip cut**: drawn by hand.
+- **The other cuts**: traced from drawings made with FLUX.2 klein 4B (the weights are Apache-2.0).
 
 ## Used, but not part of this software
 

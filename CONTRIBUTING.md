@@ -16,7 +16,7 @@ install). Add `--all` for the browser tests and the backtest that CI also runs.
 Found a problem you are not fixing? Open an issue with the steps to reproduce it.
 
 By sending a pull request you agree that your change is released under the project's license, the
-[AGPL-3.0](LICENSE). You keep the copyright on what you wrote.
+[AGPL-3.0, version 3 only](LICENSE). You keep the copyright on what you wrote.
 
 ## Releasing
 

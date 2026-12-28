@@ -190,9 +190,10 @@ describes. It also says what is and is not in scope for a server that is plain H
 
 ## License
 
-Copyright (c) 2026 Mike Sharkey and Brian Valdes. Roast Command is free software under the
-[GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0). Run it, change it and share it. If you run a
-changed version for other people over a network, you must offer them its source code. Releases up to v0.2.1 were
-published under the MIT license and stay available under it. The bundled third-party parts and their licenses
+Copyright (c) 2026 Roast Command contributors. Roast Command is free software under the
+[GNU Affero General Public License, version 3 only](LICENSE) (AGPL-3.0-only). Run it, change it and share it. If you run a
+changed version for other people over a network, you must offer them its source code: change `SOURCE_URL` in
+`roastcmd/__init__.py` to point at your copy, and the "Source and license" link in Settings follows it. v0.3.0 is the first
+release under the AGPL-3.0. Earlier releases, up to v0.2.2, were published under the MIT license and stay available under it. The bundled third-party parts and their licenses
 are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The name and logo are covered by
 [TRADEMARK.md](TRADEMARK.md). This project isn't affiliated with ThermoPro.

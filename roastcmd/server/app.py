@@ -20,7 +20,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from .. import device_models, notices as notices_mod
+from .. import SOURCE_URL, __version__, device_models, notices as notices_mod
 from .. import planner, profiles
 from ..alerts import STEP_PHASES, Kitchen, active_alarm
 from ..archive import own_cooks
@@ -1242,6 +1242,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     @app.get("/api/radio/models")
     async def get_radio_models():
         return j(device_models.catalog())
+
+    @app.get("/api/about")
+    async def get_about():
+        return j({"version": __version__, "source": f"{SOURCE_URL}/tree/v{__version__}"})
 
     @app.post("/api/radio/relink")
     async def post_relink(request: Request):

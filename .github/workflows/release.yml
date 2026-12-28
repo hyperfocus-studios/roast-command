@@ -141,6 +141,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - id: license
+        # Each release line says its own license: the action would otherwise label the image with the one GitHub detects
+        # for the repository, which is the newest, so a hotfix built from MIT code would be labeled AGPL.
+        run: |
+          if grep -q 'GNU AFFERO GENERAL PUBLIC LICENSE' LICENSE; then id=AGPL-3.0-only; else id=MIT; fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
@@ -148,6 +154,8 @@ jobs:
           # The action adds "latest" to every stable tag by default; the rule below decides it instead
           flavor: |
             latest=false
+          labels: |
+            org.opencontainers.image.licenses=${{ steps.license.outputs.id }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}
