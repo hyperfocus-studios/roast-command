@@ -172,6 +172,8 @@ const getJson = async (live, fixture) => {
 };
 export const getHeard = () => getJson('/api/radio/heard', 'fixtures/heard.json');
 export const getModels = () => getJson('/api/radio/models', 'fixtures/models.json');
+// GET /api/cookers/profiles (fixture: fixtures/cookers.json): every saved cooker with its measured runs (#135)
+export const getCookerProfiles = () => getJson('/api/cookers/profiles', 'fixtures/cookers.json');
 // Keep view.overview fresh (for the "all cooks" link and cook names); emits 'cooks'.
 let watching = false;
 export function watchCooks(everyMs = 30000) {

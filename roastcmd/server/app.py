@@ -25,6 +25,7 @@ from .. import planner, profiles
 from ..alerts import STEP_PHASES, Kitchen, active_alarm
 from ..archive import is_imported, own_cooks
 from ..cli import PHASE_CMDS, parse_clock
+from ..cooker_runs import CookerRuns
 from ..cookers import CookerExists, CookerStore, cooker_to_dict, cookers_dir
 from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_serve_temp, check_when
@@ -179,6 +180,7 @@ class Hub:
         self.radio: RadioService | None = None
         self.radio_dir = radio_dir(store)
         self.cookers = CookerStore(cookers_dir(store))
+        self.cooker_runs = CookerRuns(store, self.cookers)
         self.assignments = ProbeAssignments(None)
         self.radio_last: dict[str, Reading] = {}  # every mapped probe's last reading, assigned or not
         if radio:
@@ -691,7 +693,7 @@ class Hub:
                 "profile": profiles.display_info(eng.roast, eng.plan),
                 "meat_f": min(meat) if meat else None, "oven_f": oven[-1] if oven else None,
                 "oven_setpoint_f": self._setpoint(eng, now, phase), "pull_temp_f": eng.plan.pull_temp_f,
-                "status": pred.status if pred else None,
+                "serve_temp_f": planner.serve_target_f(eng.plan, eng.roast.cut), "status": pred.status if pred else None,
                 "pull_time": pred.pull_time if pred else None,
                 "pull_due": pred.fitted_params.get("pull_due") if pred and phase == Phase.LOW_ROAST else None,
                 "dinner_ready_time": pred.dinner_ready_time if pred else None,
@@ -713,7 +715,7 @@ class Hub:
                 attention = self._attention(sl)
             cooks.append({**(sl.headline or {  # busy since it started: nothing measured to show yet
                 "cook_id": sl.cid, "name": sl.name, "phase": None, "profile": None, "meat_f": None,
-                "oven_f": None, "oven_setpoint_f": None, "pull_temp_f": None, "status": None,
+                "oven_f": None, "oven_setpoint_f": None, "pull_temp_f": None, "serve_temp_f": None, "status": None,
                 "pull_time": None, "pull_due": None, "dinner_ready_time": None, "probe_ids": []}), "attention": jsonable(attention)})
         active = {sl.cid for sl in slots}
         probes = []
@@ -914,6 +916,8 @@ class Hub:
             return s.set_dinner(dt)
         if cmd == "pulltemp":
             return s.set_pull_temp(float(args["temp_f"]))
+        if cmd == "servetemp":
+            return s.set_serve_temp(float(args["temp_f"]))
         if cmd == "undo":
             return s.undo()
         if cmd == "silence":
@@ -1044,6 +1048,11 @@ def _prior(roast_key: tuple, plan_key: tuple, oven_f: float, steered: bool):
     return prior, planner.setup_range_minutes(roast, plan, oven_f, prior, steered)
 
 
+@lru_cache(maxsize=64)
+def _prior_pull(roast_key: tuple, plan_key: tuple, oven_f: float) -> float:
+    return planner.prior_pull_temp_f(Roast(**dict(roast_key)), CookPlan(**dict(plan_key)), oven_f)
+
+
 def _flag(v: str) -> bool:
     return v.strip().lower() in ("1", "true", "yes", "y", "on")
 
@@ -1083,9 +1092,15 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
                 "put_in_by": put}
     main = row(plan.low_oven_f)
     table = [row(float(f)) for f in range(int(plan.oven_min_f), int(plan.oven_max_f) + 1, 10)]
-    unsafe = unsafe_pull_note(roast.cut, plan.pull_temp_f) if plan.serve_temp_f is None else None
+    if planner.serve_target_f(plan, roast.cut) is None:
+        pull, note = plan.pull_temp_f, unsafe_pull_note(roast.cut, plan.pull_temp_f)
+    else:
+        pull = round(_prior_pull(rk, pk, plan.low_oven_f), 1)
+        note = planner.low_pull_note(roast.cut, pull)
+        if pull <= planner.min_pull_f(roast.cut):
+            note += f"{' ' if note else ''}The pull is never set below {pull:.0f} F, so it may be served hotter."
     return jsonable({"prior_minutes": {k: main[k] for k in ("p10", "p50", "p90")},
-                     "put_in_by": main["put_in_by"], "table": table, "notes": [unsafe] if unsafe else []})
+                     "put_in_by": main["put_in_by"], "table": table, "pull_temp_f": pull, "notes": [note] if note else []})
 
 
 # ---------------------------------------------------------------------- app
@@ -1269,6 +1284,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     @app.get("/api/cookers")
     async def get_cookers():
         return j({"cookers": [cooker_to_dict(c) for c in await asyncio.to_thread(hub.cookers.list)]})
+
+    @app.get("/api/cookers/profiles")
+    async def get_cooker_profiles():
+        return j({"cookers": await asyncio.to_thread(hub.cooker_runs.catalog, set(hub.cook_ids()))})
 
     @app.post("/api/cookers")
     async def post_cooker(request: Request):

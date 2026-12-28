@@ -114,7 +114,8 @@ class CookPlan:
     cold_start: bool = False           # roast goes into a cold oven, then it is switched on
     rest_uncovered: bool = False       # rest bare in a warm spot instead of tented with foil
     profile: str | None = None         # profiles.Profile id the plan started from (values are copied, not linked)
-    # The coolest meat probe's temperature at the end of the rest, before any sear. None = pull at pull_temp_f as
+    # The coolest meat probe's spot when it is carved: after the sear and planner.STAND_MIN, or with no sear at the end
+    # of the rest. None = pull at pull_temp_f as
     # entered. Which cuts can have one, and the rise counted on: profiles.Cut.serve_rise_share.
     serve_temp_f: float | None = None
     # Cooker.id for each phase spent in a cooker, e.g. ((Phase.LOW_ROAST, "smoker"), (Phase.SEAR, "kitchen-oven")).

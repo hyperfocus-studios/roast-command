@@ -109,7 +109,7 @@ at the end: the first one is the default.
 | `carryover_f` | Engine | F to count on during the rest, instead of the model's estimate. See step 4. |
 | `surface_h` | Engine | W/m²K. Starting surface heat, only if this cut has evidence that differs from `physics.H_CONVENTIONAL`. Chicken keeps 14: no bird has been logged. |
 | `timing_checked` | Planner | True once logged cooks, or simulated ones that follow the oven advice, back the roast times. Until then leave the default, False: the range of roast times shown before the cook stays cautious and wide. Prime rib is True from simulations alone; chicken is False. |
-| `serve_rise_share` | Engine | Share of the model's rise in the rest to count on when a cook is planned from a serving temperature, or `carryover_f` if that is more, but never more than the model's rise. Default None: no serving temperature for this cut. 1.0 for solid beef; 0.5 for pork (provisional, #128). Leave it out for a bird. |
+| `serve_rise_share` | Engine | Share of the model's rise after the pull (the rest, and the sear if there is one) to count on when a cook is planned from a serving temperature, or `carryover_f` if that is more, but never more than the model's rise. Default None: no serving temperature for this cut. 1.0 for solid beef; 0.5 for pork (provisional, #128). Leave it out for a bird. |
 | `serve_min_pull_f` | Engine | F. The lowest pull the engine may choose for a serving temperature. Set it for any cut with both `safe_temp_f` and `serve_rise_share`; 135 for pork (provisional, #128). |
 | `probe_hint` | Setup page, CLI | Where the tip goes. It completes "Probe it before it goes in, ...". |
 | `probe2_hint` | Setup page, CLI, engine | Only for a second muscle that heats differently, such as a thigh. It also turns off the "off-center" warning when two probes disagree. Leave it out for a uniform cut. |
@@ -162,6 +162,16 @@ It simulates the roast, rest and sear in 3D. Run it for a small, a typical and a
   scaled to that rise (`engine.LIVE_PEAK_*`), and never in place of the safe temperature while the readings are
   under it. A bird (a cut with `probe2_hint`) never gets one. The fixed value is also needed for the warning about
   a pull temperature that is too low. Take the low end of the rise your sources measured.
+- **The sear's part of a serving temperature is provisional.** `CookPlan.serve_temp_f` is the center when it is carved, after the
+  sear, so the pull counts on a rise in the sear. Its surface heat, `physics.H_SEAR` = 20, is an assumed value and **not a
+  calibration result**. It was compared with two seared roasts logged with the probes left in, and both rose more than the model
+  says: a top loin (2026-12-19) 1.3 to 1.5 F against 0.6, and a prime rib (2026-12-25) 2.4 F against 0.7. Both would have been served over the
+  target, by the difference. Don't quote it as measured, and don't tune it on two cooks (#302).
+- **A sear is never counted as cooling the roast.** For a tri-tip with its 3 min sear the model has the center end up cooler when it
+  is carved, which would make the pull 4 to 5 F hotter with the oven at 225 to 275 F. No cook has shown that, so the pull is the
+  one for the rest alone. Any rise the sear does give comes on top, so a tri-tip may be served over the target. The one logged
+  through a sear (2026-12-22, the second roast) dipped 1 F during it and was 4 F hotter 10 min after it than when it went in. That
+  sear was not marked and took 6 min by the oven probe, not 3, so it does not settle the choice.
 - **Pull options:** for a cut with a `safe_temp_f`, every option must reach it with `carryover_f` added, and
   one option should already be there at the pull. Say in the text that it has to be checked.
 - **No new claims:** the app reports what a probe read. It never says that food is safe.
