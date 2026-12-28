@@ -18,7 +18,7 @@
    "number": 166,
    "title": "Too fast",
    "status": "partial",
-   "gaps": "The app does give lower-oven advice (in the run of #163, \"Lower oven to 200 F now\"), but no test checks the advice is to lower, and nothing explains how to hold a roast that is already done."
+   "gaps": "Run through the app ([result](https://github.com/hyperfocus-studios/roast-command/blob/master/scenarios/results/166-too-fast.md)): it saw at once that the roast was far ahead, but the pull alarm at 118 F is too late for an oven that hot, the lower-oven advice fades, and nothing says how to keep the roast warm for two hours. No sirloin profile, so top loin stood in."
   },
   {
    "number": 167,
@@ -48,7 +48,7 @@
    "number": 171,
    "title": "The old hand",
    "status": "partial",
-   "gaps": "The oven offset math is unit-tested; the \"oven runs cool\" note shown to the cook has no test, and there is no lamb profile."
+   "gaps": "Run through the app ([result](https://github.com/hyperfocus-studios/roast-command/blob/master/scenarios/results/171-the-old-hand.md)): its forecast was right, but it measured an oven 40 F low as 25 F low, never answered whether the thermometer or the oven was at fault, and took her test of the thermometer for a roast that is ready. The oven note has no test, and there is no lamb profile."
   },
   {
    "number": 172,
@@ -90,7 +90,7 @@
    "number": 178,
    "title": "The dinner that kept moving",
    "status": "partial",
-   "gaps": "Moving dinner again and again works as commands; the page does not answer \"what is still possible\" after each change, and there is no hold or portion advice."
+   "gaps": "Run through the app ([result](https://github.com/hyperfocus-studios/roast-command/blob/master/scenarios/results/178-the-dinner-that-kept-moving.md)): it said to take the roast out on time, but after the pull the rest, preheat and sear ignore a later dinner, so it calls for the sear about 50 minutes too early. No hold or portion advice."
   },
   {
    "number": 179,

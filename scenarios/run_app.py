@@ -64,14 +64,15 @@ def setup(name: str) -> dict:
 
 
 def make_cook(name: str, script: dict):
-    """The roast and plan as the cook would enter them. No story so far has a sear, so sear_min is 0.
-    `bone_in` in app_setup/ answers the app's bone-in question; left out, it is boneless."""
+    """The roast and plan as the cook would enter them. `sear` in app_setup/ is what the cook plans for it:
+    `sear_oven_f`, `sear_min`, `sear_preheat_min` and `rest_min`. Left out, there is no sear.
+    `bone_in` answers the app's bone-in question; left out, it is boneless."""
     if len(script["food"]) != 1:
         raise ValueError(f"{name} has {len(script['food'])} foods, and this adapter runs one cook at a time")
     s, food = setup(name), script["food"][0]
+    sear = {"sear_min": 0.0, "sear_preheat_min": 0.0, **{k: float(v) for k, v in s.get("sear", {}).items()}}
     plan = plan_for(s["profile"], pull_temp_f=float(s["pull_f"]), low_oven_f=float(script["cooker"]["set_f"]),
-                    dinner_time=at(script["dinner"]), sear_min=0.0, sear_preheat_min=0.0,
-                    rest_uncovered=False, cold_start=False)
+                    dinner_time=at(script["dinner"]), rest_uncovered=False, cold_start=False, **sear)
     cut = next(p.cut for p in PROFILES if p.id == s["profile"])
     roast = Roast(weight_lb=food["weight_lb"], length_in=food["length_in"],
                   girth_in=round(math.pi * food["diameter_in"], 1), bone_in=s.get("bone_in", False), cut=cut)
@@ -100,16 +101,27 @@ def looks(script: dict, events: list[dict]) -> set[tuple[str, str]]:
         if not any(i == a["thermometer"] and 0 <= m - n <= 2 for n, i in near):
             out.add((a["at"], a["thermometer"]))
     center = {t["id"]: t["depth_in"] for t in script["thermometers"]}
+    away: dict[str, str] = {}  # thermometers the cook has moved out of the food, and since when
     for e in events:
         for x in sim.effects_of(e):
-            if x["type"] == "move_thermometer" and not e["hidden"] and x["depth_in"] != center[x["thermometer"]]:
-                out.discard((e["at"], x["thermometer"]))
-    return out
+            if x["type"] != "move_thermometer" or e["hidden"]:
+                continue
+            i = x["thermometer"]
+            if i in away:  # what it read in the oven's air or in ice water is not the meat
+                out -= {(t, j) for t, j in out if j == i and away[i] <= t < e["at"]}
+                del away[i]
+            if "to" in x:
+                away[i] = e["at"]
+            elif x["depth_in"] != center[i]:
+                out.discard((e["at"], i))
+    return {(t, i) for t, i in out if not (i in away and t >= away[i])}
 
 
-def app_entries(events: list[dict]) -> list[tuple[str, str, float | None]]:
+def app_entries(events: list[dict], sear: bool = False) -> list[tuple[str, str, float | None]]:
     """What the cook enters in the app. Hidden events are dropped here. The food goes in once and comes out once: covering
-    it later, or putting it back only to keep warm, is not a new start or pull."""
+    it later, or putting it back only to keep warm, is not a new start or pull. With a planned `sear`, turning the oven up
+    after the pull starts the preheat, and putting the food back starts the sear. Taking it out again is "Out · served", the
+    app's only next step, even if dinner is later."""
     out, roasting = [], False
     for e in events:
         if e["hidden"]:
@@ -118,13 +130,20 @@ def app_entries(events: list[dict]) -> list[tuple[str, str, float | None]]:
             if x["type"] == "put_in" and not any(what == "in" for _, what, _ in out):
                 roasting = True
                 out.append((e["at"], "in", None))
+            elif x["type"] == "put_in" and sear and any(what == "preheat" for _, what, _ in out):
+                out.append((e["at"], "sear", None))
             elif x["type"] == "take_out" and roasting:
                 roasting = False
                 out.append((e["at"], "out", None))
+            elif x["type"] in ("take_out", "serve") and any(what == "sear" for _, what, _ in out):
+                if out[-1][1] != "served":
+                    out.append((e["at"], "served", None))
             elif x["type"] == "serve":
                 out.append((e["at"], "served", None))
             elif x["type"] == "oven_on" and roasting:  # later settings are for other food
                 out.append((e["at"], "set", float(x["set_f"])))
+            elif x["type"] == "oven_on" and sear and any(what == "out" for _, what, _ in out):
+                out.append((e["at"], "preheat", float(x["set_f"])))
             elif x["type"] == "mark" and "dinner" in x:
                 out.append((e["at"], "dinner", at(x["dinner"])))
     return out
@@ -146,7 +165,7 @@ def middle_of(fields: list, put_in: int) -> tuple:
 def run(name: str, version: str, kit: str, every: int = 1) -> dict:
     script = sim.load_scripts()[name]
     rows, events, ledger = sim.simulate(with_app_probes(script) if kit == "app" else script, version)
-    entries, reads = app_entries(events), looks(script, events)
+    entries, reads = app_entries(events, "sear" in setup(name)), looks(script, events)
     leave_in = [k[:-len("_reads_f")] for k in rows[0] if k.endswith("_reads_f") and rows[0][k] != ""]
     food = script["food"][0]["id"]
     put_in = next(sim.to_minutes(t) for t, what, _ in entries if what == "in") - sim.to_minutes(script["start"])
@@ -199,8 +218,9 @@ def run(name: str, version: str, kit: str, every: int = 1) -> dict:
                 elif what == "dinner":
                     s.set_dinner(value)
                 else:
-                    phase = {"in": Phase.LOW_ROAST, "out": Phase.REST, "served": Phase.DONE}[what]
-                    for line in s.phase_change(phase, clock.t)[1:]:
+                    phase = {"in": Phase.LOW_ROAST, "out": Phase.REST, "preheat": Phase.SEAR_PREHEAT,
+                             "sear": Phase.SEAR, "served": Phase.DONE}[what]
+                    for line in s.phase_change(phase, clock.t, value)[1:]:
                         say("app", line, kind="reply")
             if row["minute"] % every and row is not rows[-1]:
                 continue
