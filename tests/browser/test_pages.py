@@ -652,6 +652,7 @@ def test_speaker_key_says_when_only_the_alarm_sounds(browser, site):
 def test_sound_switch_agrees_with_the_key_before_the_first_tap(browser, site):
     page = _locked(browser, site, "index.html", 1512, 860, "header.top .snd.snd-ask")
     _fake_fullscreen(page)
+    page.wait_for_selector(".cog", state="attached")   # the menu can arrive after the speaker key
     assert "not enabled" in page.get_attribute("header.top .snd", "aria-label")
     page.evaluate("document.querySelector('.cog').click()")   # opened without a tap: a real one would unlock the audio
     assert not page.locator("input[aria-label='Sound on']").is_checked()
