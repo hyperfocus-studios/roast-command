@@ -67,6 +67,8 @@ export const ICONS = {
   'forward': '<path d="M2 12h13"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M14 5v14l8-7z"/>',
   'expand': '<path d="M4 8l8 8 8-8"/>',
   'collapse': '<path d="M4 16l8-8 8 8"/>',
+  'enlarge': '<path d="M19 5l-6 6M5 19l6-6"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M13 2h9v9zM11 22H2v-9z"/>',
+  'shrink': '<path d="M22 2l-7 7M2 22l7-7"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M13 2v9h9zM11 22v-9H2z"/>',
   'night': '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M11 3H8L3 8v8l5 5h8l5-5v-3h-6l-4-4z"/>',
   'day': '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M10 7h4l3 3v4l-3 3h-4l-3-3v-4z"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4M4 4l2 2M20 4l-2 2M4 20l2-2M20 20l-2-2"/>',
   'contrast': '<path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M12 3h4l5 5v8l-5 5h-4z"/>',

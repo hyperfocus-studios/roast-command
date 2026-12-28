@@ -7,6 +7,7 @@ import { restOvenText } from './rest-oven.js';
 import { initAlerts, soundKey, placeKey } from './alerts.js';
 import { mountNav, setHere } from './nav.js';
 import { initBanners } from './banners.js';
+import { icon } from './icons.js';
 import { steady, axisTemps, meatAxis, gridStep } from './axis.js';
 
 const C = cssVar;
@@ -376,6 +377,7 @@ function drawT() {
   svg.innerHTML = s;
   const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
   $('tlegend').innerHTML = meat.map(p => `<span><i style="background:${col[p.probe_id]}"></i>${d.coreP && p.probe_id === d.coreP.probe_id ? 'Core' : esc(cap(p.label || p.probe_id))}</span>`).join('') + `<span><i style="background:repeating-linear-gradient(90deg,var(--ink) 0 5px,transparent 5px 8px)"></i>Forecast</span><span><i style="background:var(--oven)"></i>Oven</span>`;
+  fitBigBtn();
   const tip = $('tip');
   const near = (ser, tv) => ser.length ? ser.reduce((b, p) => Math.abs(p[0] - tv) < Math.abs(b[0] - tv) ? p : b) : null;
   svg.onpointermove = e => {
@@ -393,11 +395,20 @@ function drawT() {
   svg.onpointerleave = () => { $('xh').setAttribute('visibility', 'hidden'); tip.style.display = 'none'; };
 }
 // The larger chart takes the place of the roast and the forecast history. The countdown card, with its alarms, stays as
-// it is, and nothing opens on top of the page, so focus never leaves the button.
+// it is, and nothing opens on top of the page, so focus never leaves the button. Its name stays the same in both states,
+// since aria-pressed says which one it is.
+$('bigBtn').innerHTML = `<span class="open">${icon('enlarge')}Expand</span><span class="back">${icon('shrink')}Shrink</span>`;
+// The word shows only where the legend still fits on one line beside it. Probe names set the legend's width, so measure it.
+function fitBigBtn() {
+  const b = $('bigBtn'), keys = [...$('tlegend').children];
+  b.classList.remove('iconly');
+  b.classList.toggle('iconly', keys.some(k => k.scrollWidth > k.clientWidth + 1 || k.offsetTop > keys[0].offsetTop + 4));
+}
+document.fonts?.addEventListener('loadingdone', fitBigBtn);
 function setBigChart(on) {
   bigChart = on;
   document.querySelector('.app').classList.toggle('bigchart', on);
-  const b = $('bigBtn');   // the chevron points down to expand and flips up to shrink (CSS, on aria-pressed)
+  const b = $('bigBtn');
   b.setAttribute('aria-pressed', on);
   b.title = on ? 'Back to the normal chart (Escape)' : 'Larger chart of the whole cook';
   $('tip').style.display = 'none';

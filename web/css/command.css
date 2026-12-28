@@ -209,9 +209,11 @@ a.othercook{color:inherit;text-decoration:underline;text-underline-offset:.15em;
 .charthead h2{flex:1}
 .charthead .legend i{flex:none}
 .charthead .tbtn{flex:none;min-height:26px;min-width:36px;margin-top:-4px;display:inline-flex;align-items:center;justify-content:center}
-#bigBtn svg{width:1.4em;height:1.4em;transition:transform .15s}
-#bigBtn[aria-pressed=true] svg{transform:rotate(180deg)}
-@media (prefers-reduced-motion:reduce){#bigBtn svg{transition:none}}
+/* both faces share one grid cell, so the button keeps its width; .iconly (js/index.js) drops the word where the legend needs the room */
+#bigBtn{display:inline-grid;padding:0 5px}
+#bigBtn span{grid-area:1/1;display:inline-flex;align-items:center;gap:.35em}
+#bigBtn.iconly span{font-size:0;letter-spacing:0;gap:0}
+#bigBtn[aria-pressed=false] .back,#bigBtn[aria-pressed=true] .open{visibility:hidden}
 .bigchart .lower{grid-row:roast-start/chart-end;grid-template-columns:minmax(0,1fr)}
 .bigchart .roast{visibility:hidden}
 .bigchart .side2{display:none}
