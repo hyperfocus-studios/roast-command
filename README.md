@@ -10,6 +10,8 @@ Mission control for a reverse-seared prime rib. Roast Command predicts when the 
 its pull temperature, plans back from your dinner time, and recommends oven changes when you're
 running early or late. It reads wireless ThermoPro probes live, or you can type readings in.
 
+**[Try the demo in your browser](https://hyperfocus-studios.github.io/roast-command/demo/index.html?fixture=1&play=1)**, a simulated cook where nothing is saved. More: the [website](https://hyperfocus-studios.github.io/roast-command/) and [Discussions](https://github.com/hyperfocus-studios/roast-command/discussions).
+
 It also has experimental profiles for top loin, tri-tip, pork rib roast, pork loin and chicken.
 
 The demo needs only Python and a browser; live probes need an RTL-SDR USB dongle. It is developed and live-tested
@@ -181,7 +183,7 @@ ignores.
 ## Contributing
 
 Most of the code can be worked on without any hardware. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, then open an
-issue or a pull request. Everyone taking part is asked to follow the [code of conduct](CODE_OF_CONDUCT.md).
+issue or a pull request. Questions and ideas go in [Discussions](https://github.com/hyperfocus-studios/roast-command/discussions); bugs go in issues. Everyone taking part is asked to follow the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Security
 
