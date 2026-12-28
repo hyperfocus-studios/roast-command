@@ -4839,6 +4839,30 @@ def test_menu_stays_clickable_with_no_cook(browser, site, w, h):   # #351
     page.close()
 
 
+@pytest.mark.parametrize("cook", [False, True])
+def test_tab_skips_the_hidden_controls(browser, site, cook):   # #356
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+
+    def serve(route):
+        st = json.loads((ROOT / "web/fixtures/state.json").read_text())
+        if not cook:
+            _no_cook(st)
+        route.fulfill(json=st)
+    page.route("**/fixtures/state.json", serve)
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_selector("nav.rail a[data-section]", timeout=10000)
+    page.wait_for_timeout(1500)
+    stops = []
+    for _ in range(80):
+        page.keyboard.press("Tab")
+        stops.append(page.evaluate("""() => { const e = document.activeElement;
+          return e.closest('#drawer') ? 'drawer' : (e.closest('.app') ? 'page' : 'other'); }"""))
+    page.close()
+    assert "drawer" not in stops, "Tab reached the closed drawer"
+    if not cook:
+        assert "page" not in stops, "Tab reached the page behind the no-cook screen"
+
+
 @pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
 @pytest.mark.parametrize("w", [430, 390, 360, 320])
 def test_phone_core_temperature_keeps_its_unit_over_100f(browser, site, theme, w):
