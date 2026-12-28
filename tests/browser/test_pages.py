@@ -233,7 +233,7 @@ _SIGHT_JS = """s => [...document.querySelectorAll(s)].some(e => {
 })"""
 
 
-def _in_sight(page, selector: str, wait_ms: int = 3000) -> bool:
+def _in_sight(page, selector: str, wait_ms: int = 10000) -> bool:
     """The middle of the element is on screen and nothing else is drawn over it. It may take a moment to settle on a
     busy machine, so this waits up to `wait_ms` for it; an alarm that stays covered still fails (#150)."""
     try:
@@ -605,19 +605,23 @@ def test_header_keeps_warning_chips_whole(browser, site, w, wide_font):
     if wide_font:   # CI has no Bahnschrift: the fallback font is wider
         page.add_style_tag(content="*{font-family:'DejaVu Sans',Verdana,sans-serif !important}")
         page.wait_for_timeout(300)
-    page.evaluate("document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class=\"a\">RADIO STOP</span><span class=\"w\">PROBE STALE ×1</span><span class=\"w\">DATA STALE</span>')")
-    chips = page.locator("#ann span.w, #ann span.a")
-    assert chips.count() == 4          # the fixture's own weak probe (PROBE WEAK ×1, #110) and the three above
-    for i in range(4):
-        chip = chips.nth(i)
-        assert chip.is_visible()
-        assert chip.evaluate("e => e.scrollWidth <= e.clientWidth"), chip.inner_text()
-        assert chip.evaluate("e => { const a = document.getElementById('ann').getBoundingClientRect(), r = e.getBoundingClientRect(); return r.left >= a.left - 1 && r.right <= a.right + 1 && r.top >= a.top - 1 && r.bottom <= a.bottom + 1; }"), chip.inner_text()
+    # added and measured in one step: the page redraws the header at least every 10 s, which takes the added chips away
+    got = page.evaluate("""() => {
+      const ann = document.getElementById('ann');
+      ann.insertAdjacentHTML('beforeend', '<span class="a">RADIO STOP</span><span class="w">PROBE STALE ×1</span><span class="w">DATA STALE</span>');
+      const box = e => e.getBoundingClientRect(), a = box(ann), cog = box(document.querySelector('.cog'));
+      const chips = [...ann.querySelectorAll('span.w, span.a')].map(e => { const r = box(e); return { text: e.innerText,
+        visible: r.width > 0 && r.height > 0 && getComputedStyle(e).visibility === 'visible', whole: e.scrollWidth <= e.clientWidth,
+        inside: r.left >= a.left - 1 && r.right <= a.right + 1 && r.top >= a.top - 1 && r.bottom <= a.bottom + 1 }; });
+      return { chips, mission: box(document.getElementById('mission')).width, page: document.documentElement.scrollWidth, cog: cog.right }; }""")
+    assert len(got["chips"]) == 4, got          # the fixture's own weak probe (PROBE WEAK ×1, #110) and the three above
+    for chip in got["chips"]:
+        assert chip["visible"] and chip["whole"] and chip["inside"], chip
     # the cook name keeps some width: with two cooks it is how you tell the dashboards apart
-    assert page.locator("#mission").bounding_box()["width"] >= 100
+    assert got["mission"] >= 100
     # nothing is pushed off the screen: the keys and the page both still fit
-    assert page.evaluate("document.documentElement.scrollWidth") <= w
-    assert page.locator(".cog").bounding_box()["x"] + page.locator(".cog").bounding_box()["width"] <= w
+    assert got["page"] <= w
+    assert got["cog"] <= w
     page.close()
 
 
@@ -654,6 +658,7 @@ def test_speaker_key_says_when_only_the_alarm_sounds(browser, site):
 def test_sound_switch_agrees_with_the_key_before_the_first_tap(browser, site):
     page = _locked(browser, site, "index.html", 1512, 860, "header.top .snd.snd-ask")
     _fake_fullscreen(page)
+    page.wait_for_selector(".cog", state="attached")   # the menu can arrive after the speaker key
     assert "not enabled" in page.get_attribute("header.top .snd", "aria-label")
     page.evaluate("document.querySelector('.cog').click()")   # opened without a tap: a real one would unlock the audio
     assert not page.locator("input[aria-label='Sound on']").is_checked()
@@ -1390,7 +1395,7 @@ def test_an_answered_check_leaves_the_same_cooks_other_alarm_sounding(browser, l
     _overdue(post, a)
     page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('probably at about')", timeout=20000)
     hub.notice("Roast in for the sear now", "alarm", a)
-    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Roast in for the sear now')", timeout=10000)
+    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Roast in for the sear now')", timeout=20000)
     assert post(f"/api/cooks/{a}/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 60}})["ok"]
     page.wait_for_function("!document.querySelector('#alarm').textContent.includes('probably at about')", timeout=20000)
     assert "Roast in for the sear now" in page.inner_text(".banner-alarm")
@@ -4854,8 +4859,8 @@ def test_menu_stays_clickable_with_no_cook(browser, site, w, h):   # #351
       return { overlap: r.left < n.right && r.right > n.left && r.top < n.bottom && r.bottom > n.top }; }""")
     assert not box["overlap"], "the no-cook screen sits behind the menu"
     assert page.is_visible("#setupLink")
-    page.click("nav.rail a[data-section='start']", timeout=3000)
-    page.wait_for_url(re.compile(r"setup\.html"), timeout=5000)
+    page.click("nav.rail a[data-section='start']", timeout=10000)   # includes the start of the next page, slow on a busy machine
+    page.wait_for_url(re.compile(r"setup\.html"), timeout=10000)
     page.close()
 
 

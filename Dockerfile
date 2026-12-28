@@ -6,9 +6,9 @@ ENV ROAST_IN_CONTAINER=1 PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CAC
 
 WORKDIR /app
 
-# Runtime packages only: pytest and httpx are for the tests. requirements.txt stays the one list CI pins.
+# Runtime packages only: pytest, pytest-xdist and httpx are for the tests. requirements.txt stays the one list CI pins.
 COPY requirements.txt .
-RUN grep -viE '^(pytest|httpx)==' requirements.txt > /tmp/runtime.txt \
+RUN grep -viE '^(pytest|pytest-xdist|httpx)==' requirements.txt > /tmp/runtime.txt \
     && python -m pip install -r /tmp/runtime.txt \
     && rm /tmp/runtime.txt
 

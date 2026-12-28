@@ -212,24 +212,30 @@ def test_resume_after_restart_restores_both(tmp_path):
 def test_a_slow_forecast_for_one_cook_does_not_hold_up_the_other(live):
     c, hub = live
     a, b = start(c, RIB), start(c, LOIN)
-    slow, real = threading.Event(), hub.find(a).eng.predict
+    sl = hub.slots[a]
+    poll(lambda: not sl.predict_now and not sl.predicting)   # the forecast from the start must not be the one held below
+    slow, answered, real = threading.Event(), threading.Event(), hub.find(a).eng.predict
+    gave_up = []
 
     def slow_predict(now):
         slow.set()
-        time.sleep(3)
+        if not answered.wait(15):                 # held until cook b has answered, however slow the machine is
+            gave_up.append(now)
         return real(now)
     hub.find(a).eng.predict = slow_predict
     with c.websocket_connect(f"/ws?cook={b}") as ws:
         ws.receive_json()
-        assert cmd(c, a, "in").json()["ok"]
-        assert slow.wait(5)                       # cook a is busy forecasting, holding its lock
-        t0 = time.monotonic()
-        assert cmd(c, b, "pulltemp", {"temp_f": 128}).json()["ok"]
-        m = wait_for(ws, lambda m: m["type"] == "state" and m["state"]["plan"]["pull_temp_f"] == 128)
-        assert time.monotonic() - t0 < 1.5 and m["state"]["cook_id"] == b
-        ov = c.get("/api/overview").json()        # answers with a's last numbers while it is busy
-        assert [x["cook_id"] for x in ov["cooks"]] == [a, b]
-        assert time.monotonic() - t0 < 2.5
+        try:
+            assert cmd(c, a, "in").json()["ok"]
+            assert slow.wait(5)                   # cook a is busy forecasting, holding its lock
+            assert cmd(c, b, "pulltemp", {"temp_f": 128}).json()["ok"]
+            m = wait_for(ws, lambda m: m["type"] == "state" and m["state"]["plan"]["pull_temp_f"] == 128)
+            assert m["state"]["cook_id"] == b
+            ov = c.get("/api/overview").json()    # answers with a's last numbers while it is busy
+            assert [x["cook_id"] for x in ov["cooks"]] == [a, b]
+            assert not gave_up, "cook b had to wait for cook a's forecast"
+        finally:
+            answered.set()
 
 
 def test_sockets_get_their_own_cooks_readings_and_every_cooks_notices(live):
@@ -263,6 +269,7 @@ def test_done_ends_the_sear_alarm_of_that_cook_only(live):   # #242
     a, b = start(c, RIB), start(c, RIB)
     is_sear = lambda m, cook: m.get("step_alert") == "sear-out" and m["cook_id"] == cook   # noqa: E731
     with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()   # only now is the socket sure to get notices; each alarm is sent once
         for cook in (a, b):
             overdue_sear(c, cook)
             wait_for(ws, lambda m: m["type"] == "notice" and is_sear(m, cook))
@@ -286,6 +293,7 @@ def test_the_rest_note_and_the_state_change_with_the_step_alarm(live):   # #229
     a = start(c, RIB)
     now = datetime.now().astimezone()
     with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()   # only now is the socket sure to get notices; the alarm is sent once
         for name, ago in (("in", 240), ("pull", 90)):
             assert cmd(c, a, name, t=(now - timedelta(minutes=ago)).isoformat()).json()["ok"]
         wait_for(ws, lambda m: m["type"] == "notice" and m.get("step_alert") == "preheat-missed")

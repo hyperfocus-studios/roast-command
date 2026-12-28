@@ -348,12 +348,12 @@ def test_a_shared_air_probe_tells_both_cooks_the_oven_is_ready(two_ovens):
     a = start(c, {**RIB, "plan": hot}, probes=["rib-1", "air-a"])
     b = start(c, {**RIB, "plan": hot, "label": "rib2"}, probes=["loin-1", "air-a"], share=["air-a"])
     now = datetime.now().astimezone()
-    for k in range(201):                     # 40 min: climbs at 17 F/min, then cycles around 200 F
-        m = k * 0.2
-        f = 70 + 17 * m if m < 130 / 17 else 200 + 14 * math.sin(2 * math.pi * (m - 130 / 17) / 14)
-        hear(hub, "air-a", round(f, 1), now - timedelta(minutes=40 - m))
     with c.websocket_connect(f"/ws?cook={a}") as ws:   # notices from every cook reach every socket
-        ws.receive_json()
+        ws.receive_json()   # listening before the first reading: the server's own forecast may raise the notice, only once
+        for k in range(201):                 # 40 min: climbs at 17 F/min, then cycles around 200 F
+            m = k * 0.2
+            f = 70 + 17 * m if m < 130 / 17 else 200 + 14 * math.sin(2 * math.pi * (m - 130 / 17) / 14)
+            hear(hub, "air-a", round(f, 1), now - timedelta(minutes=40 - m))
         for cid in (a, b):
             hub.find(cid).predict(now, log=False)
         heard = set()

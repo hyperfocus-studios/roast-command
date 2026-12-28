@@ -33,7 +33,10 @@ jobs:
           cache: pip
       # requirements-mcp.txt is optional for the app; without it the MCP session tests are skipped (docs/MCP.md)
       - run: python -m pip install -r requirements.txt -r requirements-mcp.txt
-      - run: python -m pytest -q
+      # Four workers, one per CPU of the runner (pytest-xdist). A test that runs for over 400 s prints where
+      # it is and fails, and the other tests go on: a Windows run once hung, and nothing said which test it was.
+      # Not less: the made-up history in test_demo_history.py takes up to 4 minutes here, as several workers each make it.
+      - run: python -m pytest -q -n 4 --dist worksteal -o faulthandler_timeout=400 -o faulthandler_exit_on_timeout=true
       # Tests show the code runs; the backtest shows the predictions are still accurate. It
       # replays 40 simulated cooks (about 20 s) and fails if the goal line is not met. The full
       # table goes on the run's summary page.
@@ -50,11 +53,17 @@ jobs:
           grep -q -- '-> MET' backtest.txt
 
   # The dashboard pages in a real browser, in fixture mode (#68). Linux only: the Python job above
-  # already covers Windows, and this one only checks that the pages load and render.
-  browser:
-    name: browser smoke test
+  # already covers Windows, and this one only checks that the pages load and render. Split into four parts
+  # (tests/browser/conftest.py), because one test at a time took over 20 minutes. Two workers each, not four: the
+  # runner draws the 3D in software, and with four browsers at once tests timed out waiting for a page.
+  browser-part:
+    name: browser tests (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25   # normally 10 to 14 minutes; at 15, a slow run was stopped with no failing test (#256)
+    timeout-minutes: 25   # well above a normal run: at 15, a slow one was once stopped with no failing test (#256)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/4, 2/4, 3/4, 4/4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -63,12 +72,29 @@ jobs:
           cache: pip
       - run: python -m pip install -r requirements.txt -r requirements-browser.txt
       - run: python -m playwright install --with-deps chromium
-      - run: python -m pytest tests/browser -q
+      - run: python -m pytest tests/browser -q -n 2 --dist worksteal
         env:
+          BROWSER_SHARD: ${{ matrix.shard }}
           BROWSER_SHOTS: browser-shots
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: browser-shots
+          name: browser-shots-${{ strategy.job-index }}
           path: browser-shots
           if-no-files-found: ignore
+
+  # One result for all the parts. The branch rules and release.yml look for a check with this name, so keep it.
+  # It always runs and fails unless every part passed: GitHub counts a skipped check as passed.
+  browser:
+    name: browser smoke test
+    needs: browser-part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.browser-part.result }}
+        run: |
+          echo "browser tests: $RESULT"
+          test "$RESULT" = success
