@@ -208,10 +208,10 @@ a.othercook{color:inherit;text-decoration:underline;text-underline-offset:.15em;
 .charthead{display:flex;align-items:flex-start;gap:.8em}
 .charthead h2{flex:1}
 .charthead .legend i{flex:none}
-.charthead .tbtn{flex:none;min-height:26px;min-width:36px;margin-top:-4px;display:inline-flex;align-items:center;justify-content:center}
-#bigBtn svg{width:1.4em;height:1.4em;transition:transform .15s}
-#bigBtn[aria-pressed=true] svg{transform:rotate(180deg)}
-@media (prefers-reduced-motion:reduce){#bigBtn svg{transition:none}}
+.charthead .tbtn{flex:none;min-height:max(26px,1.5em);min-width:max(36px,2.72em);margin-top:-4px;display:inline-flex;align-items:center;justify-content:center}
+#bigBtn{padding:0}
+#bigBtn[aria-pressed=false] svg+svg,#bigBtn[aria-pressed=true] svg:first-child{display:none}
+@media (min-width:3200px) and (min-height:1800px){#bigBtn svg{width:48px;height:48px}}   /* icons are sharp at 24 and 48 px only */
 .bigchart .lower{grid-row:roast-start/chart-end;grid-template-columns:minmax(0,1fr)}
 .bigchart .roast{visibility:hidden}
 .bigchart .side2{display:none}
