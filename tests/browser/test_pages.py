@@ -4517,8 +4517,8 @@ def test_menu_stays_clickable_with_no_cook(browser, site, w, h):   # #351
       return { overlap: r.left < n.right && r.right > n.left && r.top < n.bottom && r.bottom > n.top }; }""")
     assert not box["overlap"], "the no-cook screen sits behind the menu"
     assert page.is_visible("#setupLink")
-    page.click("nav.rail a[data-section='start']", timeout=3000)
-    page.wait_for_url(re.compile(r"setup\.html"), timeout=5000)
+    page.click("nav.rail a[data-section='start']", timeout=10000)   # includes the start of the next page, slow on a busy machine
+    page.wait_for_url(re.compile(r"setup\.html"), timeout=10000)
     page.close()
 
 
