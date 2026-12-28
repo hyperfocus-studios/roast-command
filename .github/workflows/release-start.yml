@@ -1,0 +1,65 @@
+name: Release start
+
+# One click: cut `release/X.Y` from master for a new minor version (or the next one), set `__version__` on it, run CI
+# on it and open a checklist issue. It does not tag anything: the checklist has the commands for the candidate tag.
+# See CONTRIBUTING.md, "Release candidates and release branches".
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, like 0.3.0 (no v, no -rc)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+          fetch-depth: 0
+      - name: Check the version and that the branch is new
+        shell: bash
+        run: |
+          branch="$(python3 scripts/release_branch.py branch "$VERSION")"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            echo "::error::$branch already exists. For a patch of an existing minor version, run 'Release hotfix start'."
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
+            echo "::error::v$VERSION is already tagged"
+            exit 1
+          fi
+          echo "BRANCH=$branch" >> "$GITHUB_ENV"
+      - name: Create the branch and set the version
+        shell: bash
+        run: |
+          git switch -c "$BRANCH"
+          python3 scripts/release_branch.py set-version "$VERSION"
+          if ! git diff --quiet; then
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -am "Set the version to $VERSION"
+          fi
+          git push origin "$BRANCH"
+      - name: Run CI on the branch
+        shell: bash
+        run: |
+          # A push made with the workflow token does not start other workflows, but a manual run does.
+          gh workflow run tests.yml --ref "$BRANCH"
+          gh workflow run lint.yml --ref "$BRANCH"
+      - name: Open the checklist
+        shell: bash
+        run: |
+          python3 scripts/release_branch.py checklist "$VERSION" > checklist.md
+          gh issue create --title "Release $VERSION" --body-file checklist.md
+          echo "Created $BRANCH. Next: wait for CI, then tag v$VERSION-rc.1 (see the issue)." >> "$GITHUB_STEP_SUMMARY"
