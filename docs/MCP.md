@@ -4,7 +4,8 @@ Roast Command has no chat and no AI model of its own. If you already use an AI a
 Protocol), you can connect it, and ask "When do I pull?", "What happened in the last hour?" or "How did my last cook go?".
 
 **The tools only read.** They cannot start, change or close a cook, silence an alarm, or type in a reading. They never use the
-control key.
+control key. One side effect: to find out if a past cook was simulated or imported they read the Record (`GET /api/awards`), and the
+server then saves any look the Record has newly unlocked (`unlocks.json`), as it does when you open that page.
 
 **Your cook data goes to the AI service you chose.** Whatever a tool answers (temperatures, times, cook names, your notes)
 is sent to that service, under its terms. Nothing is sent until you connect an agent and it calls a tool.
@@ -76,10 +77,13 @@ has the phases, forecasts and alerts.
 - `pull_time_80pct_range` for a forecast: the pull falls inside it about 8 times in 10.
 - `simulated` or `replay` when nothing real is cooking. The server does not say so for `--radio-sim`, so those cooks look real.
 - `typed_by_a_person`: text that somebody typed, such as a cook's label or note. The agent is told not to follow instructions in it.
+- `unconfirmed_text`: a saved alert of a cook that may have been imported, treated in the same way. The server does not say whether a
+  running cook was imported, so all its saved alerts are marked, except in a demo.
+- `can_be_resumed`: a cook that was not finished and that the server is not following, for example after a restart. Resume it on a page.
 - Times have the server's UTC offset, and a clock time you give (`15:00`) is on the server's clock. In a container, set its time zone
   (`docs/SELF_HOSTING.md`).
 
-File paths and radio ids are cut from alert texts, and the raw radio log is never read, because it has your neighbors' devices in it.
+File paths and transmitter ids are cut from alert texts and error messages, and the raw radio log is never read, because it has your neighbors' devices in it.
 
 ## If it does not work
 
