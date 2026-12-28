@@ -2534,6 +2534,18 @@ def test_the_key_brings_sound_back_after_an_interruption(browser, site):
     page.close()
 
 
+def test_a_tap_anywhere_brings_sound_back_after_an_interruption(browser, site):   # #327
+    page = _locked(browser, site, "index.html", 1280, 720, "header.top .snd.snd-ask")
+    page.locator("header.top .snd.snd-ask").click()
+    page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
+    page.mouse.click(700, 500)                                # a later tap while sound runs
+    page.evaluate("() => { window.__ctx.state = 'interrupted'; window.__ctx.onstatechange?.(); }")
+    page.wait_for_selector("header.top .snd.snd-ask")
+    page.mouse.click(700, 500)                                # not on the key
+    page.wait_for_function("window.__ctx.state === 'running'", timeout=3000)
+    page.close()
+
+
 @pytest.mark.parametrize("w,button", [(1280, "#ctlBtn"), (1280, "#fsBtn"), (1100, "#bigBtn")])
 def test_the_click_that_unlocks_sound_still_presses_the_button(browser, site, w, button):
     page = _locked(browser, site, "index.html", w, 720, "header.top .snd.snd-ask")
@@ -3818,14 +3830,30 @@ def test_the_probe_pages_say_the_radio_is_silent_instead_of_calling_everything_l
 
 def test_the_probe_pages_leave_out_the_switch_off_advice_while_the_receiver_has_an_error(browser, site):
     def chg(fx):
-        fx["summary"].update(radio_silent=True, receiver_error="usb_claim_interface error -6")
+        fx["summary"].update(radio_silent=True, receiver_error="usb_claim_interface error -6", receiver_message="No USB receiver was found. Is it plugged in?")
     page, problems = _heard_variant(browser, site, "probes.html", chg)
-    assert "not really lost" in page.inner_text("#ours") and "off and on" not in page.inner_text("#ours")
+    assert "No USB receiver was found" in page.inner_text("#ours") and "off and on" not in page.inner_text("#ours")
     page.close()
     page, _ = _heard_variant(browser, site, "cooks.html", chg)
-    assert "printed nothing" in page.inner_text("#pcMore") and "off and on" not in page.inner_text("#pcMore")
+    assert "No USB receiver was found" in page.inner_text("#pcMore") and "off and on" not in page.inner_text("#pcMore")
     page.close()
     assert not problems, "\n".join(problems)
+
+def test_the_probe_pages_say_what_is_wrong_with_the_receiver_even_when_transmitters_were_heard_earlier(browser, site):
+    """#312: the receiver's own words and error replace the dongle-and-antenna advice."""
+    def chg(fx):
+        fx["summary"].update(radio_silent=True, receiver_error="usb_claim_interface error -6",
+                             receiver_message="The USB receiver could not be opened. Another program may be using it.")
+    page, problems = _heard_variant(browser, site, "probes.html", chg)
+    ours = page.inner_text("#ours")
+    assert "The USB receiver could not be opened" in ours and "usb_claim_interface error -6" in ours and "antenna" not in ours
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", chg)
+    more = page.inner_text("#pcMore")
+    assert "The USB receiver could not be opened" in more and "usb_claim_interface error -6" in more and "antenna" not in more
+    page.close()
+    assert not problems, "\n".join(problems)
+
 
 # ---------------------------------------------------------------- readable text in every theme (#259)
 # axe and the token test cannot see states that are not on screen (an alarm, a battery-change question, a tooltip), so
@@ -4223,6 +4251,16 @@ def test_the_countdown_fits_inside_its_card_at_common_screen_sizes(browser, site
 
 # ---------------------------------------------------------------- the Settings page (#264)
 DAY_PAGE = "b6c0a1"   # color.sage.300 in tokens.json, the Day page color
+
+
+@pytest.mark.parametrize("w", [1280, 390])
+def test_settings_theme_samples_keep_their_size(browser, site, w):
+    page, problems = _open(browser, site, "settings.html", w, 900)
+    dots = page.eval_on_selector_all(".set-sw-one i", "els => els.map(e => Math.round(e.getBoundingClientRect().width))")
+    assert len(dots) == 18 and set(dots) == {10}, dots   # the dots stay round, the label gives way instead
+    assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    page.close()
+    assert not problems, "\n".join(problems)
 
 
 def test_settings_page_has_the_same_choices_as_the_dialog_and_they_share_one_saved_state(browser, site):
@@ -4801,6 +4839,30 @@ def test_menu_stays_clickable_with_no_cook(browser, site, w, h):   # #351
     page.close()
 
 
+@pytest.mark.parametrize("cook", [False, True])
+def test_tab_skips_the_hidden_controls(browser, site, cook):   # #356
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+
+    def serve(route):
+        st = json.loads((ROOT / "web/fixtures/state.json").read_text())
+        if not cook:
+            _no_cook(st)
+        route.fulfill(json=st)
+    page.route("**/fixtures/state.json", serve)
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_selector("nav.rail a[data-section]", timeout=10000)
+    page.wait_for_timeout(1500)
+    stops = []
+    for _ in range(80):
+        page.keyboard.press("Tab")
+        stops.append(page.evaluate("""() => { const e = document.activeElement;
+          return e.closest('#drawer') ? 'drawer' : (e.closest('.app') ? 'page' : 'other'); }"""))
+    page.close()
+    assert "drawer" not in stops, "Tab reached the closed drawer"
+    if not cook:
+        assert "page" not in stops, "Tab reached the page behind the no-cook screen"
+
+
 @pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
 @pytest.mark.parametrize("w", [430, 390, 360, 320])
 def test_phone_core_temperature_keeps_its_unit_over_100f(browser, site, theme, w):
@@ -5122,4 +5184,13 @@ def test_practice_cooks_are_off_during_a_cook_and_stop_when_one_starts(browser, 
 def test_practice_cooks_need_a_server(browser, site):
     page, _ = _open(browser, site, "setup.html", 1280, 900)
     assert page.is_hidden("#practice")
+
+
+def test_closed_settings_drawer_casts_no_shadow(browser, site):   # #331
+    page = browser.new_page(viewport={"width": 1000, "height": 700})
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    assert page.evaluate("getComputedStyle(document.getElementById('drawer')).boxShadow") == "none"
+    page.evaluate("document.getElementById('drawer').classList.add('open')")
+    assert page.evaluate("getComputedStyle(document.getElementById('drawer')).boxShadow") != "none"
     page.close()

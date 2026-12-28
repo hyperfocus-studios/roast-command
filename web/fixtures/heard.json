@@ -154,7 +154,8 @@
     },
     "not_heard": 0,
     "radio_silent": false,
-    "receiver_error": null
+    "receiver_error": null,
+    "receiver_message": null
   },
   "full": true,
   "others": 2,
