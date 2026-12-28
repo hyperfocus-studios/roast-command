@@ -347,3 +347,36 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
   the safe temperature next to the peak while a "NOT SAFE" note is out (`notYetSafe` in `web/js/util.js`).
 * Example of real demo output mid-cook: `docs/examples/state_demo.json` (from an older version: it lacks fields added since,
   such as `cook_name`, `profile`, `step_alerts` and `rest_oven`).
+
+## Practice cooks
+
+The setup page can cook the planned roast many times before it goes in (`roastcmd/presim.py`, #283). Each practice cook is
+simulated, once with the app's advice followed and once with the oven left alone. Nothing is saved: a run never touches the
+cooks folder, a real cook or the Record.
+
+**What the numbers are not.** The roasts come from the same kind of heat model the engine uses, so they flatter the app; the
+simulated cook always does what the app says; and the counts are not the odds of a good dinner. The panel says so.
+
+`POST /api/practice_cooks` needs the control key. The body is `{roast, plan, n, stories}`: `roast` and `plan` as in
+`POST /api/cook`, with the same limits, `n` from 1 to 60 (default 30). With `stories` true each cook borrows what goes wrong
+in one of the cooking stories, in turn; that needs a dinner time. Refused with a 400 and a reason: a plan outside the limits,
+one with a serving temperature, and one that does not reach its pull temperature in 16 hours.
+
+* **A real cook comes first.** With any cook active that is not done (a demo counts), the answer is a 409. A run stops as
+  soon as a cook starts.
+* **One run at a time,** in at most 4 processes at lower priority. A second waits up to 3 s, then gets an `{error}` line. They end with the run, when the page goes away, and when
+  the server stops, also if it is killed.
+
+It streams one JSON object a line: first `{n, t_in, starts_now, dinner, post_pull_min, pull_temp_f, notes}`, then each cook as
+it finishes: `{seed, story, start_min, dinner, oven_off_f, door_min, fixed, steered}`. `notes` holds the NOT SAFE warning of a
+pull that is too low. `start_min` is how late the roast goes in and `dinner` the time dinner ends up at. `fixed` is the oven
+left alone and `steered` follows the app (null without a dinner time: the app then gives no oven advice). Both are
+`{pull_min, pull_f, early_min, sets: [[min, set point]], out: [from, power back, on again] | null, did: [[min, "oven" |
+"oven_found_off" | "turned_up" | "check" | "slip" | "dinner", value]], curve: [[min, temp]]}`, with minutes from the roast going
+in. `pull_f` is the real center temperature, whatever the probe says; `early_min` is how long before dinner it is ready,
+negative = late. A run that stops early ends with a last line `{error}`.
+
+`GET /api/stories` returns the stories in `scenarios/stories/` as `[{id, title, fields, story, good_outcome, behind, yours,
+not_cooked}]`: the text as paragraphs, `yours` = what the story does to the user's roast, and `not_cooked` = why it can't be
+simulated. What each story does is in `roastcmd/presim_stories.py`: a new story needs an entry there. The Docker image has the
+stories; without the folder the list is empty and the panel offers only everyday cooks.

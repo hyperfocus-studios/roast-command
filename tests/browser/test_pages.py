@@ -4766,3 +4766,95 @@ def test_setup_says_when_past_cooks_do_not_load(browser, live_one_oven, slow):
     assert page.is_visible("#copyHint") and "could not be loaded" in page.inner_text("#copyHint")
     assert "Wait" not in page.inner_text("#msg")
     page.close()
+
+
+# ---------------------------------------------------------------- practice cooks on the setup page (#283)
+def _practice(browser, base, key=LIVE_KEY, dinner=True, w=1280, h=900):
+    page = browser.new_page(viewport={"width": w, "height": h})
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.on("console", lambda m: problems.append(f"console error: {m.text}") if m.type == "error" else None)
+    page.goto(f"{base}/setup.html" + (f"?key={key}" if key else ""))
+    page.wait_for_selector("#profile:not([disabled])")
+    page.wait_for_selector("#practice [data-stories] .st")
+    if dinner:   # nine hours ahead on the page's clock
+        page.fill("#dinner", page.evaluate("new Date(Date.now() + 9 * 36e5).toTimeString().slice(0, 5)"))
+    return page, problems
+
+
+def _wait_for_run(page):
+    page.wait_for_function("document.querySelector('#practice [data-msg]').textContent.startsWith('Change the plan')", timeout=90000)
+
+
+def _shows_limits(page) -> bool:
+    text = page.inner_text("#practice .pclimits")
+    return all(x in text for x in ("flatter the app", "always follows the app's advice", "not the odds of a good dinner",
+                                   "Before serving, confirm the final temperature in the thickest part with a thermometer you trust."))
+
+
+def test_practice_cooks_run_with_stories_and_one_can_be_followed(browser, live_one_oven):
+    base, hub, _ = live_one_oven
+    page, problems = _practice(browser, base)
+    assert _shows_limits(page)                  # before a run too
+    page.click("#practice [data-run]")
+    assert page.is_disabled("#practice [data-run]")     # a second press does nothing
+    _wait_for_run(page)
+    n = page.locator("#practice [data-rows] tr").count()
+    assert n == 3 * page.locator("#practice .st small").count() > 30
+    assert re.search(rf"\d+ of {n} following the app, \d+ of {n} without it", page.inner_text("#practice [data-lead]"))
+    assert _shows_limits(page) and page.locator("#practice svg[data-svg=meat] polyline").count() == n
+    # a story: its own words, what it does to this roast, and its cooks
+    page.click("#practice .st[data-story='168-suspicious-reading']")
+    dlg = page.locator("#practice dialog[open]")
+    assert "A good outcome" in dlg.inner_text() and "reads 31°F too high" in dlg.inner_text()
+    assert dlg.locator("section").count() == 3
+    dlg.locator("[data-show]").first.click()    # follow one of them in the charts
+    assert page.locator("#practice dialog[open]").count() == 0
+    one = page.inner_text("#practice [data-one]")
+    assert "The meat probe slips" in one and "check with another thermometer" in one and "Without the app:" in one
+    assert page.locator("#practice svg[data-svg=meat] polyline.on").count() == 1
+    page.click("#practice [data-step='1']")
+    assert page.inner_text("#practice [data-one]") != one
+    # another plan: these cooks were for the old one
+    page.fill("#length", "10")
+    assert page.is_hidden("#practice [data-out]") and page.is_enabled("#practice [data-run]")
+    assert not hub.sessions and not problems, problems
+    page.close()
+
+
+def test_everyday_practice_cooks_run_without_a_dinner_time(browser, live_one_oven):
+    page, problems = _practice(browser, live_one_oven[0], dinner=False, w=390, h=844)
+    page.click("#practice [data-run]")
+    assert "Set a dinner time first" in page.inner_text("#practice [data-msg]")
+    page.click("#practice [data-v=everyday]")
+    page.click("#practice [data-run]")
+    _wait_for_run(page)
+    assert "Set a dinner time to see the oven advice" in page.inner_text("#practice [data-lead]")
+    assert _shows_limits(page) and page.evaluate("document.documentElement.scrollWidth") <= 390 and not problems, problems
+    page.close()
+
+
+def test_practice_cooks_are_view_only_without_the_key(browser, live_one_oven):
+    page, problems = _practice(browser, live_one_oven[0], key="")
+    page.wait_for_function("document.querySelector('#practice [data-msg]').textContent.includes('view only')")
+    assert page.is_disabled("#practice [data-run]") and _shows_limits(page)
+    page.click("#practice .st[data-story='the-wrong-oven']")    # the stories can still be read
+    assert "Not simulated" in page.inner_text("#practice dialog[open]") and not problems, problems
+    page.close()
+
+
+def test_practice_cooks_are_off_during_a_cook_and_stop_when_one_starts(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    page, _ = _practice(browser, base)
+    page.click("#practice [data-run]")
+    page.wait_for_function("/ of \\d+ done/.test(document.querySelector('#practice [data-msg]').textContent)", timeout=30000)
+    post("/api/cook", RIB)
+    page.wait_for_function("document.querySelector('#practice [data-msg]').textContent.includes('Off while a cook is running')", timeout=20000)
+    assert page.is_disabled("#practice [data-run]")
+    page.close()
+
+
+def test_practice_cooks_need_a_server(browser, site):
+    page, _ = _open(browser, site, "setup.html", 1280, 900)
+    assert page.is_hidden("#practice")
+    page.close()

@@ -1,0 +1,211 @@
+"""Who may run practice cooks, and that nothing is left behind (roastcmd/server/practice_routes.py)."""
+import json
+import multiprocessing
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timedelta
+
+import httpx
+import pytest
+import uvicorn
+
+from roastcmd import presim
+from roastcmd.server import practice_routes
+from roastcmd.server.app import Hub, create_app
+from roastcmd.store import CookStore
+
+KEY = {"X-Roast-Key": "k"}
+ROAST = {"weight_lb": 9.6, "length_in": 9.5, "girth_in": 23, "ribs": 4, "start_temp_f": 38}
+
+
+def _body(n=2, stories=False, roast=None, **plan):
+    dinner = (datetime.now().astimezone() + timedelta(hours=9)).isoformat()
+    return {"roast": {**ROAST, **(roast or {})}, "plan": {"profile": "prime-rib-cold-start", "dinner_time": dinner, **plan},
+            "n": n, "stories": stories}
+
+
+@pytest.fixture
+def server(tmp_path):
+    """(client, hub, stop): a real server, because a test client never disconnects half way."""
+    hub = Hub(CookStore(tmp_path / "cooks"), key="k")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    srv = uvicorn.Server(uvicorn.Config(create_app(hub), host="127.0.0.1", port=port, log_level="warning"))
+    th = threading.Thread(target=srv.run, daemon=True)
+    th.start()
+    _until(lambda: srv.started, "the server did not start")
+
+    def stop():
+        srv.should_exit = True
+        th.join(60)
+        assert not th.is_alive()
+    with httpx.Client(base_url=f"http://127.0.0.1:{port}", headers=KEY, timeout=60) as c:
+        yield c, hub, stop
+    stop()
+    _no_workers()
+
+
+def _until(done, what, seconds=20.0):
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, what
+        time.sleep(0.05)
+
+
+def _no_workers():
+    _until(lambda: not multiprocessing.active_children(), "worker processes are left")
+
+
+def _run(c, body):
+    r = c.post("/api/practice_cooks", json=body)
+    return r.status_code, [json.loads(x) for x in r.text.splitlines()]
+
+
+def test_a_run_gives_the_plan_and_every_cook_and_saves_nothing(server, tmp_path):
+    c, hub, _ = server
+    before = sorted(tmp_path.rglob("*"))
+    code, (head, *cooks) = _run(c, _body(3, stories=True))
+    assert code == 200 and sorted(x["seed"] for x in cooks) == [0, 1, 2]
+    assert len({x["story"] for x in cooks}) == 3 and not head["starts_now"] and head["notes"] == []
+    assert sorted(tmp_path.rglob("*")) == before and not hub.sessions
+    _no_workers()
+
+
+def test_a_pull_that_is_too_low_keeps_its_warning(server):
+    c, *_ = server
+    pork = {"cut": "pork_loin", "bone_in": False, "ribs": None, "weight_lb": 4.2, "length_in": 9, "girth_in": 13}
+    code, (head, *_) = _run(c, _body(1, roast=pork, profile="pork-loin", pull_temp_f=125))
+    assert code == 200 and head["notes"][0].startswith("NOT SAFE")
+
+
+@pytest.mark.parametrize("change,why", [
+    ({"n": 0}, "n must"), ({"n": 61}, "n must"), ({"n": "9"}, "n must"), ({"n": True}, "n must"), ({"stories": 1}, "stories must"),
+    ({"roast": {**ROAST, "weight_lb": 5000}}, "weight_lb"), ({"roast": {**ROAST, "girth_in": float("nan")}}, "girth_in"),
+    ({"roast": {**ROAST, "cut": "whale"}}, "cut"), ({"roast": "big"}, ""), ({"plan": [1]}, ""), ({"plan": {"profile": "x"}}, ""),
+    ({"plan": {"low_oven_f": 9999}}, "low_oven_f"), ({"plan": {"low_oven_f": 115}}, "16 hours"),
+    ({"plan": {"serve_temp_f": 130}}, "serving temperature"), ({"plan": {}, "stories": True}, "dinner time"),
+    ({"plan": {"dinner_time": "2099-01-01T18:00:00+00:00"}}, "two days")])
+def test_a_bad_or_huge_plan_is_refused(server, monkeypatch, change, why):
+    monkeypatch.setattr(presim.Run, "start", lambda self: pytest.fail("a run started"))
+    c, *_ = server
+    r = c.post("/api/practice_cooks", content=json.dumps({**_body(), **change}))
+    assert r.status_code == 400 and why in r.json()["message"], r.text
+
+
+def test_a_view_only_screen_cannot_start_a_run(server, monkeypatch):
+    monkeypatch.setattr(presim.Run, "start", lambda self: pytest.fail("a run started"))
+    c, *_ = server
+    for key in ("", "wrong"):
+        assert c.post("/api/practice_cooks", json=_body(), headers={"X-Roast-Key": key}).status_code == 403
+    assert c.get("/api/stories", headers={"X-Roast-Key": ""}).status_code == 200
+
+
+def test_no_run_while_a_cook_is_active(server):
+    c, hub, _ = server
+    hub.new_cook(_body())
+    r = c.post("/api/practice_cooks", json=_body())
+    assert r.status_code == 409 and r.json()["message"] == practice_routes.BUSY_COOK
+    assert c.post("/api/command", json={"cmd": "done"}).json()["ok"]
+    assert _run(c, _body(1))[0] == 200
+
+
+def _start(c, n=60):
+    """A run that is going: (the stream, its lines)."""
+    s = c.stream("POST", "/api/practice_cooks", json=_body(n))
+    lines = s.__enter__().iter_lines()
+    assert json.loads(next(lines))["n"] == n
+    _until(multiprocessing.active_children, "no run started")
+    return s, lines
+
+
+def test_a_run_stops_when_a_cook_starts(server):
+    c, hub, _ = server
+    s, lines = _start(c)
+    assert len(multiprocessing.active_children()) <= presim.MAX_WORKERS
+    hub.new_cook(_body())
+    t = time.monotonic()
+    assert json.loads(list(lines)[-1]) == {"error": "a cook started"}
+    s.__exit__(None, None, None)
+    _no_workers()
+    assert time.monotonic() - t < 5
+
+
+def test_leaving_the_page_ends_the_run_and_frees_the_slot(server):
+    c, *_ = server
+    s, _ = _start(c)
+    s.__exit__(None, None, None)
+    code, lines = _run(c, _body(1))     # at once: it waits for the first one to end
+    assert code == 200 and [x.get("seed") for x in lines] == [None, 0]
+    _no_workers()
+
+
+def test_one_run_at_a_time(server, monkeypatch):
+    monkeypatch.setattr(practice_routes, "WAIT_FOR_SLOT_S", 0.3)
+    c, *_ = server
+    s, _ = _start(c)
+    assert "already running" in _run(c, _body(1))[1][0]["error"]
+    assert len(multiprocessing.active_children()) <= presim.MAX_WORKERS
+    s.__exit__(None, None, None)
+
+
+def test_a_run_that_is_closed_first_never_starts():
+    from roastcmd import profiles
+    from roastcmd.models import Roast
+    run = presim.Run(Roast(9.6, 9.5, 23.0), profiles.plan_for("prime-rib-cold-start"), datetime.now().astimezone(), 4)
+    run.close()
+    run.start()
+    assert run.futures == [] and not multiprocessing.active_children()
+
+
+def _alive(pid: int) -> bool:
+    if sys.platform != "win32":
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+    import ctypes
+    k = ctypes.windll.kernel32
+    k.OpenProcess.restype, k.WaitForSingleObject.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_uint]
+    k.CloseHandle.argtypes = [ctypes.c_void_p]
+    if not (h := k.OpenProcess(0x100000, False, pid)):      # SYNCHRONIZE
+        return False
+    try:
+        return k.WaitForSingleObject(h, 0) == 0x102         # WAIT_TIMEOUT: still running
+    finally:
+        k.CloseHandle(h)
+
+
+KILLED = """
+import sys, time
+from datetime import datetime
+from roastcmd import presim, profiles
+from roastcmd.models import Roast
+if __name__ == "__main__":
+    run = presim.Run(Roast(9.6, 9.5, 23.0), profiles.plan_for("prime-rib-cold-start"), datetime.now().astimezone(), 60)
+    run.start()
+    run.futures[0].result()
+    print(*[p.pid for p in run._processes], flush=True)
+    time.sleep(60)
+"""
+
+
+def test_workers_end_with_a_server_that_was_killed(tmp_path):
+    """Killed, so nothing of ours runs in it any more."""
+    f = tmp_path / "killed.py"
+    f.write_text(KILLED, encoding="utf-8")
+    root = str(practice_routes.presim_stories.STORY_DIR.parents[1])
+    p = subprocess.Popen([sys.executable, str(f)], stdout=subprocess.PIPE, text=True, env={**os.environ, "PYTHONPATH": root})
+    try:
+        pids = [int(x) for x in p.stdout.readline().split()]
+        assert pids and all(_alive(x) for x in pids)
+    finally:
+        p.kill()
+        p.wait()
+        p.stdout.close()
+    _until(lambda: not any(_alive(x) for x in pids), "workers outlived the server")

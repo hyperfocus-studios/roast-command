@@ -150,6 +150,7 @@ def run(image_arg: str) -> None:
         print("2. pages and refusals")
         for page in ("/", "/setup.html", "/cooks.html", "/faq.html", "/api/state"):
             expect(f"GET {page}", http(url + page)[0], 200)
+        expect("the cooking stories are in the image", '"good_outcome"' in http(url + "/api/stories")[1], True)
         expect("an unknown Host gets 421", http(url + "/", headers={"Host": "evil.example.com"})[0], 421)
         expect("POST without the key gets 403", http(url + "/api/cook", "POST", {"Content-Type": "application/json"}, cook)[0], 403)
         expect("POST with a wrong key gets 403", http(url + "/api/cook", "POST", {**keyed, "X-Roast-Key": "wrong"}, cook)[0], 403)

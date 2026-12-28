@@ -1,0 +1,57 @@
+/* Practice cooks on the setup page (js/practice.js) */
+#practice .seg{margin-bottom:14px}
+#practice figure{margin:20px 0 0}
+#practice figcaption{color:var(--rc-text-secondary);font-size:15px;font-weight:600;margin-bottom:4px}
+#practice figcaption span,#practice h3 span{color:var(--rc-text-muted);font-weight:400}
+#practice figcaption .k{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--rc-status-warn)}
+#practice figcaption .k.temp{border-radius:0;background:var(--rc-status-crit)}
+#practice svg{display:block;width:100%;height:auto}
+#practice .g{stroke:var(--rc-grid);stroke-width:1}
+#practice .t{fill:var(--rc-text-muted);font-size:12px}
+#practice .n{fill:var(--rc-text-secondary);font-size:13px}
+#practice .din{stroke:var(--rc-status-warn);stroke-width:2}
+#practice .pull{stroke:var(--rc-series-pull);stroke-width:1.5;stroke-dasharray:5 4}
+#practice .d,#practice polyline{cursor:pointer}
+#practice .d.steered{fill:var(--rc-series-probe1)}
+#practice .d.fixed{fill:var(--rc-text-muted)}
+#practice .d.late{fill:var(--rc-status-warn)}
+#practice .d.temp{fill:var(--rc-status-crit)}
+#practice .d.on{stroke:var(--rc-text-primary);stroke-width:3}
+#practice polyline{fill:none;stroke-width:1.5;opacity:.35;stroke-linejoin:round}
+#practice .m{stroke:var(--rc-series-probe1)}
+#practice .o{stroke:var(--rc-series-oven)}
+#practice polyline:hover{opacity:.8}
+#practice polyline.on{opacity:1;stroke-width:3.5}
+#practice .ev{fill:var(--rc-bg-card);stroke:var(--rc-text-primary);stroke-width:2.5}
+#practice h3{color:var(--rc-text-secondary);font-size:15px;margin:22px 0 8px}
+.pclimits{margin-top:16px;border:1px solid var(--rc-line);border-radius:5px;padding:10px 12px;color:var(--rc-text-secondary);font-size:15px}
+.pclimits p{margin:0;max-width:none}
+.pclimits .safety{margin-top:8px}
+.pclimits b{color:var(--rc-text-primary)}
+.pcpick{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:12px;align-items:center;margin-top:16px;padding:10px;background:var(--rc-bg-raised);border:1px solid var(--rc-line);border-radius:5px}
+.pcpick p{margin:0;color:var(--rc-text-primary);font-size:15px}
+.pcpick>button{min-height:44px;font:600 22px var(--rc-font-sans);color:var(--rc-text-primary);background:transparent;border:1px solid var(--rc-line);border-radius:5px;cursor:pointer}
+.pcscroll{overflow-x:auto}
+.pcscroll .tbl td{font-size:14px;text-align:left}.pcscroll .tbl th{text-align:left}
+.tl{list-style:none;margin:8px 0;padding:0;display:grid;gap:4px;font-size:15px;color:var(--rc-text-primary)}
+.tl li{display:grid;grid-template-columns:5.4em minmax(0,1fr);gap:8px}
+.tl time{color:var(--rc-text-muted);font-variant-numeric:tabular-nums}
+#practice .alt{color:var(--rc-text-secondary);font-size:15px;margin:0}
+.lnk{font:inherit;color:var(--rc-status-info);background:none;border:0;padding:4px 0;text-decoration:underline;cursor:pointer}
+.sts{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.st{display:flex;flex-direction:column;gap:4px;text-align:left;font:400 14px/1.4 var(--rc-font-sans);color:var(--rc-text-secondary);background:var(--rc-bg-raised);border:1px solid var(--rc-line);border-radius:5px;padding:10px 12px;cursor:pointer}
+.st:hover{border-color:var(--rc-series-probe1)}
+.st b{color:var(--rc-text-primary);font-size:16px}
+.st small{margin-top:auto;padding-top:4px;color:var(--rc-text-primary);font-size:13px}
+.story{width:min(680px,calc(100vw - 24px));max-height:88vh;overflow:auto;padding:20px 24px;color:var(--rc-text-primary);background:var(--rc-bg-card);border:1px solid var(--rc-line);border-radius:6px}
+.story::backdrop{background:#000a}
+.story header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0;border:0}
+.story h2{font-size:24px;color:var(--rc-text-primary);margin:0}
+.story h4{margin:14px 0 0;font-size:15px}
+.story .meta{color:var(--rc-text-muted);margin:4px 0 12px}
+.story .txt{font-size:17px;line-height:1.6}
+.story header button{min-width:44px;min-height:44px;font:400 26px var(--rc-font-sans);color:var(--rc-text-primary);background:none;border:1px solid var(--rc-line);border-radius:5px;cursor:pointer}
+@media (max-width:520px){
+.pcpick{grid-template-columns:1fr 1fr}
+.pcpick>div{grid-column:1/-1;grid-row:2}
+}

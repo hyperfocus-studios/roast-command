@@ -15,6 +15,8 @@ RUN grep -viE '^(pytest|httpx)==' requirements.txt > /tmp/runtime.txt \
 COPY roastcmd ./roastcmd
 COPY web ./web
 COPY assets ./assets
+# The practice cooks on the setup page read the stories.
+COPY scenarios/stories ./scenarios/stories
 COPY LICENSE ./LICENSE
 
 # Cooks live in /data/cooks (the radio log and probe map sit next to it in /data). Mount a volume there.
