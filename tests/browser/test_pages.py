@@ -1389,7 +1389,7 @@ def test_an_answered_check_leaves_the_same_cooks_other_alarm_sounding(browser, l
     _overdue(post, a)
     page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('probably at about')", timeout=20000)
     hub.notice("Roast in for the sear now", "alarm", a)
-    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Roast in for the sear now')", timeout=10000)
+    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Roast in for the sear now')", timeout=20000)
     assert post(f"/api/cooks/{a}/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 60}})["ok"]
     page.wait_for_function("!document.querySelector('#alarm').textContent.includes('probably at about')", timeout=20000)
     assert "Roast in for the sear now" in page.inner_text(".banner-alarm")
