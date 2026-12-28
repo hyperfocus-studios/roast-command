@@ -4782,6 +4782,31 @@ def test_setup_copies_a_past_cooks_settings(browser, live_one_oven):
     page.close()
 
 
+def test_copying_a_past_cook_ends_planning_from_a_serving_temperature(browser, live_one_oven):
+    """Only the pull is copied, also from a cook that was planned from a serving temperature: the one typed for the new
+    roast must not stay on, unseen, and be sent with the copied settings."""
+    base, hub, _ = live_one_oven
+    cid = _past_cook(hub, "planned from serving", pull_temp_f=143.4, serve_temp_f=150, low_oven_f=310)
+    page, problems = _live_page(browser, 1280, 900)
+    bodies = _cook_posts(page)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#profile:not([disabled])")
+    page.select_option("#profile", "pork-loin")
+    page.click('#by button[data-v="serve"]')
+    page.fill("#serveIn", "155")
+    page.select_option("#copyFrom", cid)
+    assert page.is_hidden("#serveFld") and page.is_visible("#pullFld") and page.input_value("#pullIn") == "143"
+    page.click('#by button[data-v="serve"]')
+    assert page.input_value("#serveIn") == ""                       # the 155 was for the settings before the copy
+    page.click('#by button[data-v="pull"]')
+    page.wait_for_selector("#startBtn:not([disabled])")
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*", timeout=15000)
+    assert bodies[0]["plan"]["pull_temp_f"] == 143 and "serve_temp_f" not in bodies[0]["plan"]
+    assert not problems, problems
+    page.close()
+
+
 def test_debrief_cook_this_again_opens_setup_with_its_settings(browser, live_one_oven):
     base, hub, _ = live_one_oven
     cid = _past_cook(hub, "good one", pull_temp_f=145, low_oven_f=310)
