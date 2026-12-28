@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 import numpy as np
 
 from . import planner
-from .engine import CookEngine
+from .engine import CookEngine, unsafe_pull_note
 from .fit import PRIOR_SD_LOG_H, PRIOR_SD_LOG_R
 from .models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast
 from .oven import ROOM_F, OvenSchedule, nominal_air
@@ -177,7 +177,7 @@ def _pull_with_app(oven: _Oven, expected_min: float) -> tuple[float | None, list
             eng.add_reading(Reading(now, "manual-meat-1", ProbeRole.MEAT, true_f, "manual"))
             if doubt:
                 fixed = m               # and puts the probe back where it was
-            if true_f >= plan.pull_temp_f - 1:
+            if true_f >= plan.pull_temp_f:
                 return m + tw.hears_late_min, did
         elif due and not (ask_check and tw.doubts_slip):
             return m + tw.hears_late_min, did
@@ -220,7 +220,8 @@ def practice_cook(roast: Roast, plan: CookPlan, t_in: datetime, seed: int, story
 
 def _result(oven: _Oven, pull: float | None, did: list, dinner: datetime | None) -> dict:
     """early_min: how long before dinner it is ready to serve (negative = late), None without a dinner time or a pull.
-    pull_f: how hot the center really is when it comes out, whatever the probe says."""
+    pull_f: how hot the center really is when it comes out, whatever the probe says. not_safe: the app's own rule for a
+    pull temperature (`unsafe_pull_note`), applied to pull_f: a cut with a safe temperature may never reach it."""
     end = STEPS if pull is None else int(pull)
     curve = [[m, round(float(oven.core[m]), 1)] for m in range(0, end + 1, CURVE_EVERY)]
     early = pull_f = None
@@ -231,6 +232,7 @@ def _result(oven: _Oven, pull: float | None, did: list, dinner: datetime | None)
             ready = planner.dinner_ready_from_pull(oven.plan, oven.t_in + timedelta(minutes=pull))
             early = round((dinner - ready).total_seconds() / 60, 1)
     return {"pull_min": None if pull is None else round(pull, 1), "pull_f": pull_f, "early_min": early,
+            "not_safe": pull_f is not None and unsafe_pull_note(oven.roast.cut, pull_f) is not None,
             "sets": [[m, sp] for m, sp in oven.sets], "out": oven.out and [round(x) for x in oven.out], "did": did,
             "curve": curve}
 
@@ -291,7 +293,7 @@ class Run:
                 return
             workers = max(1, min(MAX_WORKERS, len(self.cooks), (os.cpu_count() or 2) - 1))
             # spawn everywhere: the same behavior on every system, and never a fork of a server with threads
-            self._pool = ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"), initializer=_start_worker)
+            self._pool = ProcessPoolExecutor(workers, multiprocessing.get_context("spawn"), _start_worker)
             self.futures = [self._pool.submit(practice_cook, *c, expected) for c in self.cooks]
             self._processes = list(self._pool._processes.values())
 

@@ -4803,6 +4803,8 @@ def test_practice_cooks_run_with_stories_and_one_can_be_followed(browser, live_o
     assert n == 3 * page.locator("#practice .st small").count() > 30
     assert re.search(rf"\d+ of {n} following the app, \d+ of {n} without it", page.inner_text("#practice [data-lead]"))
     assert _shows_limits(page) and page.locator("#practice svg[data-svg=meat] polyline").count() == n
+    tiles = page.eval_on_selector_all('#practice [data-n]', 'xs => xs.map(x => [Number(x.querySelector("b").textContent), parseInt(x.lastChild.textContent)])')
+    assert [sum(x) for x in zip(*tiles)] == [n, n]      # every cook is in exactly one tile, on both sides
     # a story: its own words, what it does to this roast, and its cooks
     page.click("#practice .st[data-story='168-suspicious-reading']")
     dlg = page.locator("#practice dialog[open]")
@@ -4831,6 +4833,26 @@ def test_everyday_practice_cooks_run_without_a_dinner_time(browser, live_one_ove
     _wait_for_run(page)
     assert "Set a dinner time to see the oven advice" in page.inner_text("#practice [data-lead]")
     assert _shows_limits(page) and page.evaluate("document.documentElement.scrollWidth") <= 390 and not problems, problems
+    page.close()
+
+
+def test_practice_cooks_never_count_a_not_safe_pull_as_good(browser, live_one_oven):
+    page, problems = _practice(browser, live_one_oven[0])
+    page.select_option("#profile", "pork-loin")
+    page.click("#practice [data-run]")
+    _wait_for_run(page)
+    tile = "#practice [data-n=%s]"
+    assert int(page.inner_text(tile % "unsafe" + " b")) == 0 and not page.inner_text(tile % "unsafe").endswith("\n0 without the app")
+    page.click("#practice [data-all] summary")
+    assert "NOT SAFE: it may never reach 145°F" in page.inner_text("#practice [data-rows]")
+    # a plan that is itself too low
+    page.click("#pull [data-v=custom]")
+    page.fill("#pullIn", "125")
+    page.click("#practice [data-run]")
+    _wait_for_run(page)
+    assert page.inner_text("#practice [data-notes]").startswith("NOT SAFE")
+    assert " 0 of 42 following the app" in page.inner_text("#practice [data-lead]") and int(page.inner_text(tile % "good" + " b")) == 0
+    assert not problems, problems
     page.close()
 
 

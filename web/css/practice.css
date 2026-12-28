@@ -1,5 +1,6 @@
 /* Practice cooks on the setup page (js/practice.js) */
 #practice .seg{margin-bottom:14px}
+#practice .stats{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
 #practice figure{margin:20px 0 0}
 #practice figcaption{color:var(--rc-text-secondary);font-size:15px;font-weight:600;margin-bottom:4px}
 #practice figcaption span,#practice h3 span{color:var(--rc-text-muted);font-weight:400}

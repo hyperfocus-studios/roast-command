@@ -364,17 +364,19 @@ one with a serving temperature, and one that does not reach its pull temperature
 
 * **A real cook comes first.** With any cook active that is not done (a demo counts), the answer is a 409. A run stops as
   soon as a cook starts.
-* **One run at a time,** in at most 4 processes at lower priority. A second waits up to 3 s, then gets an `{error}` line. They end with the run, when the page goes away, and when
-  the server stops, also if it is killed.
+* **One run at a time,** in at most 4 processes at lower priority. A second waits up to 3 s, then gets an `{error}` line.
+* **Nothing is left running.** The processes end with the run, when the page goes away, and when the server stops, also if it
+  is killed. A stop ends the run first (`launch.make_server`), so it does not wait for the cooks that are left.
 
-It streams one JSON object a line: first `{n, t_in, starts_now, dinner, post_pull_min, pull_temp_f, notes}`, then each cook as
-it finishes: `{seed, story, start_min, dinner, oven_off_f, door_min, fixed, steered}`. `notes` holds the NOT SAFE warning of a
-pull that is too low. `start_min` is how late the roast goes in and `dinner` the time dinner ends up at. `fixed` is the oven
-left alone and `steered` follows the app (null without a dinner time: the app then gives no oven advice). Both are
-`{pull_min, pull_f, early_min, sets: [[min, set point]], out: [from, power back, on again] | null, did: [[min, "oven" |
-"oven_found_off" | "turned_up" | "check" | "slip" | "dinner", value]], curve: [[min, temp]]}`, with minutes from the roast going
-in. `pull_f` is the real center temperature, whatever the probe says; `early_min` is how long before dinner it is ready,
-negative = late. A run that stops early ends with a last line `{error}`.
+It streams one JSON object a line: first `{n, t_in, starts_now, dinner, post_pull_min, pull_temp_f, safe_temp_f, notes}`,
+then each cook as it finishes: `{seed, story, start_min, dinner, oven_off_f, door_min, fixed, steered}`. `notes` holds the
+NOT SAFE warning of a pull that is too low. `start_min` is how late the roast goes in and `dinner` the time dinner ends up
+at. `fixed` is the oven left alone and `steered` follows the app (null without a dinner time: the app then gives no oven
+advice). Both are `{pull_min, pull_f, early_min, not_safe, sets: [[min, set point]], out: [from, power back, on again] |
+null, did: [[min, "oven" | "oven_found_off" | "turned_up" | "check" | "slip" | "dinner", value]], curve: [[min, temp]]}`,
+with minutes from the roast going in. `pull_f` is the real center temperature, whatever the probe says; `early_min` is how
+long before dinner it is ready, negative = late. `not_safe` is the rule of the NOT SAFE warning (`engine.unsafe_pull_note`)
+for `pull_f`: such a cook never counts as going well. A run that stops early ends with a last line `{error}`.
 
 `GET /api/stories` returns the stories in `scenarios/stories/` as `[{id, title, fields, story, good_outcome, behind, yours,
 not_cooked}]`: the text as paragraphs, `yours` = what the story does to the user's roast, and `not_cooked` = why it can't be

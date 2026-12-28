@@ -42,8 +42,12 @@ export function mountPractice(el, { plan, off }) {
   const at = (c, min) => T(head.t_in) + (c.start_min + min) * MIN;
   const ready = (c, r) => at(c, r.pull_min + head.post_pull_min);
   const out = r => r.pull_min != null;
-  const tempOff = r => (r.pull_f < head.pull_temp_f - TEMP_OFF ? 'under' : r.pull_f > head.pull_temp_f + TEMP_OFF ? 'over' : '');
-  const good = r => out(r) && !tempOff(r) && !(r.early_min < -LATE);
+  // The first that fits, so the tiles add up. not_safe is the server's, from the rule behind the app's NOT SAFE warning.
+  const RESULTS = { never: 'Never done', unsafe: 'Not safe', under: 'Undercooked', over: 'Overcooked', late: 'Late', good: 'Went well' };
+  const tempOff = r => (r.not_safe ? 'unsafe' : r.pull_f < head.pull_temp_f - TEMP_OFF ? 'under' : r.pull_f > head.pull_temp_f + TEMP_OFF ? 'over' : '');
+  const result = r => (!out(r) ? 'never' : tempOff(r) || (r.early_min < -LATE ? 'late' : 'good'));
+  const good = r => result(r) === 'good';
+  const PASS = () => `Not late, ${head.safe_temp_f ? 'no NOT SAFE warning, ' : ''}and out within ${TEMP_OFF}°F of the pull temperature`;
   const story = id => stories.find(s => s.id === id);
   const cooked = () => stories.filter(s => !s.not_cooked);
   const count = () => (mode === 'stories' ? cooked().length * EACH : EVERYDAY);
@@ -104,17 +108,17 @@ export function mountPractice(el, { plan, off }) {
   function draw() {
     const all = cooks.filter(c => out(run(c))), steered = head.dinner != null, n = cooks.length;
     for (const k of ['out', 'all']) q(`[data-${k}]`).hidden = !all.length;
-    if (!all.length) return;
+    if (!all.length) { q('[data-lead]').textContent = `None of the ${n} practice cooks has reached ${head.pull_temp_f}°F.`; return; }
     W = q('[data-out]').clientWidth || W;
     const wins = k => cooks.filter(c => good(c[k])).length;
     q('[data-lead]').textContent = !steered ? 'Set a dinner time to see the oven advice at work. These cooks leave the oven alone.'
-      : `Dinner planned for ${ampm(T(head.dinner))}, roast in at ${ampm(T(head.t_in))}${head.starts_now ? ' (now: the planned time has passed)' : ''}. Not late, and out within ${TEMP_OFF}°F of the pull temperature: ${wins('steered')} of ${n} following the app, ${wins('fixed')} of ${n} without it.`;
+      : `Dinner planned for ${ampm(T(head.dinner))}, roast in at ${ampm(T(head.t_in))}${head.starts_now ? ' (now: the planned time has passed)' : ''}. ${PASS()}: ${wins('steered')} of ${n} following the app, ${wins('fixed')} of ${n} without it.`;
 
     const mins = all.map(c => run(c).pull_min).sort((a, b) => a - b);
-    const bad = (k, f) => cooks.filter(c => out(c[k]) && f(c[k])).length;
+    const num = (k, id) => cooks.filter(c => result(c[k]) === id).length;
+    const shown = !steered ? [] : Object.keys(RESULTS).reverse().filter(id => id === 'unsafe' ? head.safe_temp_f : id !== 'never' || num('steered', id) + num('fixed', id));
     q('[data-stats]').innerHTML = steered
-      ? [['Late', r => r.early_min < -LATE], ['Undercooked', r => tempOff(r) === 'under'], ['Overcooked', r => tempOff(r) === 'over']]
-        .map(([name, f]) => `<div>${name}<b>${bad('steered', f)}</b>${bad('fixed', f)} without the app</div>`).join('')
+      ? shown.map(id => `<div data-n="${id}">${RESULTS[id]}<b>${num('steered', id)}</b>${num('fixed', id)} without the app</div>`).join('')
       : `<div>Typical roast<b>${durHM(mins[mins.length >> 1])}</b></div><div>Shortest<b>${durHM(mins[0])}</b></div><div>Longest<b>${durHM(mins[mins.length - 1])}</b></div>`;
     q('[data-svg=ready]').closest('figure').hidden = !steered;
     if (steered) drawReady(all);
@@ -157,7 +161,7 @@ export function mountPractice(el, { plan, off }) {
     const step = b - a > 200 || W < 420 ? 60 : 30;
     for (let m = Math.ceil(a / step) * step; m <= b; m += step) g += `<line class="${m ? 'g' : 'din'}" x1="${x(m)}" x2="${x(m)}" y1="${m ? 14 : 4}" y2="${y}"/><text class="t" x="${x(m)}" y="${y + 15}" text-anchor="middle">${m ? (m > 0 ? '+' : '−') + (Math.abs(m) % 60 ? Math.abs(m) + 'm' : Math.abs(m) / 60 + 'h') : 'dinner'}</text>`;
     svg('ready', y + 22, g + s, 'When each practice cook is ready, compared with its dinner time');
-    q('[data-cap=ready]').innerHTML = `Ready to serve, against dinner <span>· one mark a cook; <i class="k late"></i> over ${LATE} min late, <i class="k temp"></i> taken out ${TEMP_OFF}°F or more from the plan</span>`;
+    q('[data-cap=ready]').innerHTML = `Ready to serve, against dinner <span>· one mark a cook; <i class="k late"></i> over ${LATE} min late, <i class="k temp"></i> out at the wrong temperature</span>`;
   }
 
   // center temperature and oven set point, on the same clock
@@ -199,8 +203,8 @@ export function mountPractice(el, { plan, off }) {
   const moved = by => (by ? `${mins(Math.abs(by))} ${by > 0 ? 'later' : 'earlier'} than first planned` : 'back to the first plan');
   function ending(r) {
     if (!out(r)) return `never reaches ${head.pull_temp_f}°F`;
-    const o = tempOff(r), when = r.early_min == null ? '' : r.early_min < 0 ? `, ready ${mins(-r.early_min)} late` : `, ready ${mins(r.early_min)} before dinner`;
-    return `out at ${Math.round(r.pull_f)}°F${o ? ` (${o}cooked)` : ''}${when}`;
+    const o = tempOff(r), what = o === 'unsafe' ? ` (NOT SAFE: it may never reach ${head.safe_temp_f}°F)` : o ? ` (${o}cooked)` : '', when = r.early_min == null ? '' : r.early_min < 0 ? `, ready ${mins(-r.early_min)} late` : `, ready ${mins(r.early_min)} before dinner`;
+    return `out at ${Math.round(r.pull_f)}°F${what}${when}`;
   }
   const summary = (c, r) => `Cook ${c.seed + 1}${c.story ? ` · ${story(c.story)?.title}` : ''}: ${ending(r)}`;
   function events(c) {

@@ -106,6 +106,23 @@ def test_every_profile_can_be_practiced(p):
         assert abs(c[k]["pull_f"] - plan.pull_temp_f) < 3 and c[k]["early_min"] > -60
 
 
+def test_a_pull_the_app_calls_not_safe_is_marked():
+    """Pork must reach 145 F and counts on 5 F in the rest, so nothing under 140 F is good enough, whatever was planned."""
+    roast = Roast(*profiles.CUTS["pork_loin"].example, bone_in=False, cut="pork_loin", start_temp_f=38.0)
+    seen = set()
+    for pull_f in (140.0, 125.0):
+        plan = profiles.plan_for("pork-loin", dinner_time=DINNER, pull_temp_f=pull_f)
+        at = planner.put_in_time(roast, plan)["put_in_at"]
+        for seed in range(6):
+            c = presim.practice_cook(roast, plan, at, seed, "177-the-handoff")
+            for k in ("fixed", "steered"):
+                assert c[k]["not_safe"] == (c[k]["pull_f"] < 140), c[k]["pull_f"]
+                seen.add((pull_f, k, c[k]["not_safe"]))
+    # planned at 140: by the clock some come out too early; with the app none does. Planned at 125: with the app all do.
+    assert (140.0, "fixed", True) in seen and (140.0, "steered", True) not in seen and (125.0, "steered", False) not in seen
+    assert not _story("168-suspicious-reading")["fixed"]["not_safe"]    # beef has no safe temperature in the app
+
+
 def test_a_plan_that_cannot_be_practiced_says_why():
     for plan, stories, why in ((_plan(serve_temp_f=130.0), False, "serving temperature"), (_plan(), True, "dinner time"),
                                (replace(_plan(), low_oven_f=110.0), False, "16 hours")):

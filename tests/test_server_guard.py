@@ -125,7 +125,7 @@ def test_debrief_error_does_not_leak_details(c, monkeypatch):
                                              ("", [], None), (None, [], None)])
 def test_key_comes_from_the_environment(monkeypatch, tmp_path, env, args, want):
     seen = {}
-    monkeypatch.setattr("uvicorn.run", lambda app, **kw: seen.update(app=app))
+    monkeypatch.setattr("roastcmd.server.__main__.serve", lambda app, *a: seen.update(app=app))
     monkeypatch.setattr(server_main, "port_in_use", lambda port: False)
     monkeypatch.delenv("ROAST_ALLOWED_HOSTS", raising=False)
     if env is None:
@@ -139,7 +139,7 @@ def test_key_comes_from_the_environment(monkeypatch, tmp_path, env, args, want):
 
 def test_allowed_hosts_from_flag_and_environment(monkeypatch, tmp_path):
     seen = {}
-    monkeypatch.setattr("uvicorn.run", lambda app, **kw: seen.update(app=app))
+    monkeypatch.setattr("roastcmd.server.__main__.serve", lambda app, *a: seen.update(app=app))
     monkeypatch.setattr(server_main, "port_in_use", lambda port: False)
     monkeypatch.setenv("ROAST_ALLOWED_HOSTS", "env.example.com,*.ts.net")
     server_main.main(["--demo", "--data", str(tmp_path), "--allow-host", "flag.example.com", "--allow-host", "b.example.com"])

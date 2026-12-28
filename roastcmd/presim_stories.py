@@ -2,7 +2,9 @@
 
 A story is about somebody else's roast. A practice cook keeps the user's roast and plan and borrows only what goes wrong.
 The stories know nothing about the app, so the translation lives here, not in scenarios/. Times are shares of the
-expected roast time, so that an outage two fifths into Ruth's roast lands two fifths into any other. A new story goes in TWISTS or in NOT_COOKED: a test fails until it does.
+expected roast time, so that an outage two fifths into Ruth's roast lands two fifths into any other.
+
+A new story goes in TWISTS or in NOT_COOKED: a test fails until it does.
 """
 from __future__ import annotations
 
@@ -45,8 +47,8 @@ TWISTS: dict[str, Twist] = {
     "178-the-dinner-that-kept-moving": Twist(
         "Dinner moves three times: 30 minutes earlier, then an hour later than first planned, then back to 30 minutes "
         "later.", dinner=((0.45, -30), (0.85, 60), (0.98, 30))),
-    "171-the-old-hand": Twist("Your oven runs about 40°F cooler than its dial, and nobody knows.", oven_off_f=-40),
-    "166-too-fast": Twist("Your oven runs about 35°F hotter than its dial.", oven_off_f=35),
+    "171-the-old-hand": Twist("Your oven runs 40°F cooler than its dial, and nobody knows.", oven_off_f=-40),
+    "166-too-fast": Twist("Your oven runs 35°F hotter than its dial.", oven_off_f=35),
     "172-too-late-to-fix": Twist(
         "You are on a long call when the roast is ready. Without the app's alarm, you look 20 minutes late.",
         looks_late_min=20),

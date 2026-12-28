@@ -24,6 +24,7 @@ from .guard import read_json
 
 BUSY_COOK = "Practice cooks are off while a cook is running"
 CHECK_EVERY_S = 0.25        # how soon a run notices that a cook has started
+STOPPING = "the server is stopping"
 WAIT_FOR_SLOT_S = 3.0       # a run the page has just left needs a moment to end
 
 
@@ -44,8 +45,9 @@ def practice_run(roast: Roast, plan: CookPlan, n: Any, with_stories: Any, now: d
         raise ValueError("Dinner must be within two days")
     t_in = put["put_in_at"] if put and not late else now
     unsafe = unsafe_pull_note(roast.cut, plan.pull_temp_f)
-    head = {"n": n, "t_in": t_in.isoformat(), "starts_now": late, "dinner": plan.dinner_time and plan.dinner_time.isoformat(),
-            "post_pull_min": planner.post_pull_minutes(plan), "pull_temp_f": plan.pull_temp_f, "notes": [unsafe] if unsafe else []}
+    head = {"n": n, "t_in": t_in.isoformat(), "starts_now": late,
+            "dinner": plan.dinner_time and plan.dinner_time.isoformat(), "post_pull_min": planner.post_pull_minutes(plan),
+            "pull_temp_f": plan.pull_temp_f, "safe_temp_f": profiles.safe_temp_f(roast.cut), "notes": [unsafe] if unsafe else []}
     return head, presim.Run(roast, plan, t_in, n, with_stories)
 
 
@@ -56,10 +58,12 @@ class Practice:
     def __init__(self) -> None:
         self._slot = threading.Lock()
         self._run: presim.Run | None = None
-        self._stopped = False
+        self.stopped = False        # the server is ending
 
     async def take(self) -> bool:
         for _ in range(round(WAIT_FOR_SLOT_S / 0.1)):
+            if self.stopped:
+                return False
             if self._slot.acquire(blocking=False):
                 return True
             await asyncio.sleep(0.1)
@@ -67,7 +71,7 @@ class Practice:
 
     def start(self, run: presim.Run) -> None:
         self._run = run
-        if self._stopped:       # the server ended meanwhile
+        if self.stopped:
             run.close()
         run.start()
 
@@ -77,8 +81,8 @@ class Practice:
         self._slot.release()
 
     def stop(self) -> None:
-        """The server is ending."""
-        self._stopped = True
+        """The server is ending: close the run, and its stream ends itself (`launch.make_server`)."""
+        self.stopped = True
         if (run := self._run) is not None:
             run.close()
 
@@ -109,30 +113,36 @@ def add_practice_routes(app: FastAPI, hub: Any, has_key: Callable[[Request], boo
             return practice_run(roast, plan, body.get("n", 30), body.get("stories", False), now)
         try:
             head, run = await asyncio.to_thread(prepare)
-        except (ValueError, KeyError, TypeError, AttributeError) as e:
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as e:
             return reply({"ok": False, "message": str(e)}, 400)
 
         async def lines():      # the slot is taken in here: a stream that is never read must not keep it
             if not await practice.take():
-                yield json.dumps({"error": "practice cooks are already running on another screen"}) + "\n"
+                why = STOPPING if practice.stopped else "practice cooks are already running on another screen"
+                yield json.dumps({"error": why}) + "\n"
                 return
-            left: set[asyncio.Future] = set()
+            cooks: list[asyncio.Future] = []
             try:
+                if cook_active(hub):    # it started while this waited
+                    yield json.dumps({"error": "a cook started"}) + "\n"
+                    return
                 yield json.dumps(head) + "\n"
                 await asyncio.to_thread(practice.start, run)
-                left = {asyncio.wrap_future(f) for f in run.futures}
+                cooks = [asyncio.wrap_future(f) for f in run.futures]
+                left = set(cooks)
                 while left:
                     done, left = await asyncio.wait(left, timeout=CHECK_EVERY_S, return_when=asyncio.FIRST_COMPLETED)
-                    if cook_active(hub):
-                        yield json.dumps({"error": "a cook started"}) + "\n"
+                    if practice.stopped or cook_active(hub):
+                        yield json.dumps({"error": STOPPING if practice.stopped else "a cook started"}) + "\n"
                         return
                     for f in done:
                         yield json.dumps(f.result()) + "\n"
             except Exception as e:      # the status line has gone out already, so the page is told in the stream
                 yield json.dumps({"error": str(e) or type(e).__name__}) + "\n"
             finally:
-                for f in left:
-                    f.cancel()
+                for f in cooks:         # nobody will ask for the rest: without this asyncio logs each as an error
+                    if not f.cancel() and not f.cancelled():
+                        f.exception()
                 # also when the page went away. In its own thread, because this may be a canceled task that can't wait
                 threading.Thread(target=practice.finish, args=(run,)).start()
         return StreamingResponse(lines(), media_type="application/x-ndjson")

@@ -11,11 +11,11 @@ from datetime import datetime, timedelta
 
 import httpx
 import pytest
-import uvicorn
 
 from roastcmd import presim
 from roastcmd.server import practice_routes
 from roastcmd.server.app import Hub, create_app
+from roastcmd.server.launch import make_server
 from roastcmd.store import CookStore
 
 KEY = {"X-Roast-Key": "k"}
@@ -35,7 +35,7 @@ def server(tmp_path):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    srv = uvicorn.Server(uvicorn.Config(create_app(hub), host="127.0.0.1", port=port, log_level="warning"))
+    srv = make_server(create_app(hub), "127.0.0.1", port)
     th = threading.Thread(target=srv.run, daemon=True)
     th.start()
     _until(lambda: srv.started, "the server did not start")
@@ -89,6 +89,7 @@ def test_a_pull_that_is_too_low_keeps_its_warning(server):
     ({"roast": {**ROAST, "cut": "whale"}}, "cut"), ({"roast": "big"}, ""), ({"plan": [1]}, ""), ({"plan": {"profile": "x"}}, ""),
     ({"plan": {"low_oven_f": 9999}}, "low_oven_f"), ({"plan": {"low_oven_f": 115}}, "16 hours"),
     ({"plan": {"serve_temp_f": 130}}, "serving temperature"), ({"plan": {}, "stories": True}, "dinner time"),
+    ({"plan": {"dinner_time": "0001-01-01T00:00:00+00:00"}}, ""), ({"roast": {**ROAST, "weight_lb": 10**400}}, ""),
     ({"plan": {"dinner_time": "2099-01-01T18:00:00+00:00"}}, "two days")])
 def test_a_bad_or_huge_plan_is_refused(server, monkeypatch, change, why):
     monkeypatch.setattr(presim.Run, "start", lambda self: pytest.fail("a run started"))
@@ -151,6 +152,31 @@ def test_one_run_at_a_time(server, monkeypatch):
     assert "already running" in _run(c, _body(1))[1][0]["error"]
     assert len(multiprocessing.active_children()) <= presim.MAX_WORKERS
     s.__exit__(None, None, None)
+
+
+def test_stopping_the_server_ends_a_run_at_once(server):
+    """As `docker stop` does: only the server is told, not its workers. uvicorn waits for open responses."""
+    c, _, stop = server
+    s, lines = _start(c)
+    t = time.monotonic()
+    stop()
+    assert time.monotonic() - t < 4
+    rest = [json.loads(x) for x in lines]
+    assert rest[-1] == {"error": practice_routes.STOPPING} and len(rest) < 50
+    s.__exit__(None, None, None)
+    _no_workers()
+
+
+def test_a_cook_that_starts_while_a_run_waits_for_its_turn_stops_it(server, monkeypatch):
+    c, hub, _ = server
+
+    async def take(self):
+        self._slot.acquire()
+        hub.new_cook(_body())
+        return True
+    monkeypatch.setattr(practice_routes.Practice, "take", take)
+    monkeypatch.setattr(presim.Run, "start", lambda self: pytest.fail("a run started"))
+    assert _run(c, _body(1))[1] == [{"error": "a cook started"}]
 
 
 def test_a_run_that_is_closed_first_never_starts():

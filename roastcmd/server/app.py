@@ -1336,7 +1336,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     add_notices_routes(app, hub, j)
     add_awards_routes(app, hub, j)
     add_archive_routes(app, hub, lambda request: has_key(key_of(request)), j)
-    practice = add_practice_routes(app, hub, lambda request: has_key(key_of(request)), j, plan_from_body)
+    practice = app.state.practice = add_practice_routes(app, hub, lambda request: has_key(key_of(request)), j, plan_from_body)
 
     assets_dir.mkdir(exist_ok=True)
     app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
