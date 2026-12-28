@@ -6,7 +6,6 @@ import { MIN, T, ampm, durHM, esc, withKey } from './util.js';
 
 const COOKS = 42;                        // in a run, however many stories there are
 const L = 54, R = 14, HOUR = 60 * MIN;   // side margins of the charts (px)
-const TEMP_OFF = 5;                      // pulled this far from the pull temperature = not what was planned
 const LONG_DELAY = 10;                   // min; a trouble that costs less is not worth a line
 
 // Always on the panel, whatever the results (#283). What the numbers are not is in the FAQ. Never trim the last line.
@@ -43,9 +42,9 @@ export function mountSimulations(el, { plan, off }) {
 
   const at = (c, min) => T(head.t_in) + (c.start_min + min) * MIN;
   const out = c => c.pull_min != null;
-  // not_safe is the server's, from the rule behind the app's NOT SAFE warning
-  const tempOff = c => (c.not_safe ? 'unsafe' : c.pull_f < head.pull_temp_f - TEMP_OFF ? 'under' : c.pull_f > head.pull_temp_f + TEMP_OFF ? 'over' : '');
-  const onTime = c => c.early_min != null && c.early_min >= 0 && !c.not_safe;     // as presim.on_time
+  // not_safe, off_plan and finished are the server's (presim._result). A run pulled too early is not finished
+  const tempOff = c => (c.not_safe ? 'unsafe' : c.off_plan || '');
+  const onTime = c => c.finished && c.early_min >= 0;     // as presim.on_time
   const story = id => stories.find(s => s.id === id);
 
   function idle() {
@@ -108,11 +107,17 @@ export function mountSimulations(el, { plan, off }) {
     return side(a) === side(b) ? `between ${t(a)} and ${t(b)} ${side(a)} dinner` : `between ${t(a)} before and ${t(b)} after dinner`;
   }
   function answer() {
-    const n = cooks.length, done = cooks.filter(c => out(c) && !c.not_safe), unsafe = cooks.filter(c => c.not_safe).length, lines = [];
-    const who = `8 of 10 ${unsafe ? 'of the other runs' : 'runs'}`;
+    const n = cooks.length, done = cooks.filter(c => c.finished), lines = [];
+    const count = o => cooks.filter(c => tempOff(c) === o).length, unsafe = count('unsafe'), under = count('under'), over = count('over');
+    const who = `8 of 10 ${unsafe || under ? 'of the other runs' : 'runs'}`, were = k => `${k} of ${n} ${k === 1 ? 'was' : 'were'}`;
+    const often = o => {   // the stories behind most of them
+      const top = by(c => tempOff(c) === o).sort((a, b) => b[1].length - a[1].length).slice(0, 2).map(([s]) => esc(low(s.trouble)));
+      return finished && top.length ? ` Most often: ${top.join(', ')}.` : '';
+    };
     if (unsafe) {
       lines.push(`<b>NOT SAFE:</b> ${unsafe} of ${n} were pulled too early and may never reach ${head.safe_temp_f}°F.${head.notes.length ? '' : ' Before you pull, check the center with a second thermometer.'}`);
     }
+    if (under) lines.push(`<b>${were(under)} undercooked:</b> pulled more than ${head.temp_off_f}°F below the pull temperature.${often('under')}`);
     if (done.length) {
       const e = done.map(c => c.early_min).sort((a, b) => b - a), base = cooks.filter(onTime).length;
       lines.push(`<b>${who} finish ${span(share(e, .1), share(e, .9))}.</b>`);
@@ -124,11 +129,7 @@ export function mountSimulations(el, { plan, off }) {
         if (cost && cost[1] >= LONG_DELAY) lines.push(`Biggest delay: ${esc(low(cost[0].trouble))}, ${mins(cost[1])} on average.`);
       }
     }
-    const off = c => out(c) && ['under', 'over'].includes(tempOff(c)), nOff = cooks.filter(off).length;
-    if (finished && nOff) {
-      const top = by(off).sort((a, b) => b[1].length - a[1].length).slice(0, 2).map(([s]) => esc(low(s.trouble)));
-      lines.push(`${nOff} of ${n} were pulled more than ${TEMP_OFF}°F off the plan${top.length ? `. Most often: ${top.join(', ')}` : ''}.`);
-    }
+    if (finished && over) lines.push(`${were(over)} overcooked: pulled more than ${head.temp_off_f}°F above the pull temperature.${often('over')}`);
     const never = cooks.filter(c => !out(c)).length;
     if (never) lines.push(`${never} of ${n} never reached ${head.pull_temp_f}°F.`);
     q('[data-answer]').innerHTML = lines.map(x => `<p>${x}</p>`).join('');
@@ -214,7 +215,8 @@ export function mountSimulations(el, { plan, off }) {
     if (!out(c)) return `never reaches ${head.pull_temp_f}°F`;
     const o = tempOff(c), f = `pulled at ${Math.round(c.pull_f)}°F`;
     if (o === 'unsafe') return `${f}. NOT SAFE: it may never reach ${head.safe_temp_f}°F`;      // never "finished"
-    return f + (o ? ` (${o}cooked)` : '') + (`, finished ${mins(Math.abs(c.early_min))} ${c.early_min < 0 ? 'after' : 'before'} dinner`);
+    if (o === 'under') return `${f} (undercooked)`;                                            // nor here
+    return f + (o ? ' (overcooked)' : '') + (`, finished ${mins(Math.abs(c.early_min))} ${c.early_min < 0 ? 'after' : 'before'} dinner`);
   }
   const summary = c => `Run ${c.seed + 1}${title(c, ' · ')}: ${ending(c)}`;
   const title = (c, sep) => { const s = story(c.story); return s ? sep + s.title : ''; };   // none without the scenarios folder
@@ -230,6 +232,8 @@ export function mountSimulations(el, { plan, off }) {
       if (kind === 'dinner') e.push([m, `Dinner moves: ${moved(v)}`]);
       if (kind === 'turned_up') { e.push([m, `Somebody turns the oven up to ${v}°F`]); sp = v; }
       if (kind === 'slip') e.push([m, `The meat probe slips and reads ${v}°F too high`]);
+      if (kind === 'dies') e.push([m, "The meat probe's battery dies"]);
+      if (kind === 'own_check') e.push([m, `You check with another thermometer: ${v}°F`]);
       if (kind === 'check') e.push([m, `You check with another thermometer, as the app says: ${v}°F`]);
       if (kind === 'oven') e.push([m, `You ${v > sp ? 'raise' : 'lower'} the oven to ${v}°F, as the app says`]);
       if (kind === 'oven_found_off') e.push([m, `The app says to set the oven to ${v}°F. You find it off and turn it on`]);

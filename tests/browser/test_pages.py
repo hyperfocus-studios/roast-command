@@ -5129,7 +5129,7 @@ def test_simulations_run_with_stories_and_one_can_be_followed(browser, live_one_
     assert page.is_disabled("#simulations [data-run]")     # a second press does nothing
     _wait_for_run(page)
     said = page.inner_text("#simulations [data-answer]")
-    assert re.search(r"8 of 10 runs finish between .+ dinner", said) and re.search(r"\d+ of 42 finish by dinner", said)
+    assert re.search(r"\d+ of 42 (was|were) undercooked", said) and re.search(r"8 of 10 of the other runs finish between .+ dinner", said) and re.search(r"\d+ of 42 finish by dinner", said)
     assert page.locator("#simulations [data-svg=ready] .d").count() == 42
     assert page.is_hidden("#simulations .st >> nth=0")     # compact: the rest is one tap away
     page.click("#simulations [data-more] summary")
@@ -5141,6 +5141,8 @@ def test_simulations_run_with_stories_and_one_can_be_followed(browser, live_one_
     dlg = page.locator("#simulations dialog[open]")
     assert "A good outcome" in dlg.inner_text() and "reads 31°F too high" in dlg.inner_text()
     assert dlg.locator("section").count() == 3
+    missed = dlg.locator("section", has_text="undercooked").inner_text()      # the advice is missed: what went wrong is still there
+    assert "The meat probe slips and reads 31°F too high" in missed and "as the app says" not in missed and "finished" not in missed
     dlg.locator("section", has_text="as the app says").locator("[data-show]").first.click()    # follow one of them
     assert page.locator("#simulations dialog[open]").count() == 0
     one = page.inner_text("#simulations [data-one]")
@@ -5190,6 +5192,47 @@ def test_simulations_never_count_a_not_safe_pull_as_good(browser, live_one_oven)
     assert page.inner_text("#simulations [data-notes]").startswith("NOT SAFE")
     said = page.inner_text("#simulations [data-answer]")
     assert said.startswith("NOT SAFE") and not re.search(r"([1-9]|\d\d) of 42 finish by dinner", said)
+    assert not problems, problems
+    page.close()
+
+
+def _sim_run(seed, story, pull_f, early, did=(), **kw):
+    return {"seed": seed, "story": story, "response": "missed", "start_min": 0, "dinner": None, "delay_min": None, "oven_off_f": 0,
+            "door_min": None, "pull_min": 200, "pull_f": pull_f, "early_min": early, "not_safe": False, "off_plan": None, "finished": True,
+            "sets": [[0, 225]], "out": None, "did": list(did), "curve": [[0, 38], [200, pull_f]], **kw}
+
+
+def test_simulations_say_undercooked_and_not_finished(browser, live_one_oven):
+    """What counts is the server's: 5 F is not repeated in the page, so these fields, not pull_f, decide."""
+    page, problems = _simulations(browser, live_one_oven[0])
+    head = {"n": 5, "can_start_earlier_min": 0, "t_in": "2026-12-25T17:00:00+00:00", "starts_now": False, "dinner": "2026-12-25T23:00:00+00:00",
+            "post_pull_min": 60, "pull_temp_f": 118, "temp_off_f": 5, "safe_temp_f": None, "notes": []}
+    under = {"off_plan": "under", "finished": False}
+    runs = [_sim_run(0, "168-suspicious-reading", 97, 89, [[199, "slip", 31]], **under),
+            _sim_run(1, "177-the-handoff", 110, 35, [[160, "dies", None]], **under),
+            _sim_run(2, "180-the-first-turkey", 118, 10, [[180, "slip", 19], [180, "own_check", 102]]),
+            _sim_run(3, "173-the-beep-nobody-heard", 126, 5, off_plan="over"), _sim_run(4, "169-ordinary-sunday", 118, 20)]
+    page.route("**/api/simulations", lambda r: r.fulfill(body="".join(json.dumps(x) + "\n" for x in (head, *runs))))
+    page.click("#simulations [data-run]")
+    _wait_for_run(page)
+    said = page.locator("#simulations [data-answer] p").all_inner_texts()
+    assert said[0] == "2 of 5 were undercooked: pulled more than 5°F below the pull temperature. Most often: meat probe slips, meat probe dies."
+    assert said[1] == "8 of 10 of the other runs finish between 20 min and 5 min before dinner."
+    assert said[2].startswith("3 of 5 finish by dinner")
+    assert said[3:] == ["1 of 5 was overcooked: pulled more than 5°F above the pull temperature. Most often: alarm nobody hears."]
+    page.click("#simulations [data-more] summary")
+    rows = page.locator("#simulations [data-rows] tr").all_text_contents()
+    tips = page.locator("#simulations [data-svg=ready] title").all_text_contents()
+    for texts in (rows, tips):
+        for x in texts:
+            assert ("undercooked" in x) == ("pulled at 97°F" in x or "pulled at 110°F" in x) == ("finished" not in x), x
+    seen = []
+    for _ in range(3):
+        page.click("#simulations [data-step='1']")
+        seen.append(page.inner_text("#simulations [data-one]"))
+    assert "The meat probe slips and reads 31°F too high" in seen[0] and "Pulled at 97°F (undercooked)" in seen[0]
+    assert "The meat probe's battery dies" in seen[1] and "finished" not in seen[0] + seen[1]
+    assert "You check with another thermometer: 102°F" in seen[2] and "as the app says" not in seen[2]
     assert not problems, problems
     page.close()
 

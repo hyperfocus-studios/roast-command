@@ -408,15 +408,19 @@ and one that does not reach its pull temperature in 16 hours.
   is killed. A stop ends the run first (`launch.make_server`), so it does not wait for the cooks that are left.
 
 It streams one JSON object a line: first `{n, can_start_earlier_min, t_in, starts_now, dinner, post_pull_min, pull_temp_f,
-safe_temp_f, notes}`, then each cook as it finishes: `{seed, story, response, start_min, dinner, delay_min, oven_off_f,
-door_min, pull_min, pull_f, early_min, not_safe, sets: [[min, set point]], out: [from, power back, on again] | null, did:
-[[min, "oven" | "oven_found_off" | "turned_up" | "check" | "slip" | "dinner", value]], curve: [[min, temp]]}`, with minutes
+temp_off_f, safe_temp_f, notes}`, then each cook as it finishes: `{seed, story, response, start_min, dinner, delay_min, oven_off_f,
+door_min, pull_min, pull_f, early_min, not_safe, off_plan, finished, sets: [[min, set point]], out: [from, power back, on again] | null, did:
+[[min, "oven" | "oven_found_off" | "turned_up" | "check" | "own_check" | "slip" | "dies" | "dinner", value]], curve: [[min, temp]]}`, with minutes
 from the roast going in. `notes` holds the NOT SAFE warning of a pull that is too low. `response` is what the person does
-with the app's advice, `now`, `late` or `missed`.
+with the app's advice, `now`, `late` or `missed`. In `did`, `check` is a check with a second thermometer that the app asked for and
+`own_check` one it did not; `dies` (the meat probe's battery) has no value.
 `start_min` is how late the roast goes in, `dinner` the time dinner ends up at, and `delay_min` how much later against
 dinner the story made this cook. `pull_f` is the simulated center temperature, whatever the probe says; `early_min` is how
 long before dinner it is finished, negative = late. `not_safe` is the rule of the NOT SAFE warning
-(`engine.unsafe_pull_note`) for `pull_f`: such a cook never counts as finished.
+(`engine.unsafe_pull_note`) for `pull_f`. `off_plan` is `under` or `over` when `pull_f` is more than `temp_off_f` (5) from the
+planned pull temperature, else null. `finished` is false for a cook that is `not_safe` or `under`, or has no pull (a pull after
+the 16 hours simulated counts as none): it does not count as finished by dinner, in the finish range or toward an earlier start,
+and its `delay_min` is null. The page uses these fields and has no limits of its own.
 
 When fewer than 9 of 10 finish by dinner, an earlier start is worth 10 min or more and there is time for it, the same cooks
 run again with that start, and one more line gives the result: `{earlier_min, on_time}`. A run that stops early ends with a

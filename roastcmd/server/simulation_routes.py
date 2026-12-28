@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import threading
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -22,9 +23,13 @@ from ..models import CookPlan, Phase, Roast
 from ..store import roast_from_dict
 from .guard import read_json
 
+log = logging.getLogger(__name__)
+
 BUSY_COOK = "Finish or close the current cook first. Simulations are off so they can't slow it"
 CHECK_EVERY_S = 0.25        # how soon a run notices that a cook has started
 STOPPING = "the server is stopping"
+FAILED = "something went wrong on the server. Try again"         # the details are in the server log
+BAD_PLAN = "Could not read this plan. Check the measurements, the oven and the dinner time, then try again"
 WAIT_FOR_SLOT_S = 3.0       # a run the page has just left needs a moment to end
 
 
@@ -47,7 +52,8 @@ def make_run(roast: Roast, plan: CookPlan, n: Any, now: datetime) -> tuple[dict[
     room = 0 if put is None or late else int((t_in - now).total_seconds() // 60)
     head = {"n": n, "can_start_earlier_min": room, "t_in": t_in.isoformat(), "starts_now": late,
             "dinner": plan.dinner_time.isoformat(), "post_pull_min": planner.post_pull_minutes(plan),
-            "pull_temp_f": plan.pull_temp_f, "safe_temp_f": profiles.safe_temp_f(roast.cut), "notes": [unsafe] if unsafe else []}
+            "pull_temp_f": plan.pull_temp_f, "temp_off_f": presim.TEMP_OFF_F,
+            "safe_temp_f": profiles.safe_temp_f(roast.cut), "notes": [unsafe] if unsafe else []}
     return head, presim.Run(roast, plan, t_in, n)
 
 
@@ -113,8 +119,11 @@ def add_simulation_routes(app: FastAPI, hub: Any, has_key: Callable[[Request], b
             return make_run(roast, plan, body.get("n", 42), now)
         try:
             head, run = await asyncio.to_thread(prepare)
-        except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as e:
+        except ValueError as e:     # written for the page
             return reply({"ok": False, "message": str(e)}, 400)
+        except (KeyError, TypeError, AttributeError, OverflowError):
+            log.warning("a plan to simulate could not be read", exc_info=True)
+            return reply({"ok": False, "message": BAD_PLAN}, 400)
 
         async def lines():      # the slot is taken in here: a stream that is never read must not keep it
             if not await simulations.take():
@@ -150,8 +159,9 @@ def add_simulation_routes(app: FastAPI, hub: Any, has_key: Callable[[Request], b
                     if not earlier:
                         return
                     batch = run.again(earlier)
-            except Exception as e:      # the status line has gone out already, so the page is told in the stream
-                yield json.dumps({"error": str(e) or type(e).__name__}) + "\n"
+            except Exception:           # the status line has gone out already, so the page is told in the stream
+                log.exception("the simulations failed")
+                yield json.dumps({"error": FAILED}) + "\n"
             finally:
                 for f in cooks:         # nobody will ask for the rest: without this asyncio logs each as an error
                     if not f.cancel() and not f.cancelled():

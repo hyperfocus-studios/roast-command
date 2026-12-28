@@ -87,7 +87,7 @@ def _fake(earlies):
 
         def _done(self, early):
             f = Future()
-            f.set_result({"early_min": early, "not_safe": False})
+            f.set_result({"early_min": early, "finished": True})
             return f
 
         def again(self, earlier_min):
@@ -134,6 +134,24 @@ def test_a_bad_or_huge_plan_is_refused(server, monkeypatch, change, why):
     c, *_ = server
     r = c.post("/api/simulations", content=json.dumps({**_body(), **change}))
     assert r.status_code == 400 and why in r.json()["message"], r.text
+
+
+@pytest.mark.parametrize("change", [{"roast": "big"}, {"plan": [1]}, {"roast": {**ROAST, "weight_lb": 10**400}}])
+def test_a_plan_that_cannot_be_read_gets_a_fixed_reply(server, change):
+    r = server[0].post("/api/simulations", content=json.dumps({**_body(), **change}))
+    assert r.status_code == 400 and r.json()["message"] == simulation_routes.BAD_PLAN
+
+
+def test_a_failure_goes_in_the_log_and_not_on_the_page(server, monkeypatch, caplog):
+    class Broken(_fake([])):
+        def start(self):
+            f = Future()
+            f.set_exception(RuntimeError("secret C:/path"))
+            self.futures = [f]
+    monkeypatch.setattr(presim, "Run", Broken)
+    _, lines = _run(server[0], _body(1))
+    assert lines[1:] == [{"error": simulation_routes.FAILED}]
+    assert "secret" not in json.dumps(lines) and "secret C:/path" in caplog.text
 
 
 def test_a_view_only_screen_cannot_start_a_run(server, monkeypatch):

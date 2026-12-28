@@ -50,6 +50,7 @@ READ_EVERY = 2                  # minutes between readings; often enough for the
 AJAR_SHARE = 0.25               # of the oven's heat above the room lost with the door open an inch (a guess)
 CURVE_EVERY = 5
 MAX_COOKS = 60
+TEMP_OFF_F = 5.0                # pulled this far from the planned pull temperature = undercooked or overcooked
 # What the person does with the app's advice. That each is as likely, and how late "late" is, are assumptions: no data.
 RESPONSES = ("now", "late", "missed")
 ACT_LATE_MIN = 15
@@ -126,15 +127,20 @@ def _pull_unadvised(oven: _Oven, expected_min: float) -> tuple[float | None, lis
         m, sp = round(tw.turned_up[0] * expected_min), oven.sets[-1][1] + tw.turned_up[1]
         oven.set(float(m), sp)
         did.append([m, "turned_up", sp])
-    due = first_crossing(np.arange(STEPS + 1.0), oven.core, pull_f)
+    reaches = lambda f: first_crossing(np.arange(STEPS + 1.0), oven.core, f)     # noqa: E731
+    due = reaches(pull_f)
     if tw.probe_dies is not None and (due is None or tw.probe_dies * expected_min < due):
+        did.append([math.ceil(tw.probe_dies * expected_min), "dies", None])
         return expected_min, did        # nothing left to read, so by the clock
-    if tw.slip and not tw.doubts_slip:
-        at = first_crossing(np.arange(STEPS + 1.0), oven.core, pull_f - tw.slip[0])
-        due = None if at is None else at + 1 if tw.slip[1] >= tw.slip[0] else first_crossing(
-            np.arange(STEPS + 1.0), oven.core, pull_f - tw.slip[1])
-    late = tw.hears_late_min + tw.looks_late_min
-    return (None if due is None or due + late > STEPS else due + late), did
+    if tw.slip and (at := reaches(pull_f - tw.slip[0])) is not None:
+        did.append([math.ceil(at), "slip", tw.slip[1]])
+        reads = reaches(pull_f - tw.slip[1])        # when it would read the pull temperature
+        if not tw.doubts_slip:
+            due = at + 1 if tw.slip[1] >= tw.slip[0] else reads
+        elif reads is not None:
+            m = math.ceil(max(at, reads))
+            did.append([m, "own_check", round(float(oven.core[m]))])
+    return (None if due is None else due + tw.hears_late_min + tw.looks_late_min), did
 
 
 def _pull_advised(oven: _Oven, expected_min: float, wait_min: int) -> tuple[float | None, list]:
@@ -148,6 +154,7 @@ def _pull_advised(oven: _Oven, expected_min: float, wait_min: int) -> tuple[floa
     dies = tw.probe_dies and tw.probe_dies * expected_min
     turned_up = round(tw.turned_up[0] * expected_min) if tw.turned_up else None
     slipped = fixed = checked = None
+    said_dead = False
     check_seen = oven_seen = None       # since when the app has been asking
     did: list = []
     for m in range(STEPS):
@@ -157,6 +164,9 @@ def _pull_advised(oven: _Oven, expected_min: float, wait_min: int) -> tuple[floa
             slipped = m
             did.append([m, "slip", tw.slip[1]])
         dead = dies is not None and m >= dies
+        if dead and not said_dead:
+            said_dead = True
+            did.append([m, "dies", None])
         shown = true_f + (tw.slip[1] if slipped is not None and fixed is None else 0.0)
         due = not dead and shown >= plan.pull_temp_f
         if not dead and (m % READ_EVERY == 0 or due):
@@ -199,7 +209,8 @@ def _pull_advised(oven: _Oven, expected_min: float, wait_min: int) -> tuple[floa
         elif due and not (ask_check and tw.doubts_slip):
             return m + tw.hears_late_min, did
         elif due:
-            fixed = m
+            fixed = m                   # checked without being asked
+            did.append([m, "own_check", round(true_f)])
         rec = p.recommendation
         away = tw.away and tw.away[0] * expected_min <= m < tw.away[1] * expected_min
         advised = not away and rec is not None and not state and rec.oven_setpoint_f != oven.sets[-1][1]
@@ -239,7 +250,7 @@ def one_run(roast: Roast, plan: CookPlan, t_in: datetime, seed: int, story: str 
     twist = TWISTS[story] if story else PLAIN
     r, dinner = cook(twist)
     delay = None
-    if cost and story and r["early_min"] is not None:
+    if cost and story and r["finished"]:        # a roast pulled too early has not saved any time
         plain = cook(PLAIN)[0]["early_min"]
         delay = None if plain is None else round(plain - r["early_min"], 1)
     return {"seed": seed, "story": story, "response": None if plan.dinner_time is None else response,
@@ -249,14 +260,14 @@ def one_run(roast: Roast, plan: CookPlan, t_in: datetime, seed: int, story: str 
 
 
 def on_time(cook: dict) -> bool:
-    """Finished by dinner. A roast pulled too early to be safe is not finished."""
-    return cook["early_min"] is not None and cook["early_min"] >= 0 and not cook["not_safe"]
+    """Finished by dinner. A roast pulled too early is not finished (`_result`)."""
+    return cook["finished"] and cook["early_min"] >= 0
 
 
 def start_earlier(cooks: list[dict]) -> int | None:
     """How many minutes earlier the roast should go in, for ON_TIME_SHARE of the cooks to finish by dinner; None if they
     already do, or nearly. A first estimate: with an earlier start the app also gives other advice, so cook them again to see."""
-    early = sorted((c["early_min"] for c in cooks if c["early_min"] is not None and not c["not_safe"]), reverse=True)
+    early = sorted((c["early_min"] for c in cooks if c["finished"]), reverse=True)
     if not early:
         return None
     short = -early[math.ceil(ON_TIME_SHARE * len(early)) - 1]
@@ -267,18 +278,26 @@ def start_earlier(cooks: list[dict]) -> int | None:
 def _result(oven: _Oven, pull: float | None, did: list, dinner: datetime | None) -> dict:
     """early_min: how long before dinner it is ready to serve (negative = late), None without a dinner time or a pull.
     pull_f: how hot the center really is when it comes out, whatever the probe says. not_safe: the app's own rule for a
-    pull temperature (`unsafe_pull_note`), applied to pull_f: a cut with a safe temperature may never reach it."""
+    pull temperature (`unsafe_pull_note`), applied to pull_f: a cut with a safe temperature may never reach it.
+    off_plan: "under" or "over" for a pull more than TEMP_OFF_F from the planned pull temperature, else None.
+    finished: pulled, and neither not_safe nor "under". The page uses it too, so what counts is decided only here.
+    A pull after the last simulated minute, which a late one can be, counts as none: the roast has no temperature then."""
+    if pull is not None and pull > STEPS:
+        pull = None
     end = STEPS if pull is None else int(pull)
     curve = [[m, round(float(oven.core[m]), 1)] for m in range(0, end + 1, CURVE_EVERY)]
-    early = pull_f = None
+    early = pull_f = off = None
     if pull is not None:
         pull_f = round(float(np.interp(pull, np.arange(STEPS + 1), oven.core)), 1)
         curve.append([round(pull, 1), pull_f])
+        gap = pull_f - oven.plan.pull_temp_f
+        off = "under" if gap < -TEMP_OFF_F else "over" if gap > TEMP_OFF_F else None
         if dinner is not None:
             ready = planner.dinner_ready_from_pull(oven.plan, oven.t_in + timedelta(minutes=pull))
             early = round((dinner - ready).total_seconds() / 60, 1)
+    not_safe = pull_f is not None and unsafe_pull_note(oven.roast.cut, pull_f) is not None
     return {"pull_min": None if pull is None else round(pull, 1), "pull_f": pull_f, "early_min": early,
-            "not_safe": pull_f is not None and unsafe_pull_note(oven.roast.cut, pull_f) is not None,
+            "not_safe": not_safe, "off_plan": off, "finished": pull is not None and not not_safe and off != "under",
             "sets": [[m, sp] for m, sp in oven.sets], "out": oven.out and [round(x) for x in oven.out], "did": did,
             "curve": curve}
 
