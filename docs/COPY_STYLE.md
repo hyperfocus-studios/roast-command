@@ -1,6 +1,6 @@
 # Copy style
 
-How to write the words users read: pages, alerts, chart text and the FAQ. Colors, type and icons are in
+How to write the words users read: pages, alerts, chart text, and the FAQ. Colors, type, and icons are in
 [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
 
 This guide is the copy style authority across the application. Local exceptions may exist, such as the invitation letter, which
@@ -9,12 +9,12 @@ scope.
 
 ## The voice
 
-The app sounds like mission control: calm, exact and sure of what it says. The user reading the copy is cooking, often with their hands
+The app sounds like mission control: calm, exact, and sure of what it says. The user reading the copy is cooking, often with their hands
 full, so each line has to work at a glance.
 
 ## The short form
 
-Alerts, notes and next steps use one form: **a command, then a short reason. Then stop.**
+Alerts, notes, and next steps use one form: **a command, then a short reason. Then stop.**
 
 > Confirm roast still in oven. No meat reading for 20 min.
 
@@ -25,14 +25,14 @@ Alerts, notes and next steps use one form: **a command, then a short reason. The
   agree with the command beside it. Never put PULL NOW next to "check before you pull".
 - **The command must work alone.** An alert also shows as a banner on other pages, without the note beside it. Only its reason may
   rely on the cook's own page.
-- **Put a condition before the step it controls:** "When oven is at 500 F, take meat probe out, put roast in and mark the sear."
+- **Put a condition before the step it controls:** "When oven is at 500 F, take meat probe out, put roast in, and mark the sear."
   Never order a step that is wrong when the check fails.
-- **No "the" before roast, oven, center, probe or reading.** Setup, the FAQ and food-safety lines keep it. Lines shown before the
+- **No "the" before roast, oven, center, probe, or reading.** Setup, the FAQ and food-safety lines keep it. Lines shown before the
   roast goes in count as setup.
 
 Leave out:
 
-- a number the screen already shows, such as the reading, the pull temperature or the countdown. A number in the headline right above
+- a number the screen already shows, such as the reading, the pull temperature, or the countdown. A number in the headline right above
   counts
 - a reason the heading beside it already gives
 - how the app knows: the model, the estimate's history, how fast a reading jumped
@@ -62,8 +62,8 @@ and the rest stays word for word. If a shared line is false in some state, that 
 | The probe may have moved and the pull is due | Check center with another thermometer before you pull. |
 | It is time to pull | Pull roast now and mark it pulled. |
 | Preheat for the sear | Heat oven to N for the sear and mark the preheat. |
-| Start the sear | Take meat probe out, put roast in and mark the sear. |
-| Start the sear, oven not confirmed | When oven is at N, take meat probe out, put roast in and mark the sear. |
+| Start the sear | Take meat probe out, put roast in, and mark the sear. |
+| Start the sear, oven not confirmed | When oven is at N, take meat probe out, put roast in, and mark the sear. |
 | The rest | Leave meat probe in. |
 | Check before carving (food safety) | Before carving, check the thickest part with a thermometer you trust. It must read N or higher. |
 | The same, for chicken | Before carving, check the thickest breast and thigh with a thermometer you trust. Both must read N or higher. |
@@ -81,7 +81,7 @@ When two rules conflict, safety comes first, then truth, then the action, then b
 
 ### 1. State it plainly
 
-Leave out "about", "roughly", "usually" and "a cautious guess". Give the number or the instruction.
+Leave out "about", "roughly", "usually", and "a cautious guess". Give the number or the instruction.
 
 | Instead of | Write |
 |---|---|
@@ -120,7 +120,7 @@ When users need to do something, the first words say what. The reason comes seco
 | The rest and the planned preheat are over, but the oven probe reads only 430 F of 500 F. Check the oven. | Check oven. It reads 430 F and should be at 500 F. If it has stopped climbing, sear now. |
 
 - **Say only what the next step needs.** Leave out what the app will do later, such as "An alarm sounds when it gets there".
-- **Put steps in the order users do them, and name the thing:** "Take meat probe out, put roast in and mark the sear." With only "take
+- **Put steps in the order users do them, and name the thing:** "Take meat probe out, put roast in, and mark the sear." With only "take
   the probe out", users could remove the oven probe that is watching the preheat.
 
 When there is nothing to do, state the status and stop: "The radio is not running". If the status is already on screen,
@@ -128,7 +128,7 @@ leave the line out.
 
 ### 4. Be concise and don't repeat
 
-- Don't repeat a heading, a label or a nearby value in a sentence.
+- Don't repeat a heading, a label, or a nearby value in a sentence.
 - Keep panel values to the value: "Serve at 130°F", with no explanation after it.
 - If a line explains how to use something, first try a clearer label. Then the line can go.
 - A hint or a detail may be empty. If the label says it all, delete the hint.
@@ -157,7 +157,7 @@ to match these rules, and don't joke in one. A pull alert is not a food-safety l
 - **Keep a caption to one line:** "Prime rib, Dec 25, 120 min in: off by 6°F with the profile, 17°F without".
 - **Analysis pages may use technical titles,** such as "Peak overshoot by set point". Pages used during a cook use everyday words.
 
-## Errors, empty pages and confirmations
+## Errors, empty pages, and confirmations
 
 - **An error on a page says what went wrong, then how to fix it:** "Could not load the cook profiles. Check that the server is
   running, then reload this page." The problem comes first here, because the fix makes no sense without it. An alert still starts
@@ -176,8 +176,9 @@ to match these rules, and don't joke in one. A pull alert is not a food-safety l
 ## Mechanics
 
 - US spelling. Short sentences. No exclamation marks or emoji.
-- Sentence case for headings, labels and buttons: "Start cook". Capitals are for phase buttons (PULL, SEAR), alarm
-  states (NOT SAFE YET, PULL NOW, CHECK NOW) and cockpit labels (FULL, CONTROL, CLOSE, RADIO OFF, CONNECTION LOST).
+- Use the Oxford comma in a list of three or more: "plug, range, and batteries".
+- Sentence case for headings, labels, and buttons: "Start cook". Capitals are for phase buttons (PULL, SEAR), alarm
+  states (NOT SAFE YET, PULL NOW, CHECK NOW), and cockpit labels (FULL, CONTROL, CLOSE, RADIO OFF, CONNECTION LOST).
 - A button names its action: "Save notes", not "OK". In a sentence, users "tap" it.
 - Temperatures on pages are "130°F", with no space. Messages written in Python use "130 F" today; match the lines around yours.
 - Clock times are "4:10 PM". Durations are "25 min". Never use 24-hour times. Ranges use "to" in sentences
@@ -199,7 +200,7 @@ to match these rules, and don't joke in one. A pull alert is not a food-safety l
 ## Changing copy
 
 1. Check the shared lines above. If one fits, use it word for word.
-2. Search for the old words in `web/`, `roastcmd/` and `tests/`. The same message can appear on several pages, and tests check some
+2. Search for the old words in `web/`, `roastcmd/`, and `tests/`. The same message can appear on several pages, and tests check some
    of the wording.
 3. Check every number and claim against the code.
 4. Put before and after text or screenshots in the PR.
