@@ -13,9 +13,10 @@ screenshots from `web/screens/` next to the page, so they are never kept twice. 
 mirrors `web/js/looks.js`; `tests/test_site.py` checks that the files exist and that the dashboard has
 the same ones. Add a cut in both places.
 
-Publishing uses `site/pages-workflow.yml`. It is not in `.github/workflows/` yet, because a token without the
-`workflow` scope can't add files there. To switch it on: copy it to `.github/workflows/pages.yml`, set
-Settings > Pages > Source to GitHub Actions, then run it from the Actions tab.
+Publishing uses `.github/workflows/pages.yml` (a copy of `site/pages-workflow.yml`; keep the two the same). It runs
+by hand. To switch the site on, a repository admin sets Settings > Pages > Source to GitHub Actions, then runs
+"Landing page" from the Actions tab. The site address is then `https://hyperfocus-studios.github.io/roast-command/`;
+set it as the repository's website.
 
 Keep the page's claims in step with the README: the accuracy figures and the safety text are copied from
 it, and the README is the one to change first.
