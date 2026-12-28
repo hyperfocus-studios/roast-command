@@ -140,29 +140,32 @@ function useProfile(p) {
   document.querySelectorAll('[data-noribs]').forEach(el => el.toggleAttribute('hidden', p.has_ribs));
   showCopy();
 }
-$('profile').addEventListener('change', () => { const p = profiles.find(x => x.id === $('profile').value); if (p) { wanted = null; useProfile(p); changed(); } });
+$('profile').addEventListener('change', () => { const p = profiles.find(x => x.id === $('profile').value); if (p) { wanted = null; copyNote = ''; useProfile(p); changed(); } });
 
 // ---------------------------------------------------------------- copy a past cook's settings
 // Lists the past cooks of the chosen profile that were pulled (`setup` in GET /api/cooks). Only the method is copied:
 // the measurements, starting temperature, dinner time and probes belong to the new roast. ?from=<cook id> (the debrief's
 // "Cook this again") picks one as the page opens, and Start waits for it so the cook can't start with other settings.
 let past = null, wanted = new URLSearchParams(location.search).get('from');   // past: null until loaded
+let copyNote = wanted ? 'Loading the settings of that cook…' : '';   // shown while no cook is copied; stays through a profile load
 const copyable = () => (past || []).filter(c => c.setup && prof && c.setup.profile === prof.id);
 const pastName = c => {
   const d = c.start || c.created;
   return [c.label, d && new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }), `${c.weight_lb} lb`].filter(Boolean).join(', ');
 };
-function showCopy(id = '', note = '') {
+function showCopy(id = '') {
   const list = copyable(), c = list.find(x => x.id === id);
   $('copyFrom').innerHTML = `<option value="">${list.length ? 'None: use the cook profile' : 'No past cooks'}</option>` + list.map(x => `<option value="${esc(x.id)}">${esc(pastName(x))}</option>`).join('');
   $('copyFrom').value = c ? id : ''; $('copyFrom').disabled = !list.length;
-  $('copyFld').hidden = !list.length && !note;
+  $('copyFld').hidden = !list.length && !copyNote;
   const steps = c ? c.setup.oven_changes_f.map(f => `${Math.round(f)}°F`) : [];
-  $('copyHint').innerHTML = !c ? esc(note) : 'Copied the pull temperature, oven, rest' + (hasSear(prof) ? ', sear' : '') + ' and buffer. Enter the measurements and dinner time for this roast.'
+  $('copyHint').innerHTML = !c ? esc(copyNote) : 'Copied the pull temperature, oven, convection, rest' + (hasSear(prof) ? ', sear' : '') + ' and buffer. Enter the measurements and dinner time for this roast.'
+    + (prof.has_ribs ? ` Bone is set to ${c.setup.bone_in ? 'bone-in' : 'boneless'}, as in that cook. Change it if this roast is different.` : '')
     + (steps.length ? ` During that cook the oven was changed from ${Math.round(c.setup.low_oven_f)}°F to ${esc(steps.join(', then '))}. Changes are not copied.` : '')
     + ` <a href="${esc(withKey('debrief.html?cook=' + encodeURIComponent(c.id)))}" target="_blank" rel="noopener">See that cook (opens in a new tab)</a>`;
 }
 function copyCook(c) {
+  copyNote = '';
   useProfile(profiles.find(p => p.id === c.setup.profile));
   useMethod(c.setup); showCopy(c.id); changed();
 }
@@ -174,13 +177,13 @@ function copyWanted() {
   if (!wanted || !past || !prof) return;
   const c = past.find(x => x.id === wanted && x.setup && profiles.some(p => p.id === x.setup.profile));
   wanted = null;
-  if (c) copyCook(c); else { showCopy('', 'Settings not copied: that cook could not be found or was never pulled. These are the cook profile\'s settings.'); gate(); }
+  if (c) copyCook(c); else { copyNote = 'Settings not copied: that cook has none to copy, or could not be found. These are the cook profile\'s settings.'; showCopy(); gate(); }
 }
 async function loadPast() {
-  let note = '';
-  try { past = await getPastCooks(); }
-  catch (e) { console.warn(e); past = []; note = 'Settings can\'t be copied: your past cooks could not be loaded. Reload the page to try again.'; if (wanted) { wanted = null; gate(); } }
-  if (wanted) copyWanted(); else showCopy($('copyFrom').value, note);
+  try { past = await getPastCooks(wanted ? CHECK_WAIT_MS : 0); }   // Start is waiting only when a cook was asked for
+  catch (e) { console.warn(e); past = []; wanted = null; copyNote = 'Settings not copied: your past cooks could not be loaded. These are the cook profile\'s settings. Reload the page to try again.'; }
+  if (wanted) copyWanted(); else showCopy($('copyFrom').value);
+  gate();
 }
 async function loadProfiles() {
   if (loading || prof) return;
@@ -509,6 +512,7 @@ $('resumeBtn').addEventListener('click', async () => {
 // Start needs control and a loaded profile; resume only control.
 const NEED_PROBES = 'Choose this cook\'s probes under "Probes for this cook" first, or "No radio probes".';
 const NEED_WEIGHT = 'Enter the weight of the roast first.';
+const NEED_COPY = 'Wait: loading the settings of the cook you chose.';
 const NEED_PULL = `Enter ${PULL_RANGE} for the pull temperature first.`;
 function gate() {
   const v = store.view, can = v.canControl || !!ov?.can_control;
@@ -516,8 +520,8 @@ function gate() {
   $('ctlChip').textContent = can ? 'Control' : 'View only';
   if ((v.state || ov) && !can && !$('msg').textContent) msg(KEY ? 'This key does not grant control.' : 'Open the control URL (…/?key=…) printed by the server to start a cook.', true);
   // Start waits for the pull temperature and the probe choice; say so beside the button too, since the picker is in the other column
-  const need = !weightOk() ? NEED_WEIGHT : !pullOk() ? NEED_PULL : !probesChosen() ? NEED_PROBES : '', now = $('msg').textContent;
-  if (now !== need && (now === NEED_WEIGHT || now === NEED_PULL || now === NEED_PROBES || (can && need && !now))) msg(can ? need : '', !!need);
+  const need = wanted && prof ? NEED_COPY : !weightOk() ? NEED_WEIGHT : !pullOk() ? NEED_PULL : !probesChosen() ? NEED_PROBES : '', now = $('msg').textContent;
+  if (now !== need && (now === NEED_COPY || now === NEED_WEIGHT || now === NEED_PULL || now === NEED_PROBES || (can && need && !now))) msg(can ? need : '', !!need);
 }
 function header() {
   const v = store.view, s = v.state, n = ov ? running().length : 0;

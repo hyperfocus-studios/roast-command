@@ -12,7 +12,7 @@ Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones ca
 | Path | Page |
 |---|---|
 | `/` | Command center. This is mock-up A (`mockups/command-center.html`), wired to live data. |
-| `/setup.html` | New-cook setup and planner (mock-up `setup.html`). |
+| `/setup.html` | New-cook setup and planner (mock-up `setup.html`). With `?from=<id>`, that past cook's settings are filled in. |
 | `/phone.html` | Phone status view (mock-up `mobile.html`). |
 | `/debrief.html` | Past cooks. With `?cook=<id>`, that cook's debrief. Its fixture is `web/fixtures/debrief.json`. |
 | `/notifications.html` | Kept alerts of every cook and of the app (`GET /api/notices`). With `?cook=<id>`, just that cook's. An alert of a running cook (from the overview) links to its live screen, any other to its debrief. Its fixture is `web/fixtures/notices.json`. |
@@ -440,7 +440,8 @@ missing or can't be read is a 400 (and listed with a `problem`).
   `rest_min`, `rest_uncovered`, `sear_oven_f`, `sear_preheat_min`, `sear_min`, `buffer_min` and `convection`, named as in
   the plan. `low_oven_f` and `sear_oven_f` are the first set points logged for the low roast and the sear, or the plan's
   if none were. `oven_changes_f` lists the later set points of the low roast, in order. It is null until the roast is
-  pulled, and for a cook saved without a profile. `/setup.html?from=<id>` opens the setup page with it filled in.
+  pulled, and for a cook saved without a profile. For a cook with a `serve_temp_f`, `pull_temp_f` was worked out for
+  that roast. `/setup.html?from=<id>` opens the setup page with it filled in.
 
   `error_min` is forecast minus actual: + means the forecast was too late. `late_min` is actual minus
   target: + means it happened late. A null value has its reason in the `why` beside it.

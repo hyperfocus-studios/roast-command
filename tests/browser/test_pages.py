@@ -4675,3 +4675,31 @@ def test_debrief_cook_this_again_opens_setup_with_its_settings(browser, live_one
     page.goto(f"{base}/setup.html?from=nope&key={LIVE_KEY}")
     page.wait_for_function("document.getElementById('copyHint').textContent.startsWith('Settings not copied')")
     page.close()
+
+
+@pytest.mark.parametrize("slow", ["profiles", "cooks"])
+def test_setup_says_when_past_cooks_do_not_load(browser, live_one_oven, slow):
+    """In either load order: the reason stays on the page, and Start is held only until it is there."""
+    import time
+    base, hub, _ = live_one_oven
+    cid = _past_cook(hub, "good one", pull_temp_f=145, low_oven_f=310)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    held = []
+
+    def profiles(route):
+        if slow == "profiles":
+            time.sleep(1)
+        route.continue_()
+
+    page.route("**/api/profiles", profiles)
+    page.route("**/api/cooks", lambda r: held.append(r) if slow == "cooks" else r.fulfill(status=500, body="{}"))
+    page.goto(f"{base}/setup.html?from={cid}&key={LIVE_KEY}")
+    page.wait_for_selector("#profile:not([disabled])")
+    if slow == "cooks":
+        page.wait_for_function("document.getElementById('msg').textContent.startsWith('Wait: loading')")
+        assert page.is_disabled("#startBtn") and page.is_visible("#copyHint")
+        held[0].fulfill(status=500, body="{}")
+    page.wait_for_selector("#startBtn:not([disabled])")
+    assert page.is_visible("#copyHint") and "could not be loaded" in page.inner_text("#copyHint")
+    assert "Wait" not in page.inner_text("#msg")
+    page.close()
