@@ -60,7 +60,8 @@ and the rest stays word for word. If a shared line is false in some state, that 
 |---|---|
 | A meat reading is needed | Check center with a thermometer and enter reading. |
 | The probe may have moved and the pull is due | Check center with another thermometer before you pull. |
-| It is time to pull | Pull roast now and mark it pulled. |
+| It is time to pull, first alarm | Pull roast now and confirm meat temperature with a thermometer you trust. |
+| The pull alarm repeats | Pull roast now and mark it pulled. |
 | Preheat for the sear | Heat oven to N for the sear and mark the preheat. |
 | Start the sear | Take meat probe out, put roast in, and mark the sear. |
 | Start the sear, oven not confirmed | When oven is at N, take meat probe out, put roast in, and mark the sear. |
@@ -70,8 +71,9 @@ and the rest stays word for word. If a shared line is false in some state, that 
 | The same, in a label or an option | Check for N before carving |
 | The radio hears nothing | Check the USB receiver, then switch each transmitter off and on, 1 min apart. |
 | The radio has stopped | Check that rtl_433 is installed, then restart the server. |
-| Something did not load | Could not load N. Check that the server is running, then reload this page. (If the server gave a reason, show that instead.) |
-| Reason: readings have stopped | No meat reading for N. (One probe: "No reading for N.") |
+| Something did not load | Could not load N. Check that the server is running, then reload this page. (If the server gave a reason, show that instead. If a reload would lose typed work, leave it out and say the work is kept.) |
+| One probe is silent | Check N: plug, range, and batteries. No reading for N. |
+| Reason: readings have stopped | No meat reading for N. |
 | Reason: no reading yet | No meat reading since roast went in. (If one was typed in too early to use: "No meat reading for N.") |
 | Reason: a jump | Probe move suspected. |
 
@@ -117,7 +119,7 @@ When users need to do something, the first words say what. The reason comes seco
 | About 15 min to the pull (forecast 4:10 PM). Get ready to take the roast out. | Pull roast in 15 min. |
 | The same, with no meat reading yet | Check center with a thermometer and enter reading. Estimated pull in 15 min. |
 | Sear time is up: take the roast out now. | Take roast out now. Sear time is up. |
-| The rest and the planned preheat are over, but the oven probe reads only 430 F of 500 F. Check the oven. | Check oven. It reads 430 F and should be at 500 F. If it has stopped climbing, sear now. |
+| The rest and the planned preheat are over, but the oven probe reads only 430 F of 500 F. Check the oven. | Check oven. It reads 430 F and should be at 500 F. If it has stopped climbing, take meat probe out, put roast in, and mark the sear. |
 
 - **Say only what the next step needs.** Leave out what the app will do later, such as "An alarm sounds when it gets there".
 - **Put steps in the order users do them, and name the thing:** "Take meat probe out, put roast in, and mark the sear." With only "take
@@ -159,13 +161,14 @@ to match these rules, and don't joke in one. A pull alert is not a food-safety l
 
 ## Errors, empty pages, and confirmations
 
-- **An error on a page says what went wrong, then how to fix it:** "Could not load the cook profiles. Check that the server is
+- **An error on a page says what went wrong, unless the heading beside it does, then how to fix it:** "Could not load the cook profiles. Check that the server is
   running, then reload this page." The problem comes first here, because the fix makes no sense without it. An alert still starts
   with the command.
 - **If users' typed work is still there, say so** right after the problem, and don't suggest a reload that would lose it.
 - **An empty page says what will appear there:** "No alerts yet. When a cook raises a warning or an alarm it is listed here."
 - **A confirmation names the action and the item, then says what is kept or lost:** "Remove this oven? Past cooks that used it are
-  kept."
+  kept." To mark a step, ask what
+  has happened and put the action on the button: "Roast out of the oven?" [Mark pulled].
 
 ## FAQ
 
