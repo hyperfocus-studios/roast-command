@@ -4,7 +4,7 @@
 // Every icon is one color, currentColor, so it follows the theme.
 export const ICONS = {
   'home': '<path d="M2 12 12 3l10 9"/><path d="M5 10v11h14V10"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M10 14h4v7h-4z"/>',
-  'cook': '<path d="M8 9V2M12 9V2M16 9V2"/><path d="M6 9h12l3 3v6l-3 3H6l-3-3v-6z"/><path d="M14 9v12M18 10v10"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M7 12h2l2 2v2l-2 2H7l-1-1v-4z"/>',
+  'cook': '<path d="M9 1L7 3l2 2-2 2M16 1l-2 2 2 2-2 2"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M4 17v-4l4-4h8l4 4v4z"/><path d="M1 14v3l2 3h18l2-3v-3"/>',
   'start': '<path d="M6 3h12l3 3v12l-3 3H6l-3-3V6z"/><path d="M12 7v10M7 12h10"/>',
   'past': '<path d="M5 3h10l4 4v14H5z"/><path d="M8 14h8M8 18h8"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M8 6h4v5H8z"/>',
   'record': '<path d="M9 2h6l4 4v5l-4 4H9l-4-4V6z"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M12 4.5 16 8.5 12 12.5 8 8.5z"/><path d="M8 14v7l4-3 4 3v-7"/>',
@@ -26,6 +26,7 @@ export const ICONS = {
   'ahead': '<path d="M4 5l7 7-7 7M12 5l7 7-7 7"/>',
   'behind': '<path d="M20 5l-7 7 7 7M12 5l-7 7 7 7"/>',
   'no-data': '<path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"/><path d="M7 12h2M11 12h2M15 12h2"/>',
+  'faq': '<circle cx="12" cy="12" r="9"/><path d="M9 10V8l1-1h4l1 1v2l-3 2v2"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M11 15h2v2h-2z"/>',
   'info': '<path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"/><path d="M12 11v6"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M11 7h2v2h-2z"/>',
   'warning': '<path d="M12 4 3 20h18z"/><path d="M12 10v4"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M11 16h2v2h-2z"/>',
   'alarm': '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M8 2h8l6 6v8l-6 6H8l-6-6V8zM10.75 6v8h2.5V6zM10.75 16v2.5h2.5V16z"/>',
