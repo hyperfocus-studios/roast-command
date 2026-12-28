@@ -16,8 +16,12 @@ updates:
       python-packages:
         patterns: ["*"]
 
-  # The Python base image in the Dockerfile.
+  # The digest of the Python base image in the Dockerfile. A new Python version is a decision (CI tests one), so
+  # only patch-level digest updates are proposed.
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: monthly
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

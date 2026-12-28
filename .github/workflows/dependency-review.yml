@@ -6,7 +6,6 @@ on:
   pull_request:
     paths:
       - requirements*.txt
-      - Dockerfile
       - .github/workflows/**
 
 permissions:

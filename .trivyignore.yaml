@@ -2,6 +2,8 @@
 vulnerabilities:
   - id: CVE-2025-47273
     expired_at: 2027-03-31
+    purls:
+      - pkg:pypi/setuptools@70.3.0
     statement: >
       Reported for setuptools 70.3.0, which Trivy finds in pip's own bundled SBOM (pip/_vendor/bom.cdx.json): pip
       vendors only pkg_resources from it. The flaw is in setuptools.package_index, which pip does not include, and

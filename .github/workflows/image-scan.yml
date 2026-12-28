@@ -1,7 +1,8 @@
 name: Image scan
 
 # Builds the image and scans it with Trivy for known vulnerabilities (high or critical, with a fix available) in the
-# operating system and Python packages. Runs weekly, because the base image changes without us, and when the image's
+# operating system and Python packages. The weekly run also scans the published image (:latest), because a fixed
+# flaw passes in a new build while the image people run still has it. Runs weekly, because the base image changes without us, and when the image's
 # ingredients change. A failure here is a reason to rebuild or upgrade, not a required check on pull requests.
 # Accepted findings, each with a reason and an expiry date, are in .trivyignore.yaml.
 on:
@@ -26,8 +27,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build the image
         run: docker build -t roast-scan .
-      - name: Scan it (Trivy 0.77.0)
+      - name: Scan the new build (Trivy 0.77.0, updated by hand because Dependabot does not see it)
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD":/work -w /work \
             aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
             image --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /work/.trivyignore.yaml --exit-code 1 roast-scan
+      - name: Scan the published image
+        if: github.event_name != 'pull_request'
+        run: |
+          docker pull ghcr.io/hyperfocus-studios/roast-command:latest
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD":/work -w /work \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /work/.trivyignore.yaml --exit-code 1 \
+            ghcr.io/hyperfocus-studios/roast-command:latest

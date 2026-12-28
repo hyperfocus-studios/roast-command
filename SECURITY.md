@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release gets fixes, and `master`. The container image of an older release is not rebuilt.
+Fixes go into `master` and the latest release. Container images of older releases are not rebuilt.
 Please check that you can reproduce a problem on the latest release or on `master`.
 
 ## Reporting a vulnerability
