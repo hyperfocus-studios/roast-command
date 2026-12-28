@@ -21,13 +21,14 @@ Alerts, notes, and next steps use one form: **a command, then a short reason. Th
 - **One command.** Give a second only when users do both now: "Pull roast now and mark it pulled."
 - **One reason, as a fact.** Leave it out when the command is clear alone.
 - **15 words or fewer.** Go over only for a second step, or for readings users must compare.
-- **A line that starts with a capitals state gives the state and nothing else:** "PULL NOW: pull temperature reached." The state must
-  agree with the command beside it. Never put PULL NOW next to "check before you pull".
+- **A PULL NOW or CHECK NOW line gives the state and nothing else:** "PULL NOW: pull temperature reached." The state must agree with
+  the command beside it. When the probe is in doubt: "CHECK NOW: pull temperature reached, but probe move suspected."
 - **The command must work alone.** An alert also shows as a banner on other pages, without the note beside it. Only its reason may
   rely on the cook's own page.
 - **Put a condition before the step it controls:** "When oven is at 500 F, take meat probe out, put roast in, and mark the sear."
   Never order a step that is wrong when the check fails.
-- **No "the" before roast, oven, center, probe, or reading.** Setup, the FAQ and food-safety lines keep it. Lines shown before the
+- **No "the" before roast, oven, center, probe, or reading.** Setup, the FAQ, and food-safety lines keep it,
+  except in a shared line. Lines shown before the
   roast goes in count as setup.
 
 Leave out:
@@ -65,7 +66,7 @@ and the rest stays word for word. If a shared line is false in some state, that 
 | Preheat for the sear | Heat oven to N for the sear and mark the preheat. |
 | Start the sear | Take meat probe out, put roast in, and mark the sear. |
 | Start the sear, oven not confirmed | When oven is at N, take meat probe out, put roast in, and mark the sear. |
-| The rest | Leave meat probe in. |
+| The rest, until it is over | Leave meat probe in. |
 | Check before carving (food safety) | Before carving, check the thickest part with a thermometer you trust. It must read N or higher. |
 | The same, for chicken | Before carving, check the thickest breast and thigh with a thermometer you trust. Both must read N or higher. |
 | The same, in a label or an option | Check for N before carving |
