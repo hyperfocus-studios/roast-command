@@ -10,7 +10,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  # A pull request cancels its own earlier run; pushes to master and release/* are grouped by commit, so
+  # a second merge does not cancel the first commit's checks (the release workflow needs them on the tagged commit).
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 jobs:

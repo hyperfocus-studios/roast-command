@@ -58,7 +58,10 @@ publish a release candidate first and tag the stable version only when the candi
 2. **Tag the candidate.** Set `__version__` to the final number (`0.3.0`, not an rc number) on the branch, wait for
    CI, then tag `vX.Y.Z-rc.1` on the branch and push the tag. The workflow runs the same checks, publishes a
    GitHub **pre-release** (never the latest release) and pushes the image tagged `X.Y.Z-rc.1` only: `latest` and
-   the `X.Y` tag do not move.
+   the `X.Y` tag do not move. The `compose.yaml` attached to a candidate names its exact tag, and the generated
+   notes list everything since the last stable release. If CI on that commit is still running, was cancelled or
+   failed, the workflow stops: wait for it (or re-run it from Actions > Tests > Run workflow), then re-run the
+   Release workflow.
 3. **Test the real image.** Pull it (`docker pull ghcr.io/hyperfocus-studios/roast-command:X.Y.Z-rc.1`) and run the
    Docker check list below on a machine that is not your development machine.
 4. **Fix on `master` first.** A fix found in testing is merged to `master` through a normal pull request, then copied
