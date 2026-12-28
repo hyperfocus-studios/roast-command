@@ -2,7 +2,9 @@
 <html lang="en-US">
 <head>
 <meta charset="utf-8">
-<link rel="icon" href="data:,">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0e12">
 <title>Roast Command record</title>
@@ -29,6 +31,21 @@
   <section aria-labelledby="rankH" id="rankSec" hidden>
     <h2 id="rankH">Rank</h2>
     <div id="rank"></div>
+  </section>
+
+  <section aria-labelledby="numH" id="numSec" hidden>
+    <h2 id="numH">Your numbers <small>counted cooks only</small></h2>
+    <dl class="tiles" id="tiles"></dl>
+    <p class="streakline" id="streakLine" hidden></p>
+    <div class="numcols">
+      <div><h3 class="sub">By cut</h3><ul class="tally" id="byCut"></ul></div>
+      <div><h3 class="sub">By month</h3><ul class="tally" id="byMonth"></ul></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="bestH" id="bestSec" hidden>
+    <h2 id="bestH">Personal records <small>your own best, with the cook that set it</small></h2>
+    <ul class="latestlist bests" id="bests"></ul>
   </section>
 
   <section aria-labelledby="latestH" id="latestSec" hidden>

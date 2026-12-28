@@ -157,11 +157,31 @@ class CookEngine:
                 ph = e.phase
         return ph
 
+    def _marks(self) -> list[PhaseEvent]:
+        return [e for e in self.events if _note_kind(e) not in ("door", "setpoint")]
+
     def phase_start(self, phase: Phase) -> datetime | None:
-        for e in self.events:
-            if e.phase == phase and _note_kind(e) not in ("door", "setpoint"):
-                return e.t
-        return None
+        """When the phase began: its first mark. The low roast, the pull and the first preheat keep their first
+        mark: it is the real one, and callers use the preheat as the pull time when no pull was logged. The
+        exception is the sear: marking the preheat or the rest again takes the roast back out, so the sear began
+        at the first sear mark after the latest of those (#299). Marks are compared by their place in the log,
+        not their time, so a sear and a preheat marked for the same minute keep the order they were marked in."""
+        marks = self._marks()
+        start = 0
+        if phase == Phase.SEAR:
+            # Once Done is marked the last sear stands: the rest marked after the sear is the real rest and must not
+            # void it, so only the marks before the last sear count. Until then any later preheat or rest mark does
+            # (the roast is back in the oven or on the rack).
+            upto = len(marks)
+            if any(e.phase == Phase.DONE for e in marks):
+                upto = max((i for i, e in enumerate(marks) if e.phase == Phase.SEAR), default=upto)
+            start = max((i + 1 for i, e in enumerate(marks[:upto]) if e.phase in (Phase.SEAR_PREHEAT, Phase.REST)), default=0)
+        return next((e.t for e in marks[start:] if e.phase == phase), None)
+
+    def latest_preheat(self) -> datetime | None:
+        """The latest sear preheat mark, for the preheat timers: marking the preheat again restarts them (#299).
+        `phase_start(SEAR_PREHEAT)` is still the first mark."""
+        return next((e.t for e in reversed(self._marks()) if e.phase == Phase.SEAR_PREHEAT), None)
 
     @property
     def t_in(self) -> datetime | None:
@@ -222,7 +242,7 @@ class CookEngine:
             plan.pull_temp_f = round(planner.prior_pull_temp_f(roast, plan, plan.low_oven_f, start_f), 1)
         q = planner.prior_cook_minutes(roast, plan, plan.low_oven_f, start_f)
         tgt = planner.target_pull_time(plan)
-        # Too late for the planned put-in time: the advice is then another oven temperature, not this one steered.
+        # Too late for the planned put-in time: the range for a steered cook counts on going in by then.
         steered = tgt is not None and now + timedelta(minutes=planner.slow_side_minutes(q[1], q[2])) <= tgt
         lo, hi = planner.setup_range_minutes(roast, plan, plan.low_oven_f, q, steered, start_f)
         notes = [f"Not in the oven yet. Uncalibrated estimate at {plan.low_oven_f:.0f} F "
@@ -252,13 +272,36 @@ class CookEngine:
                               f"allowing {_hm(allow)}) to pull by {tgt:%H:%M}.")
                     rec = planner.Recommendation(plan.low_oven_f, action, reason)
                 else:
-                    o = planner.oven_for_start(roast, plan, now)
-                    if o:
+                    # The colder of the reading and the planned start temp: a probe still in room air reads warm, and
+                    # would make a late cook look on time.
+                    planned_f = roast.start_temp_f if roast.start_temp_f is not None else 38.0
+                    o = planner.oven_for_start(roast, plan, now, planned_f if start_f is None else min(start_f, planned_f))
+                    # the forecast shown does count the warmer reading, so say why this can differ from it
+                    basis = (f", counting from the planned {planned_f:.0f} F start,"
+                             if start_f is not None and start_f > planned_f else "")
+                    if o and not o["late"]:
+                        used = round(o["buffer_used_min"])
+                        action = (f"Put the roast in the cold oven now and turn it on to {o['oven_f']:.0f} F"
+                                  if plan.cold_start else f"Put the roast in now at {o['oven_f']:.0f} F (preheated)")
+                        warning = ""
+                        if o["no_margin"]:
+                            # in the action too: a page that dismissed the calm advice shows it again when that changes
+                            action += ": almost no margin left"
+                            warning = f"About an even chance dinner is late if the oven stays at {o['oven_f']:.0f} F" + (
+                                ", and the plan has no hotter oven to catch up with. "
+                                if plan.oven_max_f - o["oven_f"] < planner.MIN_CHANGE_F else ". ")
+                        rec = planner.Recommendation(
+                            o["oven_f"], action,
+                            f"{warning}It is past the planned put-in time ({put:%H:%M}), but the most likely "
+                            f"time{basis} still makes dinner if it goes in by {o['latest_start']:%H:%M}."
+                            + (f" Going in now uses {used} min of your {plan.buffer_min:.0f} min buffer." if used else ""))
+                    elif o:
                         ok = "" if o["feasible"] else " (cannot fully make up the time; expect a late dinner or short rest)"
                         rec = planner.Recommendation(
                             o["oven_f"], f"Running late: put it in NOW at {o['oven_f']:.0f} F"
                             f"{' (turn the oven on now)' if plan.cold_start else ''}{ok}",
-                            f"At {plan.low_oven_f:.0f} F you'd need to have started at {put:%H:%M}.",
+                            f"At {plan.low_oven_f:.0f} F it most likely had to go in by {o['latest_start']:%H:%M} to make "
+                            f"dinner{basis.rstrip(',')}.",
                             "Hotter oven = thicker gray (overcooked) band under the crust."
                             if o["oven_f"] > plan.low_oven_f and planner.shows_gray_band(plan, self.roast.cut) else "")
         return Prediction(
@@ -664,19 +707,23 @@ class CookEngine:
         return *sear_oven_state(self.readings, since, target, now), target
 
     def rest_oven(self, now: datetime) -> dict[str, str | bool | float | None] | None:
-        """What to do about the sear oven during the rest, or None in any other phase and for a cook with no sear.
+        """What to do about the sear oven in the rest and the preheat, or None in any other phase and for a cook with no sear.
 
         The one answer behind the rest note and the pages (state `rest_oven`), from `sear_oven`. `step`:
-        "in" (at sear temperature: roast in when the rest ends, or now if `rest_over`), "check" (the rest is over with no
-        recent oven reading, so it may be there already), "heating" (not there, preheat marked), "heat" (not there).
+        "in" (at sear temperature: roast in when the rest ends, or now if `rest_over`), "check" (the rest is over and so
+        is the planned preheat, with no recent oven reading, so it may be there already), "heating" (not there, preheat
+        marked; also with no oven reading until the planned preheat is over, as the alarm waits), "heat" (not there).
         """
         pull = self.phase_start(Phase.REST)
-        if self.phase_at(now) != Phase.REST or pull is None or not planner.has_sear(self.plan):
+        if self.phase_at(now) not in (Phase.REST, Phase.SEAR_PREHEAT) or pull is None or not planner.has_sear(self.plan):
             return None
         over = now >= pull + timedelta(minutes=self.plan.rest_min)
-        marked = self.phase_start(Phase.SEAR_PREHEAT) is not None
+        pre = self.latest_preheat()
+        marked = pre is not None
         oven, oven_f, target = self.sear_oven(now)
-        step = "in" if oven == "hot" else "check" if oven == "unknown" and over else "heating" if marked else "heat"
+        # with no oven reading the alarm and the note go by the clock: the rest and the planned preheat (alerts "heated")
+        checked = over and (not marked or now >= pre + timedelta(minutes=self.plan.sear_preheat_min))
+        step = "in" if oven == "hot" else "check" if oven == "unknown" and checked else "heating" if marked else "heat"
         return {"step": step, "rest_over": over, "marked": marked, "target_f": target, "oven_f": oven_f}
 
     def _rest_oven_note(self, now: datetime, pull: datetime) -> str:
@@ -693,7 +740,7 @@ class CookEngine:
             return f"Rest is over: roast in now, and {sear}. The oven has reached sear temp (probe now {oven_f:.0f} F)."
         if step == "in":
             todo = f"oven reached sear temp: roast in when the rest ends at {end:%H:%M}, and {sear}."
-        elif step == "heating" and over:   # as the "oven-late" alarm: an oven that levels off lower must not hold up the sear
+        elif step == "heating" and over and oven_f is not None:   # as the "oven-late" alarm: an oven that levels off lower must not hold up the sear
             todo = f"keep the oven heating to {target:.0f} F, or sear now if it has stopped climbing. S{sear[1:]}."
         elif step == "heating":
             todo = f"keep the oven heating to {target:.0f} F, then {sear}."
@@ -717,7 +764,7 @@ class CookEngine:
         if not planner.has_sear(plan):
             return None, None, (self.phase_start(Phase.DONE)
                                 or max(pull + timedelta(minutes=plan.rest_min), now))
-        pre, sear = self.phase_start(Phase.SEAR_PREHEAT), self.phase_start(Phase.SEAR)
+        pre, sear = self.latest_preheat(), self.phase_start(Phase.SEAR)
         if pre is None:
             pre = pull if sear else max(pull, now)
         if sear is None:
@@ -753,6 +800,7 @@ class CookEngine:
             return f"Reached {safe:.0f} F at all {len(peaks)} meat probes."
         return f"Reached {safe:.0f} F at the probe." + (" Check the thigh too before carving." if two_spots(self.roast.cut) else "")
 
+    # scripts/post_roast.py also calls this: if you rename it or change what it returns, change it there too
     def _rest_model(self, pull: datetime) -> tuple[str, float, np.ndarray] | None:
         """(pull probe id, fitted temp F at that probe at the pull, model rise F a minute from the pull).
 
@@ -842,7 +890,10 @@ class CookEngine:
                 notes.append(f"Check that the oven is at {target:.0f} F, then roast in! The rest and the planned "
                              "preheat are over, and there is no recent oven probe reading.")
             elif oven != "hot":
-                notes.append("Preheating for the sear.")
+                ro = self.rest_oven(now)
+                # the rest is over and the oven reads low: the same words as the pages and the "oven-late" alarm
+                notes.append(self._rest_oven_note(now, pull) if ro and ro["rest_over"] and oven == "low"
+                             else "Preheating for the sear.")
             elif sear > now:
                 notes.append(f"Oven is at sear temp: roast in when the rest ends at {sear:%H:%M}.")
             else:

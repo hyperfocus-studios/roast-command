@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from roastcmd import debrief as db
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
+from roastcmd.oven import door_recovery
 from roastcmd.profiles import plan_for
 from roastcmd.server.app import Hub, create_app, jsonable
 from roastcmd.session import CookSession, RealClock
@@ -394,6 +395,11 @@ def test_only_the_recovery_after_the_door_is_left_out(store):
     assert o["periods"][0]["read_f"] == 252.0 and o["offset_f"] == 2.0
 
 
+@pytest.mark.parametrize("sp, minutes", [(70, 0), (250, 4.5), (500, 10.75)])
+def test_a_hotter_oven_takes_longer_to_recover_from_the_door(sp, minutes):
+    assert door_recovery(sp) / timedelta(minutes=1) == pytest.approx(minutes)
+
+
 def test_door_openings_with_no_settled_reading_between_them(store):
     doors = range(15, 200, 4)
     o = oven_with(store, doors, door_dips(doors, 54, 4.5))
@@ -709,3 +715,46 @@ def test_marked_done_without_a_pull_does_not_flip_back_after_ten_minutes(store):
     events = [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE)]   # no rest event: nothing says when it was pulled
     notes, _ = live_notes(store, [typed(80, 166)], [85.5, 90, 100, 120], events)
     assert [n.startswith("Reached") for n in notes] == [True, True, True, True], notes
+
+
+def test_a_retaken_sear_ends_the_rest_at_the_real_sear():
+    """#299: the rest and the sear time run from the sear that stuck, not the false start."""
+    from datetime import datetime, timedelta, timezone
+    from roastcmd.engine import CookEngine
+    from roastcmd.models import CookPlan, Phase, PhaseEvent, Roast
+    t0 = datetime(2026, 12, 25, 14, 0, tzinfo=timezone.utc)
+    eng = CookEngine(Roast(2.4, 11, 13.5, bone_in=False, cut="tri_tip"), CookPlan(sear_min=8))
+    for m, ph in [(-90, Phase.LOW_ROAST), (0, Phase.REST), (1, Phase.SEAR_PREHEAT), (3, Phase.SEAR),
+                  (5, Phase.SEAR_PREHEAT), (12, Phase.SEAR), (20, Phase.DONE)]:
+        eng.add_event(PhaseEvent(t0 + timedelta(minutes=m), ph))
+    assert eng.phase_start(Phase.SEAR) == t0 + timedelta(minutes=12)
+    assert eng.post_pull_times(t0, t0 + timedelta(minutes=13))[1] == t0 + timedelta(minutes=12)
+
+
+def test_the_debrief_of_a_retaken_sear_counts_the_rest_to_the_real_sear(store):
+    """#299: sear 230 was a false start (preheat marked again at 235), the real sear 250: the rest is 50 min."""
+    events = [ev(0, Phase.LOW_ROAST, 250), ev(200, Phase.REST), ev(202, Phase.SEAR_PREHEAT, 550),
+              ev(230, Phase.SEAR), ev(235, Phase.SEAR_PREHEAT), ev(250, Phase.SEAR), ev(258, Phase.DONE)]
+    d = db.debrief(store, save(store, events=events))
+    assert d["rest"]["minutes"] == 50.0
+    assert d["dinner"]["t"] == at(258)
+
+
+def test_the_debrief_of_a_sear_taken_back_to_the_rest_counts_to_the_real_sear(store):
+    """#299: sear 230, the roast back to the rest (marked again 232), sear 250: the rest ends at 250."""
+    events = [ev(0, Phase.LOW_ROAST, 250), ev(200, Phase.REST), ev(202, Phase.SEAR_PREHEAT, 550),
+              ev(230, Phase.SEAR), ev(232, Phase.REST), ev(250, Phase.SEAR), ev(258, Phase.DONE)]
+    d = db.debrief(store, save(store, events=events))
+    assert d["rest"]["minutes"] == 50.0
+
+
+def test_the_debrief_keeps_the_sear_when_the_rest_is_marked_after_it(store):
+    """#299: the cook marks the real rest after the sear, then done. The sear at 30 still ends the rest (30 min, not
+    48) and its heat (140 F at 35) is not carryover (7.5 F)."""
+    events = [ev(0, Phase.LOW_ROAST, 250), ev(0, Phase.REST), ev(5, Phase.SEAR_PREHEAT, 550), ev(30, Phase.SEAR),
+              ev(38, Phase.REST), ev(48, Phase.DONE)]
+    rs = [meat(-1, 118.5), meat(15, 126), meat(29, 125.5), meat(35, 140), meat(45, 120)]
+    d = db.debrief(store, save(store, events=events, readings=rs))
+    assert d["rest"]["minutes"] == 30.0
+    (p,) = d["temps"]["probes"]
+    assert (p["at_pull_f"], p["peak_f"], p["carryover_f"]) == (118.5, 126, 7.5)

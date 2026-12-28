@@ -56,10 +56,15 @@ header.top .tbtn,header.top .cog,header.top .snd{flex-shrink:0}
 /* a theme's colors in a small sample: page, card, text, and the three status colors (each theme scope is `data-preview`) */
 .set-sw{display:inline-flex;gap:6px}
 .set-sw-one{display:inline-flex;align-items:center;gap:5px;padding:6px 9px;background:var(--rc-bg-page);color:var(--rc-text-primary);border:1px solid var(--rc-line);border-radius:var(--rc-radius-sm)}
-.set-sw-one b{font:700 13px/1 var(--rc-font-numeric);margin-right:2px;white-space:nowrap}
+.set-sw-one b{font:400 13px/1 var(--rc-font-numeric);margin-right:2px;white-space:nowrap}
 .set-sw-one i{width:10px;height:10px;border-radius:50%;display:inline-block}
 .set-sw-one .g{background:var(--rc-status-good)}.set-sw-one .w{background:var(--rc-status-warn)}.set-sw-one .c{background:var(--rc-status-crit)}
 @media (max-width:600px){.set-sw-one b{display:none}.set-sw-one{padding:6px}}
 /* the dialog's link to the page */
 .set-panel a{color:var(--rc-text-primary)}
 .setpage-lede,main>.lede{color:var(--rc-text-secondary);margin:0 0 10px;max-width:64ch}
+.set-ask{margin:6px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel2)}
+.set-ask[hidden]{display:none}
+.set-ask p{margin:0 0 8px;font-size:14px}
+.set-ask .set-ctl{gap:10px;flex-wrap:wrap}
+.set-how{display:block;color:var(--ink3)}

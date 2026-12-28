@@ -15,7 +15,8 @@ from ..cli import DEFAULT_RTL433_EXE
 from ..ingest.rtl433 import setup_logging
 from ..store import CookStore
 from .app import Hub, create_app
-from .launch import keep_awake, open_when_ready, port_in_use, unfinished_cooks
+from .guard import allowed_from_env, parse_allowed
+from .launch import base_url, in_container, keep_awake, open_when_ready, port_in_use, unfinished_cooks
 from .sim_rtl433 import SCENARIOS as SIM_SCENARIOS
 from .sim_rtl433 import main as sim_main
 
@@ -79,7 +80,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--allow-sleep", action="store_true",
                     help="live mode: don't keep the PC and its display awake")
     ap.add_argument("--data", help="cooks directory (default data/cooks; replay reads from it; demo writes to a temp dir unless given)")
-    ap.add_argument("--key", help=argparse.SUPPRESS)
+    ap.add_argument("--allow-host", action="append", default=[], metavar="NAME",
+                    help="also answer to this host name (repeatable; a leading *. matches a domain). IP addresses, "
+                         "localhost and local names (.local, .lan, .home, .internal) always work. Also ROAST_ALLOWED_HOSTS")
+    ap.add_argument("--key", default=os.environ.get("ROAST_KEY"), help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.cooks != 1 and not a.demo:
         ap.error("--cooks is for --demo")
@@ -146,9 +150,10 @@ def main(argv: list[str] | None = None) -> int:
             except (ValueError, FileNotFoundError) as e:
                 print(f"  ! resume: {e}")
                 return 1
-    app = create_app(hub)
-    host = lan_ip() if a.host in ("0.0.0.0", "::") else a.host
-    base = f"http://{host}:{a.port}/"
+    app = create_app(hub, allow_hosts=parse_allowed(*a.allow_host) + allowed_from_env())
+    container = in_container()
+    base = base_url(a.host, a.port, lan_ip() if a.host in ("0.0.0.0", "::") and not container else "", container,
+                    os.environ.get("ROAST_PUBLIC_URL", ""))
     print(f"Roast Command server ({hub.mode}{f', {a.speed:g}x' if hub.mode != 'live' else ''})"
           f"  cooks in {store.root}")
     print(f"  view:    {base}")

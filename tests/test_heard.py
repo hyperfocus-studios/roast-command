@@ -120,7 +120,8 @@ def test_the_api_lists_ours_and_a_neighbors_with_the_signal(tmp_path):
     assert body["radio"] is True and body["full"] is True and body["others"] == 1
     # without the control key: our own devices and how many others, never the neighbors' ids
     assert view_only["full"] is False and view_only["others"] == 1
-    assert [d["device_id"] for d in view_only["devices"]] == ["3508"] and "777" not in json.dumps(view_only)
+    assert [d["device_id"] for d in view_only["devices"]] == ["3508"]
+    assert '"777"' not in json.dumps(view_only)   # not a bare "777": a timestamp can contain it
     ours, other = body["devices"]
     assert (ours["device_id"], ours["ours"], ours["rssi_db"], ours["snr_db"], ours["packets"]) == ("3508", True, -9.5, 24.0, 1)
     assert (other["device_id"], other["ours"], other["rssi_db"], other["rssi_weakest_db"], other["packets"]) == ("777", False, -23.0, -23.0, 2)
@@ -136,8 +137,18 @@ def test_without_a_radio_the_list_is_empty_and_says_so(tmp_path):
         assert c.get("/api/radio/heard").json() == {
             "radio": False, "running": False, "full": False, "others": 0, "devices": [],
             "summary": {"ours": 0, "others": 0, "lost": 0, "weak": 0, "connected": 0, "not_heard": 0,
-                        "radio_silent": False, "worst": None},
+                        "radio_silent": False, "receiver_error": None, "worst": None},
             "unheard": []}
+
+
+def test_the_summary_carries_the_receiver_error_when_the_radio_has_one(tmp_path):
+    """#274: the dashboard card shows why the USB receiver can't be used."""
+    from roastcmd.server.demo import SimRadio
+    hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key="k")
+    hub.radio = SimRadio({}, {})
+    hub.radio.receiver_error = "usb_claim_interface error -6"
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        assert c.get("/api/radio/heard", headers=KEY).json()["summary"]["receiver_error"] == "usb_claim_interface error -6"
 
 
 def test_the_two_cook_demo_answers_instead_of_failing(tmp_path):

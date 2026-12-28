@@ -54,6 +54,7 @@
     "cut": "prime_rib",
     "cut_name": "prime rib",
     "safe_temp_f": null,
+    "safe_spot": "the thickest part",
     "visual": "rib_roast"
    },
    "roast": {
@@ -79,7 +80,8 @@
     "convection": false,
     "cold_start": true,
     "rest_uncovered": true,
-    "profile": "prime-rib-cold-start"
+    "profile": "prime-rib-cold-start",
+    "serve_temp_f": null
    },
    "accuracy": {
     "error_min": -10.5,
@@ -488,11 +490,11 @@
       "start": "2026-11-26T14:13:00-08:00",
       "end": "2026-11-26T17:21:35.544110-08:00",
       "setpoint_f": 250.0,
-      "read_f": 268.9,
+      "read_f": 269.0,
       "why": null
      }
     ],
-    "offset_f": 18.9,
+    "offset_f": 19.0,
     "why": null,
     "cold_start": true,
     "heatup_min": 15.3,
@@ -559,6 +561,7 @@
     "cut": "prime_rib",
     "cut_name": "prime rib",
     "safe_temp_f": null,
+    "safe_spot": "the thickest part",
     "visual": "rib_roast"
    },
    "roast": {
@@ -584,7 +587,8 @@
     "convection": false,
     "cold_start": true,
     "rest_uncovered": true,
-    "profile": "prime-rib-cold-start"
+    "profile": "prime-rib-cold-start",
+    "serve_temp_f": null
    },
    "accuracy": {
     "error_min": null,
@@ -793,6 +797,7 @@
     "cut": "prime_rib",
     "cut_name": "prime rib",
     "safe_temp_f": null,
+    "safe_spot": "the thickest part",
     "visual": "rib_roast"
    },
    "roast": {
@@ -818,7 +823,8 @@
     "convection": false,
     "cold_start": true,
     "rest_uncovered": true,
-    "profile": "prime-rib-cold-start"
+    "profile": "prime-rib-cold-start",
+    "serve_temp_f": null
    },
    "accuracy": {
     "error_min": null,

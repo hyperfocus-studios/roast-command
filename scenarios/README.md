@@ -17,7 +17,7 @@ tuned to match the story, not a real roast.
 | 4. Judge the app | `results/`, one page a story | Yes |
 
 The files in `stories/` are the originals. The first 17 began as issues under
-[#162](https://github.com/mshark1/roast-command/issues/162) and keep their issue numbers. Newer ones have only a name.
+[#162](https://github.com/hyperfocus-studios/roast-command/issues/162) and keep their issue numbers. Newer ones have only a name.
 
 ```
 python -m scenarios.run_app                    # every cook, a report for each in scenarios/out/
@@ -62,6 +62,9 @@ nothing is expected.
 
 Status is "Not started", "Cook made" (there is a script) or "Judged" (there is a results page).
 
+"Cooker" in the table below is the equipment in the story. The app plans for an oven only today, so a story in a smoker or on a grill
+shows what the app cannot do yet.
+
 | Story | Skill | Complexity | Food | Cooker | Themes | Status | What is new |
 |---|---|---|---|---|---|---|---|
 | [163 The late guests](stories/163-the-late-guests.md) | occasional | simple | bone-in beef rib roast | oven | schedule-change, holding, planning-the-day, shared-oven | Judged: [results](results/163-the-late-guests.md) | |
@@ -78,6 +81,6 @@ Status is "Not started", "Cook made" (there is a script) or "Judged" (there is a
 | [175 Two on the grill](stories/175-two-on-the-grill.md) | confident | moderate | two tri-tips | gas grill | two-roasts, equipment-failure, mixed-doneness, one-thermometer | Not started | Two foods: `run_app.py` runs one cook at a time. Also a grill |
 | [176 Lights out](stories/176-lights-out.md) | occasional | moderate | beef rib roast | electric oven | power-cut, equipment-failure, running-late, hidden-problem | Judged: [results](results/176-lights-out.md) | |
 | [177 The handoff](stories/177-the-handoff.md) | first-timer | moderate | boneless beef top loin roast | oven | handoff, distracted-cook, equipment-failure | Judged: [results](results/177-the-handoff.md) | |
-| [178 The dinner that kept moving](stories/178-the-dinner-that-kept-moving.md) | confident | complex | beef rib roast | oven | schedule-change, repeated-changes, holding, portions | Not started | A sear at the end, which `run_app.py` does not enter yet, and dinner moves four times |
+| [178 The dinner that kept moving](stories/178-the-dinner-that-kept-moving.md) | confident | complex | beef rib roast | oven | schedule-change, repeated-changes, holding, portions | Not started | A sear at the end, which `run_app.py` does not enter yet, and dinner moves three times |
 | [179 Brisket for forty](stories/179-brisket-for-forty.md) | expert | complex | whole beef brisket | pellet smoker | overnight, equipment-failure, holding, food-safety, schedule-change, weather | Not started | A smoker, a stall and an overnight cook. No profile in the app |
 | [180 The first turkey](stories/180-the-first-turkey.md) | first-timer | complex | whole turkey | oven | holiday, bad-reading, food-safety, conflicting-advice, too-many-cooks, frozen | Not started | No profile in the app, so a stand-in |
