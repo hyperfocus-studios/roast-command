@@ -777,3 +777,29 @@ def test_the_debrief_keeps_the_sear_when_the_rest_is_marked_after_it(store):
     assert d["rest"]["minutes"] == 30.0
     (p,) = d["temps"]["probes"]
     assert (p["at_pull_f"], p["peak_f"], p["carryover_f"]) == (118.5, 126, 7.5)
+
+
+def test_a_higher_hand_check_that_rose_too_fast_says_what_clears_it_live_and_in_the_debrief(store):
+    """#346: 140 F, then 150 F four minutes later (meat does not warm that fast): the note names the low spot."""
+    cid = save(store, events=[ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(95, Phase.DONE)], plan=plan_for("roast-chicken"),
+               readings=[typed(72, 140), typed(76, 150)], roast=Roast(4.5, 8, 17, bone_in=False, cut="chicken"))
+    eng = store.load_engine(cid)
+    note = next(n for n in eng.predict(at(77)).notes if "SAFE YET" in n)
+    assert note.startswith("NOT SAFE YET: your hand check read 140 F at 13:12, needs 165 F.")
+    assert "Your 150 F at 13:16 did not count" in note and "after 13:22" in note
+    temps = db.debrief(store, cid)["temps"]
+    assert temps["reached_safe"] is False
+    assert temps["safe_why"].startswith("Meat 1 read 140 F at 13:12, below 165 F.") and "150 F at 13:16" in temps["safe_why"]
+
+
+def test_checking_a_spot_every_four_minutes_clears_it(store):
+    notes, reached = live_notes(store, [typed(71 + 4 * i, 150 + 4 * i) for i in range(5)], [72, 80, 88],
+                                [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(95, Phase.DONE)])
+    assert [n.startswith("Reached") for n in notes] == [False, False, True], notes
+    assert reached is True
+
+
+def test_a_reading_after_done_does_not_undo_reached(store):
+    notes, reached = live_notes(store, [typed(72, 166), typed(100, 140)], [90, 101])
+    assert [n.startswith("Reached") for n in notes] == [True, True], notes
+    assert reached is True
