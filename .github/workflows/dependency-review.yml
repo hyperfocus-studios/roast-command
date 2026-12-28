@@ -1,0 +1,23 @@
+name: Dependency review
+
+# On a pull request, fails if it adds or upgrades a dependency with a known high or critical vulnerability.
+# Dependabot opens the upgrade pull requests; this is the check that looks at them.
+on:
+  pull_request:
+    paths:
+      - requirements*.txt
+      - Dockerfile
+      - .github/workflows/**
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
