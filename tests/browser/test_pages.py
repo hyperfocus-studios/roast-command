@@ -3193,6 +3193,15 @@ def _big_icon(page):
     return widths.index(24)
 
 
+@pytest.mark.parametrize("w,h,least,icon", [(1920, 1080, (37, 26), 24), (2560, 1440, (50, 27), 24), (3840, 2160, (75, 41), 48)])
+def test_chart_button_grows_with_a_large_screen(browser, site, w, h, least, icon):
+    page, _ = _fixture_cook(browser, site, w, h, lambda st: None)
+    box, svg = page.locator("#bigBtn").bounding_box(), page.locator("#bigBtn svg").first.bounding_box()
+    page.close()
+    assert box["width"] >= least[0] and box["height"] >= least[1], box
+    assert (svg["width"], svg["height"]) == (icon, icon)
+
+
 @pytest.mark.parametrize("note,shown", [(PULL_NOW, ".alarmcard b"), (NOT_SAFE, "#notes .note span")])
 def test_larger_chart_never_hides_an_alarm(browser, site, note, shown):
     page = _open_state(browser, site, "index.html", 1512, 860, _state(), "#bigBtn")
