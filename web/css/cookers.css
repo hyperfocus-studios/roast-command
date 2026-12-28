@@ -31,7 +31,7 @@
 .ck-facts{display:grid;align-content:space-between;gap:14px;margin:0}
 .ck-facts div{border-top:1px solid var(--line);padding-top:10px}
 .ck-facts dt{color:var(--ink2);font-size:15px}
-.ck-facts dd{margin:0;font:400 30px/1.2 var(--rc-font-mono);font-variant-numeric:tabular-nums;color:var(--rc-text-hi)}
+.ck-facts dd{margin:0;font:400 30px/1.2 var(--rc-font-numeric);font-variant-numeric:tabular-nums;color:var(--rc-text-hi)}
 .ck-facts dd.ck-n{font:inherit}
 .ck-facts small{display:block;font-size:14px;line-height:1.35;color:var(--ink3)}
 .ck-facts .cmp{color:var(--ink2)}

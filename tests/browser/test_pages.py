@@ -4532,6 +4532,28 @@ def test_a_cooker_shows_its_charts_and_says_what_they_show(browser, site, w, h):
     assert not problems, "\n".join(problems)
 
 
+_LABELS_THAT_TOUCH = """() => ['sig', 'peak', 'hold', 'door', 'cool', 'fc'].flatMap(id => {
+  const t = [...document.querySelectorAll(`#${id} text:not([transform])`)].map(e => [e.textContent, e.getBoundingClientRect()]);
+  return t.flatMap(([a, p], i) => t.slice(i + 1).filter(([b, q]) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > .5
+    && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 5).map(([b]) => `${id}: ${a} / ${b}`));
+})"""
+
+
+@pytest.mark.parametrize("w", [1280, 390, 320])
+def test_chart_labels_do_not_overlap(browser, site, w):
+    page, problems = _cookers(browser, site, w=w)
+    page.evaluate("document.fonts.ready.then(() => 1)")
+    bad = set(page.evaluate(_LABELS_THAT_TOUCH))
+    for i in range(page.locator("#tests button").count()):               # each forecast puts its set-point labels elsewhere
+        page.locator("#tests button").nth(i).click()
+        for k in range(int(page.get_attribute("#when", "max")) + 1):
+            page.eval_on_selector("#when", "(e, k) => { e.value = k; e.dispatchEvent(new Event('input')); }", k)
+            bad |= set(page.evaluate(_LABELS_THAT_TOUCH))
+    page.close()
+    assert not problems, "\n".join(problems)
+    assert not bad, "\n".join(sorted(bad))
+
+
 def test_comparing_adds_the_second_cooker_and_switching_swaps_them(browser, site):
     page, problems = _cookers(browser, site)
     before = page.locator("#hold g").count()
@@ -4630,7 +4652,7 @@ def test_the_phone_reaches_cookers_from_home(browser, site):
 
 # ---------------------------------------------------------------- one numeral face on every page
 NUMERAL_PAGES = [("index.html", 1280, 800), ("phone.html", 390, 844), ("cooks.html", 1280, 900), ("debrief.html", 1280, 900),
-                 ("record.html", 1280, 900), ("probes.html", 1280, 900), ("setup.html", 1280, 900), ("settings.html", 1280, 900),
+                 ("record.html", 1280, 900), ("probes.html", 1280, 900), ("cookers.html", 1280, 900), ("setup.html", 1280, 900), ("settings.html", 1280, 900),
                  ("sounds.html", 1280, 900), ("notifications.html", 1280, 900), ("faq.html", 1280, 900), ("styleguide.html", 1280, 900)]
 
 # Every element that holds a digit, with its own face. Only the page titles and cook names are skipped (B612 Mono by design); the brand and other headings must be Share Tech Mono.

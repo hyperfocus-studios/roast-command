@@ -96,7 +96,7 @@ export function mountNav(here, mount = document.body) {
       item('record', 'Record', 'record', 'record.html', here) +
       item('notifications', 'Notifications', 'bell', 'notifications.html', here) +
       item('probes', 'Probes', 'probes', 'probes.html', here) +
-      item('cookers', 'Cookers', 'cookers', 'cookers.html', here) +
+      item('cookers', 'Cookers', 'oven', 'cookers.html', here) +
       item('faq', 'FAQ', 'faq', 'faq.html', here) +
       `<span class="gap"></span>` +
       '';
