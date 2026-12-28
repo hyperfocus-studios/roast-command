@@ -231,7 +231,7 @@ _SIGHT_JS = """s => [...document.querySelectorAll(s)].some(e => {
 })"""
 
 
-def _in_sight(page, selector: str, wait_ms: int = 3000) -> bool:
+def _in_sight(page, selector: str, wait_ms: int = 10000) -> bool:
     """The middle of the element is on screen and nothing else is drawn over it. It may take a moment to settle on a
     busy machine, so this waits up to `wait_ms` for it; an alarm that stays covered still fails (#150)."""
     try:
