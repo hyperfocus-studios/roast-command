@@ -12,7 +12,9 @@ thermometer, typed in when he reads it. This is the first story run with a sear.
 
 ## What the app got wrong
 
-No food safety problem was found.
+No food safety mistake by the app. The USDA advises 145 F, then a rest of at least 3 minutes, for whole cuts of beef. The middle peaks at 134 F in
+`responds_well` and 135 F in `does_nothing`, below that, by Ben's choice: he wants medium-rare. The app sets no safe temperature for beef, on purpose, so
+it does not mention 145 F.
 
 - **After the pull it forgets when dinner is.** The rest, the preheat and the sear run on the planned 45 minutes. When dinner moves to 19:00 and then to
   18:30, none of them move. A cook who does as it says browns the roast at about 17:40, 50 minutes before anyone sits down. That is nearly what `does_nothing`
