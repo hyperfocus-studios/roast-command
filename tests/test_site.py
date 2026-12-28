@@ -19,7 +19,7 @@ def test_every_local_file_the_page_names_is_in_the_build(tmp_path):
     out = _build(tmp_path)
     html = (out / "index.html").read_text(encoding="utf-8")
     refs = re.findall(r'(?:src|href)="([^"#:]+?)"', html)          # relative links only: no scheme, no anchor
-    refs = [r for r in refs if not r.startswith(("data", "http"))]
+    refs = [r.split("?")[0] for r in refs if not r.startswith(("data", "http"))]    # a query (the demo's) is not a file
     assert "site.css" in refs and "screens/index-live.png" in refs
     for r in refs:
         assert (out / r).is_file(), r
@@ -43,3 +43,26 @@ def test_the_build_leaves_out_what_the_page_does_not_use(tmp_path):
     out = _build(tmp_path)
     assert not (out / "roast3d" / "screens").exists() and not (out / "roast3d" / "demo.html").exists()
     assert not list(out.rglob("*.md"))
+
+
+def test_the_dashboard_demo_is_built_with_paths_that_work_in_a_sub_folder(tmp_path):
+    out = _build(tmp_path)
+    demo = out / "demo"
+    for page in ("index.html", "setup.html", "cooks.html", "record.html", "faq.html"):
+        assert (demo / page).is_file(), page
+    assert (demo / "fixtures" / "cook_timeline.json").is_file() and (demo / "roast3d" / "roast3d.js").is_file()
+    # No absolute model or viewer path is left: at a sub-path of a server (GitHub Pages) it would be a 404
+    for f in ("js/looks.js", "roast3d/roast3d.js", "js/index.js"):
+        text = (demo / f).read_text(encoding="utf-8")
+        assert "'/assets/" not in text and "'/roast3d/" not in text, f
+    for glb in re.findall(r"'\.\./assets/([^']+)'", (demo / "js" / "looks.js").read_text(encoding="utf-8")):
+        assert (out / "assets" / glb).is_file(), glb       # shared with the landing page, not copied twice
+    assert not list(demo.rglob("*.md")) and not (demo / "screens").exists()
+
+
+def test_the_landing_page_opens_the_demo_in_fixture_mode_and_it_exists(tmp_path):
+    out = _build(tmp_path)
+    html = (out / "index.html").read_text(encoding="utf-8")
+    link = "demo/index.html?fixture=1&amp;play=1"
+    assert html.count(link) >= 2
+    assert (out / "demo" / "index.html").is_file()
