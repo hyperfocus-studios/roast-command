@@ -90,8 +90,9 @@ class Commit:
     subject: str
 
 
-FIX_IDENTITY = ("Fix: `git config user.email <the address you use for this project>`, then "
-                "`git rebase -x 'git commit --amend --no-edit --reset-author -S' <base>`.")
+FIX_IDENTITY = ("Fix: `git config user.email <the address you use for this project>`, then for the last commit "
+                "`git commit --amend --no-edit --reset-author`. Older or already pushed commits need more care: "
+                "ask before rewriting them.")
 
 
 def _fine(email: str) -> bool:
@@ -118,8 +119,10 @@ def identity(commits: list[Commit], known: set[str] | None) -> list[Finding]:
         if c.author.lower() != c.committer.lower() and not _fine(c.committer):
             out.append(Finding("note", f"commit {c.sha} ({c.subject}) has author {c.author} but committer "
                                        f"{c.committer}."))
-        if not c.signed:
-            out.append(Finding("note", f"commit {c.sha} ({c.subject}) is not signed (`git commit -S`)."))
+    unsigned = [c for c in commits if not c.signed]
+    if unsigned:   # one line per run: someone who never signs would otherwise get one per commit
+        out.append(Finding("note", f"{len(unsigned)} of {len(commits)} commits are not signed, starting with "
+                                   f"{unsigned[0].sha} (`git commit -S` signs; ignore this if you do not sign)."))
     return out
 
 
@@ -133,7 +136,9 @@ def known_emails(base: str) -> set[str] | None:
 def branch_commits(base: str) -> list[Commit]:
     """The non-merge commits in base..HEAD. (Merges are made by git or GitHub, not by the person.)"""
     out = []
-    for line in git("log", "--no-merges", "--reverse", "--format=%H%x1f%h%x1f%ae%x1f%ce%x1f%s", f"{base}..HEAD").splitlines():
+    for line in git("log", "--no-merges", "--reverse", "--format=%H%x1f%h%x1f%ae%x1f%ce%x1f%s", f"{base}..HEAD").split("\n"):
+        if not line:
+            continue
         full, short, author, committer, subject = line.split("\x1f", 4)
         raw = git("cat-file", "commit", full).split("\n\n", 1)[0]
         out.append(Commit(short, author, committer, bool(re.search(r"^gpgsig", raw, re.M)), subject))
@@ -151,14 +156,31 @@ def pending_identity(base: str) -> list[Finding]:
         email = m.group(1) if m else ""
         if email and not _fine(email) and email.lower() not in {e.lower() for e in known}:
             out.append(Finding("note", f"this commit will be by {email}, an address that is not in {base}'s history. "
-                                       f"If it is not the one you use for this project: `git config user.email "
-                                       f"<address>` before you commit."))
+                                       f"If it is not the one you use for this project, this commit is already made: "
+                                       f"`git config user.email <address>`, then "
+                                       f"`git commit --amend --no-edit --reset-author`."))
             break
     return out
 
 
+def emit(text: str, stream=None) -> None:
+    """Print one line that cannot crash on the console's encoding (a Windows console may not hold "→")."""
+    stream = stream or sys.stdout
+    enc = getattr(stream, "encoding", None) or "utf-8"
+    stream.write(text.encode(enc, errors="replace").decode(enc, errors="replace") + "\n")
+    stream.flush()
+
+
+def safe_identity(make) -> list[Finding]:
+    """Run an identity check; if it fails for any reason, that is one line, never a stopped push."""
+    try:
+        return make()
+    except Exception as e:   # noqa: BLE001 (a note must never block a push)
+        return [Finding("note", f"the commit identity check could not run ({type(e).__name__}: {e}); skipped.")]
+
+
 def git(*args: str) -> str:
-    r = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    r = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode:
         raise RuntimeError(f"git {' '.join(args)}: {r.stderr.strip()}")
     return r.stdout
@@ -212,6 +234,8 @@ def coverage_summary(data_file: Path) -> list[tuple[str, int, int]]:
             continue
         if not rel.startswith("roastcmd/"):
             continue
+        if not Path(name).exists():   # a module removed since the data was written
+            continue
         _, statements, _, missing, _ = cov.analysis2(name)
         rows.append((rel, len(statements), len(statements) - len(missing)))
     return sorted(rows)
@@ -246,6 +270,7 @@ def coverage_run() -> None:
         return
     data = ROOT / COVERAGE_DATA
     data.parent.mkdir(parents=True, exist_ok=True)
+    data.unlink(missing_ok=True)   # a run that dies early must not show the last run's numbers
     cmd = [sys.executable, "-m", "coverage", "run", f"--data-file={data}", "--source=roastcmd",
            "-m", "pytest", "-q", "--ignore=tests/browser"]
     print(f"   $ {' '.join(cmd)}", flush=True)
@@ -296,12 +321,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--uninstall-hooks", action="store_true", help="undo --install-hooks")
     ap.add_argument("--base", help="branch to compare with (default origin/master, then master)")
     a = ap.parse_args(argv)
+    if a.coverage and (a.quick or a.browser or a.backtest or a.all):
+        ap.error("--coverage runs the unit tests only and skips the other checks; run it on its own, "
+                 "and run --all separately")
     if a.install_hooks or a.uninstall_hooks:
         return hooks(a.install_hooks)
     if a.identity:   # for the commit-msg hook; a note at most, never fails
         base = find_base(a.base)
-        for f in pending_identity(base) if base else []:
-            print(f"{f.level.upper()}: {f.text}", file=sys.stderr)
+        for f in safe_identity(lambda: pending_identity(base)) if base else []:
+            emit(f"{f.level.upper()}: {f.text}", sys.stderr)
         return 0
     if a.coverage:
         coverage_run()
@@ -313,10 +341,10 @@ def main(argv: list[str] | None = None) -> int:
         print("No origin/master or master to compare with: skipping the repo rules.")
     else:
         print(f"== Repo rules (changes since {base})")
-        findings = rules(*changed_files(base)) + subjects(git("log", "--format=%s", f"{base}..HEAD").splitlines())
-        findings += identity(branch_commits(base), known_emails(base))
+        findings = rules(*changed_files(base)) + subjects([s for s in git("log", "--format=%s", f"{base}..HEAD").split("\n") if s])
+        findings += safe_identity(lambda: identity(branch_commits(base), known_emails(base)))
         for f in findings:
-            print(f"   {f.level.upper()}: {f.text}")
+            emit(f"   {f.level.upper()}: {f.text}")
         if not findings:
             print("   ok")
         if any(f.level == "error" for f in findings):

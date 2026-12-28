@@ -13,9 +13,11 @@ cook, and the dashboard pages load from fixtures with `?fixture=1`.
 
 `python scripts/check.py` runs lint and the unit tests (it needs `ruff`, which `requirements.txt` does not
 install). Add `--all` for the browser tests and the backtest that CI also runs. `--coverage` shows how much of
-`roastcmd/` the unit tests cover (`python -m pip install -r requirements-dev.txt` first; it never fails).
-It also prints a note when a commit uses an email address that is new to the project, so a work address does not
-leak into your commits (`git config user.email ...` fixes it).
+`roastcmd/` the unit tests cover (`python -m pip install -r requirements-dev.txt` first; it never fails, and it
+cannot be combined with `--all`).
+Separately, the repo rules in `check.py` print a note when a commit uses an email address that is new to the
+project, so a work address does not leak into your commits. Fix the last commit with
+`git config user.email ...` and `git commit --amend --no-edit --reset-author`.
 
 Found a problem you are not fixing? Open an issue with the steps to reproduce it. Questions and ideas go in
 [Discussions](https://github.com/hyperfocus-studios/roast-command/discussions).
