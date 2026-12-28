@@ -36,7 +36,7 @@ Leave out:
 - a number the screen already shows, such as the reading, the pull temperature, or the countdown. A number in the headline right above
   counts
 - a reason the heading beside it already gives
-- how the app knows: the model, the estimate's history, how fast a reading jumped
+- how the app knows: the model, the estimate's history, how fast a reading jumped (except once, in the first warning)
 - a list of possible causes: write "Probe move suspected."
 - what happens later, or what another line on the screen says
 
@@ -90,7 +90,7 @@ Leave out "about", "roughly", "usually", and "a cautious guess". Give the number
 | Instead of | Write |
 |---|---|
 | Serve at about 130°F when you carve, after the rest and the sear | Serve at 130°F |
-| Usually runs hot after a change. Give it up to 20 minutes to settle. | Runs hot after a change. Allow 20 min to settle. |
+| Usually runs hot after a change. Give it up to 20 minutes to settle. | Allow 20 min to settle. Runs hot after a change. |
 
 - **Keep the mark on an estimate.** If "about" is the only sign that a number stands in for a reading, don't just delete it. Say
   "estimated" instead: "Past the pull by an estimated 8°F" (rule 2).
@@ -123,16 +123,14 @@ When users need to do something, the first words say what. The reason comes seco
 | Sear time is up: take the roast out now. | Take roast out now. Sear time is up. |
 | The rest and the planned preheat are over, but the oven probe reads only 430 F of 500 F. Check the oven. | Check oven. It reads 430 F and should be at 500 F. If it has stopped climbing, take meat probe out, put roast in, and mark the sear. |
 
-- **Say only what the next step needs.** Leave out what the app will do later, such as "An alarm sounds when it gets there".
 - **Put steps in the order users do them, and name the thing:** "Take meat probe out, put roast in, and mark the sear." With only "take
   the probe out", users could remove the oven probe that is watching the preheat.
 
-When there is nothing to do, state the status and stop: "The radio is not running". If the status is already on screen,
+When there is nothing to do, state the status and stop: "Early forecast." If the status is already on screen,
 leave the line out.
 
-### 4. Be concise and don't repeat
+### 4. Keep labels and panels short
 
-- Don't repeat a heading, a label, or a nearby value in a sentence.
 - Keep panel values to the value: "Serve at 130°F", with no explanation after it.
 - If a line explains how to use something, first try a clearer label. Then the line can go.
 - A hint or a detail may be empty. If the label says it all, delete the hint.
@@ -143,11 +141,12 @@ A food-safety line is one about the safe temperature or the check before carving
 to match these rules, and don't joke in one. A pull alert is not a food-safety line, so it uses the short form.
 
 - Never say or hint that food is safe, or that the app is certified or approved. Report the reading and tell users to check.
-- Keep "Before serving, confirm the final temperature in the thickest part with a thermometer you trust" and lines like it.
+- Keep the check before carving, in the words of the shared line. The setup page has its own: "Before serving, confirm the final
+  temperature in the thickest part with a thermometer you trust."
 - Naming the safe temperature is fine: "NOT SAFE YET. The center reads 141°F and must reach 145°F." Always give the next step too: "If the
   temperature stops rising before that, put the roast back in the oven."
-- When a reading reaches the safe temperature, report it and keep the check: "The meat probe reads 165°F, the safe temperature for
-  chicken. Before serving, confirm the final temperature in the thickest part with a thermometer you trust."
+- When a reading reaches the safe temperature, report it and keep the check: "One spot reached 165°F. Before carving, check the thickest
+  breast and thigh with a thermometer you trust. Both must read 165°F or higher."
 - At the serving temperature with no sear left, "Carve now" is fine with "check with a thermometer you trust" beside it. If a sear
   is still planned, give the sear step instead. "Safe to eat" is never fine.
 - Say in the PR when a change touches safety text.
@@ -163,14 +162,13 @@ to match these rules, and don't joke in one. A pull alert is not a food-safety l
 
 ## Errors, empty pages, and confirmations
 
-- **An error on a page says what went wrong, unless the heading beside it does, then how to fix it:** "Could not load the cook profiles. Check that the server is
-  running, then reload this page." The problem comes first here, because the fix makes no sense without it. An alert still starts
-  with the command.
+- **An error on a page says what went wrong, unless the heading beside it does, then how to fix it:** "Could not load the cook
+  profiles. Check that the server is running, then reload this page." The problem comes first here, because the fix makes no sense
+  without it. An alert still starts with the command.
 - **If users' typed work is still there, say so** right after the problem, and don't suggest a reload that would lose it.
 - **An empty page says what will appear there:** "No alerts yet. When a cook raises a warning or an alarm it is listed here."
 - **A confirmation names the action and the item, then says what is kept or lost:** "Remove this oven? Past cooks that used it are
-  kept." To mark a step, ask what
-  has happened and put the action on the button: "Roast out of the oven?" [Mark pulled].
+  kept." To mark a step, ask what has happened and put the action on the button: "Roast out of the oven?" [Mark pulled].
 
 ## FAQ
 
