@@ -2534,6 +2534,18 @@ def test_the_key_brings_sound_back_after_an_interruption(browser, site):
     page.close()
 
 
+def test_a_tap_anywhere_brings_sound_back_after_an_interruption(browser, site):   # #327
+    page = _locked(browser, site, "index.html", 1280, 720, "header.top .snd.snd-ask")
+    page.locator("header.top .snd.snd-ask").click()
+    page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
+    page.mouse.click(700, 500)                                # a later tap while sound runs
+    page.evaluate("() => { window.__ctx.state = 'interrupted'; window.__ctx.onstatechange?.(); }")
+    page.wait_for_selector("header.top .snd.snd-ask")
+    page.mouse.click(700, 500)                                # not on the key
+    page.wait_for_function("window.__ctx.state === 'running'", timeout=3000)
+    page.close()
+
+
 @pytest.mark.parametrize("w,button", [(1280, "#ctlBtn"), (1280, "#fsBtn"), (1100, "#bigBtn")])
 def test_the_click_that_unlocks_sound_still_presses_the_button(browser, site, w, button):
     page = _locked(browser, site, "index.html", w, 720, "header.top .snd.snd-ask")

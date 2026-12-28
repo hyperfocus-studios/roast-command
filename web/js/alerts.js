@@ -167,17 +167,15 @@ export const soundKey = () => keyEl;
 // running by the time the key's click handler looked, and the click would turn sound off.
 // `click`, not `pointerdown`: unlocking takes the key off the page, and a header that moves between press and
 // release loses the click. A touch only counts as a tap for the browser once it ends, too.
-// It keeps listening until sound really runs: some keys (Escape) do not count as a tap.
+// It never stops listening: a call or a locked screen can interrupt sound later, and a tap anywhere should bring
+// it back (#327). While sound runs, or is not wanted, a tap does nothing here.
 let armed = false;
 export function armUnlock() {
   if (armed) return;
   armed = true;
   const unlock = (e) => {
     if (keyEl && keyEl.contains(e.target)) return;
-    if (ready()) {
-      document.removeEventListener('click', unlock, true);
-      document.removeEventListener('keydown', unlock, true);
-    } else if (want) { audio(); setTimeout(render, 60); }
+    if (want && !ready()) { audio(); setTimeout(render, 60); }
   };
   document.addEventListener('click', unlock, true);
   document.addEventListener('keydown', unlock, true);
