@@ -3220,6 +3220,7 @@ def test_chart_gives_the_meat_more_room_and_a_larger_view(browser, site, w, h):
     # before #127 the axis ran from 30 to 140 F: 0.92, 0.68 and 1.42 px per degree at these sizes
     assert small["perDeg"] > {1512: 1.5, 1280: 1.1, 390: 2.3}[w]
     assert small["pull"] and small["dots"] == 3 and not small["hit"] and min(small["gaps"]) >= 14, small
+    assert _big_icon(page) == 0
     page.focus("#bigBtn")
     page.keyboard.press("Enter")
     _chart_settled(page)
@@ -3227,7 +3228,9 @@ def test_chart_gives_the_meat_more_room_and_a_larger_view(browser, site, w, h):
     assert big["lo"] <= 38 and big["perDeg"] > 3 and not big["hit"], big      # the whole cook, and still larger
     assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
     assert _big_state(page) == ("Larger temperature chart of the whole cook", "true") and page.is_visible("#count")
-    assert page.locator("#bigBtn svg").count() == 1 and page.inner_text("#bigBtn") == ""
+    assert _big_icon(page) == 1
+    box = page.locator("#bigBtn").bounding_box()
+    assert (box["width"], box["height"]) == ((44, 44) if w <= 900 else (36, 26)), box
     assert page.get_attribute("#bigBtn", "title") == "Back to the normal chart (Escape)"
     page.keyboard.press("Escape")
     assert page.get_attribute("#bigBtn", "title") == "Larger chart of the whole cook"
@@ -3247,13 +3250,30 @@ def test_enlarged_chart_does_not_turn_the_sound_icon_over(browser, site):
     assert page.get_attribute("#bigBtn", "aria-pressed") == "true"
     assert page.locator(".snd").get_attribute("aria-pressed") == "true"
     assert page.eval_on_selector(".snd svg", "e => getComputedStyle(e).transform") == "none"
-    assert page.eval_on_selector("#bigBtn svg", "e => getComputedStyle(e).transform") != "none"
+    assert page.eval_on_selector_all("#bigBtn svg", "l => l.map(e => getComputedStyle(e).transform)") == ["none", "none"]
     assert not problems, problems
     page.close()
 
 
 def _big_state(page):
     return page.get_attribute("#bigBtn", "aria-label"), page.get_attribute("#bigBtn", "aria-pressed")
+
+
+def _big_icon(page):
+    """The one icon on the button, with no word beside it: 0 is enlarge, 1 is shrink."""
+    assert page.text_content("#bigBtn") == ""
+    widths = page.eval_on_selector_all("#bigBtn svg", "l => l.map(e => e.getBoundingClientRect().width)")
+    assert sorted(widths) == [0, 24], widths
+    return widths.index(24)
+
+
+@pytest.mark.parametrize("w,h,least,icon", [(1920, 1080, (37, 26), 24), (2560, 1440, (50, 27), 24), (3840, 2160, (75, 41), 48)])
+def test_chart_button_grows_with_a_large_screen(browser, site, w, h, least, icon):
+    page, _ = _fixture_cook(browser, site, w, h, lambda st: None)
+    box, svg = page.locator("#bigBtn").bounding_box(), page.locator("#bigBtn svg").first.bounding_box()
+    page.close()
+    assert box["width"] >= least[0] and box["height"] >= least[1], box
+    assert (svg["width"], svg["height"]) == (icon, icon)
 
 
 @pytest.mark.parametrize("note,shown", [(PULL_NOW, ".alarmcard b"), (NOT_SAFE, "#notes .note span")])
@@ -3329,7 +3349,7 @@ def test_chart_keeps_the_dot_of_a_reading_that_jumped_and_clips_lines(browser, s
     c = page.evaluate(_CHART_JS)
     assert c["dots"] == 3 and c["hi"] == 120, c
     assert page.locator("#tsvg .meatline[clip-path]").count() == 2 and page.locator("#earlier").count() == 1
-    assert page.text_content("#earlier") == "Earlier: expand"   # the button has no label now
+    assert page.text_content("#earlier") == "Earlier: expand"
     page.click("#bigBtn")
     _chart_settled(page)
     assert page.locator("#earlier").count() == 0
