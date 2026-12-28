@@ -12,6 +12,58 @@ scope.
 The app sounds like mission control: calm, exact and sure of what it says. The user reading the copy is cooking, often with their hands
 full, so each line has to work at a glance.
 
+## The short form
+
+Alerts, notes and next steps use one form: **a command, then a short reason. Then stop.**
+
+> Confirm roast still in oven. No meat reading for 20 min.
+
+- **One command.** Give a second only when users do both now: "Pull roast now and mark it pulled."
+- **One reason, as a fact.** Leave it out when the command is clear alone.
+- **15 words or fewer.** Go over only for a second step, or for readings users must compare.
+- **A line that starts with a capitals state gives the state and nothing else:** "PULL NOW: pull temperature reached." The state must
+  agree with the command beside it. Never put PULL NOW next to "check before you pull".
+- **No "the" before roast, oven, center, probe or reading.** Setup, the FAQ and food-safety lines keep it.
+
+Leave out:
+
+- a number the screen already shows, such as the reading, the pull temperature or the countdown
+- how the app knows: the model, the estimate's history, how fast a reading jumped
+- a list of possible causes: write "Probe move suspected."
+- what happens later, or what another line on the screen says
+
+Real edits, as examples:
+
+| Instead of | Write |
+|---|---|
+| Is the roast still in? Check it with a thermometer now, or mark it pulled. No meat reading for 20 min. | Confirm roast still in oven. No meat reading for 20 min. |
+| Pull the roast now. If it is already out, mark it pulled. | Pull roast now and mark it pulled. |
+| PULL NOW: the coolest meat probe reads 129 F. Your pull temperature is 129 F. | PULL NOW: pull temperature reached. |
+
+**Write it from nothing.** Trimming an old line keeps its shape. Close it, ask "What do users do now? Why?", and write only that.
+Then try deleting each sentence. If users would still do the right thing, it stays out.
+
+## Shared lines
+
+When two messages mean the same thing, they use the same words. Look here before writing a line, and add a line here when a second
+message needs it. N is a number or a name. Pages write "°F" where alerts write "F".
+
+| When | Write |
+|---|---|
+| A meat reading is needed | Check center with a thermometer and enter reading. |
+| The probe may have moved and the pull is due | Check center with another thermometer before you pull. |
+| It is time to pull | Pull roast now and mark it pulled. |
+| Preheat for the sear | Heat oven to N for the sear and mark the preheat. |
+| Start the sear | Take meat probe out, put roast in and mark the sear. |
+| Check before carving (food safety) | Before carving, check the thickest part with a thermometer you trust. It must read N. |
+| The same, in a label or an option | Check for N before carving |
+| The radio hears nothing | Check the USB receiver, then switch each transmitter off and on, 1 min apart. |
+| The radio has stopped | Check that rtl_433 is installed and the USB receiver is plugged in, then restart the server. |
+| Something did not load | Could not load N. Check that the server is running, then reload this page. |
+| Reason: readings have stopped | No meat reading for N. (One probe: "No reading for N.") |
+| Reason: no reading yet | No meat reading since roast went in. |
+| Reason: a jump | Probe move suspected. |
+
 ## Rules
 
 When two rules conflict, safety comes first, then truth, then the action, then brevity.
@@ -40,10 +92,10 @@ If a line is false without its "usually", don't just delete the word. Show the m
 - Show a forecast's uncertainty as its range (the 80% window), not as a hedge word. An alert can
   give one time.
 - When an estimate stands in for a missing reading, say that it is an estimate. Users must never take it for a reading:
-  "Estimated center: 128 F. No meat reading for 25 min."
+  "CHECK NOW: pull temperature reached, by estimate only."
 - Label a planned value as planned: "Planned preheat: 15 min". In an instruction, give the clock time: "Turn the oven on at 3:40 PM."
-- "May" is fine for a cause the app can't confirm. Give the evidence: "It may have moved: its reading jumped from 96 F to 118 F in
-  2 min."
+- For a cause the app can't confirm, write "suspected" or "may": "Probe move suspected." Give the evidence once, in the first warning:
+  "Probe move suspected: Meat 1 jumped 22 F in 2 min."
 
 ### 3. Lead with the action
 
@@ -52,12 +104,12 @@ When users need to do something, the first words say what. The reason comes seco
 | Instead of | Write |
 |---|---|
 | About 15 min to the pull (forecast 4:10 PM). Get ready to take the roast out. | Pull roast in 15 min. |
-| Sear time is up: take the roast out now. | Take the roast out now. Sear time is up. |
-| The rest and the planned preheat are over, but the oven probe reads only 430 F of 500 F. Check the oven. | Check the oven. It reads 430 F and should be at 500 F. |
+| Sear time is up: take the roast out now. | Take roast out now. Sear time is up. |
+| The rest and the planned preheat are over, but the oven probe reads only 430 F of 500 F. Check the oven. | Check oven. It reads 430 F and should be at 500 F. |
 
 - **Say only what the next step needs.** Leave out what the app will do later, such as "An alarm sounds when it gets there".
-- **Put steps in the order users do them, and name the thing:** "Heat the oven to 500°F now. Take the meat probe out before the
-  roast goes back in." With only "take the probe out", users could remove the oven probe that is watching the preheat.
+- **Put steps in the order users do them, and name the thing:** "Take meat probe out, put roast in and mark the sear." With only "take
+  the probe out", users could remove the oven probe that is watching the preheat.
 
 When there is nothing to do, state the status and stop: "The radio is not running". If the status is already on screen,
 leave the line out.
@@ -70,7 +122,8 @@ leave the line out.
 
 ### 5. Safety must be clear
 
-Clear beats short here. Don't trim a food-safety line to match these rules, and don't joke in one.
+A food-safety line is one about the safe temperature or the check before carving or serving. Clear beats short here: don't trim one
+to match these rules, and don't joke in one. A pull alert is not a food-safety line, so it uses the short form.
 
 - Never say or hint that food is safe, or that the app is certified or approved. Report the reading and tell users to check.
 - Keep "Before serving, confirm the final temperature in the thickest part with a thermometer you trust" and lines like it.
@@ -93,8 +146,9 @@ Clear beats short here. Don't trim a food-safety line to match these rules, and 
 
 ## Errors, empty pages and confirmations
 
-- **An error says what went wrong, then how to fix it:** "Could not load the cook profiles, so a cook can't be started yet. Check
-  that the server is running, then reload this page." The problem comes first here, because the fix makes no sense without it.
+- **An error on a page says what went wrong, then how to fix it:** "Could not load the cook profiles. Check that the server is
+  running, then reload this page." The problem comes first here, because the fix makes no sense without it. An alert still starts
+  with the command.
 - **If users' typed work is still there, say so** right after the problem, and don't suggest a reload that would lose it.
 - **An empty page says what will appear there:** "No alerts yet. When a cook raises a warning or an alarm it is listed here."
 - **A confirmation names the action and the item, then says what is kept or lost:** "Remove this oven? Past cooks that used it are
@@ -109,11 +163,12 @@ Clear beats short here. Don't trim a food-safety line to match these rules, and 
 ## Mechanics
 
 - US spelling. Short sentences. No exclamation marks or emoji.
-- Sentence case for headings, labels and buttons: "Start cook". Capitals are for phase buttons (PULL, SEAR) and
-  alarm states (NOT SAFE YET, PULL NOW).
+- Sentence case for headings, labels and buttons: "Start cook". Capitals are for phase buttons (PULL, SEAR), alarm
+  states (NOT SAFE YET, PULL NOW, CHECK NOW) and cockpit labels (FULL, CONTROL, CLOSE, RADIO OFF, CONNECTION LOST).
 - A button names its action: "Save notes", not "OK". In a sentence, users "tap" it.
 - Temperatures on pages are "130°F", with no space. Messages written in Python use "130 F" today; match the lines around yours.
-- Clock times are "4:10 PM". Durations are "25 min". Ranges use "to": "155 to 165".
+- Clock times are "4:10 PM". Durations are "25 min". Never use 24-hour times. Ranges use "to" in sentences
+  ("155 to 165") and a dash in readouts and tables ("3:40–4:25").
 
 ## Words we use
 
@@ -130,9 +185,10 @@ Clear beats short here. Don't trim a food-safety line to match these rules, and 
 
 ## Changing copy
 
-1. Search for the old words in `web/`, `roastcmd/` and `tests/`. The same message can appear on several pages, and tests check some
+1. Check the shared lines above. If one fits, use it word for word.
+2. Search for the old words in `web/`, `roastcmd/` and `tests/`. The same message can appear on several pages, and tests check some
    of the wording.
-2. Check every number and claim against the code.
-3. Put before and after text or screenshots in the PR.
+3. Check every number and claim against the code.
+4. Put before and after text or screenshots in the PR.
 
 Some older text doesn't follow this guide yet. Fix it when you are already changing that text, or in a PR of its own.
