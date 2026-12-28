@@ -5115,7 +5115,7 @@ def _wait_for_run(page, problems):
     """Until the run is over. If it does not end well, or not at all, say what the panel and the page's console said."""
     msg, late = "document.querySelector('#simulations [data-msg]').textContent", ""
     try:
-        page.wait_for_function(f"!/^(Starting|\\d+ of \\d+ done|Trying an earlier)/.test({msg})", timeout=90000)
+        page.wait_for_function(f"!/^(Starting|Still starting|\\d+ of \\d+ done|Trying an earlier)/.test({msg})", timeout=90000)
     except PWTimeout:
         late = " after 90 s"
     said = page.evaluate(msg)
@@ -5123,7 +5123,7 @@ def _wait_for_run(page, problems):
 
 
 def _sim_run(seed, story, pull_f, early, did=(), **kw):
-    return {"seed": seed, "story": story, "response": "missed", "start_min": 0, "dinner": None, "delay_min": None, "oven_off_f": 0,
+    return {"seed": seed, "run": seed + 1, "story": story, "response": "missed", "start_min": 0, "dinner": None, "delay_min": None, "oven_off_f": 0,
             "door_min": None, "pull_min": 200, "pull_f": pull_f, "early_min": early, "not_safe": False, "off_plan": None, "finished": True,
             "sets": [[0, 225]], "out": None, "did": list(did), "curve": [[0, 38], [200, pull_f]], **kw}
 
@@ -5279,6 +5279,45 @@ def test_simulations_say_undercooked_and_not_finished(browser, live_one_oven):
     assert "The meat probe slips and reads 31°F too high" in seen[0] and "Pulled at 97°F (undercooked)" in seen[0]
     assert "The meat probe's battery dies" in seen[1] and "finished" not in seen[0] + seen[1]
     assert "You check with another thermometer: 102°F" in seen[2] and "as the app says" not in seen[2]
+    assert not problems, problems
+    page.close()
+
+
+def test_simulations_on_a_slow_computer_say_how_long_and_what_was_left_out(browser, live_one_oven, monkeypatch):
+    import time
+    from concurrent.futures import Future
+
+    from roastcmd import presim
+    from roastcmd.server import simulation_routes
+    running = []
+
+    def start(self):
+        self.futures = [Future() for _ in self.cooks]
+        running.append(self)
+    monkeypatch.setattr(presim.Run, "start", start)
+    page, problems = _simulations(browser, live_one_oven[0])
+    said = "document.querySelector('#simulations [data-msg]').textContent"
+    page.clock.install()
+    page.click("#simulations [data-run]")
+    assert page.evaluate(said) == "Starting…"
+    page.clock.fast_forward(11000)
+    page.wait_for_function(f"{said} === 'Still starting. The computer that runs the app is slow or busy.'")
+    end = time.monotonic() + 20
+    while not running:
+        assert time.monotonic() < end, "the server did not start a run"
+        time.sleep(0.05)
+    run, late = running[0], [_sim_run(i, "169-ordinary-sunday", 118, -30) for i in range(14)]
+    run.futures[0].set_result(late[0])
+    page.wait_for_function(f"/^1 of 42 done. Estimated \\d+ min left$/.test({said})")
+    monkeypatch.setattr(simulation_routes, "LONG_S", 0.0)
+    page.wait_for_function(f"/^1 of 14 done/.test({said})")
+    for f, x in zip(run.futures[1:14], late[1:]):
+        f.set_result(x)
+    page.wait_for_function(f"{said} === 'To run them all, try again when the computer is less busy.'")
+    answer = page.inner_text("#simulations [data-answer]")
+    assert "0 of 14 finish by dinner" in answer
+    assert "slow or busy, so only 14 of 42 simulations ran and an earlier start was not tried." in answer
+    assert page.is_enabled("#simulations [data-run]") and page.is_visible("#simulations [data-run]") and _shows_limits(page)
     assert not problems, problems
     page.close()
 

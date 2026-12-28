@@ -6,6 +6,7 @@ import { MIN, T, ampm, durHM, esc, withKey } from './util.js';
 
 const COOKS = 42;                        // in a run, however many stories there are
 const L = 54, R = 14, HOUR = 60 * MIN;   // side margins of the charts (px)
+const SLOW = 10;                         // s; after this the panel says how long is left
 const LONG_DELAY = 10;                   // min; a trouble that costs less is not worth a line
 
 // Always on the panel, whatever the results (#283). What the numbers are not is in the FAQ. Never trim the last line.
@@ -37,7 +38,7 @@ export function mountSimulations(el, { plan, off }) {
     </details>
     <dialog class="story" aria-labelledby="storyTitle"></dialog>`;
   const q = s => el.querySelector(s), dlg = q('dialog');
-  let stories = [], head = null, cooks = [], better = null, sel = null, abort = null, W = 640, can = false, busy = false, finished = false;
+  let stories = [], head = null, cooks = [], better = null, short = null, sel = null, abort = null, W = 640, can = false, busy = false, finished = false;
   let place = null;   // center temperature chart: (cook minute, temp) -> [x, y]
 
   const at = (c, min) => T(head.t_in) + (c.start_min + min) * MIN;
@@ -55,13 +56,13 @@ export function mountSimulations(el, { plan, off }) {
   const why = () => (!can ? WHY[0] : busy ? WHY[1] : '');
   function gate() {   // who may press the button, and why not
     const now = q('[data-msg]').textContent;
-    q('[data-run]').disabled = !!abort || !!why(); q('[data-run]').hidden = finished;
+    q('[data-run]').disabled = !!abort || !!why(); q('[data-run]').hidden = finished && !short;
     if (why() ? !abort && !finished : WHY.includes(now)) say(why());
   }
   function allow(canRun, cooking) { if (canRun !== can || cooking !== busy) { can = canRun; busy = cooking; gate(); } }
   function reset() {   // the plan changed: these cooks were for another one
     if (abort) abort.abort();
-    abort = null; head = null; cooks = []; better = null; sel = null; finished = false;
+    abort = null; head = null; cooks = []; better = null; short = null; sel = null; finished = false;
     for (const k of ['out', 'all', 'notes']) q(`[data-${k}]`).hidden = true;
     q('[data-lead]').hidden = false;
     say(''); idle();
@@ -75,25 +76,34 @@ export function mountSimulations(el, { plan, off }) {
     reset();
     const mine = abort = new AbortController();
     gate(); say('Starting…');
+    const began = Date.now(), wait = setTimeout(() => { if (mine === abort && !cooks.length) say('Still starting. The computer that runs the app is slow or busy.'); }, SLOW * 1000);
+    const left = (done, all) => {   // from the pace so far
+      const s = (Date.now() - began) / 1000, m = s / done * (all - done) / 60;
+      return s < SLOW || done >= all ? '' : m < 1 ? '. Less than 1 min left' : `. Estimated ${mins(m)} left`;
+    };
+    const count = () => say(cooks.length < head.n ? `${cooks.length} of ${head.n} done${left(cooks.length, head.n)}` : 'Trying an earlier start…');
     try {
       await runSimulations({ roast: p.roast, plan: p.plan, n: COOKS }, x => {
         if (mine !== abort) return;
         if (!head) { head = x; q('[data-notes]').textContent = x.notes.join(' '); q('[data-notes]').hidden = !x.notes.length; return; }
         if (x.earlier_min) { better = x; return; }
+        if (x.trying) { say(`Trying an earlier start: ${x.done} of ${head.n} done`); return; }
+        if (x.not_tried) { short = { ...short, notTried: true }; return; }
+        if (x.fewer) { short = { all: head.n }; head.n = x.fewer; count(); return; }
         cooks.push(x);
-        cooks.sort((a, b) => a.seed - b.seed);
-        say(cooks.length < head.n ? `${cooks.length} of ${head.n} done` : 'Trying an earlier start…');
-        draw();
+        cooks.sort((a, b) => a.run - b.run);
+        count(); draw();
       }, mine.signal);
       if (mine !== abort) return;
       // the same plan gives the same cooks, so there is nothing to run again until it changes
-      finished = true; say('Change the plan to run them again.'); draw();
+      finished = true; say(short ? 'To run them all, try again when the computer is less busy.' : 'Change the plan to run them again.'); draw();
     } catch (e) {
       if (mine !== abort) return;   // replaced by a newer run, or the plan changed
       console.error(e); say(head ? `The simulations stopped: ${e.message}.`      // before the first line nothing has started: say only why
         : e instanceof TypeError ? 'Could not reach the server. Check that it is running, then try again.' : `${e.message}.`);
     }
-    abort = null; gate();
+    clearTimeout(wait);
+    if (mine === abort) { abort = null; gate(); }
   }
 
   // ---------------------------------------------------------------- the answer
@@ -132,6 +142,10 @@ export function mountSimulations(el, { plan, off }) {
     if (finished && over) lines.push(`${were(over)} overcooked: pulled more than ${head.temp_off_f}°F above the pull temperature.${often('over')}`);
     const never = cooks.filter(c => !out(c)).length;
     if (never) lines.push(`${never} of ${n} never reached ${head.pull_temp_f}°F.`);
+    if (short) {
+      lines.push(`The computer that runs the app is slow or busy, so ${[short.all ? `only ${head.n} of ${short.all} simulations ran` : '',
+        short.notTried ? 'an earlier start was not tried' : ''].filter(Boolean).join(' and ')}.`);
+    }
     q('[data-answer]').innerHTML = lines.map(x => `<p>${x}</p>`).join('');
   }
   const low = s => s.replace(/^./, x => x.toLowerCase());
@@ -218,7 +232,7 @@ export function mountSimulations(el, { plan, off }) {
     if (o === 'under') return `${f} (undercooked)`;                                            // nor here
     return f + (o ? ' (overcooked)' : '') + (`, finished ${mins(Math.abs(c.early_min))} ${c.early_min < 0 ? 'after' : 'before'} dinner`);
   }
-  const summary = c => `Run ${c.seed + 1}${title(c, ' · ')}: ${ending(c)}`;
+  const summary = c => `Run ${c.run}${title(c, ' · ')}: ${ending(c)}`;
   const title = (c, sep) => { const s = story(c.story); return s ? sep + s.title : ''; };   // none without the scenarios folder
   function events(c) {
     const e = [[0, `Roast goes in${c.start_min ? `, ${c.start_min} min late` : ''}`]];
@@ -248,7 +262,7 @@ export function mountSimulations(el, { plan, off }) {
   function one() {
     const c = cooks.find(x => x.seed === sel), s = c && story(c.story), off = c ? Math.round(c.oven_off_f) : 0;
     q('[data-one]').innerHTML = !c ? '<p>Tap a mark to follow one run.</p>'
-      : `<p><b>Run ${c.seed + 1}</b>${s ? ` · <button type="button" class="lnk" data-story="${esc(s.id)}">${esc(s.title)}</button>` : ''} · ${Math.abs(off) < 3 ? 'oven within 3°F of its set point' : `oven runs ${Math.abs(off)}°F ${off > 0 ? 'hot' : 'cool'}`}</p><p>${ACTS[c.response]}</p>${timeline(c)}`;
+      : `<p><b>Run ${c.run}</b>${s ? ` · <button type="button" class="lnk" data-story="${esc(s.id)}">${esc(s.title)}</button>` : ''} · ${Math.abs(off) < 3 ? 'oven within 3°F of its set point' : `oven runs ${Math.abs(off)}°F ${off > 0 ? 'hot' : 'cool'}`}</p><p>${ACTS[c.response]}</p>${timeline(c)}`;
     q('[data-all]').classList.toggle('picked', !!c);
     el.querySelectorAll('svg .ev').forEach(m => m.remove());
     el.querySelectorAll('svg [data-c]').forEach(m => m.classList.toggle('on', Number(m.dataset.c) === sel));
@@ -259,7 +273,7 @@ export function mountSimulations(el, { plan, off }) {
   }
   function table() {
     q('[data-head]').innerHTML = '<tr><th>Run</th><th>Result</th></tr>';
-    q('[data-rows]').innerHTML = cooks.map(c => `<tr data-c="${c.seed}"><td>${c.seed + 1}${esc(title(c, ' '))}</td><td>${ending(c)}</td></tr>`).join('');
+    q('[data-rows]').innerHTML = cooks.map(c => `<tr data-c="${c.seed}"><td>${c.run}${esc(title(c, ' '))}</td><td>${ending(c)}</td></tr>`).join('');
   }
 
   // ---------------------------------------------------------------- the stories
@@ -277,7 +291,7 @@ export function mountSimulations(el, { plan, off }) {
       <h3>A good outcome</h3>${ps(s.good_outcome)}
       ${s.behind.length ? `<details><summary>Behind the scenes</summary>${ps(s.behind)}</details>` : ''}
       <h3>On your roast</h3><p>${esc(s.yours || `Not simulated. ${s.not_cooked}`)}</p>
-      ${mine.map(c => `<section><h4>Run ${c.seed + 1} <button type="button" class="lnk" data-show="${c.seed}">Show on the chart</button></h4>${timeline(c)}</section>`).join('')}
+      ${mine.map(c => `<section><h4>Run ${c.run} <button type="button" class="lnk" data-show="${c.seed}">Show on the chart</button></h4>${timeline(c)}</section>`).join('')}
       ${s.yours && !mine.length ? '<p class="meta">Run the simulations to see how yours turns out.</p>' : ''}`;
     if (!dlg.open) dlg.showModal();
     dlg.scrollTop = 0;
