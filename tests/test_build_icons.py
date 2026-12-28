@@ -113,6 +113,15 @@ def test_the_ico_holds_three_sizes_in_the_token_colors():
             assert pixel(png, fx, fy) == rgb(build_icons.token(name)), name
 
 
+def png_size(png: bytes):
+    return struct.unpack(">II", png[16:24])
+
+
+def test_each_ico_image_is_drawn_at_its_entry_size():
+    for size, png in ico_images((ICONS / "favicon.ico").read_bytes()):
+        assert png_size(png) == (size, size)
+
+
 def test_ico_assembly_writes_a_valid_directory():
     out = build_icons.ico([(16, b"a" * 5), (32, b"b" * 7)])
     assert list(ico_images(out)) == [(16, b"a" * 5), (32, b"b" * 7)]
@@ -164,5 +173,42 @@ def test_drawing_the_favicon_gives_the_token_colors():
     except build_icons.BrowserMissing as e:
         pytest.skip(f"Chromium is not available: {e}")
     assert png[25] == 6
+    assert png_size(png) == (32, 32)
     for (fx, fy), name in SPOTS["favicon.svg"]:
         assert pixel(png, fx, fy) == rgb(build_icons.token(name)), name
+
+
+def fake_playwright(monkeypatch, launch):
+    import sys
+    import types
+    stopped = []
+
+    class P:
+        chromium = types.SimpleNamespace(launch=launch)
+
+        def stop(self):
+            stopped.append(True)
+
+    mod = types.ModuleType("playwright.sync_api")
+    mod.sync_playwright = lambda: types.SimpleNamespace(start=lambda: P())
+    monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", mod)
+    return stopped
+
+
+def test_a_startup_error_that_is_not_a_missing_browser_is_passed_on_and_playwright_is_stopped(monkeypatch):
+    def boom():
+        raise TypeError("bad argument")
+    stopped = fake_playwright(monkeypatch, boom)
+    with pytest.raises(TypeError):
+        build_icons.draw_all([("<svg/>", 16, True)])
+    assert stopped == [True]
+
+
+def test_a_missing_chromium_is_reported_as_missing_and_playwright_is_stopped(monkeypatch):
+    def missing():
+        raise Exception("BrowserType.launch: Executable doesn't exist at /x\nrun install")
+    stopped = fake_playwright(monkeypatch, missing)
+    with pytest.raises(build_icons.BrowserMissing):
+        build_icons.draw_all([("<svg/>", 16, True)])
+    assert stopped == [True]

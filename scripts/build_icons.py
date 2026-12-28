@@ -86,13 +86,13 @@ class BrowserMissing(Exception):
 
 INSTALL = "python -m pip install -r requirements-browser.txt && python -m playwright install chromium"
 # Chromium saves a screenshot as RGB, which Windows' image decoder rejects inside an ICO. A canvas gives RGBA.
-CANVAS = """async (src) => {
+CANVAS = """async ([src, size]) => {
     const img = new Image();
     img.src = src;
     await img.decode();
     const c = document.createElement('canvas');
-    c.width = img.naturalWidth; c.height = img.naturalHeight;
-    c.getContext('2d').drawImage(img, 0, 0);
+    c.width = size; c.height = size;   // not the SVG's natural size, which is 150
+    c.getContext('2d').drawImage(img, 0, 0, size, size);
     return c.toDataURL('image/png');
 }"""
 
@@ -101,10 +101,16 @@ def draw_all(jobs: list[tuple[str, int, bool]]) -> list[bytes]:
     """Draw each (svg, size, rgba) as a size x size PNG with one Chromium. rgba=True gives PNG color type 6."""
     try:
         from playwright.sync_api import sync_playwright
-        p = sync_playwright().start()
+    except ImportError as e:
+        raise BrowserMissing(str(e)) from e
+    p = sync_playwright().start()
+    try:
         browser = p.chromium.launch()
     except Exception as e:
-        raise BrowserMissing(str(e).splitlines()[0] if str(e) else type(e).__name__) from e
+        p.stop()   # otherwise its asyncio loop keeps running and breaks later Playwright users
+        if "Executable doesn't exist" in str(e):
+            raise BrowserMissing(str(e).splitlines()[0]) from e
+        raise
     try:
         out = []
         for svg, size, rgba in jobs:
@@ -112,7 +118,7 @@ def draw_all(jobs: list[tuple[str, int, bool]]) -> list[bytes]:
             page = browser.new_page(viewport={"width": size, "height": size}, device_scale_factor=1)
             if rgba:
                 page.set_content("<body></body>")   # the canvas needs a page, not a screenshot
-                data = page.evaluate(CANVAS, src)
+                data = page.evaluate(CANVAS, [src, size])
                 out.append(base64.b64decode(data.split(",", 1)[1]))
             else:
                 page.set_content(f'<body style="margin:0"><img style="display:block" width="{size}" height="{size}" src="{src}">')
