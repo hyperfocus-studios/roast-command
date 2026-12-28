@@ -45,7 +45,9 @@ def practice_run(roast: Roast, plan: CookPlan, n: Any, with_stories: Any, now: d
         raise ValueError("Dinner must be within two days")
     t_in = put["put_in_at"] if put and not late else now
     unsafe = unsafe_pull_note(roast.cut, plan.pull_temp_f)
-    head = {"n": n, "t_in": t_in.isoformat(), "starts_now": late,
+    # an earlier start can't be before now
+    room = 0 if put is None or late else int((t_in - now).total_seconds() // 60)
+    head = {"n": n, "can_start_earlier_min": room, "t_in": t_in.isoformat(), "starts_now": late,
             "dinner": plan.dinner_time and plan.dinner_time.isoformat(), "post_pull_min": planner.post_pull_minutes(plan),
             "pull_temp_f": plan.pull_temp_f, "safe_temp_f": profiles.safe_temp_f(roast.cut), "notes": [unsafe] if unsafe else []}
     return head, presim.Run(roast, plan, t_in, n, with_stories)
@@ -110,7 +112,7 @@ def add_practice_routes(app: FastAPI, hub: Any, has_key: Callable[[Request], boo
             roast = roast_from_dict({"cut": p.cut, "bone_in": p.bone_in, **(body.get("roast") or {})})
             profiles.check_cut(roast.cut)
             check_cook(roast, plan)
-            return practice_run(roast, plan, body.get("n", 30), body.get("stories", False), now)
+            return practice_run(roast, plan, body.get("n", 42), body.get("stories", False), now)
         try:
             head, run = await asyncio.to_thread(prepare)
         except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as e:
@@ -128,15 +130,28 @@ def add_practice_routes(app: FastAPI, hub: Any, has_key: Callable[[Request], boo
                     return
                 yield json.dumps(head) + "\n"
                 await asyncio.to_thread(practice.start, run)
-                cooks = [asyncio.wrap_future(f) for f in run.futures]
-                left = set(cooks)
-                while left:
-                    done, left = await asyncio.wait(left, timeout=CHECK_EVERY_S, return_when=asyncio.FIRST_COMPLETED)
-                    if practice.stopped or cook_active(hub):
-                        yield json.dumps({"error": STOPPING if practice.stopped else "a cook started"}) + "\n"
+                earlier, batch = 0, run.futures
+                while True:             # the plan as it is, then once more with the earlier start that it suggests
+                    now_running = [asyncio.wrap_future(f) for f in batch]
+                    cooks += now_running
+                    left, results = set(now_running), []
+                    while left:
+                        done, left = await asyncio.wait(left, timeout=CHECK_EVERY_S, return_when=asyncio.FIRST_COMPLETED)
+                        if practice.stopped or cook_active(hub):
+                            yield json.dumps({"error": STOPPING if practice.stopped else "a cook started"}) + "\n"
+                            return
+                        for f in done:
+                            results.append(f.result())
+                            if not earlier:
+                                yield json.dumps(results[-1]) + "\n"
+                    if earlier:
+                        yield json.dumps({"earlier_min": earlier, "on_time": sum(map(presim.on_time, results))}) + "\n"
                         return
-                    for f in done:
-                        yield json.dumps(f.result()) + "\n"
+                    want = presim.start_earlier(results)
+                    earlier = min(want or 0, head["can_start_earlier_min"] // 5 * 5)
+                    if not earlier:
+                        return
+                    batch = run.again(earlier)
             except Exception as e:      # the status line has gone out already, so the page is told in the stream
                 yield json.dumps({"error": str(e) or type(e).__name__}) + "\n"
             finally:

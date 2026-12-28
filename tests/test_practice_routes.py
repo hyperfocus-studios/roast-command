@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import Future
 from datetime import datetime, timedelta
 
 import httpx
@@ -74,6 +75,43 @@ def test_a_run_gives_the_plan_and_every_cook_and_saves_nothing(server, tmp_path)
     assert len({x["story"] for x in cooks}) == 3 and not head["starts_now"] and head["notes"] == []
     assert sorted(tmp_path.rglob("*")) == before and not hub.sessions
     _no_workers()
+
+
+def _fake(earlies):
+    """A `Run` whose first cooks finish this many minutes early; put in earlier, all of them do."""
+    class Fake(presim.Run):
+        asked = []
+
+        def start(self):
+            self.futures = [self._done(e) for e in earlies]
+
+        def _done(self, early):
+            f = Future()
+            f.set_result({"early_min": early, "not_safe": False})
+            return f
+
+        def again(self, earlier_min):
+            self.asked.append(earlier_min)
+            return [self._done(e + earlier_min) for e in earlies]
+    return Fake
+
+
+def test_a_plan_that_runs_late_is_cooked_again_with_an_earlier_start(server, monkeypatch):
+    c, *_ = server
+    fake = _fake([10, -8, -18])
+    monkeypatch.setattr(presim, "Run", fake)
+    _, (head, *cooks, last) = _run(c, _body(3))
+    assert head["can_start_earlier_min"] > 60 and len(cooks) == 3 and last == {"earlier_min": 20, "on_time": 3} and fake.asked == [20]
+
+
+def test_no_earlier_start_when_the_plan_is_on_time_or_has_to_start_now(server, monkeypatch):
+    c, *_ = server
+    monkeypatch.setattr(presim, "Run", _fake([10, 5, 1]))
+    assert len(_run(c, _body(3))[1]) == 4
+    monkeypatch.setattr(presim, "Run", _fake([-10, -50, -90]))
+    soon = (datetime.now().astimezone() + timedelta(minutes=90)).isoformat()
+    _, (head, *cooks) = _run(c, _body(3, dinner_time=soon))
+    assert head["starts_now"] and head["can_start_earlier_min"] == 0 and len(cooks) == 3
 
 
 def test_a_pull_that_is_too_low_keeps_its_warning(server):

@@ -2,9 +2,11 @@
 
 Each practice cook is a roast that measures the same but behaves a little differently: how fast it takes heat, how
 far off the oven dial is, the thermostat's cycle, a door opening, where the probe sits. The real `CookEngine` watches
-its (noisy) probes, and whenever it advises another oven temperature the simulated cook sets it. The same roast is
-also run with the oven left alone, so the two can be compared. A cook can also borrow the trouble of one of the cooking
-stories (presim_stories.py): a power cut, late guests, a probe that slips.
+its (noisy) probes and gives advice: another oven temperature, or a check with a second thermometer. The simulated
+person acts on it right away, acts late or misses it (RESPONSES), in turn. A cook can also borrow the trouble of one of
+the cooking stories (presim_stories.py): a power cut, late guests, a probe that slips.
+
+The point is the plan: how far the finish can move, and whether to put the roast in earlier (`start_earlier`).
 
 The roast is drawn from the engine's own kind of heat model, so the engine finds these cooks easier than real ones.
 `sim.py`, which uses a different model, stays the generator for backtests; it can't take a given roast or oven changes.
@@ -14,6 +16,7 @@ start a run, and when) is in server/practice_routes.py.
 """
 from __future__ import annotations
 
+import math
 import multiprocessing
 import os
 import signal
@@ -47,6 +50,11 @@ READ_EVERY = 2                  # minutes between readings; often enough for the
 AJAR_SHARE = 0.25               # of the oven's heat above the room lost with the door open an inch (a guess)
 CURVE_EVERY = 5
 MAX_COOKS = 60
+# What the person does with the app's advice. That each is as likely, and how late "late" is, are assumptions: no data.
+RESPONSES = ("now", "late", "missed")
+ACT_LATE_MIN = 15
+ON_TIME_SHARE = 0.9             # an earlier start is worth suggesting until this share finishes by dinner
+MIN_EARLIER_MIN, MAX_EARLIER_MIN = 10, 180
 MAX_WORKERS = 4                 # processes
 PLAIN = Twist("")
 
@@ -110,8 +118,9 @@ class _Oven:
         self.core = c2f(temp_at(simulate(p, f2c(start), f2c(walls)), d["rho"]))     # where the probe was put
 
 
-def _pull_without_app(oven: _Oven, expected_min: float) -> tuple[float | None, list]:
-    """The oven left alone, taken out when the thermometer says so. Returns the same as `_pull_with_app`."""
+def _pull_unadvised(oven: _Oven, expected_min: float) -> tuple[float | None, list]:
+    """The app's advice is missed: the oven is left alone, and the roast comes out when the thermometer says so.
+    Returns the same as `_pull_advised`."""
     pull_f, tw, did = oven.plan.pull_temp_f, oven.twist, []
     if tw.turned_up:
         m, sp = round(tw.turned_up[0] * expected_min), oven.sets[-1][1] + tw.turned_up[1]
@@ -128,8 +137,9 @@ def _pull_without_app(oven: _Oven, expected_min: float) -> tuple[float | None, l
     return (None if due is None or due + late > STEPS else due + late), did
 
 
-def _pull_with_app(oven: _Oven, expected_min: float) -> tuple[float | None, list]:
-    """The engine watches, and the cook does what it says. (pull minute, what happened: [minute, kind, value])."""
+def _pull_advised(oven: _Oven, expected_min: float, wait_min: int) -> tuple[float | None, list]:
+    """The engine watches, and the person does what it says, wait_min after it first says so.
+    (pull minute, what happened: [minute, kind, value])."""
     tw, d, t_in = oven.twist, oven.d, oven.t_in
     plan = replace(oven.plan)           # the dinner time moves in this one
     eng = CookEngine(oven.roast, plan)
@@ -138,6 +148,7 @@ def _pull_with_app(oven: _Oven, expected_min: float) -> tuple[float | None, list
     dies = tw.probe_dies and tw.probe_dies * expected_min
     turned_up = round(tw.turned_up[0] * expected_min) if tw.turned_up else None
     slipped = fixed = checked = None
+    check_seen = oven_seen = None       # since when the app has been asking
     did: list = []
     for m in range(STEPS):
         now = t_in + timedelta(minutes=m)
@@ -170,7 +181,13 @@ def _pull_with_app(oven: _Oven, expected_min: float) -> tuple[float | None, list
         p = eng.predict(now)
         state = p.fitted_params.get("pull_due")
         doubt = ask_check and bool(eng.probe_moves(now)[1])
-        if doubt or (state and not state["reading"] and (checked is None or m >= checked + RECHECK_MIN)):
+        wants_check = doubt or bool(state and not state["reading"])
+        if not wants_check:
+            check_seen = None
+        elif check_seen is None:
+            check_seen = m
+        # late: but somebody about to pull the roast looks at the app first
+        if wants_check and (due or m >= check_seen + wait_min) and (doubt or checked is None or m >= checked + RECHECK_MIN):
             # the app asks for a second thermometer, so the cook gets one and types in what it says
             checked = m
             did.append([m, "check", round(true_f)])
@@ -185,7 +202,11 @@ def _pull_with_app(oven: _Oven, expected_min: float) -> tuple[float | None, list
             fixed = m
         rec = p.recommendation
         away = tw.away and tw.away[0] * expected_min <= m < tw.away[1] * expected_min
-        if look and not away and rec is not None and not state and rec.oven_setpoint_f != oven.sets[-1][1]:
+        advised = not away and rec is not None and not state and rec.oven_setpoint_f != oven.sets[-1][1]
+        if look:
+            oven_seen = None if not advised else m if oven_seen is None else oven_seen
+        if look and advised and m >= oven_seen + wait_min:
+            oven_seen = None
             found = bool(oven.out and oven.out[1] <= m < oven.out[2])
             oven.set(float(m), rec.oven_setpoint_f)
             did.append([m, "oven_found_off" if found else "oven", rec.oven_setpoint_f])
@@ -194,28 +215,53 @@ def _pull_with_app(oven: _Oven, expected_min: float) -> tuple[float | None, list
 
 
 def practice_cook(roast: Roast, plan: CookPlan, t_in: datetime, seed: int, story: str | None = None,
-                  expected_min: float | None = None) -> dict:
-    """One practice cook, with the oven left alone ("fixed") and following the app ("steered").
+                  expected_min: float | None = None, response: str = "now", cost: bool = False) -> dict:
+    """One practice cook. Minutes count from the roast going in.
 
-    Minutes count from the roast going in. "steered" is None without a dinner time: the app then gives no advice.
     ``story``: a presim_stories.TWISTS id, whose events happen to this roast (it needs a dinner time).
     ``expected_min``: the planned roast time.
+    ``response``: one of RESPONSES. Without a dinner time the app gives no oven advice, so nothing is acted on.
+    ``cost``: also cook it without the story, for ``delay_min``: how much closer to dinner, or later, the story made it.
     """
-    twist = TWISTS[story] if story else PLAIN
     if expected_min is None:
         expected_min = planner.prior_cook_minutes(roast, plan, plan.low_oven_f)[1]
     d = _draw(roast, plan, seed)
-    t_in += timedelta(minutes=twist.starts_late_min)
-    dinner = plan.dinner_time and plan.dinner_time + timedelta(minutes=twist.dinner[-1][1] if twist.dinner else 0)
-    oven = _Oven(roast, plan, d, t_in, twist, expected_min)
-    out = {"seed": seed, "story": story, "start_min": twist.starts_late_min, "dinner": dinner and dinner.isoformat(),
-           "oven_off_f": round(d["oven_off_f"] if twist.oven_off_f is None else twist.oven_off_f + 0.3 * d["oven_off_f"], 1),
-           "door_min": d["door_min"] and round(d["door_min"]),
-           "fixed": _result(oven, *_pull_without_app(oven, expected_min), dinner), "steered": None}
-    if plan.dinner_time is not None:
-        oven = _Oven(roast, plan, d, t_in, twist, expected_min)
-        out["steered"] = _result(oven, *_pull_with_app(oven, expected_min), dinner)
-    return out
+
+    def cook(twist: Twist) -> tuple[dict, datetime | None]:
+        start = t_in + timedelta(minutes=twist.starts_late_min)
+        dinner = plan.dinner_time and plan.dinner_time + timedelta(minutes=twist.dinner[-1][1] if twist.dinner else 0)
+        oven = _Oven(roast, plan, d, start, twist, expected_min)
+        if plan.dinner_time is None or response == "missed":
+            pull = _pull_unadvised(oven, expected_min)
+        else:
+            pull = _pull_advised(oven, expected_min, ACT_LATE_MIN if response == "late" else 0)
+        return _result(oven, *pull, dinner), dinner
+    twist = TWISTS[story] if story else PLAIN
+    r, dinner = cook(twist)
+    delay = None
+    if cost and story and r["early_min"] is not None:
+        plain = cook(PLAIN)[0]["early_min"]
+        delay = None if plain is None else round(plain - r["early_min"], 1)
+    return {"seed": seed, "story": story, "response": None if plan.dinner_time is None else response,
+            "start_min": twist.starts_late_min, "dinner": dinner and dinner.isoformat(), "delay_min": delay,
+            "oven_off_f": round(d["oven_off_f"] if twist.oven_off_f is None else twist.oven_off_f + 0.3 * d["oven_off_f"], 1),
+            "door_min": d["door_min"] and round(d["door_min"]), **r}
+
+
+def on_time(cook: dict) -> bool:
+    """Finished by dinner. A roast pulled too early to be safe is not finished."""
+    return cook["early_min"] is not None and cook["early_min"] >= 0 and not cook["not_safe"]
+
+
+def start_earlier(cooks: list[dict]) -> int | None:
+    """How many minutes earlier the roast should go in, for ON_TIME_SHARE of the cooks to finish by dinner; None if they
+    already do, or nearly. A first estimate: with an earlier start the app also gives other advice, so cook them again to see."""
+    early = sorted((c["early_min"] for c in cooks if c["early_min"] is not None and not c["not_safe"]), reverse=True)
+    if not early:
+        return None
+    short = -early[math.ceil(ON_TIME_SHARE * len(early)) - 1]
+    earlier = min(MAX_EARLIER_MIN, 5 * math.ceil(short / 5))
+    return earlier if earlier >= MIN_EARLIER_MIN else None
 
 
 def _result(oven: _Oven, pull: float | None, did: list, dinner: datetime | None) -> dict:
@@ -270,7 +316,7 @@ def _start_worker() -> None:
 
 class Run:
     """n practice cooks, computed in up to MAX_WORKERS processes of their own: it is seconds of solid work, and the
-    server must keep answering. With stories, each cook takes the next story in turn.
+    server must keep answering. With stories, each cook takes the next story in turn, and each round the next response.
 
     `start` and `close` may come from different threads. After `close`, which can be called at any time and more than
     once, no process is left, whatever was still being computed.
@@ -279,6 +325,7 @@ class Run:
     def __init__(self, roast: Roast, plan: CookPlan, t_in: datetime, n: int, with_stories: bool = False):
         ids = list(TWISTS) if with_stories else [None]
         self.cooks = [(roast, plan, t_in, s, ids[s % len(ids)]) for s in range(n)]
+        self._responses = [RESPONSES[(s % len(ids) + s // len(ids)) % len(RESPONSES)] for s in range(n)]
         self.futures: list[Future] = []         # one a cook; each gives a `practice_cook` dict
         self._pool: ProcessPoolExecutor | None = None
         self._processes: list = []
@@ -287,15 +334,29 @@ class Run:
 
     def start(self) -> None:
         roast, plan = self.cooks[0][:2]
-        expected = planner.prior_cook_minutes(roast, plan, plan.low_oven_f)[1]
+        self._expected = planner.prior_cook_minutes(roast, plan, plan.low_oven_f)[1]
         with self._lock:
             if self._closed:
                 return
             workers = max(1, min(MAX_WORKERS, len(self.cooks), (os.cpu_count() or 2) - 1))
             # spawn everywhere: the same behavior on every system, and never a fork of a server with threads
             self._pool = ProcessPoolExecutor(workers, multiprocessing.get_context("spawn"), _start_worker)
-            self.futures = [self._pool.submit(practice_cook, *c, expected) for c in self.cooks]
+            self.futures = self._submit(0, True)
             self._processes = list(self._pool._processes.values())
+
+    def _submit(self, earlier_min: int, cost: bool) -> list[Future]:
+        return [self._pool.submit(practice_cook, roast, plan, t_in - timedelta(minutes=earlier_min), seed, story,
+                                  self._expected, how, cost)
+                for (roast, plan, t_in, seed, story), how in zip(self.cooks, self._responses)]
+
+    def again(self, earlier_min: int) -> list[Future]:
+        """The same cooks, put in earlier. Empty if the run was closed."""
+        with self._lock:
+            if self._pool is None:
+                return []
+            more = self._submit(earlier_min, False)
+            self.futures += more
+            return more
 
     def close(self) -> None:
         with self._lock:

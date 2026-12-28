@@ -18,56 +18,58 @@ STORY_DIR = Path(__file__).resolve().parent.parent / "scenarios" / "stories"
 
 @dataclass(frozen=True)
 class Twist:
-    yours: str                                  # what it means for the user's roast, shown next to the story
+    yours: str                                  # what it means for the user's roast, shown with the story
+    trouble: str = ""                           # the same in a few words, for lists
     oven_off_f: float | None = None             # oven air against the dial, in place of the usual small error
     starts_late_min: float = 0.0
     heat_out: tuple[float, float, float] | None = None   # (share, minutes the power is out, minutes more until noticed)
-    turned_up: tuple[float, float] | None = None         # (share, degrees) somebody turns the oven up, app or not
+    turned_up: tuple[float, float] | None = None         # (share, degrees) somebody turns the oven up
     ajar: tuple[float, float] | None = None     # (share, minutes) the oven door is not quite shut
     dinner: tuple[tuple[float, float], ...] = ()         # (share, minutes later than first planned)
     slip: tuple[float, float] | None = None     # (degrees below the pull when the probe slips, degrees it then adds)
-    doubts_slip: bool = False                   # somebody checks it with a second thermometer even without the app
+    doubts_slip: bool = False                   # somebody checks it with a second thermometer even if the app's advice is missed
     probe_dies: float | None = None             # share
     away: tuple[float, float] | None = None     # (share, share): nobody can change the oven between these
-    hears_late_min: float = 0.0                 # the roast stays in this long after it is due, app or not
-    looks_late_min: float = 0.0                 # the same, but only without the app's alarm
+    hears_late_min: float = 0.0                 # the roast stays in this long after it is due, whatever the response
+    looks_late_min: float = 0.0                 # the same, but only if the alarm is missed
 
 
 TWISTS: dict[str, Twist] = {
-    "163-the-late-guests": Twist("Two thirds of the way through, dinner moves 45 min later.", dinner=((0.66, 45),)),
+    "163-the-late-guests": Twist("Two thirds of the way through, dinner moves 45 min later.",
+                                 "Dinner 45 min later", dinner=((0.66, 45),)),
     "168-suspicious-reading": Twist(
-        "Close to the end your meat probe slips and suddenly reads 31°F too high. Without the app, you believe it.",
-        slip=(22, 31)),
+        "Close to the end your meat probe slips and suddenly reads 31°F too high. If you miss the app's warning, you pull "
+        "too early.", "Meat probe slips", slip=(22, 31)),
     "176-lights-out": Twist(
-        "The power goes out for 45 min, two fifths of the way through. The oven stays off after that until somebody "
-        "notices: 25 min later, or when the app says to change the oven.", heat_out=(0.42, 45, 25)),
+        "The power goes out for 45 min, two fifths of the way through. After that the oven stays off until somebody "
+        "notices, up to 25 min later.", "Power cut", heat_out=(0.42, 45, 25)),
     "177-the-handoff": Twist(
-        "Your meat probe's battery dies near the end. Without the app, you go by the clock. With it, you check with "
-        "another thermometer when the app says to.", probe_dies=0.8),
+        "Your meat probe's battery dies near the end. You check with another thermometer, or go by the clock if you miss "
+        "the app's warning.", "Meat probe dies", probe_dies=0.8),
     "178-the-dinner-that-kept-moving": Twist(
-        "Dinner moves three times: 30 min earlier, then an hour later than first planned, then back to 30 min "
-        "later.", dinner=((0.45, -30), (0.85, 60), (0.98, 30))),
-    "171-the-old-hand": Twist("Your oven runs 40°F cooler than its set point, and nobody knows.", oven_off_f=-40),
-    "166-too-fast": Twist("Your oven runs 35°F hotter than its set point.", oven_off_f=35),
+        "Dinner moves three times: 30 min earlier, then an hour later than first planned, then back to 30 min later.",
+        "Dinner moves three times", dinner=((0.45, -30), (0.85, 60), (0.98, 30))),
+    "171-the-old-hand": Twist("Your oven runs 40°F cooler than its set point, and nobody knows.",
+                              "Oven 40°F too cool", oven_off_f=-40),
+    "166-too-fast": Twist("Your oven runs 35°F hotter than its set point.", "Oven 35°F too hot", oven_off_f=35),
     "172-too-late-to-fix": Twist(
-        "You are on a long call when the roast is ready. Without the app's alarm, you look 20 min late.",
-        looks_late_min=20),
-    "173-the-beep-nobody-heard": Twist(
-        "The alarm sounds and nobody hears it. The roast stays in 15 min too long, with or without the app.",
-        hears_late_min=15),
+        "You are on a long call when the roast is ready. If you miss the alarm, you pull it 20 min late.",
+        "Alarm during a long call", looks_late_min=20),
+    "173-the-beep-nobody-heard": Twist("The alarm sounds and nobody hears it. The roast stays in 15 min too long.",
+                                       "Alarm nobody hears", hears_late_min=15),
     "174-the-recital": Twist(
         "You are out for most of the roast. Somebody at home can pull it, but nobody changes the oven.",
-        away=(0.08, 1.0)),
+        "Nobody home to change the oven", away=(0.08, 1.0)),
     "175-two-on-the-grill": Twist("The heat dies a quarter of the way through and is out for 20 min.",
-                                  heat_out=(0.28, 20, 0)),
+                                  "Heat out for 20 min", heat_out=(0.28, 20, 0)),
     "180-the-first-turkey": Twist(
-        "It goes in 30 min late, the oven door is left open an inch for 45 min, and near the end somebody moves "
-        "the meat probe to a spot that reads 19°F too high. You check that with a second thermometer.",
-        starts_late_min=30, ajar=(0.3, 45), slip=(16, 19), doubts_slip=True),
+        "It goes in 30 min late, the oven door is left open an inch for 45 min, and near the end somebody moves the meat "
+        "probe to a spot that reads 19°F too high. You check that with a second thermometer.",
+        "Late start and an open door", starts_late_min=30, ajar=(0.3, 45), slip=(16, 19), doubts_slip=True),
     "late-then-early": Twist(
-        "Halfway through, somebody turns the oven up 75°F because the roast looks slow. Without the app, it stays there.",
-        turned_up=(0.49, 75)),
-    "169-ordinary-sunday": Twist("Nothing goes wrong."),
+        "Halfway through, somebody turns the oven up 75°F because the roast looks slow. It stays there unless you follow "
+        "the app's advice.", "Oven turned up 75°F", turned_up=(0.49, 75)),
+    "169-ordinary-sunday": Twist("Nothing goes wrong.", "Nothing goes wrong"),
 }
 # Stories that can be read but not cooked yet
 NOT_COOKED = {
@@ -100,6 +102,6 @@ def stories() -> list[dict]:
         f = STORY_DIR / f"{sid}.md"
         if f.exists():
             t = TWISTS.get(sid)
-            out.append({"id": sid, **_parse(f.read_text(encoding="utf-8")), "yours": t.yours if t else None,
+            out.append({"id": sid, **_parse(f.read_text(encoding="utf-8")), "yours": t.yours if t else None, "trouble": t.trouble if t else None,
                         "not_cooked": NOT_COOKED.get(sid)})
     return out
