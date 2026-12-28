@@ -59,6 +59,12 @@ def test_every_page_has_a_favicon_that_exists(page):
     assert [h for h in links if not (page.parent / h).is_file()] == []
 
 
+def test_the_dashboard_uses_icons_that_exist():
+    used = set(re.findall(r"\bicon\('([\w-]+)'\)", (WEB / "js" / "index.js").read_text(encoding="utf-8")))
+    assert {"enlarge", "shrink"} <= used <= set(re.findall(r"^  '([\w-]+)':", ICONS_JS, re.M))
+    assert "css/icons.css" in (WEB / "index.html").read_text(encoding="utf-8")
+
+
 def test_the_menu_uses_icons_that_exist_on_pages_that_load_their_css():
     """icon() returns nothing for an unknown name, and an icon without css/icons.css has no size."""
     nav = (WEB / "js" / "nav.js").read_text(encoding="utf-8")
