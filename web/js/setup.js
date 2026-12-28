@@ -1,6 +1,6 @@
 // Setup page: new-cook form, live plan preview (GET /api/plan_preview), start / resume.
 import { store, KEY, FIXTURE, getOverview } from './state.js';
-import { startCook, resumeCook, planPreview, getProfiles } from './commands.js';
+import { startCook, resumeCook, planPreview, getProfiles, getPastCooks } from './commands.js';
 import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel } from './util.js';
 import { prefs, save } from './prefs.js';
 
@@ -113,13 +113,19 @@ function waitForCheck() {
   if (checking()) checkTimer = setTimeout(() => { gaveUp = true; render(lastPreview, true); gate(); }, CHECK_WAIT_MS);
 }
 const restStyle = () => (st.uncovered ? 'uncovered' : 'tented');
+// Fill in the method from a cook profile, or from a past cook's `setup`: both use the same field names.
+function useMethod(from) {
+  for (const [k, f] of Object.entries(METHOD)) { st[k] = Number(from[f]); if (NUM.includes(k)) $(k).value = st[k]; else if (k !== 'pull') press(k); }
+  custom = !prof.pull_options.some(o => o[0] === st.pull);
+  if (custom) st.pull = Math.round(st.pull);   // the box takes whole degrees
+  $('pullIn').value = custom ? st.pull : '';
+  showPull();
+}
 function useProfile(p) {
   prof = p;
   fillSeg('pull', p.pull_options.map(o => o[0]), '°');
   $('pull').insertAdjacentHTML('beforeend', '<button type="button" data-v="custom">Custom</button>');
-  custom = false; $('pullIn').value = '';   // a custom pull belongs to the cut it was typed for
-  for (const [k, f] of Object.entries(METHOD)) { st[k] = Number(p[f]); if (NUM.includes(k)) $(k).value = st[k]; else press(k); }
-  showPull();
+  useMethod(p);   // a custom pull belongs to the cut it was typed for: this clears it
   SIZE.forEach((k, i) => { if (!typed.has(k)) { st[k] = p.example[i]; if (k === 'weight') { entered = { lb: String(st.weight), oz: '', unit: 'lb' }; showWeight(); } else $(k).value = st[k]; } });
   if (p.has_ribs && !typed.has('weight')) { st.ribs = 4; press('ribs'); }
   $('probeHint').textContent = `Probe it before it goes in, ${p.probe_hint}`;
@@ -132,8 +138,50 @@ function useProfile(p) {
   $('ovenHint').textContent = `Planner may move it within ${p.oven_min_f}–${p.oven_max_f} °F`;
   document.querySelectorAll('[data-ribs]').forEach(el => el.toggleAttribute('hidden', !p.has_ribs));
   document.querySelectorAll('[data-noribs]').forEach(el => el.toggleAttribute('hidden', p.has_ribs));
+  showCopy();
 }
-$('profile').addEventListener('change', () => { const p = profiles.find(x => x.id === $('profile').value); if (p) { useProfile(p); changed(); } });
+$('profile').addEventListener('change', () => { const p = profiles.find(x => x.id === $('profile').value); if (p) { wanted = null; useProfile(p); changed(); } });
+
+// ---------------------------------------------------------------- copy a past cook's settings
+// Lists the past cooks of the chosen profile that were pulled (`setup` in GET /api/cooks). Only the method is copied:
+// the measurements, starting temperature, dinner time and probes belong to the new roast. ?from=<cook id> (the debrief's
+// "Cook this again") picks one as the page opens, and Start waits for it so the cook can't start with other settings.
+let past = null, wanted = new URLSearchParams(location.search).get('from');   // past: null until loaded
+const copyable = () => (past || []).filter(c => c.setup && prof && c.setup.profile === prof.id);
+const pastName = c => {
+  const d = c.start || c.created;
+  return [c.label, d && new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }), `${c.weight_lb} lb`].filter(Boolean).join(', ');
+};
+function showCopy(id = '', note = '') {
+  const list = copyable(), c = list.find(x => x.id === id);
+  $('copyFrom').innerHTML = `<option value="">${list.length ? 'None: use the cook profile' : 'No past cooks'}</option>` + list.map(x => `<option value="${esc(x.id)}">${esc(pastName(x))}</option>`).join('');
+  $('copyFrom').value = c ? id : ''; $('copyFrom').disabled = !list.length;
+  $('copyFld').hidden = !list.length && !note;
+  const steps = c ? c.setup.oven_changes_f.map(f => `${Math.round(f)}°F`) : [];
+  $('copyHint').innerHTML = !c ? esc(note) : 'Copied the pull temperature, oven, rest' + (hasSear(prof) ? ', sear' : '') + ' and buffer. Enter the measurements and dinner time for this roast.'
+    + (steps.length ? ` During that cook the oven was changed from ${Math.round(c.setup.low_oven_f)}°F to ${esc(steps.join(', then '))}. Changes are not copied.` : '')
+    + ` <a href="${esc(withKey('debrief.html?cook=' + encodeURIComponent(c.id)))}" target="_blank" rel="noopener">See that cook (opens in a new tab)</a>`;
+}
+function copyCook(c) {
+  useProfile(profiles.find(p => p.id === c.setup.profile));
+  useMethod(c.setup); showCopy(c.id); changed();
+}
+$('copyFrom').addEventListener('change', () => {
+  const c = copyable().find(x => x.id === $('copyFrom').value);
+  if (c) copyCook(c); else { useProfile(prof); changed(); }
+});
+function copyWanted() {
+  if (!wanted || !past || !prof) return;
+  const c = past.find(x => x.id === wanted && x.setup && profiles.some(p => p.id === x.setup.profile));
+  wanted = null;
+  if (c) copyCook(c); else { showCopy('', 'Settings not copied: that cook could not be found or was never pulled. These are the cook profile\'s settings.'); gate(); }
+}
+async function loadPast() {
+  let note = '';
+  try { past = await getPastCooks(); }
+  catch (e) { console.warn(e); past = []; note = 'Settings can\'t be copied: your past cooks could not be loaded. Reload the page to try again.'; if (wanted) { wanted = null; gate(); } }
+  if (wanted) copyWanted(); else showCopy($('copyFrom').value, note);
+}
 async function loadProfiles() {
   if (loading || prof) return;
   loading = true;
@@ -144,7 +192,7 @@ async function loadProfiles() {
     useProfile(profiles.find(p => p.id === c.default) || profiles[0]);
     $('profile').disabled = false;
     if (loadFailed) { loadFailed = false; msg(''); }
-    render(null); fetchPreview();
+    render(null); fetchPreview(); copyWanted();
   } catch (e) {
     console.error(e); prof = null; loadFailed = true;
     $('profile').innerHTML = '<option>Not available</option>';
@@ -464,7 +512,7 @@ const NEED_WEIGHT = 'Enter the weight of the roast first.';
 const NEED_PULL = `Enter ${PULL_RANGE} for the pull temperature first.`;
 function gate() {
   const v = store.view, can = v.canControl || !!ov?.can_control;
-  $('startBtn').disabled = !can || !prof || !weightOk() || !pullOk() || checking() || !probesChosen(); $('resumeBtn').disabled = !can;
+  $('startBtn').disabled = !can || !prof || !!wanted || !weightOk() || !pullOk() || checking() || !probesChosen(); $('resumeBtn').disabled = !can;
   $('ctlChip').textContent = can ? 'Control' : 'View only';
   if ((v.state || ov) && !can && !$('msg').textContent) msg(KEY ? 'This key does not grant control.' : 'Open the control URL (…/?key=…) printed by the server to start a cook.', true);
   // Start waits for the pull temperature and the probe choice; say so beside the button too, since the picker is in the other column
@@ -481,5 +529,5 @@ store.subscribe((v, why) => {
 });
 // With several cooks the bare socket is closed; this page stays (it lists them through the overview).
 store.start({ onCooks: () => loadOverview() });
-render(null); loadProfiles(); loadOverview();
+render(null); loadProfiles(); loadPast(); loadOverview();
 if (!FIXTURE) setInterval(loadOverview, 10000);

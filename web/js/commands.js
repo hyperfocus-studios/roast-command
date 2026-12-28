@@ -80,6 +80,12 @@ export async function getProfiles() {
   return r.json();
 }
 
+// Past cooks, newest first (docs/VIEW_STATE.md "Past cooks").
+export async function getPastCooks() {
+  const r = await fetch(FIXTURE ? 'fixtures/debrief.json' : '/api/cooks', { headers: KEY ? { 'X-Roast-Key': KEY } : {} });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return (await r.json()).cooks;
+}
 export async function planPreview(params) {
   const u = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v != null && v !== '') u.set(k, v);

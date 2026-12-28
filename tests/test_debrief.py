@@ -564,6 +564,25 @@ def test_list_follows_a_cook_that_is_damaged_and_then_removed(store):
     assert db.list_cooks(store) == []
 
 
+def test_setup_is_what_was_cooked_not_only_what_was_planned(store):
+    plan = plan_for("prime-rib-cold-start", pull_temp_f=121, low_oven_f=240, rest_min=25)
+    events = [ev(0, Phase.LOW_ROAST, 250), ev(60, Phase.LOW_ROAST, None, "door"), ev(90, Phase.LOW_ROAST, 275, "setpoint"),
+              ev(150, Phase.LOW_ROAST, 225, "setpoint"), *EVENTS[1:]]
+    cid = save(store, events=events, plan=plan, roast=Roast(9, 9, 19, bone_in=False))
+    got = db.list_cooks(store)[0]["setup"]
+    assert got == db.debrief(store, cid)["setup"]
+    assert (got["profile"], got["pull_temp_f"], got["rest_min"], got["bone_in"]) == ("prime-rib-cold-start", 121, 25, False)
+    assert got["low_oven_f"] == 250 and got["oven_changes_f"] == [275, 225]   # in at 250, though 240 was planned
+    assert got["sear_oven_f"] == 550
+    assert not {"dinner_time", "weight_lb", "start_temp_f"} & set(got)         # those belong to the new roast
+
+
+def test_setup_is_missing_until_the_pull_and_without_a_profile(store):
+    save(store, events=EVENTS[:1], label="cooking")
+    save(store, plan=replace(plan_for(), profile=None), label="old", when=T0 + timedelta(days=1))
+    assert [c["setup"] for c in db.list_cooks(store)] == [None, None]
+
+
 def test_list_and_debrief_agree(store):
     cid = save(store)
     assert db.list_cooks(store)[0]["error_min"] == db.debrief(store, cid)["accuracy"]["error_min"]

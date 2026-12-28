@@ -4620,3 +4620,58 @@ def test_a_retaken_sear_does_not_show_the_false_start_on_the_pages(browser, site
     assert shown[1] is None and shown[0] - shown[2] == 9 * 60000, shown   # the schedule's sear, 9 min on, not the false start
     assert "0:00:00" not in page.inner_text("#count")
     page.close()
+
+
+def _past_cook(hub, label, events=(), **plan):
+    """A pulled pork loin in the server's store, with `events` between the roast going in and the pull."""
+    from roastcmd.models import Phase, PhaseEvent, Roast
+    from roastcmd.profiles import plan_for
+    t = datetime.now().astimezone() - timedelta(days=3)
+    cid = hub.store.create(Roast(3.5, 9, 13, bone_in=False, cut="pork_loin"), plan_for("pork-loin", **plan), t, label)
+    for m, phase, sp, note in [(0, Phase.LOW_ROAST, plan["low_oven_f"], ""), *events, (90, Phase.REST, None, ""), (110, Phase.DONE, None, "")]:
+        hub.store.append_event(cid, PhaseEvent(t + timedelta(minutes=m), phase, sp, note))
+    return cid
+
+
+def test_setup_copies_a_past_cooks_settings(browser, live_one_oven):
+    from roastcmd.models import Phase
+    base, hub, _ = live_one_oven
+    cid = _past_cook(hub, "good one", [(40, Phase.LOW_ROAST, 325, "setpoint")], pull_temp_f=139, low_oven_f=310, rest_min=22, buffer_min=7)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#profile:not([disabled])")
+    page.wait_for_timeout(500)
+    assert page.is_hidden("#copyFld")                    # prime rib: no past cook of this profile
+    page.select_option("#profile", "pork-loin")
+    before = page.input_value("#oven")
+    page.fill("#length", "11")
+    page.select_option("#copyFrom", cid)
+    values = lambda: [page.input_value(f"#{k}") for k in ("pullIn", "oven", "rest", "buffer", "length", "dinner")]   # noqa: E731
+    assert values() == ["139", "310", "22", "7", "11", ""]          # the typed length stays
+    assert "from 310°F to 325°F" in page.inner_text("#copyHint")
+    page.wait_for_selector("#startBtn:not([disabled])")
+    assert "NOT SAFE" in page.inner_text("#pullWarn")               # a copied pull is checked like a typed one
+    page.select_option("#copyFrom", "")
+    assert page.input_value("#oven") == before and page.is_hidden("#pullCustom") and page.input_value("#length") == "11"
+    page.select_option("#copyFrom", cid)
+    page.select_option("#profile", "tri-tip")                       # another profile starts from its own settings
+    assert page.is_hidden("#copyFld") and page.input_value("#oven") != "310"
+    page.close()
+
+
+def test_debrief_cook_this_again_opens_setup_with_its_settings(browser, live_one_oven):
+    base, hub, _ = live_one_oven
+    cid = _past_cook(hub, "good one", pull_temp_f=145, low_oven_f=310)
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.goto(f"{base}/debrief.html?cook={cid}&key={LIVE_KEY}")
+    page.click("#againLink")
+    page.wait_for_function("id => document.getElementById('copyFrom')?.value === id", arg=cid)
+    assert page.input_value("#profile") == "pork-loin" and page.input_value("#oven") == "310"
+    assert page.evaluate("document.documentElement.scrollWidth") <= 391
+    page.wait_for_selector("#startBtn:not([disabled])")
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*")
+    assert [s.session.eng.plan.low_oven_f for s in hub.slots.values()] == [310]
+    page.goto(f"{base}/setup.html?from=nope&key={LIVE_KEY}")
+    page.wait_for_function("document.getElementById('copyHint').textContent.startsWith('Settings not copied')")
+    page.close()
