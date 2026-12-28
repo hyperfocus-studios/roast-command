@@ -212,6 +212,8 @@ def test_resume_after_restart_restores_both(tmp_path):
 def test_a_slow_forecast_for_one_cook_does_not_hold_up_the_other(live):
     c, hub = live
     a, b = start(c, RIB), start(c, LOIN)
+    sl = hub.slots[a]
+    poll(lambda: not sl.predict_now and not sl.predicting)   # the forecast from the start must not be the one held below
     slow, answered, real = threading.Event(), threading.Event(), hub.find(a).eng.predict
     gave_up = []
 
@@ -267,6 +269,7 @@ def test_done_ends_the_sear_alarm_of_that_cook_only(live):   # #242
     a, b = start(c, RIB), start(c, RIB)
     is_sear = lambda m, cook: m.get("step_alert") == "sear-out" and m["cook_id"] == cook   # noqa: E731
     with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()   # only now is the socket sure to get notices; each alarm is sent once
         for cook in (a, b):
             overdue_sear(c, cook)
             wait_for(ws, lambda m: m["type"] == "notice" and is_sear(m, cook))
@@ -290,6 +293,7 @@ def test_the_rest_note_and_the_state_change_with_the_step_alarm(live):   # #229
     a = start(c, RIB)
     now = datetime.now().astimezone()
     with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()   # only now is the socket sure to get notices; the alarm is sent once
         for name, ago in (("in", 240), ("pull", 90)):
             assert cmd(c, a, name, t=(now - timedelta(minutes=ago)).isoformat()).json()["ok"]
         wait_for(ws, lambda m: m["type"] == "notice" and m.get("step_alert") == "preheat-missed")
