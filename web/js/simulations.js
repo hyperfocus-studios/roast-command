@@ -6,7 +6,7 @@ import { MIN, T, ampm, durHM, esc, withKey } from './util.js';
 
 const COOKS = 42;                        // in a run, however many stories there are
 const L = 54, R = 14, HOUR = 60 * MIN;   // side margins of the charts (px)
-const SLOW = 10;                         // s; after this the panel says how long is left and offers to stop
+const SLOW = 10;                         // s; after this the panel says how long is left
 const LONG_DELAY = 10;                   // min; a trouble that costs less is not worth a line
 
 // Always on the panel, whatever the results (#283). What the numbers are not is in the FAQ. Never trim the last line.
@@ -18,8 +18,8 @@ export function mountSimulations(el, { plan, off }) {
   if (off) return { reset() {}, allow() {} };
   el.hidden = false;
   el.innerHTML = `<h2>Simulations</h2>
-    <p class="sub" data-lead>Each run simulates your roast with the trouble from one story.</p>
-    <div class="go"><button type="button" class="s" data-run>Run ${COOKS} simulations</button><small data-msg role="status"></small><button type="button" class="s" data-stop hidden>Stop simulations</button></div>
+    <p class="sub">Each run simulates your roast with the trouble from one story.</p>
+    <div class="go"><button type="button" class="s" data-run>Run ${COOKS} simulations</button><button type="button" class="s" data-stop disabled aria-label="Stop simulations">Stop</button><small data-msg role="status"></small></div>
     <p class="girthWarn" data-notes role="status" hidden></p>
     <div data-out hidden>
       <div class="sim-ans" data-answer></div>
@@ -38,7 +38,7 @@ export function mountSimulations(el, { plan, off }) {
     </details>
     <dialog class="story" aria-labelledby="storyTitle"></dialog>`;
   const q = s => el.querySelector(s), dlg = q('dialog');
-  let stories = [], head = null, cooks = [], better = null, slow = false, stopped = false, sel = null, abort = null, W = 640, can = false, busy = false, finished = false;
+  let stories = [], head = null, cooks = [], better = null, stopped = false, sel = null, abort = null, W = 640, can = false, busy = false, finished = false;
   let place = null;   // center temperature chart: (cook minute, temp) -> [x, y]
 
   const at = (c, min) => T(head.t_in) + (c.start_min + min) * MIN;
@@ -54,17 +54,19 @@ export function mountSimulations(el, { plan, off }) {
   const say = t => { q('[data-msg]').textContent = t; };
   const WHY = ['This screen is view only. Open the control link to run simulations.', 'Finish or close the current cook first. Simulations are off so they can\'t slow it.'];
   const why = () => (!can ? WHY[0] : busy ? WHY[1] : '');
-  function gate() {   // who may press the button, and why not
+  function gate() {   // who may press the buttons, and why not. They stay in place, so nothing moves when a run starts or ends
     const now = q('[data-msg]').textContent;
-    q('[data-run]').disabled = !!abort || !!why(); q('[data-run]').hidden = finished && !stopped; q('[data-stop]').hidden = !abort || !slow;
+    const run = q('[data-run]');
+    run.disabled = !!abort || !!why() || (finished && !stopped); q('[data-stop]').disabled = !abort;
+    run.classList.toggle('busy', !!abort);
+    if (!abort) run.textContent = `Run ${COOKS} simulations`;
     if (why() ? !abort && !finished : WHY.includes(now)) say(why());
   }
   function allow(canRun, cooking) { if (canRun !== can || cooking !== busy) { can = canRun; busy = cooking; gate(); } }
   function reset() {   // the plan changed: these cooks were for another one
     if (abort) abort.abort();
-    abort = null; head = null; cooks = []; better = null; slow = stopped = false; sel = null; finished = false;
+    abort = null; head = null; cooks = []; better = null; stopped = false; sel = null; finished = false;
     for (const k of ['out', 'all', 'notes']) q(`[data-${k}]`).hidden = true;
-    q('[data-lead]').hidden = false;
     say(''); idle();
   }
 
@@ -75,26 +77,27 @@ export function mountSimulations(el, { plan, off }) {
     if (!p.plan.dinner_time) { say('Set a dinner time first.'); return; }
     reset();
     const mine = abort = new AbortController();
-    gate(); say('Starting…');
-    const began = Date.now(), wait = setTimeout(() => {
-      if (mine !== abort) return;
-      slow = true; gate();
-      if (!cooks.length) say('Still starting. The computer that runs the app is slow or busy.');
+    const running = (done, all) => { q('[data-run]').textContent = `Running ${done} of ${all}`; };
+    gate(); running(0, COOKS);
+    const began = Date.now();
+    const wait = setTimeout(() => {
+      if (mine === abort && !cooks.length) say('Still starting. The computer that runs the app is slow or busy.');
     }, SLOW * 1000);
     const left = (done, all) => {   // from the pace so far
       const s = (Date.now() - began) / 1000, m = s / done * (all - done) / 60;
-      return s < SLOW || done >= all ? '' : m < 1 ? '. Less than 1 min left' : `. Estimated ${mins(m)} left`;
+      return s < SLOW ? '' : m < 1 ? 'Less than 1 min left' : `Estimated ${mins(m)} left`;
     };
-    const count = () => say(cooks.length < head.n ? `${cooks.length} of ${head.n} done${left(cooks.length, head.n)}` : 'Trying an earlier start…');
     try {
       await runSimulations({ roast: p.roast, plan: p.plan, n: COOKS }, x => {
         if (mine !== abort) return;
         if (!head) { head = x; q('[data-notes]').textContent = x.notes.join(' '); q('[data-notes]').hidden = !x.notes.length; return; }
         if (x.earlier_min) { better = x; return; }
-        if (x.trying) { say(`Trying an earlier start: ${x.done} of ${head.n} done`); return; }
+        if (x.trying) { running(x.done, head.n); return; }
         cooks.push(x);
         cooks.sort((a, b) => a.run - b.run);
-        count(); draw();
+        if (cooks.length < head.n) { running(cooks.length, head.n); say(left(cooks.length, head.n)); }
+        else { running(0, head.n); say('Trying an earlier start.'); }
+        draw();
       }, mine.signal);
       if (mine !== abort) return;
       // the same plan gives the same cooks, so there is nothing to run again until it changes
@@ -161,7 +164,7 @@ export function mountSimulations(el, { plan, off }) {
   // ---------------------------------------------------------------- drawing
   function draw() {
     const all = cooks.filter(out);
-    q('[data-lead]').hidden = true; q('[data-out]').hidden = false; q('[data-all]').hidden = !all.length;
+    q('[data-out]').hidden = false; q('[data-all]').hidden = !all.length;
     W = q('[data-out]').clientWidth || W;
     answer();
     q('[data-readyfig]').hidden = !all.length;

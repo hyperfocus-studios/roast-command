@@ -5113,13 +5113,13 @@ def _simulations(browser, base, key=LIVE_KEY, dinner=True, w=1280, h=900):
 
 def _wait_for_run(page, problems):
     """Until the run is over. If it does not end well, or not at all, say what the panel and the page's console said."""
-    msg, late = "document.querySelector('#simulations [data-msg]').textContent", ""
+    msg, late = "[...document.querySelectorAll('#simulations [data-run], #simulations [data-msg]')].map(x => x.textContent).join(': ')", ""
     try:
-        page.wait_for_function(f"!/^(Starting|Still starting|\\d+ of \\d+ done|Trying an earlier)/.test({msg})", timeout=90000)
+        page.wait_for_function("document.querySelector('#simulations [data-stop]').disabled", timeout=90000)
     except PWTimeout:
         late = " after 90 s"
     said = page.evaluate(msg)
-    assert said.startswith("Change the plan"), f"The run did not finish{late}. The panel says {said!r}. Page errors: {problems}"
+    assert "Change the plan" in said, f"The run did not finish{late}. The panel says {said!r}. Page errors: {problems}"
 
 
 def _sim_run(seed, story, pull_f, early, did=(), **kw):
@@ -5283,7 +5283,8 @@ def test_simulations_say_undercooked_and_not_finished(browser, live_one_oven):
     page.close()
 
 
-def test_simulations_on_a_slow_computer_say_how_long_and_can_be_stopped(browser, live_one_oven, monkeypatch):
+@pytest.mark.parametrize("width", [1280, 360])
+def test_simulations_on_a_slow_computer_say_how_long_and_can_be_stopped(browser, live_one_oven, monkeypatch, width):
     import time
     from concurrent.futures import Future
 
@@ -5295,23 +5296,31 @@ def test_simulations_on_a_slow_computer_say_how_long_and_can_be_stopped(browser,
         running.append(self)
     monkeypatch.setattr(presim.Run, "start", start)
     page, problems = _simulations(browser, live_one_oven[0])
-    said = "document.querySelector('#simulations [data-msg]').textContent"
+    said, count = (f"document.querySelector('#simulations [data-{x}]').textContent" for x in ("msg", "run"))
+    top = "JSON.stringify(['run', 'stop', 'msg'].map(x => { const r = document.querySelector(`#simulations [data-${x}]`).getBoundingClientRect(); return [r.x, r.y + scrollY, r.width, r.height]; }))"
+    assert page.is_disabled("#simulations [data-stop]") and page.evaluate(count) == "Run 42 simulations"
+    page.set_viewport_size({"width": width, "height": 844})
+    page.locator("#simulations [data-run]").scroll_into_view_if_needed()
+    before = page.evaluate(top)
     page.clock.install()
     page.click("#simulations [data-run]")
-    assert page.evaluate(said) == "Starting…" and page.is_hidden("#simulations [data-stop]")
+    assert page.evaluate(count) == "Running 0 of 42" and page.is_enabled("#simulations [data-stop]") and page.evaluate(top) == before
     page.clock.fast_forward(11000)
     page.wait_for_function(f"{said} === 'Still starting. The computer that runs the app is slow or busy.'")
+    assert page.evaluate(top) == before
     end = time.monotonic() + 20
     while not running:
         assert time.monotonic() < end, "the server did not start a run"
         time.sleep(0.05)
     under = {"off_plan": "under", "finished": False}
     running[0].futures[0].set_result(_sim_run(0, "169-ordinary-sunday", 118, 20))
-    page.wait_for_function(f"/^1 of 42 done. Estimated \\d+ min left$/.test({said})")
+    page.wait_for_function(f"{count} === 'Running 1 of 42' && /^Estimated \\d+ min left$/.test({said})")
+    assert page.evaluate(top) == before         # nothing moves, also not when the first result is drawn
     running[0].futures[1].set_result(_sim_run(1, "168-suspicious-reading", 97, 89, **under))
-    page.wait_for_function(f"/^2 of 42 done/.test({said})")
+    page.wait_for_function(f"{count} === 'Running 2 of 42'")
     page.click("#simulations [data-stop]")      # what is done stays, and the server ends the rest
-    assert page.evaluate(said) == "Stopped after 2 of 42 runs."
+    assert page.evaluate(said) == "Stopped after 2 of 42 runs." and page.evaluate(count) == "Run 42 simulations"
+    assert page.evaluate(top) == before
     answer = page.inner_text("#simulations [data-answer]")
     assert "1 of 2 was undercooked" in answer and "1 of 2 finish by dinner" in answer and _shows_limits(page)
     assert page.locator("#simulations [data-svg=ready] .d").count() == 2
@@ -5320,7 +5329,7 @@ def test_simulations_on_a_slow_computer_say_how_long_and_can_be_stopped(browser,
         assert time.monotonic() < end, "the server did not end the run"
         time.sleep(0.05)
     # again, and stopped before anything is done
-    assert page.is_hidden("#simulations [data-stop]") and page.is_enabled("#simulations [data-run]")
+    assert page.is_disabled("#simulations [data-stop]") and page.is_enabled("#simulations [data-run]")
     page.click("#simulations [data-run]")
     page.clock.fast_forward(11000)
     page.click("#simulations [data-stop]")
@@ -5335,7 +5344,7 @@ def test_simulations_on_a_slow_computer_say_how_long_and_can_be_stopped(browser,
         time.sleep(0.05)
     for i, f in enumerate(running[2].futures):
         f.set_result(_sim_run(i, "169-ordinary-sunday", 118, -30))
-    page.wait_for_function(f"{said} === 'Trying an earlier start…'")
+    page.wait_for_function(f"{said} === 'Trying an earlier start.'")
     page.click("#simulations [data-stop]")
     assert page.evaluate(said) == "Stopped before an earlier start was tried."
     assert "0 of 42 finish by dinner" in page.inner_text("#simulations [data-answer]")
@@ -5366,7 +5375,7 @@ def test_simulations_are_off_during_a_cook_and_stop_when_one_starts(browser, liv
     base, hub, post = live_one_oven
     page, _ = _simulations(browser, base)
     page.click("#simulations [data-run]")
-    page.wait_for_function("document.querySelector('#simulations [data-msg]').textContent === '1 of 42 done'", timeout=30000)
+    page.wait_for_function("document.querySelector('#simulations [data-run]').textContent === 'Running 1 of 42'", timeout=30000)
     assert page.is_disabled("#simulations [data-run]")     # a second press does nothing
     post("/api/cook", RIB)
     page.wait_for_function("document.querySelector('#simulations [data-msg]').textContent.includes('Finish or close the current cook first')", timeout=20000)

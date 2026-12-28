@@ -1,4 +1,8 @@
 /* Simulations on the setup page (js/simulations.js) */
+/* the buttons and the line under them keep their size while the words change */
+#simulations .go [data-run]{min-width:calc(19ch + 2.9em);font-variant-numeric:tabular-nums}
+#simulations .go [data-run].busy{opacity:1;cursor:progress}
+#simulations .go small{flex-basis:100%;min-height:1.5em;line-height:1.5}
 .sim-ans{margin-top:14px}
 .sim-ans p{margin:0 0 6px;max-width:none;color:var(--rc-text-primary)}
 #simulations figure{margin:20px 0 0}
@@ -55,6 +59,9 @@
 .story .txt{font-size:17px;line-height:1.6}
 .story header button{min-width:44px;min-height:44px;font:400 26px var(--rc-font-sans);color:var(--rc-text-primary);background:none;border:1px solid var(--rc-line);border-radius:5px;cursor:pointer}
 @media (max-width:520px){
+#simulations .go button{font-size:16px;padding:0 .8em}
+#simulations .go [data-run]{flex:1;min-width:0}
+#simulations .go small{min-height:3em}
 .sim-pick{grid-template-columns:1fr 1fr}
 .sim-pick>div{grid-column:1/-1;grid-row:2}
 }
