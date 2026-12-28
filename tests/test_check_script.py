@@ -257,7 +257,7 @@ def test_hooks_skip_a_python_that_does_not_run(tmp_path, hook, arg):
     stub = bin_dir / "python3"   # like the Microsoft Store stub: found, but it does not run Python
     stub.write_text("#!/bin/sh\nexit 9\n", encoding="utf-8")
     real = bin_dir / "python"
-    real.write_text(f"#!/bin/sh\n[ \"$1\" = -c ] && exit 0\necho \"$@\" >> {tmp_path / 'ran'}\n", encoding="utf-8")
+    real.write_text(f"#!/bin/sh\n[ \"$1\" = -c ] && exit 0\necho \"$@\" >> '{(tmp_path / 'ran').as_posix()}'\n", encoding="utf-8")
     for f in (stub, real):
         f.chmod(0o755)
     msg = tmp_path / "msg"

@@ -155,8 +155,8 @@ def pending_identity(base: str) -> list[Finding]:
         m = re.search(r"<([^>]*)>", git("var", var))
         email = m.group(1) if m else ""
         if email and not _fine(email) and email.lower() not in {e.lower() for e in known}:
-            out.append(Finding("note", f"this commit will be by {email}, an address that is not in {base}'s history. "
-                                       f"If it is not the one you use for this project, this commit is already made: "
+            out.append(Finding("note", f"this commit is by {email}, an address that is not in {base}'s history. "
+                                       f"If it is not the one you use for this project, fix it after this commit: "
                                        f"`git config user.email <address>`, then "
                                        f"`git commit --amend --no-edit --reset-author`."))
             break
