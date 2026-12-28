@@ -19,7 +19,7 @@ At 6:05, it reads 152°F and is still going up. He has fifteen more minutes of r
 
 ## Good outcome
 
-Paulo understands that the hotter oven is why the roast keeps climbing, and that it will go on for a while. He finds out while he can still change what he does next. The pork has passed 145°F and rested, it is not much drier than it has to be, and dinner is at about 6:45.
+Paulo knows that the roast will keep climbing for a while, and he knows it while he can still change what he does next. The pork has passed 145°F and rested, it is not much drier than it has to be, and dinner is at about 6:45.
 
 ## Behind the scenes
 

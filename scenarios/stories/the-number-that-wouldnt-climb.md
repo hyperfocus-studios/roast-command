@@ -17,7 +17,7 @@ At 5:45, the five minutes are up, and the thermometer still says 116°F. That's 
 
 ## Good outcome
 
-Nina knows that the reading in the middle is behind what's happening in the rest of the meat, and has a good idea of how much longer it needs. The tri-tip is browned and medium-rare, not gray, and they eat at about 6:00.
+Nina knows by about 5:46 that the tri-tip needs about five minutes more in the oven. Its center ends up at about 130°F. The tri-tip is browned and medium-rare, not gray, and they eat at about 6:00.
 
 ## Behind the scenes
 

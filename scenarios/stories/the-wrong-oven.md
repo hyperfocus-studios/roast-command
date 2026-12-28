@@ -5,7 +5,7 @@
 - **Events:** 1
 - **Food:** bone-in beef rib roast
 - **Cooker:** double oven
-- **Themes:** cooks-mistake, browning, resting, holiday
+- **Themes:** cooks-mistake, browning, resting
 
 ## Story
 
