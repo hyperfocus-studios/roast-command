@@ -30,7 +30,7 @@ from .profiles import CUTS, PROFILES, Profile, get_profile, plan_for
 from .sim import IN, _ellipse_perimeter, c2f, f2c
 
 DX, DT = 0.004, 10.0       # m, s
-STAND_MIN = 10             # from the end of the sear to carving
+STAND_MIN = planner.STAND_MIN   # from the end of the sear to carving
 SETTLED_F = 2.0            # a rest has done its job when the center is this close to its peak
 CARRY_TOL_F = 4.0          # how far the app's carryover may be from the simulated one
 

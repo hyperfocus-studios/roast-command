@@ -70,7 +70,40 @@ const doneness = () => ((prof ? prof.pull_options : []).find(o => o[0] === st.pu
 // Pull temperature: a preset, or Custom with a number field (#125). Until the field holds a whole number within its
 // min and max (limits.PULL_TEMP_F) st.pull is null: no plan is shown and Start waits, so no other value stands in for it.
 let custom = false;
-const pullOk = () => !prof || st.pull != null;
+// Or plan from a serving temperature (#357), for a cut that can have one: the server works out the pull. st.serve is null
+// until the field holds a whole number within its limits; the lowest is the cut's safe temperature.
+let serving = false;
+const pullOk = () => !prof || (serving ? st.serve : st.pull) != null;
+const serveRange = () => `a whole number from ${$('serveIn').min} to ${$('serveIn').max} °F`;
+function showBy() {
+  $('byFld').hidden = !(prof && prof.serve_rise_share != null);
+  $('serveFld').hidden = !serving; $('pullFld').hidden = serving;
+  $('by').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.v === 'serve') === serving));
+}
+$('by').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || (b.dataset.v === 'serve') === serving) return;
+  serving = !serving; showBy(); changed();
+  if (serving) $('serveIn').focus();
+});
+$('serveIn').addEventListener('input', () => {
+  const el = $('serveIn'), v = Number(el.value);
+  st.serve = el.value !== '' && Number.isInteger(v) && v >= Number(el.min) && v <= Number(el.max) ? v : null;
+  changed();
+});
+// The pull the server worked out for the serving temperature on the page, or null.
+const servePull = pv => (pv && pv.pullKey === pullKey() && pv.pull_temp_f != null ? Math.round(pv.pull_temp_f) : null);
+// The pull temperature in words, for the plan texts.
+const pullText = pv => (!serving ? `${st.pull}°F` : servePull(pv) != null ? `${servePull(pv)}°F` : 'the pull temperature');
+function serveWords(pv) {
+  const el = $('serveIn'), safe = prof && prof.safe_temp_f, bad = st.serve == null && (el.value !== '' || el.validity.badInput);
+  const pull = servePull(pv), warn = bad ? [`Enter ${serveRange()}.${safe && Number(el.value) < safe ? ` This cut must reach ${safe}°F.` : ''}`] : pull != null ? [...(pv.notes || [])] : [];
+  if (st.serve != null && st.serve >= st.oven) warn.push(`The oven is set to ${st.oven}°F, so the center can't reach ${st.serve}°F.`);
+  el.setAttribute('aria-invalid', bad);
+  $('serveHint').textContent = bad ? '' : st.serve == null ? `Enter ${serveRange()}.`
+    : pull == null ? (offline ? 'The planner did not answer, so the pull temperature is not known yet.' : 'Working out the pull…')
+    : `Pull at ${pull}°F, serve at ${st.serve}°F after the rest${st.sear > 0 ? ' and the sear' : ''}. The app updates the pull during the cook.${safe ? ' Go by the probe.' : ''}`;
+  if ($('serveWarn').textContent !== warn.join(' ')) $('serveWarn').textContent = warn.join(' ');
+}
 const PULL_RANGE = `a whole number from ${$('pullIn').min} to ${$('pullIn').max} °F`;
 function showPull() {
   $('pullCustom').hidden = !custom;
@@ -102,12 +135,12 @@ function pullWords(pv) {
   $('pullHint').textContent = hint;
   if ($('pullWarn').textContent !== warn.join(' ')) $('pullWarn').textContent = warn.join(' ');
 }
-const pullKey = () => `${prof && prof.id} ${st.pull}`;
+const pullKey = () => `${prof && prof.id} ${serving ? 'serve ' + st.serve : st.pull}`;
 // For a cut with a safe temperature, Start waits for the server's check of a custom pull, so a NOT SAFE warning is on
 // the page first. It never waits on the result: an unsafe pull warns only, and a check that fails or takes too long lets go.
 const CHECK_WAIT_MS = 10000;
 let gaveUp = false, checkTimer = 0;
-const checking = () => !!(custom && weightOk() && prof && prof.safe_temp_f && st.pull != null && !gaveUp && !(lastPreview && lastPreview.pullKey === pullKey()));
+const checking = () => !!(custom && !serving && weightOk() && prof && prof.safe_temp_f && st.pull != null && !gaveUp && !(lastPreview && lastPreview.pullKey === pullKey()));
 function waitForCheck() {
   clearTimeout(checkTimer); gaveUp = false;
   if (checking()) checkTimer = setTimeout(() => { gaveUp = true; render(lastPreview, true); gate(); }, CHECK_WAIT_MS);
@@ -125,6 +158,7 @@ function useProfile(p) {
   prof = p;
   fillSeg('pull', p.pull_options.map(o => o[0]), '°');
   $('pull').insertAdjacentHTML('beforeend', '<button type="button" data-v="custom">Custom</button>');
+  serving = false; st.serve = null; $('serveIn').value = ''; $('serveIn').min = Math.max(90, Math.ceil(p.safe_temp_f || 0)); showBy();
   useMethod(p);   // a custom pull belongs to the cut it was typed for: this clears it
   SIZE.forEach((k, i) => { if (!typed.has(k)) { st[k] = p.example[i]; if (k === 'weight') { entered = { lb: String(st.weight), oz: '', unit: 'lb' }; showWeight(); } else $(k).value = st[k]; } });
   if (p.has_ribs && !typed.has('weight')) { st.ribs = 4; press('ribs'); }
@@ -212,8 +246,8 @@ function dinnerMs() {
 }
 // rough stand-in when the planner endpoint is unreachable (fixture / static hosting)
 function localPreview(din) {
-  const R = st.girth / (2 * Math.PI);
-  const est = oven => { const p50 = 41 * R * R * Math.log((oven - st.start) / Math.max(1, oven - st.pull)) * (st.conv ? 0.85 : 1) * (st.bone ? 1 : 0.93) + (st.cold ? 15 : 0); return [p50 * 0.88, p50, p50 * 1.15]; };
+  const R = st.girth / (2 * Math.PI), to = serving ? st.serve : st.pull;   // a serving temperature: a little long, as the pull comes first
+  const est = oven => { const p50 = 41 * R * R * Math.log((oven - st.start) / Math.max(1, oven - to)) * (st.conv ? 0.85 : 1) * (st.bone ? 1 : 0.93) + (st.cold ? 15 : 0); return [p50 * 0.88, p50, p50 * 1.15]; };
   const tgt = din != null ? din - (postPullMin(body().plan) + st.buffer) * MIN : null;
   const row = oven => { const [p10, p50, p90] = est(oven); return { oven_f: oven, p10, p50, p90, put_in_by: tgt != null ? new Date(tgt - (p50 + 0.5 * (p90 - p50)) * MIN).toISOString() : null }; };
   const main = row(st.oven);
@@ -266,12 +300,12 @@ function checkGirth() {
 
 function render(pv, stale) {
   weightWords();
-  pullWords(pv);
+  if (serving) serveWords(pv); else pullWords(pv);
   checkGirth();
   $('restLabel').textContent = prof ? `Rest (${restStyle()})` : 'Rest';
   drawPic();
   if (prof && !pv) {   // no pull temperature, or its plan is still on the way
-    $('ans').textContent = '--'; $('ansP').textContent = !weightOk() ? 'Enter the weight to see the plan.' : pullOk() ? '' : 'Enter a pull temperature to see the plan.';
+    $('ans').textContent = '--'; $('ansP').textContent = !weightOk() ? 'Enter the weight to see the plan.' : pullOk() ? '' : `Enter a ${serving ? 'serving' : 'pull'} temperature to see the plan.`;
     ['stats', 'range', 'rl', 'tbl', 'rangeNote', 'sched'].forEach(id => { $(id).innerHTML = ''; });
   }
   if (!pv || !prof) return;
@@ -285,10 +319,10 @@ function render(pv, stale) {
   const verb = st.cold ? 'Into the cold oven, turn it on to' : 'Into the preheated oven at';
   if (put != null) {
     $('ans').innerHTML = `${ampm(put)} <span>at ${st.oven}°F</span>`;
-    $('ansP').innerHTML = `${verb} <b>${st.oven}°F</b> by <b>${ampm(put)}</b>. Expected ${roast} <b>${durHM(p50)}</b> to ${st.pull}°F; planned on the slow side so the pull lands by <b>${ampm(latest - st.buffer * MIN)}</b>, ${st.buffer ? `${st.buffer} min ahead of the latest pull` : 'the latest pull for dinner on time'}.`;
+    $('ansP').innerHTML = `${verb} <b>${st.oven}°F</b> by <b>${ampm(put)}</b>. Expected ${roast} <b>${durHM(p50)}</b> to ${pullText(pv)}; planned on the slow side so the pull lands by <b>${ampm(latest - st.buffer * MIN)}</b>, ${st.buffer ? `${st.buffer} min ahead of the latest pull` : 'the latest pull for dinner on time'}.`;
   } else {
     $('ans').innerHTML = `${durHM(p50)} <span>at ${st.oven}°F</span>`;
-    $('ansP').innerHTML = `Expected ${roast} <b>${durHM(p50)}</b> to ${st.pull}°F. Set a dinner time to get a put-in time.`;
+    $('ansP').innerHTML = `Expected ${roast} <b>${durHM(p50)}</b> to ${pullText(pv)}. Set a dinner time to get a put-in time.`;
   }
   $('stats').innerHTML = `<div>${seared ? 'Low roast' : 'Roast'}<b>${durHM(p50)}</b></div><div>Latest pull<b>${latest != null ? ampm(latest) : '--'}</b></div><div>80% range<b>${durHM(p10).replace(/m$/, '')}–${durHM(p90)}</b></div>`;
   const base = put ?? Date.now();
@@ -303,7 +337,7 @@ function render(pv, stale) {
   if (put != null) {
     const pull = put + p50 * MIN;
     const rows = [['key', put, seared ? 'Roast goes in' : 'Into the oven', st.cold ? `Probes in, roast into the cold oven, turn it on to ${st.oven}°F` : `Oven at ${st.oven}°F, ambient probe clipped at roast height, meat probe ${esc(prof.probe_hint)}${prof.probe2_hint ? `; second probe ${esc(prof.probe2_hint)}` : ''}`],
-      ['key', pull, 'Planned pull', `Core reaches ${st.pull}°F${doneness() ? ` · ${esc(doneness())}` : ''}`],
+      ['key', pull, 'Planned pull', `Core reaches ${pullText(pv)}${!serving && doneness() ? ` · ${esc(doneness())}` : ''}`],
       ['', pull, `Rest, ${restStyle()}`, `${st.rest} min in a warm spot, probe left in: its peak is the final temp`]];
     if (seared) rows.push(['', pull, 'Sear preheat', `Oven to ${st.searF}°F during the rest · about ${st.pre} min`],
       ['', pull + Math.max(st.rest, st.pre) * MIN, 'Sear', `${st.sear} min at ${st.searF}°F for the crust`]);
@@ -514,7 +548,7 @@ function body() {
   const label = $('label').value.trim();
   return {
     roast: { weight_lb: st.weight, length_in: st.length, girth_in: st.girth, bone_in: !!st.bone, ribs: prof.has_ribs ? st.ribs : null, start_temp_f: st.start, cut: prof.cut },
-    plan: { profile: prof.id, pull_temp_f: st.pull, dinner_time: dinnerMs() != null ? isoLocal(dinnerMs()) : null, low_oven_f: st.oven, cold_start: !!st.cold, rest_min: st.rest, rest_uncovered: !!st.uncovered, sear_oven_f: st.searF, sear_preheat_min: st.pre, sear_min: st.sear, buffer_min: st.buffer, convection: !!st.conv, ...cookerPlan() },
+    plan: { profile: prof.id, ...(serving ? { serve_temp_f: st.serve } : { pull_temp_f: st.pull }), dinner_time: dinnerMs() != null ? isoLocal(dinnerMs()) : null, low_oven_f: st.oven, cold_start: !!st.cold, rest_min: st.rest, rest_uncovered: !!st.uncovered, sear_oven_f: st.searF, sear_preheat_min: st.pre, sear_min: st.sear, buffer_min: st.buffer, convection: !!st.conv, ...cookerPlan() },
     ...(label ? { label } : {}),
     ...probeBody(),
   };
@@ -550,16 +584,16 @@ $('resumeBtn').addEventListener('click', async () => {
 const NEED_PROBES = 'Choose this cook\'s probes under "Probes for this cook" first, or "No radio probes".';
 const NEED_WEIGHT = 'Enter the weight of the roast first.';
 const NEED_COPY = 'Wait: loading the settings of the cook you chose.';
-const NEED_PULL = `Enter ${PULL_RANGE} for the pull temperature first.`;
-const NEEDS = [NEED_COPY, NEED_WEIGHT, NEED_PULL, NEED_PROBES];
+const needPull = () => (serving ? `Enter ${serveRange()} for the serving temperature first.` : `Enter ${PULL_RANGE} for the pull temperature first.`);
+const NEEDS = [NEED_COPY, NEED_WEIGHT, NEED_PROBES];
 function gate() {
   const v = store.view, can = v.canControl || !!ov?.can_control;
   $('startBtn').disabled = !can || !prof || !!wanted || !weightOk() || !pullOk() || checking() || !probesChosen(); $('resumeBtn').disabled = !can;
   $('ctlChip').textContent = can ? 'Control' : 'View only';
   if ((v.state || ov) && !can && !$('msg').textContent) msg(KEY ? 'This key does not grant control.' : 'Open the control URL (…/?key=…) printed by the server to start a cook.', true);
   // Start waits for the pull temperature and the probe choice; say so beside the button too, since the picker is in the other column
-  const need = wanted && prof ? NEED_COPY : !weightOk() ? NEED_WEIGHT : !pullOk() ? NEED_PULL : !probesChosen() ? NEED_PROBES : '', now = $('msg').textContent;
-  if (now !== need && (NEEDS.includes(now) || (can && need && !now))) msg(can ? need : '', !!need);
+  const need = wanted && prof ? NEED_COPY : !weightOk() ? NEED_WEIGHT : !pullOk() ? needPull() : !probesChosen() ? NEED_PROBES : '', now = $('msg').textContent;
+  if (now !== need && (NEEDS.includes(now) || / temperature first\.$/.test(now) || (can && need && !now))) msg(can ? need : '', !!need);
 }
 function header() {
   const v = store.view, s = v.state, n = ov ? running().length : 0;
