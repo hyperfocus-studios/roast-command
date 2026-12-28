@@ -119,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.demo or a.replay:
         from .demo import demo_driver, multi_demo_driver, replay_driver
         tmp = tempfile.mkdtemp(prefix="roastcmd-")
-        store = CookStore(a.data if a.demo and a.data else tmp)
+        store = CookStore(a.data if a.demo and a.data else Path(tmp) / "cooks")   # ovens are saved beside the cooks folder
         if a.history:
             from .demo_history import add_history
             try:

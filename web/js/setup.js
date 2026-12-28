@@ -1,6 +1,6 @@
 // Setup page: new-cook form, live plan preview (GET /api/plan_preview), start / resume.
 import { store, KEY, FIXTURE, getOverview } from './state.js';
-import { startCook, resumeCook, planPreview, getProfiles, getPastCooks } from './commands.js';
+import { startCook, resumeCook, planPreview, getProfiles, getCookers, addCooker, getPastCooks } from './commands.js';
 import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel } from './util.js';
 import { prefs, save } from './prefs.js';
 
@@ -233,7 +233,7 @@ async function fetchPreview() {
   if (!prof || !pullOk() || !weightOk()) return;
   const my = ++seq, din = dinnerMs(), key = pullKey();
   const b = body();  // same fields as Start cook, so the estimate is for the cook you'd get
-  const params = { ...b.roast, ...b.plan, dinner_time: din != null ? isoLocal(din) : '' };
+  const params = { ...b.roast, ...b.plan, cookers: null, dinner_time: din != null ? isoLocal(din) : '' };
   let pv;
   try { if (FIXTURE) throw new Error('fixture'); pv = await planPreview(params); offline = false; }
   catch (e) { pv = localPreview(din); offline = true; }
@@ -352,6 +352,43 @@ function chickenPic(L, H) {
   <text x="${80 + L}" y="${140 - H / 2 + 24}" fill="var(--rc-status-warn)" font-size="15" font-weight="600">girth ${st.girth} in</text>
   <text x="${80 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${weightText()}</text>`;
 }
+
+// ---------------------------------------------------------------- which oven (#22)
+// Saved with the cook, so an oven's learned profile (#135) knows which readings are its own. It changes no estimate.
+// Only a label for now, so it is under Advanced and never holds up Start. It starts at "Not recorded", even with one
+// saved oven: a missing label can be filled in later, a wrong one would teach the wrong oven.
+let cookers = null, cooker = 'none', cookersFailed = false;   // cookers: null until asked, [] when there are none; cooker: an id, 'none' or 'add'
+function showCookers() {
+  const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
+  $('cooker').innerHTML = opt('none', 'Not recorded') + cookers.map(c => opt(c.id, c.name)).join('') + opt('add', 'Add an oven…');
+  $('cooker').value = cooker;
+  $('cookerAdd').hidden = cooker !== 'add';
+  $('cookerHint').textContent = cookersFailed && cooker === 'none' ? 'Your saved ovens could not be loaded, so this cook will not record one. Reload the page to try again.' : cooker === 'add' ? 'A name you will recognize, such as "Top oven"' : cookers.length ? 'Saved with the cook' : 'Add your oven to save it with each cook';
+}
+async function loadCookers() {
+  try { cookers = await getCookers(); cookersFailed = false; } catch (e) { console.warn(e); cookers = []; cookersFailed = true; }   // the page says so, and the cook can start without one
+  $('cookerFld').hidden = false;
+  showCookers();
+}
+$('cooker').addEventListener('change', () => {
+  cooker = $('cooker').value; showCookers();
+  if (cooker === 'add') $('cookerName').focus();
+});
+async function saveCooker() {
+  if ($('cookerSave').disabled) return;
+  $('cookerSave').disabled = true;
+  const r = await addCooker($('cookerName').value);
+  $('cookerSave').disabled = false;
+  if (!r.ok || !r.cooker) { $('cookerHint').textContent = r.status === 403 ? 'Not saved: this page has no control key.' : `Not saved: ${r.message}.`; return; }
+  cookers = [...cookers, r.cooker].sort((a, b) => a.name.localeCompare(b.name));
+  if (cooker === 'add') { cooker = r.cooker.id; $('cooker').focus(); }   // unless another was chosen meanwhile
+  $('cookerName').value = '';
+  showCookers();
+}
+$('cookerSave').addEventListener('click', saveCooker);
+$('cookerName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); saveCooker(); } });
+// the same oven for the roast and the sear, as plan.json has it
+const cookerPlan = () => (cookers?.some(c => c.id === cooker) ? { cookers: { low_roast: cooker, ...(st.sear > 0 ? { sear: cooker } : {}) } } : {});
 
 // ---------------------------------------------------------------- probes (#100)
 // With other cooks running, this cook must name its radio probes (docs/VIEW_STATE.md, POST /api/cook).
@@ -477,7 +514,7 @@ function body() {
   const label = $('label').value.trim();
   return {
     roast: { weight_lb: st.weight, length_in: st.length, girth_in: st.girth, bone_in: !!st.bone, ribs: prof.has_ribs ? st.ribs : null, start_temp_f: st.start, cut: prof.cut },
-    plan: { profile: prof.id, pull_temp_f: st.pull, dinner_time: dinnerMs() != null ? isoLocal(dinnerMs()) : null, low_oven_f: st.oven, cold_start: !!st.cold, rest_min: st.rest, rest_uncovered: !!st.uncovered, sear_oven_f: st.searF, sear_preheat_min: st.pre, sear_min: st.sear, buffer_min: st.buffer, convection: !!st.conv },
+    plan: { profile: prof.id, pull_temp_f: st.pull, dinner_time: dinnerMs() != null ? isoLocal(dinnerMs()) : null, low_oven_f: st.oven, cold_start: !!st.cold, rest_min: st.rest, rest_uncovered: !!st.uncovered, sear_oven_f: st.searF, sear_preheat_min: st.pre, sear_min: st.sear, buffer_min: st.buffer, convection: !!st.conv, ...cookerPlan() },
     ...(label ? { label } : {}),
     ...probeBody(),
   };
@@ -514,6 +551,7 @@ const NEED_PROBES = 'Choose this cook\'s probes under "Probes for this cook" fir
 const NEED_WEIGHT = 'Enter the weight of the roast first.';
 const NEED_COPY = 'Wait: loading the settings of the cook you chose.';
 const NEED_PULL = `Enter ${PULL_RANGE} for the pull temperature first.`;
+const NEEDS = [NEED_COPY, NEED_WEIGHT, NEED_PULL, NEED_PROBES];
 function gate() {
   const v = store.view, can = v.canControl || !!ov?.can_control;
   $('startBtn').disabled = !can || !prof || !!wanted || !weightOk() || !pullOk() || checking() || !probesChosen(); $('resumeBtn').disabled = !can;
@@ -521,7 +559,7 @@ function gate() {
   if ((v.state || ov) && !can && !$('msg').textContent) msg(KEY ? 'This key does not grant control.' : 'Open the control URL (…/?key=…) printed by the server to start a cook.', true);
   // Start waits for the pull temperature and the probe choice; say so beside the button too, since the picker is in the other column
   const need = wanted && prof ? NEED_COPY : !weightOk() ? NEED_WEIGHT : !pullOk() ? NEED_PULL : !probesChosen() ? NEED_PROBES : '', now = $('msg').textContent;
-  if (now !== need && (now === NEED_COPY || now === NEED_WEIGHT || now === NEED_PULL || now === NEED_PROBES || (can && need && !now))) msg(can ? need : '', !!need);
+  if (now !== need && (NEEDS.includes(now) || (can && need && !now))) msg(can ? need : '', !!need);
 }
 function header() {
   const v = store.view, s = v.state, n = ov ? running().length : 0;
@@ -529,9 +567,9 @@ function header() {
 }
 store.subscribe((v, why) => {
   gate(); header();
-  if (why === 'conn' && v.conn === 'live') loadProfiles();  // retry once the server is back
+  if (why === 'conn' && v.conn === 'live') { loadProfiles(); if (cookersFailed && cooker === 'none') loadCookers(); }  // retry once the server is back
 });
 // With several cooks the bare socket is closed; this page stays (it lists them through the overview).
 store.start({ onCooks: () => loadOverview() });
-render(null); loadProfiles(); loadPast(); loadOverview();
+render(null); loadProfiles(); loadCookers(); loadPast(); loadOverview();
 if (!FIXTURE) setInterval(loadOverview, 10000);

@@ -61,7 +61,7 @@
       <label>Label<div class="in"><input id="label" type="text" maxlength="40" placeholder="xmas"></div><span class="hint">Shows in the cook id and header</span></label>
     </form>
     <details>
-      <summary>Advanced: rest, <span data-sear>sear, </span>buffer</summary>
+      <summary>Advanced: rest, <span data-sear>sear, </span>buffer, which oven</summary>
       <div class="f" style="margin-top:12px">
         <label><span id="restLabel">Rest</span><div class="in"><input id="rest" type="number" step="5" min="0"><span>min</span></div></label>
         <label>Rest style<div class="seg" id="uncovered" role="group" aria-label="Rest style"><button type="button" data-v="1">Uncovered</button><button type="button" data-v="0">Tented</button></div><span class="hint">Tented: loosely covered with foil</span></label>
@@ -70,6 +70,9 @@
         <label data-sear>Sear<div class="in"><input id="sear" type="number" step="1" min="0"><span>min</span></div></label>
         <label>Safety buffer<div class="in"><input id="buffer" type="number" step="5" min="0"><span>min</span></div><span class="hint">Aim to finish roasting this early. 0 means aim for dinner on time.</span></label>
         <label>Convection<div class="seg" id="conv" role="group" aria-label="Convection"><button type="button" data-v="0">Off</button><button type="button" data-v="1">On</button></div></label>
+        <div class="wide fld" id="cookerFld" hidden><label for="cooker">Which oven</label><div class="in"><select id="cooker" aria-describedby="cookerHint"></select></div>
+          <div class="addrow" id="cookerAdd" hidden><div class="in"><input id="cookerName" type="text" maxlength="40" placeholder="Top oven" aria-label="Name of the new oven" aria-describedby="cookerHint"></div><button type="button" id="cookerSave">Save oven</button></div>
+          <span class="hint" id="cookerHint" role="status"></span></div>
       </div>
     </details>
     <div class="probesec" id="probeSec" aria-labelledby="probeH" hidden>
