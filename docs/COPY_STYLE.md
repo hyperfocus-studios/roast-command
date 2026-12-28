@@ -26,7 +26,7 @@ Alerts, notes, and next steps use one form: **a command, then a short reason. Th
 - **Use words a home cook knows.** Readers took "range" for the stove, and did not know "stalls" or "gray band".
 - **The command must work alone.** An alert also shows as a banner on other pages, without the note beside it. Only its reason may
   rely on the cook's own page.
-- **Put a condition before the step it controls:** "When oven is at 500 F, take meat probe out, put roast in, and mark the sear."
+- **Put a condition before the step it controls:** "When oven is at 500 F, take meat probe out, put roast in oven, and mark the sear."
   Never order a step that is wrong when the check fails.
 - **No "the" before roast, oven, center, probe, or reading.** Setup, the FAQ, and food-safety lines keep it, except in a
   shared line. Lines shown before the roast goes in count as setup.
@@ -38,7 +38,7 @@ Leave out:
 - a reason the heading beside it already gives
 - how the app knows: the model, the estimate's history, how fast a reading jumped (except once, in the first warning)
 - a list of possible causes: write "Probe move suspected."
-- what happens later, or what another line on the screen says
+- what happens later, or what another line on the screen says. Shared wording is for different screens: one screen shows a line once
 
 Real edits, as examples:
 
@@ -64,8 +64,8 @@ and the rest stays word for word. If a shared line is false in some state, that 
 | It is time to pull, first alarm | Pull roast now and confirm meat temperature with a thermometer you trust. |
 | The pull alarm repeats | Pull roast now and mark it pulled. |
 | Preheat for the sear | Heat oven to N for the sear and mark the preheat. |
-| Start the sear | Take meat probe out, put roast in, and mark the sear. |
-| Start the sear, oven not confirmed | When oven is at N, take meat probe out, put roast in, and mark the sear. |
+| Start the sear | Take meat probe out, put roast in oven, and mark the sear. |
+| Start the sear, oven not confirmed | When oven is at N, take meat probe out, put roast in oven, and mark the sear. |
 | The rest, until it is over | Leave meat probe in. |
 | Check before carving (food safety) | Before carving, check the thickest part with a thermometer you trust. It must read N or higher. |
 | The same, for chicken | Before carving, check the thickest breast and thigh with a thermometer you trust. Both must read N or higher. |
@@ -75,8 +75,7 @@ and the rest stays word for word. If a shared line is false in some state, that 
 | The radio has stopped | Check that rtl_433 is installed, then restart the server. |
 | Something did not load | Could not load N. Check that the server is running, then reload this page. (If the server gave a reason, show that instead. If a reload would lose typed work, leave it out and say the work is kept.) |
 | One probe is silent | Check N: plug, distance, and batteries. No reading for N. |
-| Reason: readings have stopped | No meat reading for N. |
-| Reason: no reading yet | No meat reading since roast went in. (If one was typed in too early to use: "No meat reading for N.") |
+| Reason: no recent reading, or none yet | No meat reading for N. (With none yet, count from when the roast went in.) |
 | Reason: a jump | Probe move suspected. |
 
 ## Rules
@@ -121,9 +120,9 @@ When users need to do something, the first words say what. The reason comes seco
 | About 15 min to the pull (forecast 4:10 PM). Get ready to take the roast out. | Pull roast in 15 min. |
 | The same, with no meat reading yet | Check center with a thermometer and enter reading. Estimated pull in 15 min. |
 | Sear time is up: take the roast out now. | Take roast out now. Sear time is up. |
-| The rest and the planned preheat are over, but the oven probe reads only 430 F of 500 F. Check the oven. | Check oven. It reads 430 F and should be at 500 F. If it has stopped climbing, take meat probe out, put roast in, and mark the sear. |
+| The rest and the planned preheat are over, but the oven probe reads only 430 F of 500 F. Check the oven. | Check oven. It reads 430 F and should be at 500 F. If it has stopped climbing, take meat probe out, put roast in oven, and mark the sear. |
 
-- **Put steps in the order users do them, and name the thing:** "Take meat probe out, put roast in, and mark the sear." With only "take
+- **Put steps in the order users do them, and name the thing:** "Take meat probe out, put roast in oven, and mark the sear." With only "take
   the probe out", users could remove the oven probe that is watching the preheat.
 
 When there is nothing to do, state the status and stop: "Early forecast." If the status is already on screen,
