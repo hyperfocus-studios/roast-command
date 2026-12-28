@@ -1,0 +1,42 @@
+name: Docker smoke test
+
+# Builds the image from the commit and runs scripts/qa_docker.py against it: health, user, pages, the host/origin/key
+# refusals, a typed cook through a restart, export, a volume backup, the demo, the compose file and a ./data folder.
+# It runs only when something the image is made of changes. The same script tests a published image by hand:
+#   scripts/qa_docker.py ghcr.io/hyperfocus-studios/roast-command:0.2.2-rc.1
+on:
+  push:
+    branches: [master, "release/**"]
+    paths: &paths
+      - Dockerfile
+      - .dockerignore
+      - compose.yaml
+      - example.env
+      - requirements.txt
+      - roastcmd/**
+      - web/**
+      - assets/**
+      - scripts/qa_docker.py
+      - LICENSE
+      - .github/workflows/docker-smoke.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A pull request cancels its own earlier run; pushes are grouped by commit so one merge does not cancel another's.
+  group: docker-smoke-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Docker smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Smoke test the image built from this commit
+        run: python3 scripts/qa_docker.py

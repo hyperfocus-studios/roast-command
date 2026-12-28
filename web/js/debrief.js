@@ -71,6 +71,8 @@ function renderDebrief(d) {
   $('title').textContent = name;
   $('subtitle').textContent = [cookDay(d), `${d.weight_lb} lb ${d.cut_name}`, d.profile.name,
     d.finished ? null : d.phase === 'setup' ? 'never put in the oven' : `not finished: ${PHASE_NAME[d.phase].toLowerCase()}`].filter(Boolean).join(' · ');
+  $('again').hidden = !d.setup;   // no settings to copy until it is pulled
+  $('againLink').href = withKey('setup.html?from=' + encodeURIComponent(d.id));
   $('problems').append(...d.problems.map(p => h('li', {}, p)));
 
   if (a.error_min == null) $('accP').textContent = a.why;

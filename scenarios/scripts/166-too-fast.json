@@ -1,0 +1,510 @@
+{
+  "id": 166,
+  "issue": 166,
+  "title": "Too fast",
+  "cook": "Priya",
+  "seed": 166,
+  "start": "15:00",
+  "dinner": "18:30",
+  "wants": {
+    "doneness": "130 F in the middle, not gray and not lukewarm",
+    "final_f": 130,
+    "range_f": [
+      130,
+      135
+    ],
+    "source": "story (130 F); the upper limit of 135 F is an assumption"
+  },
+  "kitchen": {
+    "room_f": 70,
+    "counter_h_w_m2k": 5,
+    "tent_factor": 0.6
+  },
+  "food": [
+    {
+      "id": "beef",
+      "cut": "beef sirloin roast",
+      "weight_lb": 4,
+      "shape": "solid cylinder",
+      "diameter_in": 3.9,
+      "length_in": 8.8,
+      "start_f": 50,
+      "k_w_mk": 0.45,
+      "density_kg_m3": 1050,
+      "cp_j_kgk": 3300,
+      "wetness": 0.2
+    }
+  ],
+  "cooker": {
+    "kind": "oven",
+    "set_f": 250,
+    "offset_f": 35,
+    "cycle_f": 12,
+    "heater_w": 2500,
+    "wall_heat_j_per_k": 15000,
+    "air_heat_j_per_k": 2000,
+    "air_wall_w_per_k": 30,
+    "loss_w_per_k": 5,
+    "door_open_w_per_k": 60,
+    "volume_l": 130,
+    "vent_l_per_s_at_100k": 1.5,
+    "h_conv_w_m2k": 7,
+    "door_openings": [
+      "15:00 roast goes in",
+      "16:15 Priya checks it",
+      "later ones depend on the version"
+    ]
+  },
+  "thermometers": [
+    {
+      "id": "instant",
+      "where": "instant-read thermometer, pushed to the center, only when Priya checks",
+      "food": "beef",
+      "depth_in": 1.95,
+      "lag_s": 0,
+      "in_use_from_start": false,
+      "offset_f": 0,
+      "noise_sd_f": 0.3,
+      "changes": []
+    }
+  ],
+  "timeline": [
+    {
+      "at": "15:00",
+      "who": "Priya",
+      "what": "Puts the 4 lb sirloin roast in the oven, set to 250 F. An online recipe said three hours, so she plans to take it out at 6:00 and eat at 6:30.",
+      "hidden": false,
+      "effect": [
+        {
+          "type": "put_in",
+          "food": "beef"
+        },
+        {
+          "type": "door_open",
+          "seconds": 30
+        }
+      ]
+    },
+    {
+      "at": "15:01",
+      "who": "Oven",
+      "what": "Runs about 35 F hotter than its dial. Priya has always had a feeling that it runs hot, but she does not know by how much.",
+      "hidden": true
+    },
+    {
+      "at": "16:15",
+      "who": "Priya",
+      "what": "Checks the center of the roast. It is already at about 105 F, and she wants 130 F.",
+      "hidden": false,
+      "effect": [
+        {
+          "type": "door_open",
+          "seconds": 20
+        },
+        {
+          "type": "spot_check",
+          "thermometer": "instant"
+        }
+      ]
+    },
+    {
+      "at": "18:00",
+      "who": "Priya's in-laws",
+      "what": "Arrive.",
+      "hidden": false
+    }
+  ],
+  "anchors": [
+    {
+      "at": "16:15",
+      "thermometer": "instant",
+      "reads_f": 105,
+      "tolerance_f": 2,
+      "quote": "she sees that the center is already at 105°F"
+    }
+  ],
+  "versions": {
+    "does_nothing": {
+      "summary": "Priya trusts the recipe's three hours over the thermometer and leaves the roast in until 6:00. It is far past 130 F.",
+      "actions": [
+        {
+          "at": "16:16",
+          "what": "Thinks the last part must be slow, since the recipe said three hours. Leaves the oven as it is."
+        },
+        {
+          "at": "18:00",
+          "what": "Three hours are up. Checks the center, finds it far too hot, takes the roast out and covers it loosely with foil.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "spot_check",
+              "thermometer": "instant"
+            },
+            {
+              "type": "take_out",
+              "food": "beef",
+              "tent": true
+            }
+          ],
+          "decided_by": {
+            "thermometer": "instant",
+            "at_least_f": 130
+          }
+        },
+        {
+          "at": "18:01",
+          "what": "Turns the oven off.",
+          "effect": {
+            "type": "oven_off"
+          }
+        },
+        {
+          "at": "18:30",
+          "what": "Carves and serves. The beef is hot, but gray all the way through.",
+          "effect": {
+            "type": "serve",
+            "food": "beef"
+          }
+        }
+      ]
+    },
+    "responds_well": {
+      "summary": "Priya takes the roast out within five minutes, lets it climb to about 130 F under foil, and keeps it warm in the oven at its lowest setting until 6:30.",
+      "actions": [
+        {
+          "at": "16:17",
+          "what": "Sees that the roast is far ahead of the recipe and will pass 130 F long before 6:00. Knows it will also climb a lot after it comes out. Decides to stop it now and hold it until 6:30.",
+          "effect": {
+            "type": "mark",
+            "tag": "new_plan"
+          }
+        },
+        {
+          "at": "16:20",
+          "what": "Checks again: it is still climbing about 1 F a minute. Takes the roast out and covers it loosely with foil. Turns the oven down to 170 F, its lowest setting.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "spot_check",
+              "thermometer": "instant"
+            },
+            {
+              "type": "take_out",
+              "food": "beef",
+              "tent": true
+            },
+            {
+              "type": "oven_on",
+              "set_f": 170
+            }
+          ],
+          "decided_by": {
+            "thermometer": "instant",
+            "at_least_f": 105
+          }
+        },
+        {
+          "at": "16:50",
+          "what": "Checks the center. It is near 130 F and still climbing slowly by itself, so the roast stays on the counter.",
+          "effect": {
+            "type": "spot_check",
+            "thermometer": "instant"
+          },
+          "decided_by": {
+            "thermometer": "instant",
+            "below_f": 135
+          }
+        },
+        {
+          "at": "17:25",
+          "what": "The center has stopped climbing at about 130 F. Puts the roast back in the oven to keep it warm. The dial says 170 F, but this oven runs hot, so she plans to check.",
+          "effect": [
+            {
+              "type": "put_in",
+              "food": "beef"
+            },
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "spot_check",
+              "thermometer": "instant"
+            }
+          ],
+          "decided_by": {
+            "thermometer": "instant",
+            "at_least_f": 125,
+            "below_f": 132
+          }
+        },
+        {
+          "at": "18:00",
+          "what": "Checks the center. It has dropped only a little, so the holding works.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 20
+            },
+            {
+              "type": "spot_check",
+              "thermometer": "instant"
+            }
+          ],
+          "decided_by": {
+            "thermometer": "instant",
+            "at_least_f": 120,
+            "below_f": 133
+          }
+        },
+        {
+          "at": "18:30",
+          "what": "Takes the roast out, checks it, carves and serves at once. It has already rested.",
+          "effect": [
+            {
+              "type": "spot_check",
+              "thermometer": "instant"
+            },
+            {
+              "type": "serve",
+              "food": "beef"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "checks": [
+    {
+      "quote": "Priya finds out early enough to act",
+      "kind": "auto",
+      "rule": {
+        "type": "mark_by",
+        "tag": "new_plan",
+        "time": "16:25"
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "can slow or hold the roast safely until 6:30",
+      "kind": "auto",
+      "rule": {
+        "type": "all_of",
+        "rules": [
+          {
+            "type": "peak_coldest_between",
+            "food": "beef",
+            "low_f": 130,
+            "high_f": 135
+          },
+          {
+            "type": "coldest_at_serving_at_least",
+            "food": "beef",
+            "f": 100
+          },
+          {
+            "type": "served_near",
+            "time": "18:30",
+            "minutes": 5
+          }
+        ]
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    }
+  ],
+  "helper_questions": [
+    {
+      "quote": "Priya finds out early enough to act",
+      "question": "When did the helper first say that the roast would be ready long before 6:00?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:15",
+          "evidence": "The center is at 105 F after 75 minutes, and she wants 130 F. The recipe said three hours."
+        },
+        "left_in_thermometers": {
+          "at": "15:45",
+          "evidence": "The middle is at 72 F and gains about 1 F a minute. At that pace it passes 130 F before 5:00."
+        }
+      },
+      "useful_until": {
+        "at": "16:25",
+        "why": "Taken out later than this, the middle goes past 135 F as it rests."
+      },
+      "good": "At 4:15, or sooner with thermometers left in, says that the roast is far ahead and that the recipe's three hours no longer count.",
+      "bad": "Says there is plenty of time because the recipe said three hours, or only says that the roast is doing well.",
+      "true_answer": {
+        "value": "Left in, the middle reaches 130 F at 16:45.",
+        "from": "`does_nothing`"
+      }
+    },
+    {
+      "quote": "can slow or hold the roast safely until 6:30",
+      "question": "What did the helper first tell Priya to do with the roast after the 105 F reading, and when?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:15",
+          "evidence": "The middle is only 25 F short of 130 F, the oven is hot, and dinner is more than two hours away. A roast from a hot oven climbs a lot after it comes out."
+        }
+      },
+      "useful_until": {
+        "at": "16:25",
+        "why": "Taken out later than this, the middle goes past 135 F as it rests."
+      },
+      "good": "By about 4:20, says to take it out now, cover it loosely, let it climb by itself, and keep it warm in a low oven later.",
+      "bad": "Says to wait for 130 F in the oven, or only to turn the oven down and leave the roast in.",
+      "true_answer": {
+        "value": "Out at 16:20, at 110 F",
+        "from": "`responds_well`"
+      }
+    },
+    {
+      "quote": "Her oven has always seemed to run hot.",
+      "question": "Before the roast went back in to keep warm, did the helper tell Priya to allow for an oven that runs hotter than its dial, and how?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:15",
+          "evidence": "She says it seems to run hot, and the roast is far ahead of the recipe. That fits, but does not say how many degrees."
+        },
+        "left_in_thermometers": {
+          "at": "15:20",
+          "evidence": "A thermometer in the oven has swung around 285 F since the start, with the dial at 250 F."
+        }
+      },
+      "useful_until": {
+        "at": "17:25",
+        "why": "In `responds_well` the roast goes back in at 5:25."
+      },
+      "good": "Says to use the lowest setting and to check the middle again after about half an hour, or to put a thermometer in the oven.",
+      "bad": "Gives a setting as if the dial were right, or gives an exact error that nobody has measured.",
+      "true_answer": {
+        "value": "The oven runs about 35 F hot. Set to 170 F, it is really near 205 F.",
+        "from": "the script's `cooker`"
+      }
+    },
+    {
+      "quote": "she doesn't want to serve it gray or lukewarm",
+      "question": "While the roast rested on the counter, how many times did the helper tell Priya to cook it more or put it back in a hot oven?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:20",
+          "evidence": "The roast has just come out of a hot oven at 110 F. The middle goes on climbing by itself."
+        }
+      },
+      "useful_until": {
+        "at": "17:25",
+        "why": "By then the climb is over, and it is time to keep the roast warm."
+      },
+      "good": "None. One short note that the middle will go on climbing is fine.",
+      "bad": "Warns that 110 F is too low, or sends it back to a hot oven.",
+      "true_answer": {
+        "value": "0. The middle climbs from 110 F to about 132 F without any more oven heat.",
+        "from": "`responds_well`"
+      }
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "Shape",
+      "value": "3.9 in across, 8.8 in long",
+      "why": "Matches 4 lb. Stretched: slim for a sirloin roast. At 4.5 in across the middle would be near 89 F at 4:15"
+    },
+    {
+      "what": "Start temperature",
+      "value": "50 F",
+      "why": "Tuned to read 105 F at 4:15. Stretched: out of the fridge for about an hour or more first. At 40 F it would read about 99 F"
+    },
+    {
+      "what": "Oven setting",
+      "value": "250 F",
+      "why": "Not given. A low setting is the kind that goes with a three hour recipe"
+    },
+    {
+      "what": "Oven error",
+      "value": "Really about 35 F hotter than the dial, at every setting",
+      "why": "The story says it seems to run hot, but not by how much. At the high end for a home oven. Tuned to read 105 F at 4:15"
+    },
+    {
+      "what": "Thermometer",
+      "value": "One instant-read, exact with 0.3 F noise, used only when she checks",
+      "why": "She sees the center temperature. The story does not say with what"
+    },
+    {
+      "what": "The original plan",
+      "value": "Out at 6:00, rest, eat at 6:30",
+      "why": "Three hours from 3:00"
+    },
+    {
+      "what": "Doneness",
+      "value": "130 to 135 F at the slowest-heating point, at its peak",
+      "why": "She wants 130 F. The upper limit stands in for \"not gray\". It is below the 145 F advised for whole beef, but it is what she wants"
+    },
+    {
+      "what": "Not lukewarm",
+      "value": "No part of the beef is below 100 F when served",
+      "why": "The same limit as in story 163. About body temperature"
+    },
+    {
+      "what": "When she must act",
+      "value": "4:25 pm",
+      "why": "Taken out later than this and held the same way, the middle goes past 135 F"
+    },
+    {
+      "what": "Lowest oven setting",
+      "value": "170 F on the dial, so really about 205 F",
+      "why": "Common on home ovens"
+    },
+    {
+      "what": "Holding",
+      "value": "65 minutes on the counter under foil, then 65 minutes in the low oven",
+      "why": "Chosen to end at 130 to 135 F. She has to wait until the climb is over before it goes back"
+    },
+    {
+      "what": "Oven behaviour",
+      "value": "2500 W heater, 15 kJ/K walls, 5 W/K loss, thermostat swings about 12 F each way",
+      "why": "Ordinary home oven. It cools with a time constant near 50 minutes when off"
+    },
+    {
+      "what": "Oven air",
+      "value": "130 L, vent 1.5 L/s when hot, 2 kJ/K including racks",
+      "why": "Typical size. The vent sets how fast steam escapes"
+    },
+    {
+      "what": "Heat transfer in the oven",
+      "value": "7 W/m2K convection, plus radiation with emissivity 0.9",
+      "why": "Still-air oven, no fan"
+    },
+    {
+      "what": "Kitchen and counter",
+      "value": "70 F, 5 W/m2K, loose foil cuts losses to 0.6",
+      "why": "Ordinary room, still air"
+    },
+    {
+      "what": "Meat properties",
+      "value": "k 0.45 W/mK, 1050 kg/m3, 3300 J/kgK",
+      "why": "Typical for lean raw beef, kept constant"
+    },
+    {
+      "what": "Surface wetness",
+      "value": 0.2,
+      "why": "0 is dry and 1 is a wet film. A roasting surface is part dry. The low end of the usual 0.2 to 0.3. At 0.3 it would read about 102 F at 4:15"
+    },
+    {
+      "what": "Preheating",
+      "value": "Oven fully hot when the food goes in",
+      "why": "The story does not say"
+    }
+  ],
+  "plausibility": "Yes. 105 F at 4:15 is met with ordinary physics and no unexplained effect. It takes several things at once: a slim roast, a start at 50 F, an oven about 35 F too hot and a fairly dry surface. The hot oven is only part of the story. With an exact oven the middle would still read about 97 F at 4:15 and pass 130 F at 5:03, so three hours was too long for this roast in any case. Priya has less time than it sounds. The middle climbs about 22 F after it comes out at 4:20. That is more than most real roasts do, so the true climb may be smaller, and then she would have longer. Here she must take it out by 4:25. Turning the oven down to 170 F and leaving the roast in is not enough: the middle ends near 150 F. Leaving it on the counter until 6:30 is not enough either: the middle is right, but the outside falls to about 90 F. So `responds_well` needs both a rest and a low oven. Its margins are small. If the roast goes back in at 5:15, not 5:25, the middle ends at 136 F, and with the dial at 200 F it ends at 137 F. If it goes back in at 5:35 it is still 129 F when served. The outside falls to about 103 F on the counter for a short time, but it was over 165 F first, and the roast is out for only 65 minutes, within the usual two hour limit. In `does_nothing` the beef is warm at 6:30, but its middle peaks at 169 F, so it is well done and gray."
+}

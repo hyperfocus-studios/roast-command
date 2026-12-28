@@ -12,7 +12,7 @@ Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones ca
 | Path | Page |
 |---|---|
 | `/` | Command center. This is mock-up A (`mockups/command-center.html`), wired to live data. |
-| `/setup.html` | New-cook setup and planner (mock-up `setup.html`). |
+| `/setup.html` | New-cook setup and planner (mock-up `setup.html`). With `?from=<id>`, that past cook's settings are filled in. |
 | `/phone.html` | Phone status view (mock-up `mobile.html`). |
 | `/debrief.html` | Past cooks. With `?cook=<id>`, that cook's debrief. Its fixture is `web/fixtures/debrief.json`. |
 | `/notifications.html` | Kept alerts of every cook and of the app (`GET /api/notices`). With `?cook=<id>`, just that cook's. An alert of a running cook (from the overview) links to its live screen, any other to its debrief. Its fixture is `web/fixtures/notices.json`. |
@@ -391,7 +391,8 @@ Other endpoints:
   that is already active is left as it is); the default is the most recent one recorded on this
   machine. An imported cook is resumed only by its id. The response has `probe_notes`: probes the cook does
   not get back because another active cook holds them now (a meat probe is never in two cooks); the cook
-  gets the same as `warn` notices. An unknown id, or nothing to resume, is a 404.
+  gets the same as `warn` notices. An unknown id, or nothing to resume, is a 404. A cook whose files are there but damaged (not JSON, the wrong shape, a time or phase that makes no sense)
+  is a 400 with `{ok, message}`, and the traceback goes in the server log.
 * `GET /api/cooks/{cook_id}/export` returns the cook as a zip (`application/zip`). `?raw=1` adds the raw radio
   log: every nearby thermometer heard during the cook, not only yours, with their ids. Needs the control key. Errors are `{ok, message}`: 404 for an
   unknown cook, 413 if it is too big.
@@ -425,7 +426,7 @@ missing or can't be read is a 400 (and listed with a `problem`).
 * `GET /api/cooks` returns `{cooks: [...]}`, newest first. Each cook has `id`, `label`, `created` (the clock
   time in the id, which does not say its time zone, sent as UTC: show it in UTC),
   `start` (roast in, or null), `cut_name`, `weight_lb`, `finished` (marked done), `phase`,
-  `error_min` (below, or null) and `problem`: null, or why the cook's files could not be read.
+  `setup` (below, or null), `error_min` (below, or null) and `problem`: null, or why the cook's files could not be read.
 * `GET /api/cooks/{cook_id}/debrief` returns the same fields (without `error_min` and `problem`) plus:
 
 | Field | What |
@@ -441,6 +442,13 @@ missing or can't be read is a 400 (and listed with a `problem`).
 | `profile`, `roast`, `plan` | As in State |
 | `stale_after_min`, `radio_probes`, `manual_readings`, `door_openings` | The stale limit in minutes, and counts: radio probes with readings, typed-in readings, logged door openings |
 | `notes`, `problems`, `can_control` | The free-text note; files that could not be read; whether this request had the control key |
+
+  `setup` is what a new cook can copy: `profile` (its id), `bone_in`, `pull_temp_f`, `cold_start`, `low_oven_f`,
+  `rest_min`, `rest_uncovered`, `sear_oven_f`, `sear_preheat_min`, `sear_min`, `buffer_min` and `convection`, named as in
+  the plan. `low_oven_f` and `sear_oven_f` are the first set points logged for the low roast and the sear, or the plan's
+  if none were. `oven_changes_f` lists the later set points of the low roast, in order. It is null until the roast is
+  pulled, and for a cook saved without a profile. For a cook with a `serve_temp_f`, `pull_temp_f` was worked out for
+  that roast. `/setup.html?from=<id>` opens the setup page with it filled in.
 
   `error_min` is forecast minus actual: + means the forecast was too late. `late_min` is actual minus
   target: + means it happened late. A null value has its reason in the `why` beside it.
