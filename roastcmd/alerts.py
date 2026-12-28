@@ -288,8 +288,9 @@ def step_dues(eng: CookEngine) -> dict[str, datetime]:
     due["rest-over"] = due["sear-in"] = rest_end   # with no oven reading it waits for "heated"
     due["preheat-missed"] = max(rest_end, first)
     due["preheat"] = max(rest_end - timedelta(minutes=plan.sear_preheat_min), first)
-    if pre is not None:
-        due["heated"] = max(rest_end, pre + timedelta(minutes=plan.sear_preheat_min))   # not an alert: the planned preheat is over too
+    last_pre = eng.latest_preheat()   # marking the preheat again restarts its timer (#299)
+    if last_pre is not None:
+        due["heated"] = max(rest_end, last_pre + timedelta(minutes=plan.sear_preheat_min))   # not an alert: the planned preheat is over too
         due["oven-late"] = due["heated"] + timedelta(minutes=OVEN_LATE_MIN)
     return due
 
@@ -342,11 +343,13 @@ def step_alerts(eng: CookEngine, now: datetime, fired: dict[str, datetime],
     check = "" if safe is None else f" Before carving, check that {safe_spot(eng.roast.cut)} reads {safe:.0f} F."
 
     if phase == Phase.SEAR:
-        out_at = dues["sear-out"]
+        out_at = dues.get("sear-out")
+        if out_at is None:   # the sear mark is before a preheat or rest mark that is still to come: no sear to time yet
+            return []
         return raise_("sear-out", "alarm", out_at, f"Sear time is up: take the roast out now. The planned {plan.sear_min:g} min "
                                                    f"ended at {_hm(out_at)}.{check}")
 
-    pre = eng.phase_start(Phase.SEAR_PREHEAT)
+    pre = eng.latest_preheat()
     rest_end = dues["rest-over"]
     if not has_sear(plan):
         return raise_("rest-over", "warn", rest_end, f"The rest is over: the planned {plan.rest_min:g} min ended at "

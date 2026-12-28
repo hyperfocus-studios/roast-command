@@ -118,6 +118,11 @@ export function phaseTimes(st) {
   }
   const sched = {};
   for (const s of st.schedule || []) sched[s.phase] = T(s.start);
+  // The sear began at the first sear mark after the latest preheat or rest mark (#299): marking one of those again takes
+  // the roast back out. The server worked that out, so the schedule's sear wins over the first sear event, and with it
+  // an estimate (estimated: true) means no sear yet.
+  const sc = (st.schedule || []).find(s => s.phase === 'sear');
+  if (sc) { if (sc.estimated) delete actual.sear; else actual.sear = T(sc.start); }
   const t = Object.assign({}, sched, actual);
   const pull = t.rest ?? T(P.pull_time);
   if (t.rest == null && pull != null) t.rest = pull;

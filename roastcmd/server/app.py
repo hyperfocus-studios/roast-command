@@ -35,6 +35,7 @@ from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_to_dict, reading_to_dict, roast_from_dict
 from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
+from .guard import BodyTooLarge, Guard, read_json
 from .notices_routes import add_notices_routes
 from .archive_routes import add_archive_routes
 from .launch import unfinished_cooks
@@ -110,6 +111,10 @@ class CookLookupError(LookupError):
     def __init__(self, message: str, cook_ids: list[str], status: int):
         super().__init__(message)
         self.message, self.cook_ids, self.status = message, cook_ids, status
+
+
+class CookLoadError(ValueError):
+    """A saved cook exists but its files are damaged. The API answers 400, `--resume` prints it."""
 
 
 class ProbeConflict(ValueError):
@@ -966,7 +971,15 @@ class Hub:
             raise FileNotFoundError(f"No cook {cid!r} in {self.store.root}")
         if self.find(cid) is not None:
             return cid, []
-        eng = self.store.load_engine(cid)
+        try:
+            eng = self.store.load_engine(cid)
+        except (ValueError, TypeError, KeyError, AttributeError, OSError) as e:
+            # Damaged files raise all of these. One error for them, so they are not taken for "no such cook"
+            # (a 404 in the API). A missing file is named without its path; for any other error the message is
+            # the exception's own text, which can include one (a permission error does).
+            what = f"{Path(e.filename).name} is missing" if isinstance(e, FileNotFoundError) and e.filename \
+                else f"{type(e).__name__}: {e}"
+            raise CookLoadError(f"cook {cid!r} could not be loaded: {what}") from e
         notes: list[str] = []
         with self._mx:
             now = self.now()
@@ -1079,7 +1092,8 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
 
 # ---------------------------------------------------------------------- app
 
-def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR) -> FastAPI:
+def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
+               allow_hosts: list[str] | tuple[str, ...] = ()) -> FastAPI:
     from contextlib import asynccontextmanager
 
     @asynccontextmanager
@@ -1094,6 +1108,12 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
 
     app = FastAPI(title="Roast Command", lifespan=lifespan)
     app.state.hub = hub
+    app.add_middleware(Guard, allow_hosts=allow_hosts)  # Host and Origin checks, security headers (guard.py)
+
+    @app.exception_handler(BodyTooLarge)
+    async def too_large(request: Request, exc: BodyTooLarge):
+        return Response(dumps({"ok": False, "message": "the request body is too large"}), status_code=413,
+                        media_type="application/json")
 
     @app.middleware("http")
     async def revalidate(request: Request, call_next):
@@ -1138,11 +1158,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
         return j(ov)
 
     async def body_of(request: Request) -> dict:
-        try:
-            b = await request.json()
-            return b if isinstance(b, dict) else {}
-        except Exception:
-            return {}
+        return await read_json(request)  # {} for anything but a JSON object; BodyTooLarge (413) past 256 KB
 
     async def command_response(request: Request, cook_id: str | None) -> Response:
         if not has_key(key_of(request)):
@@ -1216,8 +1232,11 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
         b = await body_of(request)
         try:
             cid, notes = await asyncio.to_thread(hub.resume_cook, b.get("cook_id"))
-        except json.JSONDecodeError as e:  # a ValueError, so it must come before the not-found case
-            return j({"ok": False, "message": f"cook could not be loaded: {e}"}, 400)
+        except CookLoadError as e:  # a ValueError, so it must come before the not-found case
+            # The reply names the error, not where it came from. A bug of ours would read the same, so the
+            # traceback goes in the log here (not in resume_cook: `--resume` prints the message and stays clean).
+            logging.getLogger("roastcmd.server").exception("cook %s could not be loaded", b.get("cook_id"))
+            return j({"ok": False, "message": str(e)}, 400)
         except (ValueError, FileNotFoundError) as e:
             return j({"ok": False, "message": str(e)}, 404)
         except (TypeError, KeyError) as e:  # the cook's files are there but do not load

@@ -4,7 +4,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from roastcmd.alerts import Kitchen, ReadingRequests, first_reading_request, no_meat_reading, pull_alerts, step_alerts
+from roastcmd.alerts import (Kitchen, ReadingRequests, first_reading_request, no_meat_reading, pull_alerts, step_alerts,
+                           step_dues)
 from roastcmd.engine import CookEngine
 from roastcmd.models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status
 from roastcmd.server.app import schedule_for
@@ -718,3 +719,92 @@ def test_the_rest_oven_answer_agrees_with_the_alarm_at_every_minute():
                         assert "or sear now if it has stopped climbing" in forecast(eng, m)[0][:90]
                         late = True
     assert late
+
+
+def test_a_sear_taken_back_is_timed_from_the_second_mark():
+    """#299: sear marked, roast out again (preheat marked again), sear marked for real. The 8 min run from the
+    real sear: no false 'time is up' at the first mark plus 8 min, and the real one still sounds."""
+    eng = cook(sear=8)
+    mark(eng, Phase.SEAR_PREHEAT, 0)
+    mark(eng, Phase.SEAR, 3)               # false start
+    mark(eng, Phase.SEAR_PREHEAT, 5)       # taken back out
+    mark(eng, Phase.SEAR, 12)              # the real sear
+    assert eng.phase_start(Phase.SEAR) == at(12)
+    assert eng.phase_start(Phase.SEAR_PREHEAT) == at(0)    # the preheat keeps its first mark
+    assert eng.phase_start(Phase.REST) == at(0)
+    out = steps(eng, [8.5, 11, 12.5, 15, 19.9, 20, 25])
+    assert [(m, lv) for m, lv, _ in out] == [(20, "alarm")]
+    assert out[0][2].startswith("Sear time is up") and "4:20 PM" in out[0][2]
+
+
+def test_a_sear_taken_back_and_not_yet_remarked_has_no_sear_alarm():
+    eng = cook(sear=8)
+    mark(eng, Phase.SEAR_PREHEAT, 0)
+    mark(eng, Phase.SEAR, 3)
+    mark(eng, Phase.SEAR_PREHEAT, 5)
+    assert eng.phase_start(Phase.SEAR) is None
+    assert "sear-out" not in step_dues(eng)
+    assert all("Sear time is up" not in t for _, _, t in steps(eng, [11.5, 12, 20, 40]))
+
+
+def test_a_preheat_marked_again_restarts_its_timers():
+    """#299: pull 5, preheat 37, preheat 39. The planned 15 min run from 39, so the preheat is over at 54, not 52.
+    The first preheat mark is still the first (callers use it as the pull when none was logged)."""
+    eng = cook(rest=20, preheat=15, sear=8, pull=5)
+    mark(eng, Phase.SEAR_PREHEAT, 37)
+    mark(eng, Phase.SEAR_PREHEAT, 39)
+    assert eng.phase_start(Phase.SEAR_PREHEAT) == at(37) and eng.latest_preheat() == at(39)
+    assert step_dues(eng)["heated"] == at(54)
+    assert eng.post_pull_times(at(5), at(40))[0] == at(39)
+    assert eng.post_pull_times(at(5), at(40))[1] == at(54)
+    assert eng.rest_oven(at(53))["step"] == "heating" and eng.rest_oven(at(54))["step"] == "check"
+    assert [m for m, _, _ in steps(eng, [52, 53, 54, 70], {})] == [54]    # the "no oven reading" sear alarm
+
+
+def test_a_restarted_preheat_without_a_pull_still_counts_from_its_first_mark_as_the_pull():
+    eng = cook(rest=20, preheat=15, sear=8, pull=None)
+    mark(eng, Phase.SEAR_PREHEAT, 0)
+    mark(eng, Phase.SEAR_PREHEAT, 3)
+    assert step_dues(eng)["rest-over"] == at(20)
+
+
+def test_a_sear_and_a_preheat_marked_for_the_same_minute_keep_their_order():
+    """#299: `preheat @14:31` then `sear @14:31` on the command line: the sear stands and its alarm sounds."""
+    eng = cook(sear=8)
+    mark(eng, Phase.SEAR_PREHEAT, 14)
+    mark(eng, Phase.SEAR, 14)
+    assert eng.phase_start(Phase.SEAR) == at(14)
+    out = steps(eng, [20, 21.9, 22, 30])
+    assert [(m, lv) for m, lv, _ in out] == [(22, "alarm")] and out[0][2].startswith("Sear time is up")
+
+
+def test_a_preheat_marked_ahead_of_the_sear_gives_no_sear_alarm_and_no_error():
+    """#299: the sear is marked now, the preheat for 4 min ahead. No sear to time until a later sear mark."""
+    eng = cook(sear=8)
+    mark(eng, Phase.SEAR, 10)
+    mark(eng, Phase.SEAR_PREHEAT, 14)
+    assert eng.phase_start(Phase.SEAR) is None and eng.phase_at(at(12)) == Phase.SEAR
+    assert steps(eng, [12, 13]) == []
+
+
+def test_a_return_to_the_rest_restarts_the_sear():
+    """#299: sear 30, rest marked again 32, sear 45: the alarm comes at 45 + 8 = 53, not at 38."""
+    eng = cook(sear=8, rest=15, preheat=15)
+    mark(eng, Phase.SEAR, 30)
+    mark(eng, Phase.REST, 32)
+    mark(eng, Phase.SEAR, 45)
+    assert eng.phase_start(Phase.SEAR) == at(45)
+    assert eng.phase_start(Phase.REST) == at(0)    # the pull keeps its first mark
+    out = steps(eng, [31, 38.5, 40, 52.9, 53, 60])
+    assert [(m, lv) for m, lv, _ in out if lv == "alarm" and "Sear time is up" in _] == [(53, "alarm")]
+
+
+def test_the_dinner_time_follows_a_sear_taken_back_and_remarked():
+    eng = cook(sear=8, rest=15, preheat=15)
+    mark(eng, Phase.SEAR_PREHEAT, 1)
+    mark(eng, Phase.SEAR, 3)
+    mark(eng, Phase.SEAR_PREHEAT, 5)
+    ready = lambda m: (eng.predict(at(m)).dinner_ready_time - T0).total_seconds() / 60
+    assert ready(6) == 28          # preheat from 5 -> 20, then 8 min of sear: not 3 + 8 = 11
+    mark(eng, Phase.SEAR, 12)
+    assert ready(13) == 20         # the sear that stuck, 12 + 8
