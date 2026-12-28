@@ -23,11 +23,18 @@ Alerts, notes and next steps use one form: **a command, then a short reason. The
 - **15 words or fewer.** Go over only for a second step, or for readings users must compare.
 - **A line that starts with a capitals state gives the state and nothing else:** "PULL NOW: pull temperature reached." The state must
   agree with the command beside it. Never put PULL NOW next to "check before you pull".
-- **No "the" before roast, oven, center, probe or reading.** Setup, the FAQ and food-safety lines keep it.
+- **The command must work alone.** An alert also shows as a banner on other pages, without the note beside it. Only its reason may
+  rely on the cook's own page.
+- **Put a condition before the step it controls:** "When oven is at 500 F, take meat probe out, put roast in and mark the sear."
+  Never order a step that is wrong when the check fails.
+- **No "the" before roast, oven, center, probe or reading.** Setup, the FAQ and food-safety lines keep it. Lines shown before the
+  roast goes in count as setup.
 
 Leave out:
 
-- a number the screen already shows, such as the reading, the pull temperature or the countdown
+- a number the screen already shows, such as the reading, the pull temperature or the countdown. A number in the headline right above
+  counts
+- a reason the heading beside it already gives
 - how the app knows: the model, the estimate's history, how fast a reading jumped
 - a list of possible causes: write "Probe move suspected."
 - what happens later, or what another line on the screen says
@@ -46,7 +53,8 @@ Then try deleting each sentence. If users would still do the right thing, it sta
 ## Shared lines
 
 When two messages mean the same thing, they use the same words. Look here before writing a line, and add a line here when a second
-message needs it. N is a number or a name. Pages write "°F" where alerts write "F".
+message needs it. N is a number or a name. Pages write "°F" where alerts write "F". A condition may come before a shared line ("If ...,")
+and the rest stays word for word. If a shared line is false in some state, that state gets its own line.
 
 | When | Write |
 |---|---|
@@ -55,13 +63,16 @@ message needs it. N is a number or a name. Pages write "°F" where alerts write 
 | It is time to pull | Pull roast now and mark it pulled. |
 | Preheat for the sear | Heat oven to N for the sear and mark the preheat. |
 | Start the sear | Take meat probe out, put roast in and mark the sear. |
-| Check before carving (food safety) | Before carving, check the thickest part with a thermometer you trust. It must read N. |
+| Start the sear, oven not confirmed | When oven is at N, take meat probe out, put roast in and mark the sear. |
+| The rest | Leave meat probe in. |
+| Check before carving (food safety) | Before carving, check the thickest part with a thermometer you trust. It must read N or higher. |
+| The same, for chicken | Before carving, check the thickest breast and thigh with a thermometer you trust. Both must read N or higher. |
 | The same, in a label or an option | Check for N before carving |
 | The radio hears nothing | Check the USB receiver, then switch each transmitter off and on, 1 min apart. |
-| The radio has stopped | Check that rtl_433 is installed and the USB receiver is plugged in, then restart the server. |
-| Something did not load | Could not load N. Check that the server is running, then reload this page. |
+| The radio has stopped | Check that rtl_433 is installed, then restart the server. |
+| Something did not load | Could not load N. Check that the server is running, then reload this page. (If the server gave a reason, show that instead.) |
 | Reason: readings have stopped | No meat reading for N. (One probe: "No reading for N.") |
-| Reason: no reading yet | No meat reading since roast went in. |
+| Reason: no reading yet | No meat reading since roast went in. (If one was typed in too early to use: "No meat reading for N.") |
 | Reason: a jump | Probe move suspected. |
 
 ## Rules
@@ -104,8 +115,9 @@ When users need to do something, the first words say what. The reason comes seco
 | Instead of | Write |
 |---|---|
 | About 15 min to the pull (forecast 4:10 PM). Get ready to take the roast out. | Pull roast in 15 min. |
+| The same, with no meat reading yet | Check center with a thermometer and enter reading. Estimated pull in 15 min. |
 | Sear time is up: take the roast out now. | Take roast out now. Sear time is up. |
-| The rest and the planned preheat are over, but the oven probe reads only 430 F of 500 F. Check the oven. | Check oven. It reads 430 F and should be at 500 F. |
+| The rest and the planned preheat are over, but the oven probe reads only 430 F of 500 F. Check the oven. | Check oven. It reads 430 F and should be at 500 F. If it has stopped climbing, sear now. |
 
 - **Say only what the next step needs.** Leave out what the app will do later, such as "An alarm sounds when it gets there".
 - **Put steps in the order users do them, and name the thing:** "Take meat probe out, put roast in and mark the sear." With only "take
@@ -119,6 +131,7 @@ leave the line out.
 - Don't repeat a heading, a label or a nearby value in a sentence.
 - Keep panel values to the value: "Serve at 130°F", with no explanation after it.
 - If a line explains how to use something, first try a clearer label. Then the line can go.
+- A hint or a detail may be empty. If the label says it all, delete the hint.
 
 ### 5. Safety must be clear
 
