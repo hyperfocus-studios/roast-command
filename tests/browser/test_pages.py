@@ -3830,14 +3830,31 @@ def test_the_probe_pages_say_the_radio_is_silent_instead_of_calling_everything_l
 
 def test_the_probe_pages_leave_out_the_switch_off_advice_while_the_receiver_has_an_error(browser, site):
     def chg(fx):
-        fx["summary"].update(radio_silent=True, receiver_error="usb_claim_interface error -6", receiver_message="No USB receiver was found. Is it plugged in?")
+        fx["summary"].update(radio_silent=True, receiver_error="usb_claim_interface error -6", receiver_message="The USB receiver could not be opened. Another program may be using it.")
     page, problems = _heard_variant(browser, site, "probes.html", chg)
-    assert "No USB receiver was found" in page.inner_text("#ours") and "off and on" not in page.inner_text("#ours")
+    assert "could not be opened" in page.inner_text("#ours") and "off and on" not in page.inner_text("#ours")
     page.close()
     page, _ = _heard_variant(browser, site, "cooks.html", chg)
-    assert "No USB receiver was found" in page.inner_text("#pcMore") and "off and on" not in page.inner_text("#pcMore")
+    assert "could not be opened" in page.inner_text("#pcMore") and "off and on" not in page.inner_text("#pcMore")
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def test_the_probe_pages_show_no_counts_while_the_receiver_has_an_error(browser, site):
+    """Right after the receiver is lost radio_silent is still false; the counts must not say 3 connected above the error."""
+    def chg(fx):
+        fx["summary"].update(radio_silent=False, receiver_error="usb_open error -3",
+                             receiver_message="The USB receiver could not be opened. Another program may be using it.")
+    page, problems = _heard_variant(browser, site, "probes.html", chg)
+    assert "can't hear anything" in page.inner_text("#oursSum") and "connected" not in page.inner_text("#oursSum")
+    assert "could not be opened" in page.inner_text("#ours")
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", chg)
+    assert "can't hear anything" in page.inner_text("#pcRow") and "connected" not in page.inner_text("#pcRow")
+    assert "could not be opened" in page.inner_text("#pcMore")
+    page.close()
+    assert not problems, "\n".join(problems)
+
 
 def test_the_probe_pages_say_what_is_wrong_with_the_receiver_even_when_transmitters_were_heard_earlier(browser, site):
     """#312: the receiver's own words and error replace the dongle-and-antenna advice."""
