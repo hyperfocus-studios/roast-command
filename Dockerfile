@@ -1,6 +1,6 @@
 # Roast Command in a container. See docs/SELF_HOSTING.md.
 # Python 3.14 is what the project is developed and tested on.
-FROM python:3.14-slim
+FROM python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.source="https://github.com/hyperfocus-studios/roast-command"

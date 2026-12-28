@@ -33,13 +33,14 @@ Versions are `MAJOR.MINOR.PATCH` and follow the milestones (`v0.2 Hardening` is 
    git push origin v0.2.0
    ```
 
-   Nothing checks that the tagged commit is on `master`, so always start from an up-to-date
-   `master`. A signed tag (`git tag -s`) is welcome but not required.
+   The Release workflow refuses a tag whose commit is not on `master` or a `release/*` branch, or whose four
+   required checks are not green, so tag a merged commit after CI has finished. A signed tag (`git tag -s`) is
+   welcome but not required.
 3. The Release workflow runs the tests and the backtest again, publishes a GitHub release, and then builds and
    pushes the container image for that tag. Its notes are generated from the merged pull requests, grouped
    by label, so label pull requests before merging them.
 
-If the tag and `__version__` disagree, or a check fails, nothing is published. If only the image job fails, the
+If the tag does not look like `vX.Y.Z` or `vX.Y.Z-rc.N`, the tag and `__version__` disagree, or a check fails, nothing is published. If only the image job fails, the
 release is already out: use "Re-run failed jobs" (not "Re-run all jobs", which stops at the existing release). Release tags are
 protected: once pushed, a `v*` tag cannot be deleted, moved or force-pushed, and there are no
 bypass actors. So check before you push the tag: `__version__` is the number you are tagging, `master`
@@ -48,3 +49,59 @@ cause was not in the code (a failed download, a GitHub outage), re-run the faile
 page. Otherwise, fix the problem in a pull request that also raises `__version__` to the next patch
 version, and tag that. If the tag itself was a mistake, a repository admin can lift the tag rule for
 as long as it takes to remove it.
+
+### Release candidates and release branches
+
+A tag cannot be taken back, and the container image is only really tested once it is built from a tag. So for a
+release with changes that need a real run (a new minor version, anything touching Docker or the release workflow),
+publish a release candidate first and tag the stable version only when the candidate has passed.
+
+1. **Cut the branch.** Run **Actions > Release start > Run workflow**. It works out the version, cuts `release/X.Y`
+   from `master`, sets `__version__`, runs CI on the branch and opens a "Release X.Y.Z" issue with the commands for
+   the rest and a line saying how the version was chosen. The version is the lowest open milestone above the newest
+   stable tag (`v0.2.2 ...` gives 0.2.2, `v0.3` gives 0.3.0), or, with no such milestone, a minor bump if a pull
+   request labeled `enhancement` was merged since that tag and a patch bump otherwise. If the labels ask for more
+   than the milestone, the issue says so: check that before tagging. To override, pick a `bump` or type a `version`.
+   By hand it is the same: branch from an up-to-date `master` as `release/X.Y` and push it.
+   Pushes to `release/**` run the same checks as `master`. From now on only fixes go on the branch.
+2. **Tag the candidate.** Set `__version__` to the final number (`0.3.0`, not an rc number) on the branch, wait for
+   CI, then tag `vX.Y.Z-rc.1` on the branch and push the tag. The workflow runs the same checks, publishes a
+   GitHub **pre-release** (never the latest release) and pushes the image tagged `X.Y.Z-rc.1` only: `latest` and
+   the `X.Y` tag do not move. The `compose.yaml` attached to a candidate names its exact tag, and the generated
+   notes list everything since the last stable release. If CI on that commit is still running, was cancelled or
+   failed, the workflow stops: wait for it (or re-run it from Actions > Tests > Run workflow), then re-run the
+   Release workflow.
+3. **Test the real image.** Pull it (`docker pull ghcr.io/hyperfocus-studios/roast-command:X.Y.Z-rc.1`) and run the
+   Docker check list below on a machine that is not your development machine.
+4. **Fix on `master` first.** A fix found in testing is merged to `master` through a normal pull request, then copied
+   to the branch with `git cherry-pick -x <commit>` in a pull request into `release/X.Y`. The `-x` records where it
+   came from. Then tag `vX.Y.Z-rc.2` and test again.
+5. **Release.** When a candidate passes, tag `vX.Y.Z` on the same branch commit and write the release notes. Merge nothing
+   else first. The branch stays for patches.
+
+A **hotfix** for a release already out is the same shape: fix on `master`, cherry-pick to `release/X.Y`, tag
+`vX.Y.Z+1` (or an rc first if the fix is risky). **Actions > Release hotfix start** does the set-up: it works out the
+next patch of the newest release line (or the `line` you type, like `0.2`), creates `release/X.Y` from the newest
+stable tag if it does not exist, sets `__version__`, runs CI and opens the checklist. A pull request into `release/**`
+fails its check unless every commit is a `cherry-pick -x` of a commit on `master` (label it `release-only` for the
+rare change that is only for the branch, such as the version). A patch of an older line is never marked the latest
+release and never moves the image's `latest` tag.
+
+Two rules to know. **Release start cuts from `master` only while the branch does not exist.** Once `release/X.Y` exists,
+later patches (0.2.3 after 0.2.2) are cherry-picks only, so they cannot pick up unreleased work from `master`; Release
+start says so and points to Release hotfix start. **Release hotfix start stops if its starting tag is older than the
+release candidate rules** (a tag made before them, like v0.2.1, has a release workflow that would refuse an rc tag):
+use Release start for the first release of a line that way, as for 0.2.2. If a start workflow stops part-way after it
+made the branch, run it again: it carries on when the branch already has that version and there is no tag. A **roll forward** is always a new patch version. Never
+move or reuse a tag.
+
+**Docker check list** (a candidate must pass all of it; a patch release that only changes docs can skip it):
+
+- It pulls with no login and shows healthy within about 15 seconds, as user 10001.
+- A folder with only `compose.yaml` and `example.env` works: `docker compose up -d`, page answers 200.
+- The links in `docker compose logs` are correct (the placeholder, or `ROAST_PUBLIC_URL` when set).
+- An unknown `Host` gets 421, a cross-origin POST gets 403, and a missing or wrong key gets 403.
+- Start a cook with the API, send readings, restart the container, resume the cook, export it, and check that a
+  volume backup (`tar`) works.
+- A bind-mounted `./data` folder works after `chown 10001:10001 data`.
+- Tear it all down and check that nothing is left over.
