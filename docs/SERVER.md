@@ -307,6 +307,8 @@ Every response carries `Referrer-Policy: no-referrer` (the key in a control URL 
 `X-Content-Type-Options: nosniff`. A JSON request body over 256 KB is refused with 413 (cook notes: 64 KB; a cook
 import: 32 MB).
 
+An AI agent can read your cooks through this server without the key: see [MCP.md](MCP.md).
+
 ## Phones on the LAN, and Windows Firewall
 
 Phones must be on the same Wi-Fi as the PC (not a guest network, which usually isolates
