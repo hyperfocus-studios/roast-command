@@ -1,0 +1,11 @@
+// The lines several pages share (docs/COPY_STYLE.md, "Shared lines"). The server has the same ones in roastcmd/words.py.
+export const SEAR = 'Take meat probe out, put roast in oven, and mark the sear.';
+export const LEAVE_PROBE = 'Leave meat probe in.';
+export const RADIO_STOPPED = 'Check that rtl_433 is installed, then restart the server.';
+export const RADIO_SILENT = 'Check the USB receiver, then switch each transmitter off and on, 1 min apart.';
+export const STALLED = 'If the temperature stops rising before that, put the roast back in the oven.';
+export const loadFailed = what => `Could not load ${what}. Check that the server is running, then reload this page.`;
+export const after = (condition, line) => `${condition}, ${line[0].toLowerCase()}${line.slice(1)}`;
+export const preheat = deg => `Heat oven to ${deg} for the sear and mark the preheat.`;
+// The check before carving. Food safety: do not shorten it.
+export const carveCheck = (spot, safeF) => `Before carving, check ${spot} with a thermometer you trust. ${/ and /.test(spot) ? 'Both' : 'It'} must read ${Math.round(safeF)}°F or higher.`;

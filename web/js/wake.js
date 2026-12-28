@@ -42,11 +42,11 @@ function render() {
   keyEl.disabled = !supported();
   if (!supported()) {
     keyEl.textContent = 'AWAKE UNAVAILABLE';
-    keyEl.title = window.isSecureContext ? "This browser can't keep the screen awake."
-      : 'Browsers only allow this on a secure (https) page. This page is plain http, so the screen will sleep as usual.';
+    keyEl.title = window.isSecureContext ? "The screen will sleep. This browser can't keep it awake."
+      : 'The screen will sleep. Only a secure (https) page can keep it awake.';
     keyEl.setAttribute('aria-pressed', 'false');
-    if (noteEl) { noteEl.hidden = false; noteEl.textContent = window.isSecureContext ? "This browser can't keep the screen awake, so it will sleep as usual."
-      : 'Keeping the screen awake needs a secure (https) page. This page is plain http, so the screen will sleep as usual.'; }
+    if (noteEl) { noteEl.hidden = false; noteEl.textContent = window.isSecureContext ? "The screen will sleep. This browser can't keep it awake."
+      : 'The screen will sleep. Only a secure (https) page can keep it awake.'; }
     return;
   }
   if (noteEl) noteEl.hidden = true;
@@ -55,8 +55,8 @@ function render() {
   keyEl.classList.toggle('wake-on', on);
   keyEl.setAttribute('aria-pressed', String(want));
   keyEl.title = on ? 'The screen stays awake during the cook. Tap to let it sleep.'
-    : !want ? 'The screen will sleep normally. Tap to keep it awake during the cook.'
-    : refused ? 'This browser would not keep the screen awake (some only allow it on a secure page). Tap to try again.'
+    : !want ? 'The screen will sleep. Tap to keep it awake during the cook.'
+    : refused ? 'Tap to try again. This browser did not keep the screen awake.'
     : cooking() ? 'The screen lock was lost. Tap to keep it awake again.'
     : 'The screen will stay awake while a cook is running. Tap to turn this off.';
 }

@@ -91,8 +91,8 @@ const expectedPeak = (st, said = false) => st.peak_temp_f == null ? '' : ` · ex
 function countTarget(d) {
   const { phase, pt, pull, P, plan } = d;
   switch (phase) {
-    case 'setup': return ['Not in the oven yet · est. ' + roastName(plan).toLowerCase(), null, `Pull ~${ampm(pull)} <span>if in now</span>`];
-    case 'low_roast': if (pullDue(P)?.since) return ['Pull is due · check the meat', pull, `Due since about <span class="v">${ampm(T(pullDue(P).since))}</span> <span>at</span> ${pullTemp(plan)}`];
+    case 'setup': return ['Not in the oven yet · est. ' + roastName(plan).toLowerCase(), null, `Pull at ${ampm(pull)} <span>if it goes in now</span>`];
+    case 'low_roast': if (pullDue(P)?.since) return ['Pull is due · check the meat', pull, `Due since <span class="v">${ampm(T(pullDue(P).since))}</span> <span>(estimated) at</span> ${pullTemp(plan)}`];
       return ['Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${pullTemp(plan)}`];
     case 'rest': if (hasSear(plan)) { const end = restEnd(d.st, pt), r = restOvenText(d.st, end); return [r.label, end, r.line + expectedPeak(d.st)]; }
       if (atServe(d.st)) return ['Ready · planned rest ends in', restEnd(d.st, pt), `Carve now: ${atServe(d.st)} · check with a thermometer you trust`];
@@ -597,8 +597,8 @@ function confirmBox(q, ok = 'Yes', no = 'Cancel', escaped = false) {
 }
 let toastT = 0;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3500); }
-async function run(cmd, args, label, ask) {
-  if (ask && !(await confirmBox(ask))) return;
+async function run(cmd, args, label, ask, ok) {
+  if (ask && !(await confirmBox(ask, ok))) return;
   const back = parseFloat($('when').value) || 0;
   const t = back ? V.now() - back * MIN : null;
   const r = await command(cmd, args, ['in', 'pull', 'preheat', 'sear', 'done', 'door', 'setpoint', 'reading'].includes(cmd) ? t : null);
@@ -629,14 +629,15 @@ function checkDinner() {
     setDrawer(true); $('dinIn').focus();
   });
 }
-const PH_Q = { in: 'Roast is IN the oven and the oven is ON?', pull: 'PULL the roast now? Starts the rest.', preheat: 'Start the SEAR PRE-HEAT (oven to sear temp)?', sear: 'Roast back IN for the SEAR?', done: 'Mark the cook DONE (served)?' };
+const PH_Q = { in: 'Roast in, oven on?', pull: 'Roast out of the oven?', preheat: 'Oven on for the sear?', sear: 'Roast in for the sear?', done: 'Roast served?' };
+const PH_OK = { in: 'Mark in', pull: 'Mark pulled', preheat: 'Mark preheat', sear: 'Mark sear', done: 'Mark served' };
 $('phaseBtns').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const cmd = b.dataset.cmd, sp = parseFloat($('phSp').value);
   const args = {};
   if (!isNaN(sp) && (cmd === 'in' || cmd === 'preheat')) args.setpoint_f = sp;
   const back = parseFloat($('when').value) || 0;
-  run(cmd, args, b.textContent, PH_Q[cmd] + (back ? ` (backdated ${back} min)` : ''));
+  run(cmd, args, b.textContent, PH_Q[cmd] + (back ? ` (backdated ${back} min)` : ''), PH_OK[cmd]);
 });
 $('spBtn').onclick = () => { const v = parseFloat($('spIn').value); if (isNaN(v)) return toast('Enter a set point'); run('setpoint', { setpoint_f: v }, 'Set point ' + v + '°F', `Oven set point to ${v}°F?`).then(() => { $('spIn').value = ''; }); };
 $('doorBtn').onclick = () => run('door', {}, 'Door logged');

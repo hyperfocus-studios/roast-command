@@ -541,7 +541,7 @@ def test_a_shared_air_probe_s_new_transmitter_is_asked_about_once_per_cook(two_o
             asked.append(wait_notice(ws, lambda m: bool(m.get("relink"))))
         q = asked[0]
         assert q["level"] == "alarm" and q["relink"] == {"model": "Thermopro-TP11", "old_id": "3508", "new_id": "4000"}
-        assert "air-a was 239 F, new id 4000 reads 241 F" in q["text"] and "Is it yours?" in q["text"]
+        assert q["text"] == "If transmitter 4000 is yours, accept it as air-a. It reads 241 F. air-a last read 239 F."
         for cid in (a, b):   # held, not shown: nothing from the new id in either cook
             assert ("air-a", 239.0) in temps(hub, cid) and not any(f == 240.8 for _, f in temps(hub, cid))
             (sq,) = c.get(f"/api/cooks/{cid}/state").json()["radio"]["relink"]
@@ -603,7 +603,7 @@ def test_an_unanswered_question_is_raised_again_while_the_new_id_is_on_the_air(t
     got = feed([_tp11(t, i, c) for t, i, c in sorted(lines)])
     asks = [(text, kw) for text, level, kw in told if kw.get("relink")]
     assert len(asks) == 2 and all(level == "alarm" for _, level, kw in told if kw.get("relink"))
-    assert "silent 10 min" in asks[0][0] and "silent 30 min" in asks[1][0]   # raised again at 648 + 1200 s
+    assert all(a[0].startswith("If transmitter 4000 is yours, accept it as air-a.") for a in asks)   # raised again at 648 + 1200 s
     assert asks[1][1]["probe_ids"] == ["air-a"]
     assert not any(r.probe_id == "air-a" and r.temp_f > 239.5 for r in got)    # still held
     (p,) = rs.pending()
@@ -642,13 +642,16 @@ def test_the_radio_answers_no_and_says_so(tmp_path):
     assert rs.answer_relink(False, new_id="3001") == "id 3001 ignored as not yours; still waiting for id 3508 on air-a."
     assert told[-1][2] == {"probe_ids": ["air-a"]}
     assert ("Thermopro-TP11", "3001") in rs.relinker.ignored and pm.assignments[4].id == "3508"
-    assert "air-a was 240 F" in rs.pending()[0]["text"] and "no readings yet" not in rs.pending()[0]["text"]
+    assert "air-a last read 240 F." in rs.pending()[0]["text"]
     rs.running = False
     with pytest.raises(LookupError, match="radio is off"):
         rs.answer_relink(True, new_id="3002")
 
 
 # ------------------------------------------------------------ the radio itself goes silent (#144)
+SILENT = "Check the USB receiver, then switch each transmitter off and on, 1 min apart. Nothing heard for 3 min."
+
+
 def _silent_radio(told):
     from roastcmd.radio import RadioService
     clock = {"t": datetime(2030, 1, 1, 12, 0, tzinfo=datetime.now().astimezone().tzinfo)}
@@ -668,7 +671,7 @@ def test_the_silence_notice_leaves_out_the_switch_off_advice_while_the_receiver_
     rs.last_heard, rs.receiver_error = t0, "usb_claim_interface error -6"
     clock["t"] = t0 + timedelta(seconds=200)
     rs.check_silence(t0)
-    assert len(told) == 1 and "heard nothing" in told[0][0] and "off and on" not in told[0][0]
+    assert len(told) == 1 and told[0][0] == "Check the USB receiver. Nothing heard for 3 min."
 
 
 def test_radio_with_no_line_at_all_says_so_once_then_says_it_is_back():
@@ -682,7 +685,7 @@ def test_radio_with_no_line_at_all_says_so_once_then_says_it_is_back():
     clock["t"] = t0 + timedelta(seconds=200)
     rs.check_silence(t0); rs.check_silence(t0)            # checked again: still one notice
     assert len(told) == 1 and told[0][1] == "warn"
-    assert "heard nothing for 3 min" in told[0][0] and "USB receiver" in told[0][0] and "off and on" in told[0][0] and "restarted" not in told[0][0]
+    assert told[0][0] == SILENT
     assert rs.silent_since == t0
     rs.last_heard = t0 + timedelta(seconds=210)           # lines are back
     rs.check_silence(t0); rs.check_silence(t0)
@@ -721,11 +724,11 @@ def test_a_cook_started_long_after_the_last_line_is_not_told_about_the_time_befo
     assert told == [] and rs.silent_since is None
     clock["t"] = started + timedelta(seconds=200)         # still nothing 200 s after it began
     rs.check_silence(started)
-    assert len(told) == 1 and "heard nothing for 3 min" in told[0][0]
+    assert len(told) == 1 and told[0][0] == SILENT
     assert rs.silent_since == started
 
 
-def test_the_silence_notice_says_when_the_watchdog_restarted_rtl_433():
+def test_the_silence_notice_is_the_same_after_the_watchdog_restarted_rtl_433():
     told = []
     rs, clock = _silent_radio(told)
     t0 = clock["t"]
@@ -733,7 +736,7 @@ def test_the_silence_notice_says_when_the_watchdog_restarted_rtl_433():
     rs.last_heard, rs._wd_at_heard = t0, 0
     clock["t"] = t0 + timedelta(seconds=200)
     rs.check_silence(t0)
-    assert "restarted 2 times in case it had hung, and still hears nothing" in told[0][0]
+    assert told[0][0] == SILENT
 
 
 def test_a_line_the_app_cannot_use_still_counts_as_the_radio_hearing(tmp_path):

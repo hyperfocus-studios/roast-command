@@ -21,6 +21,7 @@ from typing import Any
 from ..limits import PLAN_LIMITS, ROAST_LIMITS, check_number
 from ..models import ProbeRole, Reading
 from ..spikes import moved_probes
+from ..words import CHECK_CENTER, carve_check_text, sear_when
 from . import helptext
 from .api import Api, ToolProblem
 from .api import app_text as _app_text
@@ -277,10 +278,10 @@ def _advice(state: dict[str, Any]) -> dict[str, Any] | None:
 
 
 # alerts.STEP_PHASES has the kinds (a test keeps them equal; importing it here would need numpy)
-_STEPS = {"pull-soon": "The pull is near: get ready to take the roast out.",
-          "first-reading": "No meat reading yet: check the middle with a thermometer and enter it.",
-          "preheat": "Start the oven for the sear.", "preheat-missed": "The rest is over and the sear preheat was never marked.",
-          "rest-over": "The rest is over.", "sear-in": "Put the roast in for the sear.",
+_STEPS = {"pull-soon": "Get ready to pull roast.",
+          "first-reading": CHECK_CENTER,
+          "preheat": "Heat oven for the sear and mark the preheat.", "preheat-missed": "Heat oven for the sear and mark the preheat.",
+          "rest-over": "Rest is over.", "sear-in": sear_when("sear temperature"),
           "oven-late": "The oven is not at the sear temperature yet.", "sear-out": "The sear time is up."}
 
 
@@ -320,7 +321,7 @@ def _active_alerts(api: Api, state: dict[str, Any], cook_id: str, theirs: bool) 
         out += _alerts(kept, None, None, theirs) or [{"level": "alarm", "text": "A pull alarm is up. See the notes."}]
     profile = _d(state.get("profile"))
     safe = _num(profile.get("safe_temp_f"))      # the same line as in the app's own alert (alerts.step_alerts)
-    check = "" if safe is None else f" Before carving, check that {profile.get('safe_spot') or 'the thickest part'} reads {safe:.0f} F."
+    check = "" if safe is None else " " + carve_check_text(spot := profile.get("safe_spot") or "the thickest part", safe, " and " in spot)
     out += [{"level": "alert", "text": _STEPS[k] + (check if k in ("sear-out", "rest-over") else "")}
             for k in map(str, _l(state.get("step_alerts"))) if k in _STEPS]
     if _l(_d(state.get("radio")).get("relink")):

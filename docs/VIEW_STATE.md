@@ -265,8 +265,8 @@ Notes for page builders:
   `schedule` has no `sear_preheat` / `sear` rows, and those commands are refused. Use `hasSear(plan)`. `schedule` and `prediction.dinner_ready_time` use the same calculation.
 * `rest_oven` is the engine's answer (`CookEngine.rest_oven`) to what the cook should do about the sear oven. It is null
   outside the `rest` and `sear_preheat` phases and for a cook with no sear, and it is null in the preheat if no pull was logged (the pages then keep
-  their older text). The oven note in `prediction.notes` (the rest note, or in the preheat "Preheating for the sear." and its relatives) agrees with it, and it goes by
-  the same check as the "Roast in for the sear now" alarm, so don't judge the oven probe again in a page
+  their older text). The oven note in `prediction.notes` (the rest note, or in the preheat "Preheating for the sear." and its relatives) agrees with it. There is no such note while an alarm gives the
+  step (`in` or `check` with the rest over). It goes by the same check as the alarm to start the sear, so don't judge the oven probe again in a page
   (`web/js/rest-oven.js` has the words). It is worked out for each State, so it can be up to one forecast (30 s) newer than the note.
   `rest_over`: the planned rest has ended. `marked`: the preheat was marked (always true in `sear_preheat`). `target_f`: the sear
   temperature, the one logged with the preheat if there is one. `oven_f`: the last oven reading, null with no recent one.
@@ -284,23 +284,23 @@ Notes for page builders:
   uncertainty yet, so draw the cone from `pull_time_lo` and `pull_time_hi` only, and
   label it as the pull-time range.
 * `prediction.notes` are plain strings. A note starting with "PULL NOW" (a meat reading is at the pull
-  temperature) or "CHECK NOW" (only the model says so, and there is no fresh meat reading) is an alarm. Notes
-  starting with "NOT SAFE" (poultry or pork below its safe temperature) and ones that mention "off-center",
-  "hot" or "cold" are warnings. Pages must always show a "NOT SAFE" note, whatever else they cap.
+  temperature) or "CHECK NOW" (only the model says so with no fresh meat reading, or the reading is from a probe that may have
+  moved) is an alarm. To tell these apart, use `pull_due` below, not the words. Notes starting with "NOT SAFE" (poultry or pork below
+  its safe temperature), "Check " or "Oven runs ", and ones that mention "hot" or "cold", are warnings (`noteLevel` in `web/js/util.js`). Pages must always show a "NOT SAFE" note, whatever else they cap.
 * The coolest meat probe decides "PULL NOW", but only among probes heard within 3 minutes of the newest
   meat reading, the same limit as `probes[].stale`, or within 10 minutes
-  for a typed-in reading. A note (a warning, with "colder" in it) names a probe left out.
+  for a typed-in reading. A note (a warning: "Check the meat at ...") names a probe left out.
 * `prediction.fitted_params.pull_due` is null until the pull is due in the low roast, then
-  `{"reading": bool, "estimated": bool, "doubt": bool, "past_f": n, "estimate_f": n, "read_f": n|null, "read_min": n|null,
+  `{"reading": bool, "estimated": bool, "doubt": bool, "past_f": n, "estimate_f": n, "read_f": n|null, "read_min": n|null, "unread_min": n,
   "read_at": iso|null, "since": iso|null, "well_past": bool}`.
-  `reading`: a meat reading says so ("PULL NOW"); false: only the model does ("CHECK NOW"), and `since` is
+  `reading`: a meat reading says so ("PULL NOW", or "CHECK NOW" with `doubt`); false: only the model does ("CHECK NOW"), and `since` is
   when the model passed the pull temperature. `past_f` is how far past it the meat is, by the model's
-  estimate when `estimated` is true (the last reading, `read_f`, is `read_min` minutes old). Never show an estimate as a
+  estimate when `estimated` is true (the last reading, `read_f`, is `read_min` minutes old). `unread_min` is the same, counted from when the roast went in when there is no reading yet. Never show an estimate as a
   reading. `doubt`: the reading is from a probe that may have moved. `past_f` then goes by the model only and can be
   negative, and must not be shown as a fact. `well_past`: say how far past the pull it is, in place of the status (see `status` below).
   `pull_time` is then `computed_at`, so it moves with the clock: show that the pull is due, not a countdown.
 * A meat probe that rises faster than meat heats may have moved (`spikes.moved_probes`, #194). A `warn` notice
-  says so once. "PULL NOW" still appears, with what to check. After the pull the note stays "NOT SAFE YET"
+  says so once. The pull alarm still sounds, with what to check, and its note is "CHECK NOW". After the pull the note stays "NOT SAFE YET"
   until a typed-in reading from another thermometer: if it agrees with the probe (within 2 F), the probe counts
   again; if not, the typed-in readings and the other probes decide. Putting the probe back does not clear it by
   itself. A probe that had already reached the safe temperature after the pull keeps that. A slip in small steps is

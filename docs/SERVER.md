@@ -98,13 +98,13 @@ an alert down on every page and stops its sound (`alerts.ended_steps`, `alarm_ov
 
 Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast,
 its notes and the pages' text in the rest and the preheat (State `rest_oven`) use too. With no oven probe reading, the
-"check the oven" step and the "Roast in for the sear now" alarm both wait for the end of the rest and the planned preheat.
+"check the oven" step and the alarm to start the sear both wait for the end of the rest and the planned preheat.
 
 | Alert | Level | When |
 |---|---|---|
 | Start the sear preheat | `warn` | It is time to (the rest's end less the planned preheat, at least 2 min after the pull), it is not marked, and the oven probe does not already read hot |
 | Preheat never marked | `alarm` | The rest is over, the preheat is still not marked, and the oven probe does not read hot |
-| Roast in for the sear | `alarm` | The rest is over and the oven probe has reached the sear temperature in the last 10 min and is not now more than 75 F below it. With no recent probe reading: the rest and the planned preheat are both over |
+| Start the sear | `alarm` | The rest is over and the oven probe has reached the sear temperature in the last 10 min and is not now more than 75 F below it. With no recent probe reading: the rest and the planned preheat are both over |
 | Oven not at sear temperature | `alarm` | Rest and planned preheat have been over for 5 min and the probe still reads low |
 | Sear time is up | `alarm` | The planned sear time after the sear was marked |
 | Rest is over | `warn` | Only for a cook with no sear |
