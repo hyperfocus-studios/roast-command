@@ -273,10 +273,12 @@ def step_dues(eng: CookEngine) -> dict[str, datetime]:
 
 
 def ended_steps(up: Iterable[str], eng: CookEngine, now: datetime, fired: dict[str, datetime]) -> set[str]:
-    """The kinds in ``up`` that no longer hold: a later step is marked, or the due time is now after the alert was raised
-    (it is raised again then). A meat reading ends the request for a first one. An undo of the pull ends all that came after it: the roast is still in the oven. Any other
+    """The kinds in ``up`` that no longer hold: a later step or the final rest is marked, or the due time is now
+    after the alert was raised (it is raised again then). A meat reading ends the request for a first one. An undo of the pull ends all that came after it: the roast is still in the oven. Any other
     undo ends nothing: the mark is usually put back with another time, and an alert that still holds then is not raised a
     second time."""
+    if eng.final_rest(now):   # the roast is out of the sear: every step is done
+        return set(up)
     phase, due = _ORDER[eng.phase_at(now)], step_dues(eng)
     if BY_CLOCK in fired and "heated" in due:   # one raised by a hot oven stays when the preheat is marked late
         due["sear-in"] = due["heated"]
@@ -306,7 +308,7 @@ def step_alerts(eng: CookEngine, now: datetime, fired: dict[str, datetime],
     from ``fired`` when it takes it down (`ended_steps`): if the mark that ended it is undone, it is raised again.
     """
     plan, phase, dues = eng.plan, eng.phase_at(now), step_dues(eng)
-    if phase not in (Phase.REST, Phase.SEAR_PREHEAT, Phase.SEAR):
+    if phase not in (Phase.REST, Phase.SEAR_PREHEAT, Phase.SEAR) or eng.final_rest(now):
         return []
 
     def raise_(key: str, level: str, due: datetime, text: str, again_after: datetime | None = None) -> list[tuple[str, str, str]]:
