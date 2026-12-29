@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import random
 import signal
 import subprocess
@@ -38,6 +39,8 @@ from .ingest.rtl433 import DEFAULT_SILENCE_TIMEOUT_S
 STALE_S = 10.0        # no frame for this long: the link is dead, connect again
 BACKOFF_S = (2.0, 4.0, 8.0, 15.0)   # waits between tries; the last one repeats
 UP_S = 30.0           # a link that stayed up this long starts the waits again
+READING_EVERY_S = 12.0   # print at most one line per thermometer this often (the app expects about one packet per 12 s);
+                         # the thermometer sends about every 1.5 s and every frame still counts for the STALE_S check
 
 
 def _now() -> datetime:
@@ -45,21 +48,44 @@ def _now() -> datetime:
 
 
 class Emitter:
-    """Prints one line at a time, from any thread, flushed at once (the radio reads them as they come)."""
+    """Prints one line at a time, from any thread, flushed at once (the radio reads them as they come).
+    If a print fails (the server is gone and the pipe is closed) it sets `broken`, and the bridge ends so the thermometer is
+    released and, on Windows, the job object ends rtl_433."""
 
     def __init__(self, out=None):
-        self.out, self.lock = out or sys.stdout, threading.Lock()
+        self.out, self.lock, self.broken = out or sys.stdout, threading.Lock(), threading.Event()
 
     def __call__(self, line: str) -> None:
+        if self.broken.is_set():
+            return
         with self.lock:
-            print(line, file=self.out, flush=True)
+            try:
+                print(line, file=self.out, flush=True)
+            except (OSError, ValueError):   # BrokenPipeError is an OSError; ValueError is a closed stream
+                self.broken.set()
+
+
+class Spacer:
+    """Says when a line is due: at most one per `every` seconds. The first one is due at once."""
+
+    def __init__(self, every: float = READING_EVERY_S, clock: Callable[[], float] = time.monotonic):
+        self.every, self.clock, self.next = every, clock, None
+
+    def due(self) -> bool:
+        now = self.clock()
+        if self.next is not None and now < self.next:
+            return False
+        self.next = now + self.every
+        return True
 
 
 async def run_device(name: str, device_id: str, emit: Callable[[str], None], bleak=None, stop: asyncio.Event | None = None,
-                     log: Callable[[str], None] = lambda s: print(s, file=sys.stderr, flush=True), backoff=BACKOFF_S) -> None:
-    """Keep one thermometer connected and emit its readings, until `stop` is set."""
+                     log: Callable[[str], None] = lambda s: print(s, file=sys.stderr, flush=True), backoff=BACKOFF_S,
+                     every: float = READING_EVERY_S) -> None:
+    """Keep one thermometer connected and emit its readings (one per `every` seconds), until `stop` is set."""
     bleak = bleak or ble_survey._bleak()
     stop = stop or asyncio.Event()
+    spacer = Spacer(every)   # kept across reconnects, so a quick reconnect does not print twice in a row
     tries = 0
     while not stop.is_set():
         started = time.monotonic()
@@ -68,7 +94,7 @@ async def run_device(name: str, device_id: str, emit: Callable[[str], None], ble
             if dev is None:
                 log(f"{name}: not found. Is it on and close, and is the phone app closed?")
             else:
-                await _session(dev, device_id, emit, bleak, stop, log)
+                await _session(dev, device_id, emit, bleak, stop, log, spacer)
         except Exception as e:   # a failed connection is normal on Bluetooth: say it and try again
             log(f"{name}: {type(e).__name__}: {e}")
         if stop.is_set():
@@ -82,14 +108,15 @@ async def run_device(name: str, device_id: str, emit: Callable[[str], None], ble
             pass
 
 
-async def _session(dev, device_id, emit, bleak, stop, log) -> None:
+async def _session(dev, device_id, emit, bleak, stop, log, spacer) -> None:
     gone, last = asyncio.Event(), [time.monotonic()]
 
     def on_frame(_, data) -> None:
         f = tp.decode_frame(bytes(data))
         if f is not None:
-            last[0] = time.monotonic()
-            emit(tp.to_line(device_id, f, _now()))
+            last[0] = time.monotonic()   # every frame counts for the link check, printed or not
+            if spacer.due():
+                emit(tp.to_line(device_id, f, _now()))
 
     async with bleak.BleakClient(dev, timeout=20, disconnected_callback=lambda _c: gone.set()) as client:
         notify = [c for s in client.services if s.uuid.lower() == tp.SERVICE for c in s.characteristics if c.uuid.lower() == tp.NOTIFY]
@@ -106,13 +133,14 @@ async def _session(dev, device_id, emit, bleak, stop, log) -> None:
 
 
 async def run_sim(device_id: str, emit: Callable[[str], None], scenario: str = "rise", speed: float = 1.0, stop: asyncio.Event | None = None,
-                  seed: int = 1) -> None:
+                  seed: int = 1, every: float = READING_EVERY_S) -> None:
     """A made-up thermometer: probes 1 and 2 warm up, probe 3 sits at room temperature, probe 4 is not plugged in.
     ``dropout``: the link is silent from 2 to 7 minutes in, as when the thermometer is out of range."""
     stop, rnd, t0 = stop or asyncio.Event(), random.Random(seed), time.monotonic()
+    spacer = Spacer(every / max(speed, 0.1))   # real seconds: the simulated clock runs `speed` times faster
     while not stop.is_set():
         el = (time.monotonic() - t0) * speed
-        if not (scenario == "dropout" and 120 <= el < 420):
+        if not (scenario == "dropout" and 120 <= el < 420) and spacer.due():
             temps = [20 + el * 0.02 + rnd.uniform(-.05, .05), 20 + el * 0.012 + rnd.uniform(-.05, .05), 21.0 + rnd.uniform(-.05, .05), None]
             emit(tp.to_line(device_id, tp.Frame(tuple(round(c, 1) if c is not None else None for c in temps), 93), _now()))
         try:
@@ -217,9 +245,10 @@ async def _main(ns, rest, emit) -> int:
     tasks += [asyncio.create_task(run_device(n, i, emit, stop=stop)) for n, i in parse_ble(ns.ble)]
     tasks += [asyncio.create_task(run_sim(i, emit, ns.sim_scenario, ns.sim_speed, stop)) for i in ns.sim]
     try:
-        while not stop.is_set() and not all(t.done() for t in tasks):
+        broken = getattr(emit, "broken", None)   # the server is gone: end, so the thermometer is released
+        while not stop.is_set() and not all(t.done() for t in tasks) and not (broken is not None and broken.is_set()):
             await asyncio.sleep(0.5)
-        return 0
+        return 1 if broken is not None and broken.is_set() else 0
     finally:
         stop.set()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -248,7 +277,14 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as e:
         print(e, file=sys.stderr)
         return 2
-    return asyncio.run(_main(ns, rest, Emitter()))
+    emit = Emitter()
+    code = asyncio.run(_main(ns, rest, emit))
+    if emit.broken.is_set():   # keep the exit flush of the dead pipe from printing a traceback
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except (OSError, ValueError):
+            pass
+    return code
 
 
 if __name__ == "__main__":

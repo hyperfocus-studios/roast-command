@@ -1,6 +1,6 @@
 # Bluetooth bridge for the TempPro TP930 (experimental)
 
-**Experimental.** It was checked on one real TP930 on macOS and has not been run on the Windows cook PC. Use RF probes
+**Experimental.** It was checked on one real TP930 on macOS and has not been run with a real TP930 on Windows. On Windows the job object and `--sim` have been tested (see below). Use RF probes
 for a cook you depend on until it has been. It is not a food-safety check. See #266 for the background.
 
 The bridge (`python -m roastcmd.ble_bridge`) connects to a TP930 over Bluetooth, sends the thermometer's one handshake,
@@ -57,6 +57,11 @@ There is no `transport` field. `probe` is the socket number, 1 to 4.
 If the link drops, or no frame arrives for 10 s, the bridge reconnects with a growing wait and prints nothing meanwhile,
 so a lost probe shows as lost, never as a stale number. An empty socket reads as unplugged.
 
+The thermometer sends a frame about every 1.5 s. The bridge prints at most one line per thermometer about every 12 s
+(`READING_EVERY_S`, the spacing the app expects; `--sim` does the same), but every frame counts for the 10 s link check.
+If the server goes away (a print to stdout fails) the bridge ends, so the thermometer is released and, on Windows, the
+job object ends `rtl_433`.
+
 ## Safe-write rule
 
 The bridge writes only the handshake, once per connection, and only to `fff1`. It never writes to the `fe59` service,
@@ -70,10 +75,16 @@ which looks like the maker's firmware update service: writing there puts the the
   child is tied to the bridge by a job object; on macOS and Linux a normal stop ends it, but a `kill -9` of the bridge
   can leave `rtl_433` running and holding the USB receiver.
 
+## Tested on Windows
+
+- The job object: a stand-in for `rtl_433` was gone within half a second after `terminate()`, after `taskkill /F`, and
+  after `terminate()` from a venv; with the job object off the child stayed.
+- `--sim` through the server: it shows on the Probes page and in a cook, and a normal stop leaves nothing running.
+
 ## Not tested yet
 
 - A real TP930 from CI: it needs a Mac (or PC) with the thermometer.
-- Windows, including the job object that ends `rtl_433`.
+- A real TP930 on Windows, and the real `rtl_433` there.
 - Linux.
 - Two thermometers at once.
 - Range and dropouts at distance.
