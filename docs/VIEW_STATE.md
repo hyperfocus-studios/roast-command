@@ -476,12 +476,13 @@ missing or can't be read is a 400 (and listed with a `problem`).
 | `stale_after_min`, `radio_probes`, `manual_readings`, `door_openings` | The stale limit in minutes, and counts: radio probes with readings, typed-in readings, logged door openings |
 | `notes`, `problems`, `can_control` | The free-text note; files that could not be read; whether this request had the control key |
 
-  `setup` is what a new cook can copy: `profile` (its id), `bone_in`, `pull_temp_f`, `cold_start`, `low_oven_f`,
+  `setup` is what a new cook can copy: `profile` (its id), `bone_in`, `pull_temp_f`, `serve_temp_f`, `cold_start`, `low_oven_f`,
   `rest_min`, `rest_uncovered`, `sear_oven_f`, `sear_preheat_min`, `sear_min`, `buffer_min` and `convection`, named as in
   the plan. `low_oven_f` and `sear_oven_f` are the first set points logged for the low roast and the sear, or the plan's
   if none were. `oven_changes_f` lists the later set points of the low roast, in order. It is null until the roast is
-  pulled, and for a cook saved without a profile. For a cook with a `serve_temp_f`, `pull_temp_f` was worked out for
-  that roast. `/setup.html?from=<id>` opens the setup page with it filled in.
+  pulled, and for a cook saved without a profile. With a `serve_temp_f`, plan the new cook from that: `pull_temp_f` was
+  worked out for the past roast. `serve_temp_f` is null when the cook was planned from a pull temperature, and for a cut that
+  can't have one. `/setup.html?from=<id>` opens the setup page with it filled in.
 
   `error_min` is forecast minus actual: + means the forecast was too late. `late_min` is actual minus
   target: + means it happened late. A null value has its reason in the `why` beside it.

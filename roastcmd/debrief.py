@@ -402,7 +402,8 @@ def _setup(eng: CookEngine) -> dict[str, Any] | None:
     low = [e.oven_setpoint_f for e in logged if e.phase == Phase.LOW_ROAST and e.t <= pull]
     sear = [e.oven_setpoint_f for e in logged if e.phase in (Phase.SEAR_PREHEAT, Phase.SEAR)]
     out = {"profile": eng.plan.profile, "bone_in": eng.roast.bone_in,
-           **{k: getattr(eng.plan, k) for k in _SETUP_FIELDS}}
+           **{k: getattr(eng.plan, k) for k in _SETUP_FIELDS},
+           "serve_temp_f": planner.serve_target_f(eng.plan, eng.roast.cut)}   # None for a cut that can't have one
     if low:
         out["low_oven_f"] = low[0]
     if sear:

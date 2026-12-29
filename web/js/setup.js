@@ -87,11 +87,11 @@ $('by').addEventListener('click', e => {
   serving = !serving; showBy(); changed();
   if (serving) $('serveIn').focus();
 });
-$('serveIn').addEventListener('input', () => {
+function readServe() {
   const el = $('serveIn'), v = Number(el.value);
   st.serve = el.value !== '' && Number.isInteger(v) && v >= Number(el.min) && v <= Number(el.max) ? v : null;
-  changed();
-});
+}
+$('serveIn').addEventListener('input', () => { readServe(); changed(); });
 // The pull the server worked out for the serving temperature on the page, or null.
 const servePull = pv => (pv && pv.pullKey === pullKey() && pv.pull_temp_f != null ? Math.round(pv.pull_temp_f) : null);
 // The pull temperature in words, for the plan texts.
@@ -195,7 +195,7 @@ function showCopy(id = '') {
   $('copyFrom').value = c ? id : ''; $('copyFrom').disabled = !list.length;
   $('copyFld').hidden = !list.length && !copyNote;
   const steps = c ? c.setup.oven_changes_f.map(f => `${Math.round(f)}°F`) : [];
-  $('copyHint').innerHTML = !c ? esc(copyNote) : 'Copied the pull temperature, oven, convection, rest' + (hasSear(prof) ? ', sear' : '') + ' and buffer. Enter the measurements and dinner time for this roast.'
+  $('copyHint').innerHTML = !c ? esc(copyNote) : `Copied the ${c.setup.serve_temp_f != null ? 'serving' : 'pull'} temperature, oven, convection, rest` + (hasSear(prof) ? ', sear' : '') + ' and buffer. Enter the measurements and dinner time for this roast.'
     + (prof.has_ribs ? ` Bone is set to ${c.setup.bone_in ? 'bone-in' : 'boneless'}, as in that cook. Change it if this roast is different.` : '')
     + (steps.length ? ` During that cook the oven was changed from ${Math.round(c.setup.low_oven_f)}°F to ${esc(steps.join(', then '))}. Changes are not copied.` : '')
     + ` <a href="${esc(withKey('debrief.html?cook=' + encodeURIComponent(c.id)))}" target="_blank" rel="noopener">See that cook (opens in a new tab)</a>`;
@@ -203,7 +203,10 @@ function showCopy(id = '') {
 function copyCook(c) {
   copyNote = '';
   useProfile(profiles.find(p => p.id === c.setup.profile));
-  useMethod(c.setup); showCopy(c.id); changed();
+  useMethod(c.setup);
+  // Planned from a serving temperature: so is the new cook, and it gets its own pull. The value is read from the box like a typed one.
+  if (c.setup.serve_temp_f != null) { serving = true; $('serveIn').value = Math.round(c.setup.serve_temp_f); readServe(); showBy(); }
+  showCopy(c.id); changed();
 }
 $('copyFrom').addEventListener('change', () => {
   const c = copyable().find(x => x.id === $('copyFrom').value);

@@ -5402,11 +5402,12 @@ def test_setup_copies_a_past_cooks_settings(browser, live_one_oven):
     page.close()
 
 
-def test_copying_a_past_cook_ends_planning_from_a_serving_temperature(browser, live_one_oven):
-    """Only the pull is copied, also from a cook that was planned from a serving temperature: the one typed for the new
-    roast must not stay on, unseen, and be sent with the copied settings."""
+def test_copying_a_past_cook_copies_how_it_was_planned(browser, live_one_oven):   # #407
+    """Planned from a serving temperature: so is the new cook, which gets its own pull. Planned from a pull: that is
+    copied, and a serving temperature on the page before the copy must not stay on, unseen."""
     base, hub, _ = live_one_oven
-    cid = _past_cook(hub, "planned from serving", pull_temp_f=143.4, serve_temp_f=150, low_oven_f=310)
+    served = _past_cook(hub, "planned from serving", pull_temp_f=137.4, serve_temp_f=150, low_oven_f=310)
+    pulled = _past_cook(hub, "planned from pull", pull_temp_f=143, low_oven_f=300)
     page, problems = _live_page(browser, 1280, 900)
     bodies = _cook_posts(page)
     page.goto(f"{base}/setup.html?key={LIVE_KEY}")
@@ -5414,15 +5415,53 @@ def test_copying_a_past_cook_ends_planning_from_a_serving_temperature(browser, l
     page.select_option("#profile", "pork-loin")
     page.click('#by button[data-v="serve"]')
     page.fill("#serveIn", "155")
-    page.select_option("#copyFrom", cid)
+    page.select_option("#copyFrom", pulled)
     assert page.is_hidden("#serveFld") and page.is_visible("#pullFld") and page.input_value("#pullIn") == "143"
+    assert page.inner_text("#copyHint").startswith("Copied the pull temperature, oven")
     page.click('#by button[data-v="serve"]')
     assert page.input_value("#serveIn") == ""                       # the 155 was for the settings before the copy
-    page.click('#by button[data-v="pull"]')
+
+    page.select_option("#copyFrom", served)
+    assert page.is_visible("#serveFld") and page.is_hidden("#pullFld") and page.input_value("#serveIn") == "150"
+    assert page.get_attribute('#by button[data-v="serve"]', "aria-pressed") == "true"
+    assert page.inner_text("#copyHint").startswith("Copied the serving temperature, oven")
+    page.wait_for_function("/Pull at 1[34]\\d°F, serve at 150°F/.test(document.querySelector('#serveHint').textContent)")
+    page.click('#by button[data-v="pull"]')                         # the past roast's pull, checked like a typed one
+    page.wait_for_function("document.querySelector('#pullWarn').textContent.startsWith('NOT SAFE: pulling at 137 F')")
+    page.select_option("#copyFrom", "")
+    assert page.is_hidden("#serveFld") and page.is_hidden("#pullCustom")
+    page.click('#by button[data-v="serve"]')
+    assert page.input_value("#serveIn") == ""
+    page.select_option("#copyFrom", served)
+    page.select_option("#profile", "roast-chicken")                 # a bird can't have a serving temperature
+    assert page.is_hidden("#byFld") and page.is_hidden("#serveFld") and page.is_visible("#pullFld")
+
+    page.select_option("#profile", "pork-loin")
+    assert page.is_hidden("#serveFld")
+    page.select_option("#copyFrom", served)
     page.wait_for_selector("#startBtn:not([disabled])")
     page.click("#startBtn")
     page.wait_for_url("**/?cook=*", timeout=15000)
-    assert bodies[0]["plan"]["pull_temp_f"] == 143 and "serve_temp_f" not in bodies[0]["plan"]
+    assert bodies[0]["plan"]["serve_temp_f"] == 150 and "pull_temp_f" not in bodies[0]["plan"]
+    assert not problems, problems
+    page.close()
+
+
+def test_cook_this_again_copies_a_serving_temperature_and_checks_it(browser, live_one_oven):   # #407
+    base, hub, _ = live_one_oven
+    ok = _past_cook(hub, "good one", pull_temp_f=143.4, serve_temp_f=150, low_oven_f=310)
+    low = _past_cook(hub, "edited file", pull_temp_f=135, serve_temp_f=140, low_oven_f=310)   # the server refuses 140 for pork
+    page, problems = _live_page(browser, 390, 844)
+    page.goto(f"{base}/debrief.html?cook={ok}&key={LIVE_KEY}")
+    page.click("#againLink")
+    page.wait_for_function("id => document.getElementById('copyFrom')?.value === id", arg=ok)
+    assert page.is_visible("#serveFld") and page.input_value("#serveIn") == "150"
+    assert page.evaluate("document.documentElement.scrollWidth") <= 391
+    page.wait_for_selector("#startBtn:not([disabled])")
+    page.goto(f"{base}/setup.html?from={low}&key={LIVE_KEY}")
+    page.wait_for_function("id => document.getElementById('copyFrom').value === id", arg=low)
+    page.wait_for_function("document.querySelector('#serveWarn').textContent.includes('must reach 145°F')")
+    assert page.input_value("#serveIn") == "140" and page.is_disabled("#startBtn")
     assert not problems, problems
     page.close()
 
