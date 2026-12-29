@@ -816,12 +816,13 @@ class CookEngine:
         unsafe = lambda t: self._safe_note(pull, t, safe).startswith("NOT SAFE")   # noqa: E731
         if unsafe(now):
             return now
-        # The answer changes only at a hand check, a jump, or a probe's first reading at the safe temperature. Go back through
-        # them to the last time it was not safe: a low hand check can undo an earlier "Reached".
-        times, heard = {out} | {m.t for m in self.probe_moves(now)[1].values()}, set()
+        # The answer changes only at a hand check, a jump, or a probe's first reading at the safe temperature, or its first
+        # after a hand check, which may have cleared a jump. Go back through them to the last time it was not safe: a low
+        # hand check can undo an earlier "Reached".
+        times, heard = {out} | {m.t for m in self.unchecked_moves(now)[1].values()}, set()
         for r in sorted(self.readings, key=lambda r: r.t):
             if r.role == ProbeRole.MEAT and r.t > out and (r.source == "manual" or (r.temp_f >= safe and r.probe_id not in heard)):
-                heard.add(r.probe_id)
+                heard = set() if r.source == "manual" else heard | {r.probe_id}
                 times.add(r.t)
         ready = now
         for t in sorted((t for t in times if out <= t <= now), reverse=True):

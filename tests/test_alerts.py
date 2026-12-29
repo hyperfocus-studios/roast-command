@@ -937,3 +937,15 @@ def test_a_low_hand_check_on_the_final_rest_moves_dinner_to_the_check_that_clear
     assert ready_at(eng, 50)[0] == 50
     typed(56, 146)
     assert ready_at(eng, 70)[0] == 56
+
+
+@pytest.mark.parametrize("confirmed", [False, True])   # confirming the position (#455) is for the pull, not for "safe"
+def test_a_jumped_probe_cleared_on_the_final_rest_stops_dinner_at_its_next_reading(confirmed):
+    eng = seared(38, cut="pork_loin")
+    for m, pid, f, src in [(1, "a", 126, "rtl_433"), (9, "a", 158, "rtl_433"), (39, "a", 150, "rtl_433"),
+                           (46, "manual-meat-2", 149, "manual"), (49, "a", 150, "rtl_433")]:
+        eng.add_reading(Reading(at(m), pid, ProbeRole.MEAT, f, src))
+    if confirmed:
+        eng.add_event(PhaseEvent(at(40), Phase.REST, note="probe_confirmed a"))
+        assert eng.final_rest(at(41))   # the confirmation starts no phase
+    assert ready_at(eng, 45)[0] == 45 and ready_at(eng, 70)[0] == 49
