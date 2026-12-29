@@ -5141,3 +5141,34 @@ def test_closed_settings_drawer_casts_no_shadow(browser, site):   # #331
     page.evaluate("document.getElementById('drawer').classList.add('open')")
     assert page.evaluate("getComputedStyle(document.getElementById('drawer')).boxShadow") != "none"
     page.close()
+
+
+def _tp930(**kw):
+    d = {"transport": "ble", "model": "TP930", "device_id": "1", "band": "2.4 GHz", "ours": True, "packets": 40, "packets_per_min": 40.0,
+         "rssi_db": -61.0, "rssi_weakest_db": -61.0, "snr_db": None, "signal_scale": "dbm", "rssi_age_s": 90.0, "battery_pct": 93.0,
+         "rssi_avg_db": None, "signal_drop_db": None, "hint": None, "name": "TempPro TP930", "tested": "one thermometer, no cook yet",
+         "battery_reported": True, "status": "connected", "first_heard": "2026-12-24T16:00:00-08:00", "last_heard": "2026-12-24T16:11:57-08:00",
+         "seconds_since": 3.0,
+         "probes": [{"probe_id": "tp930-1", "probe": 1, "label": "Meat 1", "role": "meat", "cook_ids": [], "temp_f": 70.0, "read_at": "2026-12-24T16:11:57-08:00"}]}
+    d.update(kw)
+    return d
+
+
+def test_probes_page_shows_a_bluetooth_thermometers_signal_in_dbm_with_its_age_and_battery(browser, site):
+    page, problems = _heard_variant(browser, site, "probes.html", lambda fx: (fx["devices"].append(_tp930()), fx["summary"].update(ours=3)))
+    card = page.locator("#ours .tx", has_text="TempPro TP930").inner_text()
+    assert "Bluetooth signal" in card and "dBm" in card and "dBFS" not in card.split("Battery")[0].split("TempPro TP930")[1]
+    assert "2 min ago" in card or "1.5 min ago" in card or "90 s ago" in card
+    assert "just before it connected" in card and "93%" in card and "one thermometer, no cook yet" in card
+    assert page.locator("#models tbody tr", has_text="TP930").inner_text().count("Bluetooth") == 1
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_probes_page_says_not_known_for_a_bluetooth_thermometer_without_signal_or_battery(browser, site):
+    bare = _tp930(rssi_db=None, rssi_age_s=None, signal_scale=None, battery_pct=None)
+    page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx["devices"].append(bare))
+    card = page.locator("#ours .tx", has_text="TempPro TP930").inner_text()
+    assert "no signal reading" in card and "Battery" in card and "not known" in card and "dBm" not in card
+    page.close()
+    assert not problems, "\n".join(problems)

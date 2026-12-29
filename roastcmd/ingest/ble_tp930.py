@@ -8,8 +8,10 @@ notify characteristic and writing a fixed 12-byte handshake to the write charact
     cmd len  3 bytes     six slots, tenths of C as    sum   two more
                          decimal digits, ffff = none  of the first 17 bytes (mod 256)
 
-Slots 1 to 4 are sockets 1 to 4; slots 5 and 6 were always ``ffff``. The first byte of the payload (93 on a charged unit)
-may be the battery percent: not confirmed, so it is not used. The format comes from one unit and one open-source
+Slots 1 to 4 are sockets 1 to 4; slots 5 and 6 were always ``ffff``. The first byte of the payload is the battery percent:
+it read 93 on one unit and the maker's app showed 93 % at the same time (one reading from one thermometer, not certified;
+it still needs a second one after the battery has dropped). The next two header bytes (15, 0 on that unit) are unexplained
+and unused. The format comes from one unit and one open-source
 decoder (MIT, tylerstraub/thermopro-tp930-cook-monitor, whose handshake comes from daniel-corbett/thermopro-cli).
 
 ``to_line`` writes a frame as the JSON line rtl_433 prints for a ThermoPro (``model``, ``id``, ``temperature_N_C``), so the
@@ -35,7 +37,12 @@ _LEN, _CMD_TEMPS, _SLOTS_AT, _SLOTS = 20, 0x30, 5, 6
 @dataclass(frozen=True)
 class Frame:
     temps_c: tuple[float | None, ...]   # one per probe, None = nothing plugged in
-    first_byte: int                     # payload byte 0; probably the battery percent, not confirmed
+    first_byte: int                     # payload byte 0: the battery percent (matched the maker's app once)
+
+    @property
+    def battery_pct(self) -> int | None:
+        """The battery percent from the frame, or None when the byte is not a percentage."""
+        return self.first_byte if 0 <= self.first_byte <= 100 else None
 
 
 def decode_frame(data: bytes) -> Frame | None:
@@ -57,10 +64,18 @@ def decode_frame(data: bytes) -> Frame | None:
     return Frame(tuple(temps[:PROBES]), b[2])
 
 
-def to_line(device_id: str, frame: Frame, t: datetime) -> str:
-    """The frame as one rtl_433-style JSON line. It has no signal level: rtl_433's own is relative to the receiver's full
-    scale, a Bluetooth one is in dBm, and the two must not be mixed."""
+def to_line(device_id: str, frame: Frame, t: datetime, rssi_dbm: float | None = None, rssi_age_s: float | None = None) -> str:
+    """The frame as one rtl_433-style JSON line. The extra keys are ignored by a reader that does not know them:
+    ``battery_pct`` (from the frame), ``ble_rssi_dbm`` and ``ble_rssi_age_s`` (the advertisement strength in dBm and how
+    many seconds before this line it was measured). They are named apart from rtl_433's ``rssi``, which is relative to the
+    receiver's full scale, so the two can never be read as one."""
     obj: dict[str, object] = {"time": t.isoformat(timespec="microseconds"), "model": MODEL, "id": device_id}
     for i, c in enumerate(frame.temps_c, 1):
         obj[f"temperature_{i}_C"] = UNPLUGGED_C if c is None else c
+    if frame.battery_pct is not None:
+        obj["battery_pct"] = frame.battery_pct
+    if rssi_dbm is not None:
+        obj["ble_rssi_dbm"] = rssi_dbm
+        if rssi_age_s is not None:
+            obj["ble_rssi_age_s"] = round(max(0.0, rssi_age_s), 1)
     return json.dumps(obj)

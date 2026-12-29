@@ -64,8 +64,16 @@ which looks like the maker's firmware update service: writing there puts the the
 
 ## Known limits
 
-- Readings still carry `source="rtl_433"`, so the heard list and Probes page label Bluetooth as 433.92M, and there is no
-  signal level. A `"ble"` source comes with a later refactor, not here.
+- Readings still carry `source="rtl_433"` (a `"ble"` source comes with the later refactor). The heard list does label the
+  TP930 as Bluetooth, by its model.
+- Battery and signal (#447): the line has three extra keys that an older rtl_433 reader ignores. `battery_pct` is the first
+  payload byte of the frame: it read 93 and the TempPro app showed 93 % at the same time. That is one reading from one
+  thermometer, not certified; it needs another after the battery has dropped a point or two. The next two header bytes are
+  unexplained and unused. The thermometer has no standard Battery or Device Information service. `ble_rssi_dbm` is the
+  advertisement strength in dBm, taken by the scan just before connecting, and `ble_rssi_age_s` is how old that value is.
+  The thermometer stops advertising while connected and bleak on macOS has no live strength for a connected device, so the
+  Probes page shows one value and its age, on its own dBm scale (never the dBFS bar). If the scan gives no strength, or the
+  frame's byte is above 100, the page says "no signal reading" or "not known".
 - The bridge restarts its own `rtl_433` after 120 s with no line from it (counted from its first line). On Windows the
   child is tied to the bridge by a job object; on macOS and Linux a normal stop ends it, but a `kill -9` of the bridge
   can leave `rtl_433` running and holding the USB receiver.

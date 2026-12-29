@@ -57,6 +57,39 @@ def test_an_empty_socket_is_none_and_prints_as_the_unplugged_value():
     assert "rssi" not in obj and "snr" not in obj
 
 
+def test_the_battery_is_the_first_payload_byte_and_only_when_it_is_a_percentage():
+    f = tp.decode_frame(ROOM)
+    assert f.battery_pct == 93 and json.loads(tp.to_line("1", f, T))["battery_pct"] == 93
+    odd = tp.Frame(f.temps_c, 200)
+    assert odd.battery_pct is None and "battery_pct" not in json.loads(tp.to_line("1", odd, T))
+
+
+def test_the_signal_goes_out_in_its_own_dbm_keys_never_as_rssi():
+    f = tp.decode_frame(ROOM)
+    obj = json.loads(tp.to_line("1", f, T, -61.0, 4.26))
+    assert (obj["ble_rssi_dbm"], obj["ble_rssi_age_s"]) == (-61.0, 4.3) and "rssi" not in obj and "snr" not in obj
+    sig = parse_message(json.dumps(obj)).signal
+    assert (sig.scale, sig.rssi_db, sig.age_s, sig.snr_db) == ("dbm", -61.0, 4.3, None)
+    assert parse_message(tp.to_line("1", f, T)).signal is None            # no scan value: no signal, not a made-up one
+    rtl = parse_message(json.dumps({**obj, "ble_rssi_dbm": None, "rssi": -7.5, "snr": 20})).signal
+    assert (rtl.scale, rtl.rssi_db) == ("dbfs", -7.5)                      # rtl_433's own stays dBFS
+    assert parse_message(json.dumps({**obj, "ble_rssi_dbm": 500})).signal is None   # not a dBm value
+
+
+def test_a_reader_that_ignores_the_new_keys_still_gets_the_same_readings():
+    f = tp.decode_frame(ROOM)
+    plain = {r.probe_id: r.temp_f for r in readings([tp.to_line("1", f, T)])}
+    rich = {r.probe_id: r.temp_f for r in readings([tp.to_line("1", f, T, -61.0, 2.0)])}
+    assert plain == rich
+
+
+def test_the_bridge_passes_on_the_strength_of_the_scan_before_it_connected():
+    w = World([("frames", 2)])
+    out, _ = run_device(w, until=4)
+    objs = [json.loads(x) for x in out]
+    assert objs and all(o["ble_rssi_dbm"] == -62 and o["battery_pct"] == 93 and o["ble_rssi_age_s"] >= 0 for o in objs)
+
+
 # ------------------------------------------------------------------ through the radio's own pipeline
 
 PM = ProbeMap([ProbeAssignment("TP930", "1", n, f"tp930-{n}", "meat" if n < 3 else "ambient") for n in (1, 2, 3, 4)])
@@ -130,7 +163,7 @@ def services():
 class World:
     """One fake thermometer. `plans` is a list of what each connection does: ('frames', n) then drop, or 'fail'."""
     def __init__(self, plans):
-        self.plans, self.log, self.found = list(plans), [], True
+        self.plans, self.log, self.found, self.rssi = list(plans), [], True, -62
 
 
 def make_bleak(world):
@@ -160,8 +193,9 @@ def make_bleak(world):
 
     class Scanner:
         @staticmethod
-        async def find_device_by_name(name, timeout=None):
-            return NS(name=name) if world.found else None
+        async def find_device_by_filter(f, timeout=None):
+            dev = NS(name="TP930")
+            return dev if world.found and f(dev, NS(rssi=world.rssi, local_name="TP930")) else None
 
         @staticmethod
         async def find_device_by_address(a, timeout=None):

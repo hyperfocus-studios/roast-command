@@ -64,11 +64,19 @@ async def run_device(name: str, device_id: str, emit: Callable[[str], None], ble
     while not stop.is_set():
         started = time.monotonic()
         try:
-            dev = await bleak.BleakScanner.find_device_by_name(name, timeout=15) or await bleak.BleakScanner.find_device_by_address(name, timeout=5)
+            seen: dict[str, float] = {}
+
+            def match(d, adv) -> bool:
+                if d.name == name or getattr(adv, "local_name", None) == name:
+                    seen["rssi"], seen["at"] = float(adv.rssi), time.monotonic()   # while it still advertises: it stops once connected
+                    return True
+                return False
+
+            dev = await bleak.BleakScanner.find_device_by_filter(match, timeout=15) or await bleak.BleakScanner.find_device_by_address(name, timeout=5)
             if dev is None:
                 log(f"{name}: not found. Is it on and close, and is the phone app closed?")
             else:
-                await _session(dev, device_id, emit, bleak, stop, log)
+                await _session(dev, device_id, emit, bleak, stop, log, seen)
         except Exception as e:   # a failed connection is normal on Bluetooth: say it and try again
             log(f"{name}: {type(e).__name__}: {e}")
         if stop.is_set():
@@ -82,14 +90,15 @@ async def run_device(name: str, device_id: str, emit: Callable[[str], None], ble
             pass
 
 
-async def _session(dev, device_id, emit, bleak, stop, log) -> None:
+async def _session(dev, device_id, emit, bleak, stop, log, seen=None) -> None:
     gone, last = asyncio.Event(), [time.monotonic()]
 
     def on_frame(_, data) -> None:
         f = tp.decode_frame(bytes(data))
         if f is not None:
             last[0] = time.monotonic()
-            emit(tp.to_line(device_id, f, _now()))
+            age = None if not seen or "at" not in seen else time.monotonic() - seen["at"]
+            emit(tp.to_line(device_id, f, _now(), seen.get("rssi") if seen else None, age))
 
     async with bleak.BleakClient(dev, timeout=20, disconnected_callback=lambda _c: gone.set()) as client:
         notify = [c for s in client.services if s.uuid.lower() == tp.SERVICE for c in s.characteristics if c.uuid.lower() == tp.NOTIFY]
@@ -114,7 +123,8 @@ async def run_sim(device_id: str, emit: Callable[[str], None], scenario: str = "
         el = (time.monotonic() - t0) * speed
         if not (scenario == "dropout" and 120 <= el < 420):
             temps = [20 + el * 0.02 + rnd.uniform(-.05, .05), 20 + el * 0.012 + rnd.uniform(-.05, .05), 21.0 + rnd.uniform(-.05, .05), None]
-            emit(tp.to_line(device_id, tp.Frame(tuple(round(c, 1) if c is not None else None for c in temps), 93), _now()))
+            emit(tp.to_line(device_id, tp.Frame(tuple(round(c, 1) if c is not None else None for c in temps), 93), _now(),
+                            -61.0, el / speed if speed else 0.0))   # a made-up scan taken when the "link" came up
         try:
             await asyncio.wait_for(stop.wait(), 1.5 / max(speed, 0.1))
         except asyncio.TimeoutError:

@@ -281,8 +281,8 @@ class RadioService:
             done.add((a.model, dev))
             if (a.model, dev) in seen or (dev is None and a.model in models):
                 continue
-            spec = device_models.lookup("rtl_433", a.model)
-            out.append({"transport": "rtl_433", "model": a.model, "device_id": dev or "", "ours": True,
+            spec = device_models.by_model(a.model)
+            out.append({"transport": spec.transport if spec else "rtl_433", "model": a.model, "device_id": dev or "", "ours": True,
                         "name": spec.name if spec else None, "status": "not_heard", "seconds_since": 1e9,
                         "hint": (RECEIVER_WORDS.get(self.receiver_kind, RECEIVER_WORDS["other"])[1]
                                  if self.receiver_error is not None else
@@ -431,9 +431,15 @@ class RadioService:
             msg = parse_message(line)
             if msg is None:
                 return
+            from . import device_models
+            from .ingest.rtl433 import parse_battery
             sig = msg.signal
-            self.heard.observe(Sighting("rtl_433", msg.model, msg.id, received, sig.rssi_db if sig else None,
-                                        sig.snr_db if sig else None, sig.scale if sig else None, band))
+            spec = device_models.by_model(msg.model)
+            ble = spec is not None and spec.transport == "ble"   # a Bluetooth bridge prints rtl_433-style lines
+            self.heard.observe(Sighting("ble" if ble else "rtl_433", msg.model, msg.id, received, sig.rssi_db if sig else None,
+                                        sig.snr_db if sig else None, sig.scale if sig else None, spec.band if ble else band,
+                                        parse_battery(msg.raw) if spec is None or spec.battery_reported else None,
+                                        sig.age_s if sig else None))
         except Exception:   # noting what was heard must never stop the radio
             logging.getLogger("roastcmd.radio").debug("heard: could not note a line", exc_info=True)
 
