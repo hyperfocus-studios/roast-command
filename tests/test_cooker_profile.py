@@ -77,6 +77,13 @@ def test_finds_a_door_nobody_logged(tmp_path):
     assert measure(run).dips[0].logged is False
 
 
+def test_a_confirmed_probe_position_is_no_oven_command(tmp_path):
+    events = [(0, "low_roast", 350, ""), (120, "rest", None, "")]
+    marks = [(60, "low_roast", None, "probe_confirmed tp08s-1"), (125, "rest", None, "probe_confirmed tp08s-1")]
+    plain, marked = (write_cook(tmp_path / n, synthetic(off=150), e) for n, e in (("a", events), ("b", sorted(events + marks))))
+    assert [(c.m, c.kind) for c in marked.commands] == [(c.m, c.kind) for c in plain.commands]
+
+
 def test_ignores_the_probe_once_it_leaves_with_the_roast(tmp_path):
     raw = synthetic(door=999, off=999)
     out = raw.m > 100

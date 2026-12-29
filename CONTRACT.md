@@ -72,7 +72,9 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 - Radio readings pass `spikes.SpikeFilter` in `CookSession.ingest_reading`: a jump waits for the probe's next
   reading, so one bad packet never reaches the engine, the log or the pages. `CookStore.load` applies it to old logs.
   A jump that stays is kept, but `spikes.moved_probes` marks a meat probe that rose faster than meat heats: it does
-  not count as having reached the safe temperature until a hand check (`CookEngine.probe_moves`, also in the debrief).
+  not count as having reached the safe temperature until a hand check (`CookEngine.unchecked_moves`, also in the debrief). The cook can confirm the probe's position (#455): an
+  event with the note `probe_confirmed <probe id>`. That makes it trusted for the pull (`CookEngine.probe_moves`), not for the safe
+  temperature. `engine.MARKERS` lists the notes that do not start a phase.
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
   `events.jsonl`, `predictions.jsonl`, `notices.jsonl` (the alerts raised during the cook, from #203), and `notes.txt` once someone writes a note (`timed-notes.jsonl` for notes with a time, #463; the engine never reads either). Every cook gets logged so it can be replayed in the backtester.
   `unlocks.json` in the cooks folder itself holds the looks the Record has unlocked (#258). A live server writes it the first time the

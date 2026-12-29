@@ -22,7 +22,7 @@ TOP = {"now": str, "speed": (int, float), "mode": str, "can_control": bool, "coo
        "phase": str, "oven_setpoint_f": (int, float, type(None)), "roast": (dict, type(None)),
        "plan": (dict, type(None)), "profile": (dict, type(None)), "events": list, "readings": list, "prediction": (dict, type(None)),
        "prediction_history": list, "probes": list, "schedule": list, "radio": dict,
-       "peak_temp_f": (int, float, type(None)), "pull_alarm": (str, type(None)), "step_alerts": list, "rest_oven": (dict, type(None)), "cookers": dict}
+       "peak_temp_f": (int, float, type(None)), "pull_alarm": (str, type(None)), "step_alerts": list, "moved_probes": list, "rest_oven": (dict, type(None)), "cookers": dict}
 PHASES = {"setup", "low_roast", "rest", "sear_preheat", "sear", "done"}
 
 
@@ -770,6 +770,42 @@ def test_resume_cli_prints_a_damaged_cook_and_exits_nonzero(tmp_path, capsys):
     assert main(["--data", str(tmp_path / "cooks"), "--port", str(port), "--resume", cid]) == 1
     out = capsys.readouterr().out
     assert "resume:" in out and "could not be loaded" in out and "Traceback" not in out
+
+
+def test_confirm_probe_for_one_of_two_cooks(live):
+    """#455: the state names the probes in doubt, and the command settles one in its own cook only."""
+    from datetime import timedelta as td
+
+    from roastcmd.models import ProbeRole, Reading
+    c, hub = live
+    cids = [c.post("/api/cook", json={**COOK, "label": n}, headers={"X-Roast-Key": KEY}).json()["cook_id"] for n in ("a", "b")]
+    now = hub.now()
+    for cid in cids:
+        s = hub.find(cid)
+        s.add_event(Phase.LOW_ROAST, now - td(minutes=60), 250.0)
+        for m, f in ((9, 100), (8, 100), (7, 125), (6, 125)):
+            s.ingest_reading(Reading(now - td(minutes=m), f"{cid}-1", ProbeRole.MEAT, float(f), "sim"))
+
+    def state(cid):
+        st = hub.state(cook_id=cid)
+        check_state(st)
+        return st
+
+    def confirm(cid, pid, key=KEY):
+        return c.post(f"/api/cooks/{cid}/command", json={"cmd": "confirm_probe", "args": {"probe_id": pid}}, headers={"X-Roast-Key": key})
+
+    a, b = cids
+    assert [(m["probe_id"], m["from_f"], m["to_f"]) for m in state(a)["moved_probes"]] == [(f"{a}-1", 100, 125)]
+    assert confirm(a, f"{a}-1", "wrong").status_code == 403
+    assert confirm(a, f"{b}-1").json()["ok"] is False          # the other cook's probe
+    r = confirm(a, f"{a}-1").json()
+    assert r["ok"] and r["message"].startswith("Correct probe position confirmed: ")
+    assert state(a)["moved_probes"] == [] and len(state(b)["moved_probes"]) == 1
+    assert state(a)["events"][-1]["note"] == f"probe_confirmed {a}-1" and state(a)["phase"] == "low_roast"
+    assert confirm(a, f"{a}-1").json()["ok"] is False          # no longer in doubt
+    assert "not in doubt" in confirm(a, f"{a}-1").json()["message"]
+    c.post(f"/api/cooks/{a}/command", json={"cmd": "undo"}, headers={"X-Roast-Key": KEY})
+    assert len(state(a)["moved_probes"]) == 1
 
 
 def test_about_gives_the_version_and_where_that_version_s_source_is(live):

@@ -6033,6 +6033,127 @@ def test_closed_settings_drawer_casts_no_shadow(browser, site):   # #331
     page.close()
 
 
+# ------------------------------------------------------------------ confirming a probe's position (#455)
+
+_JUMP = "2026-12-24T16:10:00-08:00"
+_MOVED = [{"probe_id": "tp08s-1", "t": _JUMP, "from_f": 85.7, "to_f": 108.0}]
+_WARNING = "Check center with another thermometer and enter reading. Probe move suspected: tp08s-1 jumped 22 F in 2 min."
+
+
+def _doubtful(browser, site, page_name, w, h, control=True):
+    """A page of the fixture cook with one probe in doubt. `sent` collects the commands; page.tell() is a server message."""
+    page = browser.new_page(viewport={"width": w, "height": h})
+    st = json.loads((ROOT / "web" / "fixtures" / "state.json").read_text(encoding="utf-8"))
+    st.update(moved_probes=_MOVED, can_control=control)
+    sent = []
+
+    def command(route):
+        sent.append((route.request.url.split("/api/")[1], route.request.post_data_json))
+        route.fulfill(json={"ok": True, "message": "ok"})
+    page.route("**/api/**", lambda r: r.fulfill(json={"cooks": [], "resumable": [], "probes": []}))
+    page.route("**/api/cooks/*/command", command)
+    page.add_init_script("""
+      window.WebSocket = class { constructor() { window.__ws = this; setTimeout(() => this.onopen && this.onopen(), 0); } close() {} send() {} };
+      window.tell = m => window.__ws.onmessage({ data: JSON.stringify(m) });""")
+    page.goto(f"{site}/{page_name}")
+    page.wait_for_function("!!(window.__ws && window.__ws.onmessage)")
+    page.evaluate("st => tell({ type: 'snapshot', state: st })", st)
+    page.evaluate("n => tell(n)", {"type": "notice", "id": "c/n1", "level": "warn", "text": _WARNING, "t": st["now"], "cook_id": st["cook_id"],
+                                   "cook_name": st["cook_name"], "moved_probe": "tp08s-1", "moved_at": _JUMP})
+    page.wait_for_selector(".banner-warn")
+    page.wait_for_selector("#moved .note")
+    return page, st, sent
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("index.html", 1920, 1080), ("phone.html", 390, 844)])
+def test_a_probe_position_can_be_confirmed_from_the_banner_and_after_it(browser, site, page_name, w, h):
+    page, st, sent = _doubtful(browser, site, page_name, w, h)
+    banner = page.locator(".banner-warn button", has_text="Confirm probe position")
+    line = page.locator("#moved button")
+    assert banner.count() == 1 and line.count() == 1
+    if shots := os.environ.get("BROWSER_SHOTS"):
+        page.screenshot(path=f"{shots}/confirm-banner-{w}.png")
+    page.locator(".banner-warn button", has_text="Dismiss").click()
+    assert page.locator(".banner").count() == 0 and line.is_visible()
+    line.scroll_into_view_if_needed()
+    if shots:
+        page.screenshot(path=f"{shots}/confirm-line-{w}.png")
+    box = line.bounding_box()
+    assert box["height"] >= 40 and box["x"] >= 0 and box["x"] + box["width"] <= w
+    # it is really on screen: nothing cuts it off or covers it
+    assert line.evaluate("""b => { const r = b.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.bottom - 4) === b; }""")
+    line.focus()
+    page.evaluate("st => tell({ type: 'state', state: st })", {**st, "oven_setpoint_f": 260})
+    page.wait_for_function("document.body.innerText.includes('260')")
+    assert line.evaluate("b => b === document.activeElement")          # a new state does not take the focus
+    line.click()
+    page.wait_for_function("!document.querySelector('#moved button').disabled")
+    assert sent == [(f"cooks/{st['cook_id']}/command", {"cmd": "confirm_probe", "args": {"probe_id": "tp08s-1"}, "t": None})]
+    page.evaluate("st => tell({ type: 'state', state: st })", {**st, "moved_probes": []})
+    page.wait_for_function("!document.querySelector('#moved').childElementCount")
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("index.html", 1920, 1080), ("phone.html", 390, 844)])
+def test_the_confirm_button_is_in_reach_while_the_pull_alarm_is_up(browser, site, page_name, w, h):
+    page, st, _ = _doubtful(browser, site, page_name, w, h)
+    st["prediction"]["recommendation"] = None
+    st["prediction"]["status"] = "insufficient_data"
+    st["prediction"]["fitted_params"]["pull_due"] = {"reading": True, "estimated": False, "doubt": True, "past_f": -20, "estimate_f": 98, "read_f": 119,
+                                                     "read_min": 0, "read_at": st["now"], "since": None, "well_past": False}
+    st["prediction"]["notes"] = ["CHECK NOW: pull temperature reached, but probe move suspected."]
+    page.evaluate("st => tell({ type: 'state', state: st })", st)
+    page.evaluate("n => tell(n)", {"type": "notice", "id": "c/n3", "level": "alarm", "t": st["now"],
+                                   "text": "Check center with another thermometer before you pull. Probe move suspected.",
+                                   "cook_id": st["cook_id"], "cook_name": st["cook_name"]})
+    page.wait_for_selector(".banner-alarm")
+    for _ in range(2):
+        page.locator(".banner button", has_text=re.compile("SILENCE|Dismiss")).first.click()
+    line = page.locator("#moved button")
+    line.scroll_into_view_if_needed()
+    if shots := os.environ.get("BROWSER_SHOTS"):
+        page.screenshot(path=f"{shots}/confirm-alarm-{w}.png")
+    assert line.evaluate("""b => { const r = b.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.bottom - 4) === b; }""")
+    page.close()
+
+
+def test_the_banner_button_confirms_and_the_banner_goes_when_settled(browser, site):
+    page, st, sent = _doubtful(browser, site, "phone.html", 390, 844)
+    page.locator(".banner-warn button", has_text="Confirm probe position").click()
+    page.wait_for_function("!document.querySelector('.banner-warn')")
+    assert [c[1]["cmd"] for c in sent] == ["confirm_probe"]
+    page.close()
+    # confirmed on another screen, or settled by a hand check: the banner goes here too
+    done = {"type": "notice", "id": "c/n2", "level": "info", "text": "Correct probe position confirmed: tp08s-1 at 4:12 PM.",
+            "t": st["now"], "cook_id": st["cook_id"], "cook_name": st["cook_name"], "confirmed_probe": "tp08s-1"}
+    for msg in (done, {"type": "state", "state": {**st, "moved_probes": []}}):
+        page, _, _ = _doubtful(browser, site, "phone.html", 390, 844)
+        page.evaluate("st => tell({ type: 'state', state: st })", st)          # still in doubt: it stays
+        assert page.locator(".banner-warn").count() == 1
+        page.evaluate("m => tell(m)", msg)
+        page.wait_for_function("!document.querySelector('.banner-warn')")
+        page.close()
+
+
+def test_a_page_without_control_shows_the_doubt_but_no_button(browser, site):
+    page, _, _ = _doubtful(browser, site, "phone.html", 390, 844, control=False)
+    assert "Probe move suspected." in page.inner_text("#moved") and page.locator("#moved button").count() == 0
+    assert page.locator(".banner-warn button").all_inner_texts() == ["Dismiss"]
+    page.close()
+
+
+def test_a_confirmed_probe_event_starts_no_phase(browser, site):
+    page, problems = _open(browser, site, "phone.html", 390, 844)
+    got = page.evaluate("""async () => {
+      const { phaseTimes } = await import('/js/util.js');
+      return phaseTimes({ plan: {}, events: [{ t: '2026-12-24T17:00:00Z', phase: 'rest', note: 'probe_confirmed tp08s-1' }] }).actual;
+    }""")
+    assert got == {} and not problems
+    page.close()
+
+
 def _tp930(**kw):
     d = {"transport": "ble", "model": "TP930", "device_id": "1", "band": "2.4 GHz", "ours": True, "packets": 40, "packets_per_min": 40.0,
          "rssi_db": -61.0, "rssi_weakest_db": -61.0, "snr_db": None, "signal_scale": "dbm", "rssi_age_s": 90.0, "battery_pct": 93.0,

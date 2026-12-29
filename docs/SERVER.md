@@ -94,6 +94,11 @@ probe (unchanged); the server says which cook holds each probe:
 
 Each cook warns about its own probes going quiet; a stopped radio is one notice for everyone.
 
+**A probe that may have moved** (#194) is in doubt until a hand check agrees with it, or until the cook confirms its position with the
+`confirm_probe` command (#455): `POST /api/cooks/{cook_id}/command` with `{"cmd": "confirm_probe", "args": {"probe_id": "tp08s-1"}}`. The
+confirmation is logged in `events.jsonl`, `undo` takes it back, and it is for the pull only: the safe temperature still needs a reading
+from another thermometer (`docs/VIEW_STATE.md`).
+
 **Alerts for the steps after the pull** (`alerts.step_alerts`, #51) are checked on every server tick, not with the
 forecast, and need no new readings. They are ordinary notices (`docs/VIEW_STATE.md` "Transport"). Marking the next step takes
 an alert down on every page and stops its sound (`alerts.ended_steps`, `alarm_over`).

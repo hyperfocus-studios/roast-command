@@ -25,7 +25,7 @@ from statistics import median
 from typing import Any
 
 from . import notices, planner, profiles, timed_notes
-from .engine import CookEngine, _note_kind
+from .engine import MARKERS, CookEngine, _note_kind
 from .models import Phase, PhaseEvent, ProbeRole, Reading
 from .oven import door_recovery
 from .session import HISTORY_EVERY, STALE_AFTER
@@ -53,10 +53,10 @@ class Forecast:
 
 
 def _is_marker(e: PhaseEvent) -> bool:
-    """An event that notes something during a phase (a door opening, a set point change) without
+    """An event that notes something during a phase (a door opening, a set point change, a confirmed probe) without
     changing the phase. The one place this module decides that; design note #76 replaces it with
     the engine's `is_marker`."""
-    return _note_kind(e) in ("door", "setpoint")
+    return _note_kind(e) in MARKERS
 
 
 def _is_door(e: PhaseEvent) -> bool:
@@ -210,7 +210,7 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
         out["why"] = "No pull was logged."
         return out
     end = eng.phase_start(Phase.SEAR) or eng.phase_start(Phase.DONE)
-    trusted, moves = eng.probe_moves(end)   # without the readings of a probe that may have moved (#194)
+    trusted, moves = eng.unchecked_moves(end)   # without the readings of a probe that may have moved (#194)
     for pid in eng.meat_probe_ids():
         rs = [r for r in eng.readings if r.probe_id == pid]
         _, rest, at_pull = around_pull(rs, pull, end)
@@ -235,7 +235,10 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
         held: dict[str, tuple[Reading, list[Reading]]] = {}
         highest, doubt, skipped = safe_result(eng.readings, eng.meat_probe_ids(), trusted, moves, eng.first_jumps(end),
                                               pull, end, safe_f, held)
-        if doubt is not None:
+        if doubt is not None and eng.confirmed_only(doubt, end):
+            out["safe_why"] = (f"{doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)}. Its position was "
+                               "confirmed, but no other thermometer reading was entered to check it.")
+        elif doubt is not None:
             out["safe_why"] = (f"{doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)} and may have "
                                "moved. No other thermometer reading was entered to check it.")
         elif highest:
