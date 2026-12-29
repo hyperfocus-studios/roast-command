@@ -3022,9 +3022,74 @@ def test_a_debrief_lists_the_alerts_that_were_kept_for_the_cook(browser, site):
     cid, deb = next((k, v) for k, v in fx["debriefs"].items() if v["alerts"])
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.goto(f"{site}/debrief.html?fixture=1&cook={cid}")
-    page.wait_for_selector("#alerts div")
-    assert page.locator("#alerts > div").count() == len(deb["alerts"])
-    assert deb["alerts"][0]["text"] in page.inner_text("#alerts")
+    page.wait_for_selector("#log li")
+    kept = [x for x in deb["log"] if x["kind"] == "alert"]
+    assert kept and page.locator("#log .k.warn, #log .k.alarm").count() == len(kept)
+    assert all(page.inner_text("#debrief").count(a["text"]) == 1 for a in kept)      # in the log, and nowhere else
+    page.close()
+
+
+LOG_KINDS = {"Alerts": {"alert"}, "Phases": {"phase"}, "Readings": {"reading", "gap"}, "Oven": {"setpoint", "door"}}
+
+
+def _debrief_with_log(browser, site, w, h, change=None):
+    """The first cook of the fixture, its log changed by `change(log)`."""
+    fx = json.loads((ROOT / "web" / "fixtures" / "debrief.json").read_text(encoding="utf-8"))
+    cid, deb = next(iter(fx["debriefs"].items()))
+    if change:
+        deb["log"] = change(deb["log"])
+    page = browser.new_page(viewport={"width": w, "height": h}, timezone_id="America/Los_Angeles")
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=fx))
+    page.goto(f"{site}/debrief.html?fixture=1&cook={cid}")
+    page.wait_for_selector("#debrief:not([hidden])")
+    return page, deb["log"]
+
+
+def test_the_debrief_log_is_in_order_and_filters_by_keyboard(browser, site):   # #212
+    page, entries = _debrief_with_log(browser, site, 1280, 900)
+    rows = page.locator("#log li")
+    assert rows.count() == len(entries)
+    first = [t.replace("\n", " ") for t in rows.all_inner_texts()]
+    assert "2:13 PM" in first[0] and "Low roast started" in first[0] and "6:01 PM" in first[-1] and "Served" in first[-1]
+    text = page.inner_text("#log")
+    for said in ("Set to 250°F", "Door opened", "Oven: 262°F", "No reading from tp08s-2 for 9 min", "Roast pulled, rest started"):
+        assert said in text, said
+    assert page.locator("#log h3").count() == 0                      # one day: no day headings
+    page.focus("#logFilter button")
+    for name, kinds in LOG_KINDS.items():
+        page.keyboard.press("Tab")
+        page.keyboard.press("Enter")
+        n = sum(x["kind"] in kinds for x in entries)
+        assert n and rows.count() == n, name
+        assert page.evaluate("document.activeElement.textContent") == name                    # the focus stays on the filter
+        assert page.locator("#logFilter [aria-pressed=true]").all_inner_texts() == [name]
+        assert page.inner_text("#logCount") == f"{n} of {len(entries)} entries"               # announced (role=status)
+    page.click("#logFilter button:text-is('All')")
+    assert rows.count() == len(entries)
+    page.close()
+
+
+def test_the_debrief_log_past_midnight_repeated_alarms_and_empty_filters(browser, site):
+    def night(log):
+        return [{"t": "2026-11-26T23:50:00-08:00", "kind": "phase", "phase": "low_roast", "from": None},
+                {"t": "2026-11-27T00:10:00-08:00", "kind": "alert", "level": "alarm", "text": "PULL NOW: pull temperature reached.",
+                 "count": 4, "last_t": "2026-11-27T00:25:00-08:00"},
+                {"t": None, "kind": "alert", "level": "warn", "text": "no time", "count": 1, "last_t": None}]
+    page, _ = _debrief_with_log(browser, site, 390, 844, night)
+    days = page.locator("#log h3").all_inner_texts()
+    assert len(days) == 3 and "26" in days[0] and "27" in days[1] and days[2] == "Time unknown"
+    assert "Sounded 4 times, last at 12:25 AM" in page.inner_text("#log")
+    page.click("#logFilter button:text-is('Oven')")
+    assert page.locator("#log li, #log h3").count() == 0 and page.inner_text("#logCount") == "No set points or door openings."
+    page.close()
+
+
+def test_a_long_debrief_log_fits_a_phone(browser, site):
+    page, entries = _debrief_with_log(browser, site, 390, 844, lambda log: log * 12 + [
+        {"t": log[-1]["t"], "kind": "alert", "level": "warn", "text": "w" * 500, "count": 1, "last_t": log[-1]["t"]}])
+    assert page.locator("#log li").count() == len(entries)
+    assert page.evaluate("document.documentElement.scrollWidth") <= 391
+    assert page.evaluate("[...document.querySelectorAll('#logFilter button')].every(b => b.scrollWidth <= b.clientWidth && b.offsetHeight >= 44)")
     page.close()
 
 
@@ -3034,10 +3099,12 @@ def test_alert_text_from_an_imported_cook_is_shown_as_text(browser, site):   # #
     cid = next(iter(fx["debriefs"]))
     a = {"id": evil, "level": "warn", "text": evil, "t": "2026-12-24T15:55:00-08:00", "cook_id": cid, "cook_name": evil}
     fx["debriefs"][cid]["alerts"] = [a]
+    fx["debriefs"][cid]["log"] = [{"t": a["t"], "kind": "alert", "level": "warn", "text": evil, "count": 1, "last_t": a["t"]},
+                                  {"t": a["t"], "kind": "gap", "probe_id": evil, "end": a["t"], "minutes": 9}]
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=fx))
     page.route("**/fixtures/notices.json", lambda r: r.fulfill(json={"cooks": [a], "app": [], "truncated": False}))
-    for url, box in ((f"debrief.html?fixture=1&cook={cid}", "#alerts"), ("notifications.html?fixture=1", "#cookList"),
+    for url, box in ((f"debrief.html?fixture=1&cook={cid}", "#log"), ("notifications.html?fixture=1", "#cookList"),
                      (f"notifications.html?fixture=1&cook={cid}", "main")):
         page.goto(f"{site}/{url}")
         page.wait_for_function("([box, s]) => document.querySelector(box).innerText.includes(s)", arg=[box, evil])
