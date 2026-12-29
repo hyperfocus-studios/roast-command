@@ -2,6 +2,7 @@
 from datetime import date, timedelta
 
 import pytest
+from build_once import build_once, run_folder
 
 import roastcmd.server.__main__ as server_main
 from roastcmd import awards, debrief, notices
@@ -11,11 +12,14 @@ from roastcmd.store import CookStore
 TODAY = date(2026, 12, 27)
 
 
+def build_history(folder):
+    assert len(h.add_history(CookStore(folder), TODAY, say=lambda text: None)) == len(h.COOKS)
+
+
 @pytest.fixture(scope="module")
 def store(tmp_path_factory):
-    s = CookStore(tmp_path_factory.mktemp("history"))
-    assert len(h.add_history(s, TODAY, say=lambda text: None)) == len(h.COOKS)
-    return s
+    """Shared by every worker of a parallel test run, so tests must only read it."""
+    return CookStore(build_once(run_folder(tmp_path_factory) / "demo-history", build_history))
 
 
 @pytest.mark.parametrize("today", [date(2026, 1, 1), date(2026, 12, 25), date(2027, 1, 1), date(2027, 7, 5), date(2028, 2, 29)])
