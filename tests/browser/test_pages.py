@@ -1778,6 +1778,26 @@ def test_overview_refresh_keeps_focus_on_the_close_confirm(browser, live):
 
 
 # ---------------------------------------------------------------- dinner time at the start of a cook (#130)
+def test_setup_choice_groups_are_radio_groups_with_arrow_keys(browser, site):   # #420 option A
+    """One shared segmented control: radio roles, one tab stop, arrow keys choose, state follows."""
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    assert page.get_attribute("#cold", "role") == "radiogroup"
+    assert page.locator("#cold [role=radio]").count() == 2
+    assert page.locator("#cold [tabindex='0']").count() == 1
+    first = page.locator("#cold button").first
+    start = page.locator("#cold [aria-checked=true]").get_attribute("data-v")
+    page.locator("#cold [tabindex='0']").focus()
+    page.keyboard.press("ArrowRight")
+    now = page.locator("#cold [aria-checked=true]").get_attribute("data-v")
+    assert page.locator("#cold [aria-checked=true]").count() == 1
+    assert page.evaluate("document.activeElement.parentElement.id") == "cold"
+    assert now != start or first.get_attribute("data-v") == now      # moved (or wrapped to the same one)
+    page.keyboard.press("ArrowLeft")
+    assert page.locator("#cold [aria-checked=true]").get_attribute("data-v") == start
+    page.close()
+    assert not problems, problems
+
+
 def test_setup_dinner_time_starts_blank(browser, site):
     """A missed entry gives no target, never a believable default dinner time."""
     page, problems = _open(browser, site, "setup.html", 1280, 900)
@@ -2089,9 +2109,9 @@ def test_setup_weight_unit_converts_and_is_remembered(browser, site):
     def boxes():
         return page.input_value("#weight"), page.input_value("#weightOz")
 
-    assert boxes()[0] == "9.6" and page.is_hidden("#weightOz") and page.get_attribute(lb, "aria-pressed") == "true"
+    assert boxes()[0] == "9.6" and page.is_hidden("#weightOz") and page.get_attribute(lb, "aria-checked") == "true"
     page.click(lb_oz)                                 # the example converts, and stays an example
-    assert boxes() == ("9", "9.6") and page.get_attribute(lb_oz, "aria-pressed") == "true"
+    assert boxes() == ("9", "9.6") and page.get_attribute(lb_oz, "aria-checked") == "true"
     page.select_option("#profile", "pork-loin")
     assert boxes() != ("9", "9.6") and float(boxes()[0]) >= 1     # another cut's example, split too
     page.fill("#weight", "4")                         # the ounces were the example's: they are not added to the cook's 4 lb

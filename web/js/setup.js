@@ -3,6 +3,7 @@ import { store, KEY, FIXTURE, getOverview } from './state.js';
 import { startCook, resumeCook, planPreview, getProfiles, getCookers, addCooker, getPastCooks } from './commands.js';
 import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel } from './util.js';
 import { prefs, save } from './prefs.js';
+import { choice, choiceSync } from './choice.js';
 
 // Example measurements, replaced by the chosen cut's until the cook enters their own. The method fields (METHOD) are filled in from the chosen cook profile.
 const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38 };
@@ -32,7 +33,7 @@ function showWeight() {
   const split = unit === 'lb_oz';
   [$('weight').value, $('weightOz').value] = unit === entered.unit ? [entered.lb, entered.oz] : split ? lbOz(st.weight) : [st.weight, ''];
   document.querySelectorAll('[data-oz]').forEach(el => { el.hidden = !split; });
-  $('weightUnit').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.u === unit));
+  choiceSync($('weightUnit'), b => b.dataset.u === unit);
 }
 function followUnit() {
   if (prefs.weightUnit === unit) return;
@@ -54,7 +55,8 @@ window.addEventListener('rc-prefs', followUnit);   // the toggle, the settings, 
 showWeight();
 $('dinner').addEventListener('input', changed);
 // button groups: the element id is also the st key
-const press = id => $(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', parseFloat(b.dataset.v) === st[id]));
+const press = id => choiceSync($(id), b => parseFloat(b.dataset.v) === st[id]);
+['weightUnit', 'ribs', 'bone', 'cold', 'uncovered', 'conv'].forEach(id => choice($(id)));
 const fillSeg = (id, opts, unit = '') => { $(id).innerHTML = opts.map(v => `<button type="button" data-v="${esc(v)}">${esc(v)}${unit}</button>`).join(''); };
 fillSeg('ribs', [2, 3, 4, 5, 6, 7]); press('ribs');
 ['ribs', 'bone', 'conv', 'cold', 'uncovered'].forEach(id => $(id).addEventListener('click', e => {

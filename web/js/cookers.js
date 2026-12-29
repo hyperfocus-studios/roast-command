@@ -3,6 +3,7 @@
 // The page's text is worked out from the numbers. Names are typed by people, so they are escaped or set as text.
 import { getCookerProfiles, getOverview } from './state.js';
 import { $, esc, withKey } from './util.js';
+import { choice, choiceSync } from './choice.js';
 
 const RETRY_MS = 5000, ROOM_F = 70, NEAR_F = 10;
 const C = { view: 'var(--view)', cmp: 'var(--compare)', model: 'var(--model)', plain: 'var(--ink3)' };
@@ -301,7 +302,7 @@ function chooser() {
   const tabs = cookers.length > 1 && cookers.length < 4, opt = (c, on) => `<option value="${esc(c.id)}"${on ? ' selected' : ''}>${esc(c.name)}</option>`;
   $('pick').hidden = cookers.length < 2;
   $('pick').innerHTML = tabs
-    ? `<span class="ck-seg" role="tablist" aria-label="Cooker">${cookers.map(c => `<button type="button" role="tab" id="t-${esc(c.id)}" data-c="${esc(c.id)}" aria-controls="panel" aria-selected="${c.id === here}" tabindex="${c.id === here ? 0 : -1}">${esc(c.name)}</button>`).join('')}</span>`
+    ? `<span class="rc-choice wrap" role="tablist" aria-label="Cooker">${cookers.map(c => `<button type="button" role="tab" id="t-${esc(c.id)}" data-c="${esc(c.id)}" aria-controls="panel" aria-selected="${c.id === here}" tabindex="${c.id === here ? 0 : -1}">${esc(c.name)}</button>`).join('')}</span>`
     : `<label>Cooker<select id="ck">${cookers.map(c => opt(c, c.id === here)).join('')}</select></label>`;
   $('panel').setAttribute('role', tabs ? 'tabpanel' : 'region'); $('panel').setAttribute('aria-labelledby', tabs ? 't-' + here : 'name');
   const others = cookers.filter(c => c.id !== here && c.runs.length);
@@ -324,7 +325,8 @@ function draw() {
   for (const [k, v] of Object.entries(show)) $(k).hidden = !v;
   for (const [k, f] of [['peakS', SAY.peak], ['holdS', SAY.hold], ['doorS', SAY.door], ['coolS', SAY.cool], ['fcS', SAY.forecast]]) $(k).textContent = f();
   $('bands').hidden = g.length < 2;
-  $('bands').innerHTML = [...g.map((q, i) => [i, q.text]), ['all', 'All']].map(([k, t]) => `<button type="button" data-b="${k}" aria-pressed="${k === band}">${t}</button>`).join('');
+  $('bands').innerHTML = [...g.map((q, i) => [i, q.text]), ['all', 'All']].map(([k, t]) => `<button type="button" data-b="${k}">${t}</button>`).join('');
+  choiceSync($('bands'), b => b.dataset.b === String(band));
   $('sel').hidden = !run; if (run) $('selT').textContent = 'Highlighting ' + c.runs.find(r => r.id === run).name;
   if (show.sigP) { facts(); table(); }
   if (show.fcP) testList();
@@ -360,6 +362,7 @@ $('pick').onkeydown = e => {
   if (j != null && e.target.dataset.c) { e.preventDefault(); go(cookers[j].id); }
 };
 $('cmp').onchange = e => { cmp = e.target.value; if (cmp && !each('changes', cmp).some(x => inBand(x.setpoint_f))) band = bandBefore = 'all'; draw(); $('cmp').focus(); };
+choice($('bands'), { label: 'Set point' });
 $('bands').onclick = e => { const b = e.target.dataset.b; if (b) { band = bandBefore = b === 'all' ? b : +b; draw(); $('bands').querySelector(`[data-b="${b}"]`).focus(); } };
 const focusRun = id => $('runs').querySelector(`[data-r="${CSS.escape(id)}"]`).focus({ preventScroll: true });
 $('selX').onclick = () => { const r = run; run = null; band = bandBefore; draw(); focusRun(r); };
