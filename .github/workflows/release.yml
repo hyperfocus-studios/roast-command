@@ -151,7 +151,7 @@ jobs:
           # Each release line sets its own license: the action would otherwise label the image with the one GitHub detects
           # for the repository, which is the newest. A hotfix built from older code must keep that code's license.
           labels: |
-            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.licenses=AGPL-3.0-only
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}
@@ -164,3 +164,6 @@ jobs:
           push: ${{ github.event_name == 'push' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # The tag this image is built from, so the "Source and license" link opens exactly that tag
+          build-args: |
+            ROAST_SOURCE_TAG=${{ github.ref_type == 'tag' && github.ref_name || '' }}

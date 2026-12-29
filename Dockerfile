@@ -17,7 +17,12 @@ COPY web ./web
 COPY assets ./assets
 # The simulations on the setup page read the stories.
 COPY scenarios/stories ./scenarios/stories
-COPY LICENSE ./LICENSE
+COPY LICENSE THIRD-PARTY-NOTICES.md ./
+
+# The release tag this image is built from (empty for a build that is not a release). The "Source and license" link in
+# Settings opens that tag; without it, it opens SOURCE_URL as written.
+ARG ROAST_SOURCE_TAG=""
+ENV ROAST_SOURCE_TAG=$ROAST_SOURCE_TAG
 
 # Cooks live in /data/cooks (the radio log and probe map sit next to it in /data). Mount a volume there.
 RUN useradd --system --uid 10001 --home-dir /app roast \

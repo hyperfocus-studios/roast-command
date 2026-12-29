@@ -6,6 +6,8 @@ import json
 import logging
 import shutil
 import math
+import re
+import os
 import secrets
 import threading
 import time
@@ -20,7 +22,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from .. import device_models, notices as notices_mod
+from .. import SOURCE_URL, __version__, device_models, notices as notices_mod
 from .. import planner, profiles
 from ..alerts import STEP_PHASES, Kitchen, active_alarm
 from ..archive import is_imported, own_cooks
@@ -1131,6 +1133,14 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
 
 # ---------------------------------------------------------------------- app
 
+def source_link(tag: str | None = None) -> str:
+    """Where this copy's source is: SOURCE_URL at the release tag the image was built from, else SOURCE_URL as written."""
+    tag = (os.environ.get("ROAST_SOURCE_TAG", "") if tag is None else tag).strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", tag):
+        return SOURCE_URL
+    return f"{SOURCE_URL.rstrip('/')}/tree/{tag}"
+
+
 def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
                allow_hosts: list[str] | tuple[str, ...] = ()) -> FastAPI:
     from contextlib import asynccontextmanager
@@ -1291,6 +1301,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     @app.get("/api/radio/models")
     async def get_radio_models():
         return j(device_models.catalog())
+
+    @app.get("/api/about")
+    async def get_about():
+        return j({"version": __version__, "source": source_link()})
 
     @app.post("/api/radio/relink")
     async def post_relink(request: Request):

@@ -23,6 +23,11 @@ project, so a work address does not leak into your commits. Fix the last commit 
 Found a problem you are not fixing? Open an issue with the steps to reproduce it. Questions and ideas go in
 [Discussions](https://github.com/hyperfocus-studios/roast-command/discussions).
 
+By sending a pull request you agree that your change is released under the project's license, the
+[AGPL-3.0, version 3 only](LICENSE). You keep the copyright on what you wrote.
+Fixes for 0.2.x are copied from `master` into the 0.2 branch, which is released under the MIT license. When a fix of
+yours is copied there, you also offer that copy under the MIT license.
+
 ## Releasing
 
 Versions are `MAJOR.MINOR.PATCH` and follow the milestones (`v0.2 Hardening` is released as
