@@ -532,6 +532,7 @@ function render(full) {
   if (!st) return;
   $('nocook').hidden = !!st.cook_id;
   document.querySelector('.app').inert = !st.cook_id;   // keep Tab out of the page behind the no-cook screen
+  if (!st.cook_id) setDrawer(false);   // the screen covers the drawer, so close it too
   if (st.cook_id || !look) setLook(lookFor(st.profile?.visual));   // no cook: keep the current look
   if (!st.cook_id) return;
   const d = derive();
@@ -652,7 +653,10 @@ $('ptBtn').onclick = () => { const v = parseFloat($('ptIn').value); if (isNaN(v)
 $('svBtn').onclick = () => { const v = parseFloat($('svIn').value); if (isNaN(v)) return toast('Enter a serving temp'); run('servetemp', { temp_f: v }, 'Serving temp ' + v + '°F', `Plan to serve at ${v}°F${hasSear(V.state?.plan) ? ', after the sear' : ''}? The app then works out the pull temperature, and updates it during the cook.`).then(() => { $('svIn').value = ''; }); };
 $('undoBtn').onclick = () => run('undo', {}, 'Undo', 'Undo the most recent phase, oven, door or manual-reading entry?');
 // the closed drawer is only slid off screen, so inert keeps its buttons out of the Tab order
-function setDrawer(open) { $('drawer').classList.toggle('open', open); $('drawer').inert = !open; }
+function setDrawer(open) {
+  if (!open && $('drawer').contains(document.activeElement)) $('ctlBtn').focus();   // closing would drop focus to the page start
+  $('drawer').classList.toggle('open', open); $('drawer').inert = !open;
+}
 $('ctlBtn').onclick = () => setDrawer(true);
 $('drawerX').onclick = () => setDrawer(false);
 // Escape closes the box if one is open, and only that, so focus goes back to a button that is still on screen

@@ -3859,14 +3859,31 @@ def test_the_probe_pages_say_the_radio_is_silent_instead_of_calling_everything_l
 
 def test_the_probe_pages_leave_out_the_switch_off_advice_while_the_receiver_has_an_error(browser, site):
     def chg(fx):
-        fx["summary"].update(radio_silent=True, receiver_error="usb_claim_interface error -6", receiver_message="No USB receiver was found. Is it plugged in?")
+        fx["summary"].update(radio_silent=True, receiver_error="usb_claim_interface error -6", receiver_message="The USB receiver could not be opened. Another program may be using it.")
     page, problems = _heard_variant(browser, site, "probes.html", chg)
-    assert "No USB receiver was found" in page.inner_text("#ours") and "off and on" not in page.inner_text("#ours")
+    assert "could not be opened" in page.inner_text("#ours") and "off and on" not in page.inner_text("#ours")
     page.close()
     page, _ = _heard_variant(browser, site, "cooks.html", chg)
-    assert "No USB receiver was found" in page.inner_text("#pcMore") and "off and on" not in page.inner_text("#pcMore")
+    assert "could not be opened" in page.inner_text("#pcMore") and "off and on" not in page.inner_text("#pcMore")
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def test_the_probe_pages_show_no_counts_while_the_receiver_has_an_error(browser, site):
+    """Right after the receiver is lost radio_silent is still false; the counts must not say 3 connected above the error."""
+    def chg(fx):
+        fx["summary"].update(radio_silent=False, receiver_error="usb_open error -3",
+                             receiver_message="The USB receiver could not be opened. Another program may be using it.")
+    page, problems = _heard_variant(browser, site, "probes.html", chg)
+    assert "can't hear anything" in page.inner_text("#oursSum") and "connected" not in page.inner_text("#oursSum")
+    assert "could not be opened" in page.inner_text("#ours")
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", chg)
+    assert "can't hear anything" in page.inner_text("#pcRow") and "connected" not in page.inner_text("#pcRow")
+    assert "could not be opened" in page.inner_text("#pcMore")
+    page.close()
+    assert not problems, "\n".join(problems)
+
 
 def test_the_probe_pages_say_what_is_wrong_with_the_receiver_even_when_transmitters_were_heard_earlier(browser, site):
     """#312: the receiver's own words and error replace the dongle-and-antenna advice."""
@@ -4893,7 +4910,7 @@ def test_tab_skips_the_hidden_controls(browser, site, cook):   # #356
     page.route("**/fixtures/state.json", serve)
     page.goto(f"{site}/index.html?fixture=1")
     page.wait_for_selector("nav.rail a[data-section]", timeout=10000)
-    page.wait_for_timeout(1500)
+    page.wait_for_selector("#nocook:not([hidden])" if not cook else "#ctlBtn:not([hidden])", timeout=10000)
     stops = []
     for _ in range(80):
         page.keyboard.press("Tab")
@@ -4903,6 +4920,42 @@ def test_tab_skips_the_hidden_controls(browser, site, cook):   # #356
     assert "drawer" not in stops, "Tab reached the closed drawer"
     if not cook:
         assert "page" not in stops, "Tab reached the page behind the no-cook screen"
+
+
+_STATE_JS = "import('/js/state.js')"
+
+
+def _open_controls(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_selector("#ctlBtn:not([hidden])", timeout=10000)
+    page.click("#ctlBtn")
+    page.wait_for_selector("#drawer.open")
+    return page
+
+
+def test_the_controls_close_when_the_cook_goes_away(browser, site):   # #416 review
+    page = _open_controls(browser, site)
+    page.evaluate(f"{_STATE_JS}.then(m => {{ m.store.view.state.cook_id = null; }})")
+    page.wait_for_selector("#nocook:not([hidden])", timeout=15000)
+    stops = []
+    for _ in range(40):
+        page.keyboard.press("Tab")
+        stops.append(page.evaluate("() => document.activeElement.closest('#drawer') ? 'drawer' : 'other'"))
+    open_now = page.evaluate("document.getElementById('drawer').classList.contains('open')")
+    page.close()
+    assert not open_now, "the drawer stayed open behind the no-cook screen"
+    assert "drawer" not in stops, "Tab reached the controls behind the no-cook screen"
+
+
+def test_closing_the_controls_returns_focus_to_control(browser, site):   # #416 review
+    page = _open_controls(browser, site)
+    page.focus("#drawerX")
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#drawer:not(.open)")
+    focused = page.evaluate("document.activeElement.id")
+    page.close()
+    assert focused == "ctlBtn"
 
 
 @pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])

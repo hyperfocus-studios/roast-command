@@ -94,7 +94,7 @@ function render() {
   const ours = [...(heard.unheard || []), ...heard.devices.filter(d => d.ours)], others = heard.devices.filter(d => !d.ours), sm = heard.summary;
   const stopped = heard.radio && !heard.running, silent = heard.radio && heard.running && sm.radio_silent;
   // The radio's own state comes first: a stopped radio hears nothing, so "not heard, check the battery" would blame the probes
-  const sum = !heard.radio ? '' : stopped ? 'the radio is not running' : silent ? 'the radio is silent' : null;
+  const sum = !heard.radio ? '' : stopped ? 'the radio is not running' : sm.receiver_message ? "the radio can't hear anything" : silent ? 'the radio is silent' : null;
   // always elements, never a bare text node: swap() only sees children, so a text node left by an earlier state would stay
   swap($('oursSum'), sum !== null || !ours.length ? (sum ? [h('span', { class: 'sumw' }, sum)] : []) : counts(sm));
   const box = $('ours');
