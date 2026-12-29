@@ -765,7 +765,7 @@ class CookEngine:
         preheats during the rest; a preheat that hasn't been logged can't start before `now`, but
         an oven probe that reads sear temperature means none is needed.
         Dinner is never ready before `now` while the roast is in the sear (#387). On the final rest it was ready when
-        the roast came out of the sear.
+        the roast came out of the sear, or when it was safe to eat (`_out_and_safe`).
         Without a sear, preheat and sear are None and dinner is ready when the rest ends.
         """
         plan = self.plan
@@ -778,8 +778,28 @@ class CookEngine:
         if sear is None:
             hot_at = now if self.sear_oven(now)[0] == "hot" else max(now, pre + timedelta(minutes=plan.sear_preheat_min))
             sear = max(pull + timedelta(minutes=plan.rest_min), hot_at)
-        done = self.phase_start(Phase.DONE) or self._sear()[1] or max(sear + timedelta(minutes=plan.sear_min), now)
+        done = self.phase_start(Phase.DONE) or self._out_and_safe(now) or max(sear + timedelta(minutes=plan.sear_min), now)
         return pre, sear, done
+
+    def _out_and_safe(self, now: datetime) -> datetime | None:
+        """When dinner was ready on the final rest, or None if there is none: when the roast came out of the sear, but for a
+        cut with a safe temperature not before the reading that cleared "NOT SAFE YET", and `now` until one has."""
+        out, safe = self._sear()[1], safe_temp_f(self.roast.cut)
+        if out is None or safe is None or not self.final_rest(now):
+            return out
+        pull = self.phase_start(Phase.REST)
+        unsafe = lambda t: self._safe_note(pull, t, safe).startswith("NOT SAFE")   # noqa: E731
+        if unsafe(now):
+            return now
+        if not unsafe(out):
+            return out
+        # each hand check, and each probe's first reading, at the safe temperature: one of them cleared it
+        could, heard = [], set()
+        for r in sorted(self.readings, key=lambda r: r.t):
+            if r.role == ProbeRole.MEAT and out < r.t <= now and r.temp_f >= safe and (r.source == "manual" or r.probe_id not in heard):
+                heard.add(r.probe_id)
+                could.append(r.t)
+        return next((t for t in could if not unsafe(t)), max(could, default=out))
 
     def _safe_note(self, pull: datetime, now: datetime, safe: float) -> str:
         """Has the coolest meat probe reached the safe temperature? The same rule as the debrief (`safecheck`): a low

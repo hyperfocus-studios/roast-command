@@ -900,7 +900,9 @@ def test_the_final_rest_never_hides_the_safe_temperature():
     notes = eng.predict(at(40)).notes
     assert notes[0].startswith("NOT SAFE YET") and CARVE["pork_loin"] in notes[0]
     assert not any("Carve when" in n or "Sear is done" in n for n in notes)
+    assert [ready_at(eng, m)[0] for m in (38, 40, 70)] == [38, 40, 70] and ready_at(eng, 70)[1] != Status.AHEAD
     eng.add_reading(Reading(at(41), "m", ProbeRole.MEAT, 147.0, "rtl_433"))
+    assert [ready_at(eng, m)[0] for m in (41, 45, 70)] == [41, 41, 41]   # ready when it was safe, not before
     notes = eng.predict(at(41)).notes
     assert notes[0].startswith("Reached 145 F") and f"Sear is done. {CARVE['pork_loin']}" in notes
 
@@ -909,3 +911,17 @@ def test_a_sear_marked_in_a_plan_without_one_still_gives_a_forecast():
     eng = cook(sear=0, cut="pork_loin")
     mark(eng, Phase.SEAR, 5)
     assert eng.predict(at(6)).notes[0].startswith("NOT SAFE YET")
+
+
+def test_a_roast_that_was_safe_before_the_final_rest_was_ready_when_it_came_out():
+    eng = seared(38, cut="pork_loin")
+    eng.add_reading(Reading(at(25), "m", ProbeRole.MEAT, 146.0, "rtl_433"))
+    assert ready_at(eng, 60)[0] == 38
+
+
+def test_dinner_waits_for_the_last_probe_or_hand_check_to_be_safe():
+    eng = seared(38, cut="pork_loin")
+    for m, pid, f, src in [(20, "a", 138, "rtl_433"), (20, "b", 136, "rtl_433"), (41, "a", 146, "rtl_433"), (44, "a", 147, "rtl_433"),
+                           (47, "b", 145, "rtl_433"), (50, "b", 146, "rtl_433")]:
+        eng.add_reading(Reading(at(m), pid, ProbeRole.MEAT, f, src))
+    assert ready_at(eng, 45)[0] == 45 and ready_at(eng, 60)[0] == 47

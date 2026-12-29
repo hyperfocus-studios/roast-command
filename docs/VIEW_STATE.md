@@ -269,7 +269,7 @@ Notes for page builders:
   `dinner_ready_time` and `schedule`'s `done` with the clock, and `status` with them (#387). The planned end of the sear is the
   `sear` start plus `sear_min`.
 * A `rest` marked in the sear is one of two things (`CookEngine._sear`). Once 75% of `sear_min` is over
-  (`SEAR_DONE_SHARE`) it is the final rest: the sear stands (`estimated: false` in `schedule`), dinner was ready at that mark, `rest_oven` is
+  (`SEAR_DONE_SHARE`) it is the final rest: the sear stands (`estimated: false` in `schedule`), dinner was ready at that mark (for a cut with a safe temperature: at the reading that cleared "NOT SAFE YET", and now until one has), `rest_oven` is
   null and no step alert is up. Earlier, it is a return to the rest: the sear is still to come (`estimated: true`). `phase` is `rest` in both; pages use
   `finalRest` in `web/js/util.js` (#361).
 * `rest_oven` is the engine's answer (`CookEngine.rest_oven`) to what the cook should do about the sear oven. It is null
