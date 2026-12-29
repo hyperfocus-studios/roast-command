@@ -284,6 +284,7 @@ class RadioService:
             spec = device_models.by_model(a.model)
             out.append({"transport": spec.transport if spec else "rtl_433", "model": a.model, "device_id": dev or "", "ours": True,
                         "name": spec.name if spec else None, "status": "not_heard", "seconds_since": 1e9,
+                        "tested": spec.tested if spec else None, "battery_reported": spec.battery_reported if spec else None,
                         "hint": (RECEIVER_WORDS.get(self.receiver_kind, RECEIVER_WORDS["other"])[1]
                                  if self.receiver_error is not None else
                                  "Not heard since the server started. Check its battery and that it is in range.")})

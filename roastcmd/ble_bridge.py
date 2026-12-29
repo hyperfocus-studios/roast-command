@@ -93,7 +93,7 @@ async def run_device(name: str, device_id: str, emit: Callable[[str], None], ble
             seen: dict[str, float] = {}
 
             def match(d, adv) -> bool:
-                if d.name == name or getattr(adv, "local_name", None) == name:
+                if d.name == name or getattr(adv, "local_name", None) == name or getattr(d, "address", None) == name:
                     seen["rssi"], seen["at"] = float(adv.rssi), time.monotonic()   # while it still advertises: it stops once connected
                     return True
                 return False

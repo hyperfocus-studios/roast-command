@@ -8,8 +8,7 @@ import { icon } from './icons.js';   // the page also needs css/icons.css
 const POLL_MS = 5000;
 // An icon from our own table (never from the device): the SVG text is static, so it is safe as markup.
 const ico = name => { const s = h('span', { class: 'ico', 'aria-hidden': 'true' }); s.innerHTML = icon(name); return s; };
-const BLE_MODELS = new Set();   // models that connect by Bluetooth, from the models table
-const connectsBy = d => (d.signal_scale === 'dbm' || BLE_MODELS.has(d.model)) ? 'bluetooth' : 'radio';
+const connectsBy = d => d.transport === 'ble' ? 'bluetooth' : 'radio';   // every row has its transport, even before the models table loads
 const ROLE_ICON = { meat: 'probe-meat', ambient: 'probe-oven' };
 const h = (tag, attrs, ...kids) => { const el = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v); el.append(...kids.flat().filter(k => k != null && k !== false)); return el; };
 // Health is a word and a shape, never color alone (the same words as the phone page: connected, weak, lost)
@@ -57,8 +56,12 @@ function dbmBar(v) {
 const sinceWords = s => s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
 // The advertisement is the only strength the thermometer gives, and it stops advertising once connected: one value taken
 // just before connecting, so its age is said, never shown as live.
+// After 10 minutes it says nothing about the link now: the number and its age stay, the bar and the word go.
+const DBM_OLD_S = 600;
 const signalFacts = d => d.signal_scale === 'dbm' && d.rssi_db != null
-  ? [dbmBar(d.rssi_db), ' ', `Bluetooth signal ${db(d.rssi_db, 'dBm')}, ${dbmWord(d.rssi_db)}`, h('small', { class: 'sub' }, d.rssi_age_s != null ? ` · measured ${sinceWords(d.rssi_age_s)} ago, just before it connected` : ' · measured just before it connected')]
+  ? [...(d.rssi_age_s != null && d.rssi_age_s >= DBM_OLD_S ? [] : [dbmBar(d.rssi_db), ' ']),
+     `Bluetooth signal ${db(d.rssi_db, 'dBm')}${d.rssi_age_s != null && d.rssi_age_s >= DBM_OLD_S ? '' : ', ' + dbmWord(d.rssi_db)}`,
+     h('small', { class: 'sub' }, d.rssi_age_s != null ? ` · measured ${sinceWords(d.rssi_age_s)} ago, just before it connected` : ' · measured just before it connected')]
   : [bar(d.snr_db), ' ', d.rssi_db == null && d.snr_db == null ? 'no signal reading' : `signal-to-noise ${db(d.snr_db)}, strength ${db(d.rssi_db, 'dBFS')}`];
 
 // Replace only the children that changed, so selected text and announcements survive a refresh
@@ -92,6 +95,7 @@ function tx(d) {
         fact('Battery', battery),
         fact('Tried', d.tested || 'not in the models table')),
     d.hint ? h('p', { class: 'hint', role: 'note' }, d.hint) : null,
+    d.status === 'not_heard' && connectsBy(d) === 'bluetooth' ? h('p', { class: 'hint', role: 'note' }, 'Close the TempPro app: only one can connect.') : null,
     h('ul', { class: 'prl' }, ...d.probes.map(p => {
       const li = h('li', {}, h('div', { class: 'prl-n' }, ROLE_ICON[p.role] ? ico(ROLE_ICON[p.role]) : '', h('b', {}, p.label || p.probe_id), ' ', h('small', {}, `${p.probe_id} · probe ${p.probe} · ${ROLE[p.role] || p.role}`)),
         h('div', { class: 'prl-r' }, h('span', { class: 'prl-t' }), h('small', { class: 'prl-age' })), h('span', { class: 'prl-by' }, holders(p)));
@@ -137,7 +141,7 @@ async function load() {
     const [hd, ov] = await Promise.all([getHeard(), getOverview().catch(() => null)]);
     heard = hd; fetchedAt = Date.now(); lost = false;
     if (ov) cooks = new Map((ov.cooks || []).map(c => [c.cook_id, c.name || cookLabel(c.cook_id) || c.cook_id]));
-    if (!models) { models = await getModels().catch(() => null); for (const m of models || []) if (m.transport === 'ble') BLE_MODELS.add(m.model); }
+    if (!models) { models = await getModels().catch(() => null); }
   } catch (e) { lost = true; }
   render();
 }

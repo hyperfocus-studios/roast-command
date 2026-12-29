@@ -157,6 +157,19 @@ def test_a_hand_edited_signal_does_not_lose_the_reading(tmp_path):
     assert reading_from_dict({**base, "signal": {"scale": "dbfs", "rssi_db": "x"}}).signal.rssi_db is None
 
 
+def test_a_saved_bluetooth_signal_keeps_its_age(cook):
+    """A strength measured an hour before the packet must still say so after a restart, an import or a replay."""
+    from roastcmd.models import Signal
+    from roastcmd.store import reading_from_dict, reading_to_dict
+    store, cid, clock = cook
+    sig = Signal(scale="dbm", rssi_db=-61.0, age_s=3600.0)
+    r = Reading(at(1), "tp930-1", ProbeRole.MEAT, 40.0, "ble", sig)
+    assert reading_to_dict(r)["signal"] == {"scale": "dbm", "rssi_db": -61.0, "age_s": 3600.0}
+    assert reading_from_dict(reading_to_dict(r)).signal == sig
+    store.append_reading(cid, r)
+    assert [x.signal for x in store.load_engine(cid).readings] == [sig]
+
+
 def test_pull_alerts_reach_listeners_once(cook):
     from roastcmd.models import PhaseEvent
     store, cid, clock = cook

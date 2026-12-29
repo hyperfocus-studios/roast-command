@@ -194,7 +194,7 @@ def make_bleak(world):
     class Scanner:
         @staticmethod
         async def find_device_by_filter(f, timeout=None):
-            dev = NS(name="TP930")
+            dev = NS(name="TP930", address="AA:BB:CC:DD:EE:FF")
             return dev if world.found and f(dev, NS(rssi=world.rssi, local_name="TP930")) else None
 
         @staticmethod
@@ -203,11 +203,11 @@ def make_bleak(world):
     return NS(BleakClient=Client, BleakScanner=Scanner)
 
 
-def run_device(world, until=0, every=0.0):
+def run_device(world, until=0, every=0.0, name="TP930"):
     out, logs, stop = [], [], asyncio.Event()
 
     async def go():
-        task = asyncio.create_task(bb.run_device("TP930", "1", out.append, make_bleak(world), stop, logs.append, backoff=(0.01,), every=every))
+        task = asyncio.create_task(bb.run_device(name, "1", out.append, make_bleak(world), stop, logs.append, backoff=(0.01,), every=every))
         for _ in range(200):
             await asyncio.sleep(0.01)
             if world.plans == [] and len(world.log) >= until:
@@ -533,3 +533,10 @@ def test_the_bridge_ends_when_the_server_is_gone():
         ns = NS(rtl433=None, ble=[], sim=["1"], sim_scenario="rise", sim_speed=50)
         return await asyncio.wait_for(bb._main(ns, [], e), 5)
     assert asyncio.run(go()) == 1 and e.broken.is_set()
+
+
+def test_a_device_is_found_by_its_address_too():
+    """Two thermometers can share a name, so --ble can be given an address."""
+    world = World([("frames", 2)])
+    out, logs = run_device(world, until=4, name="AA:BB:CC:DD:EE:FF")
+    assert "connect" in world.log and len(out) >= 1

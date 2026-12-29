@@ -55,7 +55,7 @@ def signal_to_dict(s: Signal) -> dict[str, Any]:
 def signal_from_dict(d: dict[str, Any] | None) -> Signal | None:
     if not isinstance(d, dict) or not isinstance(d.get("scale"), str):
         return None  # missing or hand-edited: the reading is still good without it
-    num = {k: float(d[k]) for k in ("rssi_db", "snr_db", "noise_db")
+    num = {k: float(d[k]) for k in ("rssi_db", "snr_db", "noise_db", "age_s")
            if isinstance(d.get(k), (int, float)) and not isinstance(d.get(k), bool)}
     return Signal(scale=d["scale"], **num)
 

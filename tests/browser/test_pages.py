@@ -5340,6 +5340,36 @@ def test_probes_page_shows_a_bluetooth_thermometers_signal_in_dbm_with_its_age_a
     assert not problems, "\n".join(problems)
 
 
+def test_probes_page_drops_the_bar_and_word_of_an_old_bluetooth_signal_but_keeps_number_and_age(browser, site):
+    def card(age):
+        page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx["devices"].append(_tp930(rssi_age_s=age)))
+        tx = page.locator("#ours .tx", has_text="TempPro TP930")
+        out = (tx.inner_text(), tx.locator("dd .bar").count())
+        page.close()
+        assert not problems, "\n".join(problems)
+        return out
+    text, bars = card(120.0)
+    assert bars == 1 and "strong" in text
+    text, bars = card(3 * 3600.0)
+    assert "\u221261.0 dBm" in text and "3.0 h ago" in text
+    assert bars == 0 and not any(w in text for w in ("strong", "fair", "weak"))
+
+
+def test_probes_page_tells_a_bluetooth_thermometer_that_is_not_heard_to_close_the_tempro_app(browser, site):
+    def unheard(fx):
+        fx["unheard"] = [{"transport": "ble", "model": "TP930", "device_id": "1", "ours": True, "name": "TempPro TP930", "status": "not_heard",
+                          "hint": "Not heard since the server started. Check its battery and that it is in range.", "seconds_since": 1e9, "probes": []}]
+        fx["summary"].update(not_heard=1)
+    page, problems = _heard_variant(browser, site, "probes.html", unheard)
+    card = page.locator("#ours .tx.h-not_heard").inner_text()
+    assert "Close the TempPro app: only one can connect." in card and "Check its battery" in card
+    page.close()
+    page, _ = _heard_variant(browser, site, "probes.html", lambda fx: (unheard(fx), fx["unheard"][0].update(transport="rtl_433", model="Thermopro-TP12", name="ThermoPro TP-08S")))
+    assert "TempPro" not in page.locator("#ours .tx.h-not_heard").inner_text()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_probes_page_marks_a_bluetooth_thermometer_with_the_bluetooth_icon_and_a_radio_one_with_the_radio_icon(browser, site):
     """The card's header icon says how the transmitter connects, and each probe row has its role icon, from the shared icon set."""
     page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx["devices"].append(_tp930()))
