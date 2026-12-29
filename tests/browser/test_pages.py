@@ -23,6 +23,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -1842,6 +1843,116 @@ def test_setup_plans_without_a_buffer_unless_one_is_set(browser, site):   # #243
     assert page.input_value("#buffer") == "0"
     page.close()
     assert not problems, problems
+
+
+# ---------------------------------------------------------------- the back-planned schedule on setup (#126)
+def _schedule(page) -> list[dict]:
+    """The entries of the schedule: the time, the entry's classes, and each event's name, detail and own class."""
+    return page.evaluate("""[...document.querySelectorAll('#sched .row')].map(r => ({
+        time: r.querySelector('time').textContent, marks: [...r.classList].filter(c => c !== 'row').sort(),
+        events: [...r.querySelectorAll('.ev')].map(e => [e.querySelector('b').textContent, e.querySelector('span').textContent, e.className.replace('ev', '').trim()])}))""")
+
+
+def _names(entries) -> list[list[str]]:
+    return [[e[0] for e in x["events"]] for x in entries]
+
+
+def _type(page, box: str, value) -> None:   # also for a box under Advanced
+    page.locator(box).evaluate("(e, v) => { e.value = v; e.dispatchEvent(new Event('input')); }", str(value))
+
+
+def _plan_schedule(page) -> list[dict]:
+    page.fill("#dinner", "18:00")
+    page.wait_for_function("document.querySelectorAll('#sched .row').length > 0")
+    return _schedule(page)
+
+
+@pytest.mark.parametrize("w,h", [(1280, 900), (390, 844)])
+def test_setup_schedule_of_a_seared_cook_has_one_entry_for_the_pull(browser, site, w, h):   # #126
+    page, problems = _open(browser, site, "setup.html", w, h)
+    got = _plan_schedule(page)
+    assert _names(got) == [["Roast goes in"], ["Planned pull", "Rest, uncovered", "Sear preheat"],
+                           ["Latest pull for on-time dinner"], ["Sear"], ["Dinner"]]
+    pull = got[1]
+    assert pull["marks"] == ["key"]                                    # the planned pull's own mark
+    assert "Core reaches 118°F" in pull["events"][0][1]
+    assert pull["events"][1][1] == "30 min in a warm spot. Leave meat probe in."
+    assert pull["events"][2][1] == "Oven to 550°F · planned 15 min"
+    assert [x["marks"] for x in got[2:]] == [["dl"], [], ["din"]]
+    assert len({x["time"] for x in got}) == len(got)
+    # the line from a dot reaches the next one, however tall the entry is
+    gaps = page.evaluate("""[...document.querySelectorAll('#sched .row')].slice(0, -1).map(r => r.getBoundingClientRect().bottom
+        - parseFloat(getComputedStyle(r, '::after').bottom) - r.nextElementSibling.querySelector('.dot').getBoundingClientRect().top)""")
+    assert all(abs(g) < 1 for g in gaps), gaps
+    assert not problems, problems
+    page.close()
+
+
+def test_setup_schedule_without_a_sear_starts_the_rest_at_the_pull(browser, site):   # #126
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    _type(page, "#sear", 0)
+    assert _names(_plan_schedule(page)) == [["Into the oven"], ["Planned pull", "Rest, uncovered"],
+                                            ["Latest pull for on-time dinner"], ["Carve"], ["Dinner"]]
+    _type(page, "#rest", 0)                            # nothing between the pull and dinner: the latest pull is dinner time
+    page.wait_for_function("document.querySelectorAll('#sched .row').length === 3")
+    got = _schedule(page)
+    assert _names(got) == [["Into the oven"], ["Planned pull", "Rest, uncovered", "Carve"], ["Latest pull for on-time dinner", "Dinner"]]
+    assert got[2]["time"] == "6:00 PM" and got[2]["marks"] == ["din", "dl"]
+    assert [e[2] for e in got[2]["events"]] == ["dl", "din"]           # each still has its own mark
+    assert not problems, problems
+    page.close()
+
+
+SAFE_CARVE = "Only once the thickest part reached 145°F"
+
+
+def test_setup_schedule_of_a_pork_cut_keeps_the_safe_temperature(browser, site):   # #126
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    page.select_option("#profile", "pork-loin")
+    got = _plan_schedule(page)
+    assert ["Planned pull", "Rest, tented", "Sear preheat"] in _names(got)
+    assert [e for x in got for e in x["events"] if e[0] == "Carve"] == [["Carve", SAFE_CARVE, ""]]
+    _type(page, "#sear", 0)
+    _type(page, "#rest", 0)                            # now the carve is in the pull's entry
+    page.wait_for_function("[...document.querySelectorAll('#sched .row')].some(r => /Planned pull.*Carve/.test(r.textContent))")
+    pull = next(x for x in _schedule(page) if x["events"][0][0] == "Planned pull")
+    assert pull["events"][-1] == ["Carve", SAFE_CARVE, ""]
+    assert page.locator("#sched .ev", has_text=SAFE_CARVE).is_visible()
+    assert not problems, problems
+    page.close()
+
+
+@pytest.mark.parametrize("early_s,roast_min,merged", [(0, 300, True), (-40, 300, True), (20, 300, False), (0, 24 * 60, True)])
+def test_setup_schedule_goes_by_the_minute_shown(browser, live_one_oven, early_s, roast_min, merged):   # #126
+    """The planned and the latest pull are one entry when they show the same time, a few seconds apart or not. Times a
+    day apart show the same too, and stay apart."""
+    base, _, _ = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+
+    def answer(route):
+        dinner = parse_qs(urlsplit(route.request.url).query).get("dinner_time", [""])[0]
+        put = None
+        if dinner:                                     # prime rib: rest 30, sear 10, so the latest pull is 5:20 PM
+            put = (datetime.fromisoformat(dinner) - timedelta(minutes=40 + roast_min, seconds=early_s)).isoformat()
+        route.fulfill(json={"prior_minutes": {"p10": roast_min - 20, "p50": roast_min, "p90": roast_min + 20}, "put_in_by": put, "table": [], "notes": []})
+    page.route("**/api/plan_preview*", answer)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("!document.querySelector('#profile').disabled")
+    got = _plan_schedule(page)
+    latest = next(x for x in got if "Latest pull for on-time dinner" in [e[0] for e in x["events"]])
+    assert latest["time"] == "5:20 PM" and "dl" in latest["marks"]
+    names = [e[0] for e in latest["events"]]
+    if merged:
+        assert names == ["Planned pull", "Latest pull for on-time dinner", "Rest, uncovered", "Sear preheat"]
+        assert latest["marks"] == ["dl", "key"] and [e[2] for e in latest["events"]] == ["key", "dl", "", ""]
+        color = "s => getComputedStyle(document.querySelector(s)).color"
+        warn = page.evaluate(color, ".row.dl time")
+        assert page.evaluate(color, ".ev.dl b") == warn != page.evaluate(color, ".ev.key b")   # only the deadline's name is colored
+    else:
+        assert names == ["Latest pull for on-time dinner"]
+    assert _names(got)[0] == ["Roast goes in"]
+    assert not problems, problems
+    page.close()
 
 
 def test_the_setup_buffer_fits_on_a_phone(browser, site):   # #243
