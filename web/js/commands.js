@@ -54,6 +54,14 @@ export const editCooker = (id, name, kind) => post(`/api/cookers/${encodeURIComp
 // Its cooks and runs are kept: moved to the cooker `to`, or with null left for later
 export const deleteCooker = (id, to) => post(`/api/cookers/${encodeURIComponent(id)}/delete`, { move_to: to });
 export const moveCooker = (id, to) => post(`/api/cookers/${encodeURIComponent(id)}/move`, { to });
+// The finished cooks a cooker can be recorded on (docs/SERVER.md "Cooker profiles"), and recording it: {cook id: {low_roast, sear}}
+export async function getCookerCooks() {
+  if (FIXTURE) return { cooks: [] };
+  const r = await fetch('/api/cookers/cooks');
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+export const setCookerCooks = (id, cooks) => post(`/api/cookers/${encodeURIComponent(id)}/cooks`, { cooks });
 // Why a cooker was not saved or deleted, for the line under its form
 export const cookerError = r => (r.status === 403 ? 'this page has no control key.' : r.status ? `${r.message}.` : r.ok ? 'this is a sample page.' : 'the server cannot be reached. Try again when it is running.');
 export const startCook = body => post('/api/cook', body);
