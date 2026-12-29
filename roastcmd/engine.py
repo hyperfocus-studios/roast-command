@@ -495,7 +495,7 @@ class CookEngine:
         enough = n_bins >= 2 and elapsed_min >= 20 and len(meat_now) >= 2
         start_f = float(c2f(float(fit.theta[2])))
         settle_f = start_f + SETTLED_RISE * (plan.pull_temp_f - start_f)
-        settled = enough and (pull_now or coolest.temp_f >= settle_f)
+        settled = enough and (pull_now or (coolest is not None and coolest.temp_f >= settle_f))
         tgt = planner.target_pull_time(plan)
         mvt = (tgt - pull).total_seconds() / 60.0 if tgt else None
         # too early to trust the middle of the forecast, but even its early end misses the target: by the
