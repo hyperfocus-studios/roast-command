@@ -56,6 +56,7 @@ class Signal:
     rssi_db: float | None = None  # received signal strength
     snr_db: float | None = None   # signal over noise
     noise_db: float | None = None  # noise floor, same scale as rssi_db
+    age_s: float | None = None    # how long before this packet the strength was measured (Bluetooth: taken before connecting)
 
 
 @dataclass(frozen=True)

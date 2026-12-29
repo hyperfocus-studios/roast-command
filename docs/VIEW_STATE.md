@@ -214,6 +214,8 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
       // signal: of the last reading, or null (manual, sim, or a source without levels).
       // Compare values only within one scale: "dbfs" = rtl_433, relative to the receiver's
       // full scale; "dbm" = Bluetooth LE. Any of the three numbers may be missing.
+      // "age_s" (Bluetooth only): seconds before the reading that the strength was measured.
+      // Saved with the reading, so it keeps its age after a restart, an import or a replay.
   ],
   "schedule": [                      // planned phase starts; from the engine/plan
     { "phase": "rest", "start": "...", "estimated": true }

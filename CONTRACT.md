@@ -56,8 +56,8 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   `CookEngine(roast, plan)`, `.add_reading(r)`, `.add_event(e)`, `.predict(now) -> Prediction`.
 - Ingest sources yield `Reading`s; any source must be pluggable into `CookEngine.add_reading`.
   A source that knows how strongly a packet was received sets `Reading.signal` (`Signal`: scale, rssi,
-  snr, noise). The scale names the units, so values are compared only within one source: `"dbfs"` for
-  rtl_433, `"dbm"` for a future Bluetooth LE source. Manual and simulated readings leave it `None`.
+  snr, noise, age_s). The scale names the units, so values are compared only within one source: `"dbfs"` for
+  rtl_433, `"dbm"` for Bluetooth LE (one advertisement value taken before connecting, `age_s` says how old). Manual and simulated readings leave it `None`.
 - Radio: one `rtl_433` per process, owned by the server's `Hub` (or the CLI), not by a cook: `radio.RadioService`
   wraps `Rtl433Source`, `ProbeMap` and `AutoRelinker`. Each reading goes to the cook(s) holding its probe
   (`radio.ProbeAssignments`, an append-only log in `data/radio/assignments.jsonl`: each cook's chosen probes,

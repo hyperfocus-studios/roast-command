@@ -10,6 +10,16 @@
   "note": "Two meat probes. Decoded by rtl_433 as the TP12. The id changes when the battery does."
  },
  {
+  "transport": "ble",
+  "model": "TP930",
+  "name": "TempPro TP930",
+  "band": "2.4 GHz",
+  "probes": 4,
+  "battery_reported": true,
+  "tested": "one thermometer, no cook yet",
+  "note": "Four probes, Bluetooth. Experimental bridge: the TempPro app must be closed. Battery percent is read from the frame (matched the app once). Signal is the advertisement strength in dBm, measured just before it connects."
+ },
+ {
   "transport": "rtl_433",
   "model": "Thermopro-TP11",
   "name": "ThermoPro TP-07S",
