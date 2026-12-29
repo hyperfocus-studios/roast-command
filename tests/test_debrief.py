@@ -578,6 +578,19 @@ def test_setup_is_what_was_cooked_not_only_what_was_planned(store):
     assert not {"dinner_time", "weight_lb", "start_temp_f"} & set(got)         # those belong to the new roast
 
 
+def test_setup_has_the_serving_temperature_a_new_cook_can_be_planned_from(store):   # #407
+    pork, bird = Roast(4, 10, 12.5, cut="pork_loin"), Roast(4.5, 8, 17, cut="chicken")
+    cids = [save(store, plan=plan_for("pork-loin", pull_temp_f=143.4, serve_temp_f=150), roast=pork, label="serving"),
+            save(store, plan=plan_for("pork-loin", pull_temp_f=143), roast=pork, label="pull"),
+            save(store, plan=plan_for("roast-chicken", serve_temp_f=170), roast=bird, label="bird"),   # it can't have one
+            save(store, plan=plan_for("pork-loin"), roast=pork, label="old")]
+    path = store.path(cids[-1]) / "plan.json"
+    old = json.loads(path.read_text(encoding="utf-8"))
+    del old["serve_temp_f"]                                          # saved before the field existed
+    path.write_text(json.dumps(old), encoding="utf-8")
+    assert [db.debrief(store, c)["setup"]["serve_temp_f"] for c in cids] == [150, None, None, None]
+
+
 def test_setup_is_missing_until_the_pull_and_without_a_profile(store):
     save(store, events=EVENTS[:1], label="cooking")
     save(store, plan=replace(plan_for(), profile=None), label="old", when=T0 + timedelta(days=1))
