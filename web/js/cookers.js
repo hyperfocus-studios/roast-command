@@ -5,6 +5,7 @@
 import { getCookerProfiles, getOverview } from './state.js';
 import { addCooker, editCooker, deleteCooker, moveCooker, cookerError } from './commands.js';
 import { $, esc } from './util.js';
+import { choice } from './choice.js';
 
 const RETRY_MS = 5000, ROOM_F = 70, NEAR_F = 10;
 const C = { view: 'var(--view)', cmp: 'var(--compare)', model: 'var(--model)', plain: 'var(--ink3)' };
@@ -303,7 +304,7 @@ function chooser() {
   const tabs = cookers.length > 1 && cookers.length < 4, opt = (c, on) => `<option value="${esc(c.id)}"${on ? ' selected' : ''}>${esc(c.name)}</option>`;
   $('pick').hidden = cookers.length < 2;
   $('pick').innerHTML = tabs
-    ? `<span class="ck-seg" role="tablist" aria-label="Cooker">${cookers.map(c => `<button type="button" role="tab" id="t-${esc(c.id)}" data-c="${esc(c.id)}" aria-controls="panel" aria-selected="${c.id === here}" tabindex="${c.id === here ? 0 : -1}">${esc(c.name)}</button>`).join('')}</span>`
+    ? `<span class="rc-choice wrap" role="tablist" aria-label="Cooker">${cookers.map(c => `<button type="button" role="tab" id="t-${esc(c.id)}" data-c="${esc(c.id)}" aria-controls="panel" aria-selected="${c.id === here}" tabindex="${c.id === here ? 0 : -1}">${esc(c.name)}</button>`).join('')}</span>`
     : `<label>Cooker<select id="ck">${cookers.map(c => opt(c, c.id === here)).join('')}</select></label>`;
   $('panel').setAttribute('role', tabs ? 'tabpanel' : 'region'); $('panel').setAttribute('aria-labelledby', tabs ? 't-' + here : 'name');
   const others = cookers.filter(c => c.id !== here && c.runs.length);
@@ -326,7 +327,8 @@ function draw() {
   for (const [k, v] of Object.entries(show)) $(k).hidden = !v;
   for (const [k, f] of [['peakS', SAY.peak], ['holdS', SAY.hold], ['doorS', SAY.door], ['coolS', SAY.cool], ['fcS', SAY.forecast]]) $(k).textContent = f();
   $('bands').hidden = g.length < 2;
-  $('bands').innerHTML = [...g.map((q, i) => [i, q.text]), ['all', 'All']].map(([k, t]) => `<button type="button" data-b="${k}" aria-pressed="${k === band}">${t}</button>`).join('');
+  $('bands').innerHTML = [...g.map((q, i) => [i, q.text]), ['all', 'All']].map(([k, t]) => `<button type="button" data-b="${k}">${t}</button>`).join('');
+  choice($('bands'), b => b.dataset.b === String(band));
   $('sel').hidden = !run; if (run) $('selT').textContent = 'Highlighting ' + c.runs.find(r => r.id === run).name;
   if (show.sigP) { facts(); table(); }
   if (show.fcP) testList();

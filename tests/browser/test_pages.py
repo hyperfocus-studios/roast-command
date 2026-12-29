@@ -2230,6 +2230,82 @@ def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
     page.close()
 
 
+SETUP_RADIO_GROUPS = ["weightUnit", "ribs", "bone", "cold", "uncovered", "conv"]   # #420; pull and by stay ordinary buttons
+
+
+def _radio_groups_are_sound(page, unit, others):
+    """Every setup group: radiogroup of radio buttons, the weight unit and ribs (which start at 4) marked, the others marked `others` (0 or 1)
+    times, and exactly one Tab stop (on the marked button when there is one)."""
+    for g in SETUP_RADIO_GROUPS:
+        n = page.locator(f"#{g} > button").count()
+        assert page.get_attribute(f"#{g}", "role") == "radiogroup", g
+        assert n > 1 and page.locator(f"#{g} > button[role=radio]").count() == n, g
+        assert page.locator(f"#{g} > button[tabindex='0']").count() == 1, g
+        assert page.locator(f"#{g} > [aria-checked=true]").count() == (1 if g in ("weightUnit", "ribs") else others), g
+        assert page.locator(f"#{g} > [aria-checked=true][tabindex='0']").count() == (1 if g in ("weightUnit", "ribs") else others), g
+        assert page.evaluate(f"document.getElementById('{g}').closest('label') === null"), g   # a label would name the first button
+    assert page.get_attribute("#weightUnit [aria-checked=true]", "data-u") == unit
+
+
+def test_setup_choice_groups_are_radio_groups_after_a_redraw_and_without_profiles(browser, site):   # #420
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    _radio_groups_are_sound(page, "lb", others=1)
+    assert page.get_attribute("#ribs", "aria-labelledby") == "ribsL" and page.inner_text("#ribsL") == "Ribs (bones)"
+    for g in ("pull", "by"):                                   # listed exceptions: ordinary buttons that keep aria-pressed
+        assert page.locator(f"#{g} [role=radio]").count() == 0 and page.locator(f"#{g} [aria-pressed]").count() > 1, g
+    page.click("#weightUnit [data-u=lb_oz]")                    # a redraw of the unit
+    _radio_groups_are_sound(page, "lb_oz", others=1)
+    page.select_option("#profile", "pork-loin")                 # a redraw of the method
+    _radio_groups_are_sound(page, "lb_oz", others=1)
+    page.close()
+    assert not problems, problems
+    page = browser.new_page(viewport={"width": 1280, "height": 900})   # the profiles do not load
+    page.route("**/fixtures/profiles.json", lambda r: r.fulfill(status=500, body="{}"))
+    page.goto(f"{site}/setup.html?fixture=1")
+    page.wait_for_function("document.querySelector('#msg').textContent.includes('Could not')")
+    _radio_groups_are_sound(page, "lb", others=0)               # nothing is known to mark except the unit
+    page.click("#weightUnit [data-u=lb_oz]")
+    _radio_groups_are_sound(page, "lb_oz", others=0)
+    page.close()
+
+
+def test_setup_choice_keys_move_the_choice_and_ignore_modifier_keys(browser, site):   # #420
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    cold = lambda: page.locator("#cold [aria-checked=true]").get_attribute("data-v")   # noqa: E731
+    start = cold()
+    page.locator("#cold [tabindex='0']").focus()
+    page.keyboard.press("ArrowRight")
+    moved = cold()
+    assert moved != start and page.evaluate("document.activeElement.parentElement.id") == "cold"
+    for chord in ("Alt+ArrowLeft", "Control+ArrowLeft", "Meta+ArrowLeft", "Alt+Home", "Control+End"):
+        page.keyboard.press(chord)
+        assert cold() == moved, chord
+    page.keyboard.press("ArrowLeft")
+    assert cold() == start
+    page.keyboard.press("End")
+    assert page.locator("#cold [aria-checked=true]").evaluate("e => e === e.parentElement.lastElementChild")
+    assert page.locator("#cold > [tabindex='0']").count() == 1
+    page.close()
+    assert not problems, problems
+
+
+def test_cookers_set_point_bands_are_radios_and_keep_their_padding(browser, site):   # #420
+    page, problems = _cookers(browser, site)
+    assert page.get_attribute("#bands", "role") == "radiogroup" and page.get_attribute("#bands", "aria-label") == "Set point"
+    n = page.locator("#bands > button").count()
+    assert n > 2 and page.locator("#bands > [role=radio]").count() == n
+    assert page.locator("#bands > [aria-checked=true]").count() == 1 and page.locator("#bands > [tabindex='0']").count() == 1
+    assert page.evaluate("getComputedStyle(document.querySelector('#bands > button')).paddingLeft") == "17.6px"
+    page.locator("#bands > [tabindex='0']").focus()
+    page.keyboard.press("Alt+ArrowRight")
+    assert page.locator("#bands > [aria-checked=true]").get_attribute("data-b") == "0"
+    page.keyboard.press("ArrowRight")                           # the page redraws the group: still one mark, one stop, focus kept
+    assert page.locator("#bands > [aria-checked=true]").get_attribute("data-b") == "1"
+    assert page.locator("#bands > [tabindex='0']").count() == 1 and page.evaluate("document.activeElement.dataset.b") == "1"
+    page.close()
+    assert not problems, problems
+
+
 def test_setup_weight_unit_converts_and_is_remembered(browser, site):
     page, problems = _open(browser, site, "setup.html", 1280, 900)
     lb, lb_oz = "#weightUnit [data-u=lb]", "#weightUnit [data-u=lb_oz]"
@@ -2237,9 +2313,9 @@ def test_setup_weight_unit_converts_and_is_remembered(browser, site):
     def boxes():
         return page.input_value("#weight"), page.input_value("#weightOz")
 
-    assert boxes()[0] == "9.6" and page.is_hidden("#weightOz") and page.get_attribute(lb, "aria-pressed") == "true"
+    assert boxes()[0] == "9.6" and page.is_hidden("#weightOz") and page.get_attribute(lb, "aria-checked") == "true"
     page.click(lb_oz)                                 # the example converts, and stays an example
-    assert boxes() == ("9", "9.6") and page.get_attribute(lb_oz, "aria-pressed") == "true"
+    assert boxes() == ("9", "9.6") and page.get_attribute(lb_oz, "aria-checked") == "true"
     page.select_option("#profile", "pork-loin")
     assert boxes() != ("9", "9.6") and float(boxes()[0]) >= 1     # another cut's example, split too
     page.fill("#weight", "4")                         # the ounces were the example's: they are not added to the cook's 4 lb

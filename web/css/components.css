@@ -1,0 +1,12 @@
+/* Shared parts (#420). Pages add their own look to a part in their own file; the structure lives here. Tokens only.
+   Segmented choice: <div class="rc-choice" id="..."> holding <button>s. js/choice.js adds the roles, the keys and the marks.
+   The chosen button is aria-checked (radio), aria-selected (tab) or aria-pressed (an ordinary toggle button).
+   Not the 20-cell meter (.rc-seg in look.css). */
+.rc-choice{display:flex;border:1px solid var(--line);border-radius:5px;overflow:hidden}
+.rc-choice>button{flex:1 1 0;min-height:48px;border:0;border-right:1px solid var(--line);border-radius:0}
+.rc-choice>button:last-child{border-right:0}
+.rc-choice>button:focus-visible{outline-offset:-3px}
+.rc-choice>button[aria-checked=true],.rc-choice>button[aria-selected=true],.rc-choice>button[aria-pressed=true]{background:var(--rc-tint-info);color:var(--ink);box-shadow:inset 0 -3px 0 var(--p1)}
+.rc-choice.wrap{display:inline-flex;flex-wrap:wrap;max-width:100%}
+.rc-choice.wrap>button{flex:1 1 auto;min-width:min-content;overflow-wrap:break-word}
+@media (prefers-reduced-motion:no-preference){:root:not([data-motion=reduce]) .rc-choice>button{transition:background-color .12s}}
