@@ -791,15 +791,19 @@ class CookEngine:
         unsafe = lambda t: self._safe_note(pull, t, safe).startswith("NOT SAFE")   # noqa: E731
         if unsafe(now):
             return now
-        if not unsafe(out):
-            return out
-        # each hand check, and each probe's first reading, at the safe temperature: one of them cleared it
-        could, heard = [], set()
+        # The answer changes only at a hand check, a jump, or a probe's first reading at the safe temperature. Go back through
+        # them to the last time it was not safe: a low hand check can undo an earlier "Reached".
+        times, heard = {out} | {m.t for m in self.probe_moves(now)[1].values()}, set()
         for r in sorted(self.readings, key=lambda r: r.t):
-            if r.role == ProbeRole.MEAT and out < r.t <= now and r.temp_f >= safe and (r.source == "manual" or r.probe_id not in heard):
+            if r.role == ProbeRole.MEAT and r.t > out and (r.source == "manual" or (r.temp_f >= safe and r.probe_id not in heard)):
                 heard.add(r.probe_id)
-                could.append(r.t)
-        return next((t for t in could if not unsafe(t)), max(could, default=out))
+                times.add(r.t)
+        ready = now
+        for t in sorted((t for t in times if out <= t <= now), reverse=True):
+            if unsafe(t):
+                break
+            ready = t
+        return ready
 
     def _safe_note(self, pull: datetime, now: datetime, safe: float) -> str:
         """Has the coolest meat probe reached the safe temperature? The same rule as the debrief (`safecheck`): a low

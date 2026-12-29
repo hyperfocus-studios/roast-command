@@ -925,3 +925,15 @@ def test_dinner_waits_for_the_last_probe_or_hand_check_to_be_safe():
                            (47, "b", 145, "rtl_433"), (50, "b", 146, "rtl_433")]:
         eng.add_reading(Reading(at(m), pid, ProbeRole.MEAT, f, src))
     assert ready_at(eng, 45)[0] == 45 and ready_at(eng, 60)[0] == 47
+
+
+@pytest.mark.parametrize("first", [36, 41])   # safe before it came out, or on the final rest
+def test_a_low_hand_check_on_the_final_rest_moves_dinner_to_the_check_that_clears_it(first):
+    eng = seared(38, cut="pork_loin")
+    typed = lambda m, f: eng.add_reading(Reading(at(m), "manual-meat-1", ProbeRole.MEAT, f, "manual"))   # noqa: E731
+    typed(first, 146)
+    assert ready_at(eng, 42)[0] == max(first, 38)
+    typed(45, 139)
+    assert ready_at(eng, 50)[0] == 50
+    typed(56, 146)
+    assert ready_at(eng, 70)[0] == 56
