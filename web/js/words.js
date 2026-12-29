@@ -7,5 +7,5 @@ export const STALLED = 'If the temperature stops rising before that, put the roa
 export const loadFailed = what => `Could not load ${what}. Check that the server is running, then reload this page.`;
 export const after = (condition, line) => `${condition}, ${line[0].toLowerCase()}${line.slice(1)}`;
 export const preheat = deg => `Heat oven to ${deg} for the sear and mark the preheat.`;
-// The check before carving. Food safety: do not shorten it.
-export const carveCheck = (spot, safeF) => `Before carving, check ${spot} with a thermometer you trust. ${/ and /.test(spot) ? 'Both' : 'It'} must read ${Math.round(safeF)}°F or higher.`;
+// The check before carving. Food safety: do not shorten it. `both`: the profile's safe_two_spots.
+export const carveCheck = (spot, safeF, both) => `Before carving, check ${spot} with a thermometer you trust. ${both ? 'Both' : 'It'} must read ${Math.round(safeF)}°F or higher.`;

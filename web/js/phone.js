@@ -97,16 +97,16 @@ let armed = '';
 function renderNext(d) {
   const { st, P, plan } = d, t = d.pt.t, r = P.recommendation;
   let k = 'Next', a, why = '', gb = '', btns = '', info = true;
-  const safe = st.profile?.safe_temp_f, spot = st.profile?.safe_spot || 'the thickest part';
+  const safe = st.profile?.safe_temp_f, spot = st.profile?.safe_spot || 'the thickest part', both = st.profile?.safe_two_spots;
   if (r && (d.phase === 'setup' || d.phase === 'low_roast')) { k = 'Recommendation'; a = r.action; why = r.reason; gb = r.gray_band_note; info = /^keep/i.test(r.action); }
   else if (d.phase === 'rest' && !hasSear(plan)) {
     a = atServe(st) ? `Carve now: ${atServe(st)}` : `Rest until ${ampm(restEnd(st, d.pt))}, then carve`;
     if (atServe(st)) why = `That is by the probes. Check ${spot} with a thermometer you trust first.`;
-    else if (safe) why = `${LEAVE_PROBE} ${carveCheck(spot, safe)} ${STALLED}`;
-  } else if (d.phase === 'rest') { ({ head: a, why } = restOvenText(st, restEnd(st, d.pt))); why += (safe ? ' ' + carveCheck(spot, safe) : ''); }
+    else if (safe) why = `${LEAVE_PROBE} ${carveCheck(spot, safe, both)} ${STALLED}`;
+  } else if (d.phase === 'rest') { ({ head: a, why } = restOvenText(st, restEnd(st, d.pt))); why += (safe ? ' ' + carveCheck(spot, safe, both) : ''); }
   else if (d.phase === 'sear_preheat') {
     if (st.rest_oven) ({ head: a, why } = restOvenText(st, t.sear)); else { a = `Roast back in at ${ampm(t.sear)}`; why = 'When the oven reaches sear temperature.'; }
-    if (safe) why += ' ' + carveCheck(spot, safe);   // as in the rest
+    if (safe) why += ' ' + carveCheck(spot, safe, both);   // as in the rest
     info = false;
   }
   // this cook's own alarm on screen already gives the step: the heading is enough
@@ -115,7 +115,7 @@ function renderNext(d) {
   if (d.phase === 'sear') { a = `Out at ${ampm(t.done)}`; why = `${f0(plan.sear_min)} min sear for the crust.`; }
   else if (d.phase === 'done') {
     a = notYetSafe(st) ? `Check for ${f0(safe)}°F before carving` : 'Carve and serve';
-    why = (notYetSafe(st) ? `${carveCheck(spot, safe)} ${STALLED} ` : '') + (st.peak_temp_f != null ? `Expected peak if left to rest: ${f1(st.peak_temp_f)}°F.` : '');
+    why = (notYetSafe(st) ? `${carveCheck(spot, safe, both)} ${STALLED} ` : '') + (st.peak_temp_f != null ? `Expected peak if left to rest: ${f1(st.peak_temp_f)}°F.` : '');
   }
   if (st.can_control) {
     if (r && d.phase === 'low_roast' && !info) btns += `<button data-act="sp" data-sp="${r.oven_setpoint_f}">Done, oven at ${f0(r.oven_setpoint_f)}°F</button>`;

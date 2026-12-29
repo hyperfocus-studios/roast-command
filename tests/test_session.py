@@ -14,6 +14,7 @@ from roastcmd.store import CookStore
 
 T0 = datetime(2026, 12, 1, 12, 0, tzinfo=timezone(timedelta(hours=-8)))
 ROAST = Roast(9.6, 9.5, 23, ribs=4, start_temp_f=38)
+PULL_FIRST = "Pull roast now and confirm meat temperature with a thermometer you trust."
 
 
 class Clock:
@@ -170,7 +171,7 @@ def test_pull_alerts_reach_listeners_once(cook):
     s.predict(at(15))
     s.predict(at(16))
     alarms = [e for e in got if e["level"] == "alarm"]
-    assert len(alarms) == 1 and alarms[0]["text"].startswith("Pull roast now")
+    assert len(alarms) == 1 and alarms[0]["text"] == PULL_FIRST
     s.ingest_reading(Reading(at(20), "tp08s-1", ProbeRole.MEAT, 124.0, "rtl_433"))
     s.predict(at(20))
     alarms = [e for e in got if e["level"] == "alarm"]
@@ -199,7 +200,7 @@ def test_a_raised_pull_ends_a_silence_while_the_roast_is_past_it(cook):
     s.set_pull_temp(128)
     s.predict(at(207))
     assert got[1] == {"type": "alarm_over", "pull_alarm": first}   # the pages take the old one down, then ring
-    assert got[2]["level"] == "alarm" and got[2]["pull_alarm"] != first and got[2]["text"].startswith("Pull roast now and confirm")
+    assert got[2]["level"] == "alarm" and got[2]["pull_alarm"] != first and got[2]["text"] == PULL_FIRST
     s.add_event(Phase.REST, at(208))
     s.predict(at(208))
     s.undo()                                                       # not pulled after all: it sounds at once
@@ -222,7 +223,7 @@ def test_an_answered_check_is_reported_as_over(cook):
     s.add_reading("m", 150.0, at(601))
     s.predict(at(601))      # the reading is at the pull: the request is over before the real alarm sounds
     assert got[1] == {"type": "alarm_over", "pull_alarm": check}
-    assert got[2]["text"].startswith("Pull roast now") and got[2]["pull_alarm"] != check
+    assert got[2]["text"] == PULL_FIRST and got[2]["pull_alarm"] != check
     s.add_event(Phase.REST, at(602))
     s.predict(at(602))
     assert {"type": "alarm_over", "pull_alarm": got[2]["pull_alarm"]} in got

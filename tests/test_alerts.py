@@ -8,8 +8,15 @@ from roastcmd.alerts import (Kitchen, ReadingRequests, first_reading_request, no
 from roastcmd.engine import CookEngine
 from roastcmd.models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status
 from roastcmd.server.app import schedule_for
-from roastcmd.words import CHECK_BEFORE_PULL, CHECK_CENTER, MOVED, PULL, SEAR
 
+# Written out, not imported from roastcmd/words.py: a wrong edit to a shared line must fail here.
+PULL_FIRST = "Pull roast now and confirm meat temperature with a thermometer you trust."
+PULL = "Pull roast now and mark it pulled."
+PULL_DOUBT = "Check center with another thermometer before you pull. Probe move suspected."
+CHECK_CENTER = "Check center with a thermometer and enter reading."
+SEAR = "Take meat probe out, put roast in oven, and mark the sear."
+CARVE = {"pork_loin": "Before carving, check the thickest part with a thermometer you trust. It must read 145 F or higher.",
+         "chicken": "Before carving, check the thickest breast and thigh with a thermometer you trust. Both must read 165 F or higher."}
 HEAT = "Heat oven to 500 F for the sear and mark the preheat."
 HEAT_UNKNOWN = f"{HEAT} If oven is already at 500 F, take meat probe out, put roast in oven, and mark the sear."
 SEAR_WHEN = "When oven is at 500 F, take meat probe out, put roast in oven, and mark the sear."
@@ -161,7 +168,7 @@ def test_a_changed_pull_starts_a_new_alarm_while_the_old_one_still_holds(to, sil
     go.alarms["pull-now"].silenced = silenced
     assert go(due(1, 131, pull=126), pull=126) == []   # a small change is not a new alarm
     again = go(due(2, 131, pull=to), pull=to)
-    assert len(again) == 1 and again[0][1] != first and again[0][0].startswith("Pull roast now and confirm")
+    assert len(again) == 1 and again[0][1] != first and again[0][0] == PULL_FIRST
 
 
 def test_a_check_after_a_newer_reading_has_a_new_id_even_if_the_server_was_not_told_of_a_silence():
@@ -221,7 +228,7 @@ def test_a_silenced_pull_alarm_sounds_again_after_a_clearly_lower_reading():
 def test_silencing_a_doubtful_alarm_does_not_silence_the_real_one():
     go = Pull()
     text, doubtful = go(due(0, 170, est=100, doubt=True))[0]
-    assert text == f"{CHECK_BEFORE_PULL} {MOVED}"
+    assert text == PULL_DOUBT
     go.alarms["pull-doubt"].silenced = True
     assert not any(go(due(m, 170, est=100 + m, doubt=True)) for m in range(1, 60))
     real = {m: a[0][1] for m in range(60, 71) if (a := go(due(m, 170, est=160 + (m % 2) * -1, doubt=True)))}
@@ -233,19 +240,19 @@ def test_the_doubt_comes_from_the_flag_not_from_the_wording_of_the_note():   # #
     p = due(0, 170, est=100, doubt=True)
     p.notes[0] = "PULL NOW: the coolest probe reads 170 F, check where its tip is."   # reworded: no "may have moved"
     text = go(p)[0][0]
-    assert text == f"{CHECK_BEFORE_PULL} {MOVED}"
+    assert text == PULL_DOUBT
     plain = due(0, 170, est=170)    # a trusted probe: the same alarm is a plain pull now
-    assert Pull()(plain)[0][0].startswith("Pull roast now")
+    assert Pull()(plain)[0][0] == PULL_FIRST
     reworded = due(0, 170, est=170)
     reworded.notes[0] += " The probe may have moved, says the old text."   # the words alone do not make it doubtful
-    assert Pull()(reworded)[0][0].startswith("Pull roast now")
+    assert Pull()(reworded)[0][0] == PULL_FIRST
 
 
 def test_a_repeated_alarm_keeps_the_doubt_about_a_probe_that_may_have_moved():
     go = Pull()
     go(due(0, 161, doubt=True))
     text = go(due(5, 165, doubt=True))[0][0]
-    assert text == f"{CHECK_BEFORE_PULL} {MOVED}"
+    assert text == PULL_DOUBT
 
 
 def test_an_old_reading_is_never_called_the_reading_now():
@@ -264,7 +271,7 @@ def test_a_check_is_asked_for_as_an_estimate_and_silencing_it_does_not_silence_t
     assert got[0] == "Check center with a thermometer and enter reading. No meat reading for 5 min."
     go.alarms["check"].silenced = True
     assert go(due(40, 120, est=140, read_min=45, pull=125)) == []
-    assert go(due(41, 126, pull=125))[0][0].startswith("Pull roast now and confirm")
+    assert go(due(41, 126, pull=125))[0][0] == PULL_FIRST
 
 
 def test_a_probe_that_comes_and_goes_does_not_ask_for_a_check_each_time():
@@ -356,7 +363,8 @@ def test_oven_not_hot_when_the_rest_ends_waits_then_says_so_then_sears():
         air(eng, m, 400)
     out = steps(eng, range(5, 27), fired)
     assert [(m, lv) for m, lv, _ in out] == [(25, "alarm")]
-    assert out[0][2].startswith("Check oven. It reads 400 F and should be at 500 F. If it has stopped climbing, take meat probe out")
+    assert out[0][2] == ("Check oven. It reads 400 F and should be at 500 F. If it has stopped climbing, take meat probe out, "
+                         "put roast in oven, and mark the sear.")
     for m in range(27, 40):
         air(eng, m, 490)
     out = steps(eng, range(27, 40), fired)
@@ -391,8 +399,11 @@ def test_no_sear_gets_only_rest_over():
 @pytest.mark.parametrize("cut", ["chicken", "pork_loin"])
 def test_a_cut_with_a_safe_temperature_is_told_to_check_never_that_it_is_safe(cut):
     eng = cook(rest=20, sear=0, cut=cut)
-    text = steps(eng, [20])[0][2]
-    assert "Before carving, check the thickest" in text and "or higher." in text and "Carve when" not in text and "is safe" not in text
+    assert steps(eng, [20])[0][2] == f"Rest is over. {CARVE[cut]}"
+    eng = cook(rest=20, cut=cut)
+    mark(eng, Phase.SEAR, 25)
+    text = steps(eng, [60])[0][2]
+    assert text == f"Take roast out now. Sear time is up. {CARVE[cut]}"
 
 
 def test_undo_and_a_new_time_for_the_sear():

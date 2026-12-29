@@ -20,6 +20,7 @@ from typing import Any
 
 from ..limits import PLAN_LIMITS, ROAST_LIMITS, check_number
 from ..models import ProbeRole, Reading
+from ..profiles import two_spots
 from ..spikes import moved_probes
 from ..words import CHECK_CENTER, carve_check_text, sear_when
 from . import helptext
@@ -321,7 +322,8 @@ def _active_alerts(api: Api, state: dict[str, Any], cook_id: str, theirs: bool) 
         out += _alerts(kept, None, None, theirs) or [{"level": "alarm", "text": "A pull alarm is up. See the notes."}]
     profile = _d(state.get("profile"))
     safe = _num(profile.get("safe_temp_f"))      # the same line as in the app's own alert (alerts.step_alerts)
-    check = "" if safe is None else " " + carve_check_text(spot := profile.get("safe_spot") or "the thickest part", safe, " and " in spot)
+    check = "" if safe is None else " " + carve_check_text(profile.get("safe_spot") or "the thickest part", safe,
+                                                             two_spots(str(profile.get("cut"))))
     out += [{"level": "alert", "text": _STEPS[k] + (check if k in ("sear-out", "rest-over") else "")}
             for k in map(str, _l(state.get("step_alerts"))) if k in _STEPS]
     if _l(_d(state.get("radio")).get("relink")):

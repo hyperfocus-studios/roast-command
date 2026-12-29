@@ -195,6 +195,7 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
     "cut": "prime_rib", "cut_name": "prime rib",
     "safe_temp_f": null,             // e.g. 165 for chicken, 145 for pork: must be reached before serving
     "safe_spot": "the thickest part", // what must reach it, for use in a sentence
+    "safe_two_spots": false,         // true when safe_spot names two spots that must both reach it (chicken)
     "can_serve_temp": true,          // this cut can be planned from a serving temperature (`servetemp`)
     "visual": "rib_roast"            // 3D look, see web/js/looks.js; unknown = standard roast
   },

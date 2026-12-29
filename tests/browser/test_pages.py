@@ -200,7 +200,8 @@ def _chicken() -> dict:
                   plan={"profile": "roast-chicken", "pull_temp_f": 160.0, "low_oven_f": 425.0, "rest_min": 15.0, "sear_min": 0.0,
                         "sear_preheat_min": 0.0, "sear_oven_f": 425.0, "cold_start": False},
                   profile={"id": "roast-chicken", "name": "Roast chicken", "cut": "chicken", "cut_name": "whole chicken",
-                           "safe_temp_f": 165.0, "safe_spot": "the thickest breast and thigh", "visual": "chicken"},
+                           "safe_temp_f": 165.0, "safe_spot": "the thickest breast and thigh",
+                           "safe_two_spots": True, "visual": "chicken"},
                   oven_setpoint_f=425.0)
 
 
@@ -324,7 +325,7 @@ def test_debrief_with_no_settled_oven_reading_shows_the_reason_not_a_number(brow
 
 def _moved_probe(fixture):
     for d in fixture["debriefs"].values():
-        d["temps"].update(safe_temp_f=145, reached_safe=None, safe_why="tp08s-1 jumped 23 F at 17:30 and may have moved.")
+        d["temps"].update(safe_temp_f=145, reached_safe=None, safe_why="tp08s-1 jumped 23 F at 5:30 PM and may have moved.")
     return fixture
 
 
@@ -4605,6 +4606,17 @@ def test_the_rest_text_goes_by_the_engines_oven_answer(browser, site, page_name,
     _change(page, "st.plan.sear_min = 0; st.rest_oven = null;")
     t = page.inner_text(sel)
     assert "oven to" not in t and ("then carve" in t if phone else "check for 145°F before carving" in t)
+    page.close()
+
+
+def test_the_phone_tells_a_chicken_cook_to_check_both_spots_and_what_to_do_if_it_stalls(browser, site):
+    page = _open_state(browser, site, "phone.html", 390, 844, _chicken(), "#rec")
+    _change(page, _resting(5))
+    line = ("Leave meat probe in. Before carving, check the thickest breast and thigh with a thermometer you trust. "
+            "Both must read 165°F or higher. If the temperature stops rising before that, put the roast back in the oven.")
+    assert line in page.inner_text("#rec")
+    _change(page, "st.profile.safe_spot = 'the thickest part'; st.profile.safe_two_spots = false;")
+    assert "check the thickest part with a thermometer you trust. It must read 165°F" in page.inner_text("#rec")
     page.close()
 
 

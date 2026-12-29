@@ -24,7 +24,6 @@ from roastcmd.mcp.api import Api, ToolProblem, base_url
 from roastcmd.models import ProbeRole, Reading
 from roastcmd.server.app import Hub, create_app
 from roastcmd.store import CookStore
-from roastcmd.words import carve_check_text
 
 ROOT = Path(__file__).resolve().parents[1]
 KEY = "s3cret-control-key"
@@ -366,9 +365,11 @@ def test_active_alerts_have_words():
 
 @pytest.mark.parametrize("kind", ["sear-out", "rest-over"])
 def test_a_step_alert_keeps_its_safety_line(kind):
-    profile = {**fixture("state")["profile"], "safe_temp_f": 165, "safe_spot": "the thickest part of the thigh"}
-    alert, = tools.get_cook(Fake(step_alerts=[kind], profile=profile))["active_alerts"]
-    assert alert["text"].endswith(" " + carve_check_text("the thickest part of the thigh", 165, False))
+    for cut, safe, spot, must in (("pork_loin", 145, "the thickest part", "It must read 145 F or higher."),
+                                  ("chicken", 165, "the thickest breast and thigh", "Both must read 165 F or higher.")):
+        profile = {**fixture("state")["profile"], "cut": cut, "safe_temp_f": safe, "safe_spot": spot}
+        alert, = tools.get_cook(Fake(step_alerts=[kind], profile=profile))["active_alerts"]
+        assert alert["text"].endswith(f" Before carving, check {spot} with a thermometer you trust. {must}")
 
 
 @pytest.mark.parametrize("text, sent", [

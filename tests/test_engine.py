@@ -1203,10 +1203,12 @@ def test_chicken_rest_waits_for_165_on_the_coolest_probe():
 
     def note(minutes):
         return next(n for n in eng.predict(pull + timedelta(minutes=minutes)).notes if "165" in n)
-    assert note(1).startswith("NOT SAFE YET: no reading")
+    check = ("Before carving, check the thickest breast and thigh with a thermometer you trust. Both must read 165 F or higher. "
+             "If the temperature stops rising before that, put the roast back in the oven.")
+    assert note(1) == f"NOT SAFE YET: no reading since the pull, needs 165 F. {check}"
     eng.add_reading(Reading(pull + timedelta(minutes=5), "m1", ProbeRole.MEAT, 168, "manual"))
     eng.add_reading(Reading(pull + timedelta(minutes=5), "m2", ProbeRole.MEAT, 162, "manual"))
-    assert note(6).startswith("NOT SAFE YET: peak so far 162")
+    assert note(6) == f"NOT SAFE YET: peak so far 162 F, needs 165 F. {check}"
     eng.add_reading(Reading(pull + timedelta(minutes=12), "m2", ProbeRole.MEAT, 165.2, "manual"))
     assert note(13) == "Reached 165 F at all 2 meat probes."
 
@@ -1218,6 +1220,14 @@ def test_chicken_with_one_probe_is_told_to_check_the_thigh():
     eng.add_reading(Reading(pull + timedelta(minutes=5), "m1", ProbeRole.MEAT, 168, "manual"))
     assert any(n == "One spot reached 165 F. Before carving, check the thickest breast and thigh with a thermometer you trust. "
                "Both must read 165 F or higher." for n in eng.predict(pull + timedelta(minutes=6)).notes)
+
+
+@pytest.mark.parametrize("cut", [c.id for c in CUTS.values() if c.safe_temp_f])
+def test_the_check_before_carving_says_both_only_for_a_cut_with_two_spots(cut):
+    """`two_spots` decides it, so it has to agree with the words in `safe_spot`."""
+    two = cut == "chicken"
+    assert profiles.two_spots(cut) is two and (" and " in profiles.safe_spot(cut)) is two
+    assert display_info(replace(CHICKEN, cut=cut), plan_for(None))["safe_two_spots"] is two
 
 
 def test_chicken_has_no_expected_peak():

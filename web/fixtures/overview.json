@@ -93,6 +93,7 @@
     "cut_name": "prime rib",
     "safe_temp_f": null,
     "safe_spot": "the thickest part",
+    "safe_two_spots": false,
     "can_serve_temp": true,
     "visual": "rib_roast"
    },
@@ -123,6 +124,7 @@
     "cut_name": "top loin roast",
     "safe_temp_f": null,
     "safe_spot": "the thickest part",
+    "safe_two_spots": false,
     "can_serve_temp": true,
     "visual": "top_loin"
    },

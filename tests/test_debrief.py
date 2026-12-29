@@ -1,5 +1,6 @@
 """Post-cook debrief: the numbers from a saved cook, checked by hand, and the past-cooks endpoints."""
 import json
+import re
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from statistics import median
@@ -337,7 +338,7 @@ def test_probe_that_may_have_moved_still_needs_a_hand_check_that_agrees(store):
     slipped = [*radio(60, 64, 140, "tp08s-2"), *radio(65, 84, 170, "tp08s-2")]
     # the only hand check is from before the slip: nothing has checked the probe since
     t = chicken_temps(store, [*good, *slipped, typed(62, 141)])
-    assert t["reached_safe"] is None and "tp08s-2 jumped" in t["safe_why"]
+    assert t["reached_safe"] is None and "tp08s-2 jumped" in t["safe_why"] and re.search(r" F at \d{1,2}:\d\d [AP]M and may", t["safe_why"])
     # one after the slip, still before the pull, disagreed with it: go by the check
     assert chicken_temps(store, [*good, *slipped, typed(68, 145)])["reached_safe"] is False
 
