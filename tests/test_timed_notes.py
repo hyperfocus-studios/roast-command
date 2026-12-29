@@ -68,7 +68,7 @@ def test_changing_a_note_needs_the_key(client, store):   # noqa: F811
 @pytest.mark.parametrize("body, says", [
     ([], "JSON object"), ({}, "JSON object"), ({"note": note(text=" \n ")}, "empty"), ({"note": note(text=5)}, "must be text"),
     ({"note": note(text="a" * 1001)}, "1,000 characters"), ({"note": note(text="\ud800")}, "can't be saved"),
-    ({"note": note("2026-03-01T13:00:00")}, "no time zone"), ({"note": note("noon")}, "date and a time"), ({"note": note(None)}, "date and a time"),
+    ({"note": note("2026-03-01T13:00:00")}, "no time zone"), ({"note": note("2026-03-01T13:00:00-08:00:30")}, "whole minutes"), ({"note": note("noon")}, "date and a time"), ({"note": note(None)}, "date and a time"),
     ({"note": note("2019-03-01T13:00:00-08:00")}, "year 2019"), ({"note": note("0001-01-01T00:00:00+14:00")}, "year 1"),
     ({"note": note((datetime.now().astimezone() + timedelta(hours=1)).isoformat())}, "in the future"),
     ({"note": note(nid="../x")}, "not a note id"), ({"note": note(nid=None)}, "not a note id"), ({"note": note(), "was": "x"}, "JSON object")])
@@ -111,13 +111,13 @@ def test_a_change_made_on_another_device_is_not_overwritten(client, store):   # 
     for path, body in (("timed_notes", {"note": note(text="mine"), "was": was(note())}), ("timed_notes", {"note": note(), "was": None}),
                        ("timed_notes/delete", {"id": "n-1", "was": was(note())})):
         r = post(client, cid, body, path)
-        assert r.status_code == 409 and "changed on another device" in r.json()["message"]
+        assert r.status_code == 409 and "changed since you opened it" in r.json()["message"]
         assert [n["text"] for n in r.json()["timed_notes"]] == ["theirs"]
     assert in_log(store, cid) == [(at(100), "theirs")]
     # deleted elsewhere: a correction does not bring it back unasked
     post(client, cid, {"id": "n-1", "was": was(theirs)}, "timed_notes/delete")
     r = post(client, cid, {"note": note(text="mine"), "was": was(theirs)})
-    assert r.status_code == 409 and "deleted on another device" in r.json()["message"] and r.json()["timed_notes"] == []
+    assert r.status_code == 409 and "deleted since you opened it" in r.json()["message"] and r.json()["timed_notes"] == []
     assert post(client, cid, {"note": note(text="mine"), "was": None}).json()["ok"]
 
 

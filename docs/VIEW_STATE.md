@@ -514,7 +514,7 @@ missing or can't be read is a 400 (and listed with a `problem`).
     corrects the one that read `was`. The page makes the `id` (letters, digits, `-` and `_`, at most 64), so the same save sent twice
     is one note. `t` needs a time zone and can't be in the future (5 min of slack); `text` is 1 to 1,000 characters. At most 500 notes in a cook.
   * `POST /api/cooks/{cook_id}/timed_notes/delete` with `{"id", "was": {"t", "text"}}` deletes one. One that is already gone is not an error.
-  * 409 when the note no longer reads `was`, because it was changed or deleted on another device. Nothing is saved, and `timed_notes` has
+  * 409 when the note no longer reads `was`, because it was changed or deleted since the page read it. Nothing is saved, and `timed_notes` has
     the notes as they are now. 400 for a bad note, 404 for an unknown cook, 413 over 64 KB.
 
 ## Alerts

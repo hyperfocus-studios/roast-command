@@ -58,6 +58,8 @@ def check(d: Any) -> dict[str, Any]:
         raise ValueError("the note needs a date and a time") from None
     if when.utcoffset() is None:
         raise ValueError("the note's time has no time zone")
+    if when.utcoffset() % timedelta(minutes=1):     # Python reads such an offset, a browser does not
+        raise ValueError("the note's time zone is not in whole minutes")
     if not YEARS[0] <= when.year < YEARS[1]:
         raise ValueError(f"the note's time has the year {when.year}")
     return {"id": nid, "t": when, "text": text}
@@ -118,9 +120,9 @@ def save(folder: Path, note: Any, was: Any, now: datetime) -> list[dict[str, Any
         if cur is not None and _same(cur, new):
             return notes            # the same save again: a double tap, or its first answer was lost
         if cur is None and old is not None:
-            raise Conflict("this note was deleted on another device")
+            raise Conflict("this note was deleted since you opened it")
         if cur is not None and (old is None or not _same(cur, old)):
-            raise Conflict("this note was changed on another device")
+            raise Conflict("this note has changed since you opened it")
         if cur is None and len(notes) >= MAX_NOTES:
             raise ValueError(f"a cook can have at most {MAX_NOTES} notes")
         line = json.dumps({**new, "t": new["t"].isoformat()}, ensure_ascii=False).encode("utf-8")
@@ -145,7 +147,7 @@ def delete(folder: Path, nid: Any, was: Any) -> list[dict[str, Any]]:
         cur = next((n for n in _notes(lines) if n["id"] == nid), None)
         if cur is not None:
             if not _same(cur, old):
-                raise Conflict("this note was changed on another device")
+                raise Conflict("this note has changed since you opened it")
             lines = [(raw, n) for raw, n in lines if n is None or n["id"] != nid]
             _write(folder, lines)
         return _notes(lines)

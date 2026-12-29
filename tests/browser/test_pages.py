@@ -3154,8 +3154,8 @@ def test_a_note_with_a_time_is_added_corrected_and_deleted_in_the_log(browser, l
     page.keyboard.press("Enter")
     assert page.input_value("#noteTime") == "00:05" and page.input_value("#noteText") == evil and focus()[0] == "noteText"
     page.fill("#noteText", "water in the pan")
-    page.fill("#noteTime", "23:00")
-    page.fill("#noteDay", "2026-03-01")
+    page.fill("#noteTime", "23:00")                                  # back before midnight: the day follows the time
+    assert page.input_value("#noteDay") == "2026-03-01"
     page.click("#noteForm button[type=submit]")
     page.wait_for_selector("#log li:has-text('11:00 PM') >> text=water in the pan")
     assert page.evaluate("document.documentElement.scrollWidth") <= 391
@@ -3164,6 +3164,20 @@ def test_a_note_with_a_time_is_added_corrected_and_deleted_in_the_log(browser, l
     page.wait_for_function("document.querySelector('#noteMsg').textContent === 'Note deleted'")
     assert focus()[0] == "noteAddBtn" and page.locator("#log button").count() == 0
     assert timed_notes.read(folder) == [] and debrief.read_notes(folder) == ""
+    page.close()
+
+
+def test_a_note_put_on_another_day_stays_on_it_when_its_time_changes(browser, live_one_oven):
+    base, hub, _ = live_one_oven
+    page = _open_night(browser, base, _night_cook(hub))
+    page.click("#noteAddBtn")
+    page.fill("#noteDay", "2026-03-04")
+    page.fill("#noteTime", "18:00")
+    page.fill("#noteText", "leftovers")
+    page.click("#noteForm button[type=submit]")
+    page.click("#log button")
+    page.fill("#noteTime", "19:00")
+    assert page.input_value("#noteDay") == "2026-03-04"
     page.close()
 
 
@@ -3212,7 +3226,7 @@ def test_a_note_changed_or_deleted_on_another_device(browser, live_one_oven):
     a.click("#noteForm button[type=submit]")
     a.wait_for_selector("#log li:has-text('from a')")
     b.click("#noteForm button[type=submit]")
-    b.wait_for_function("document.querySelector('#noteMsg').textContent.includes('changed on another device')")
+    b.wait_for_function("document.querySelector('#noteMsg').textContent.includes('changed since you opened it')")
     assert "from a" in b.inner_text("#log") and b.input_value("#noteText") == "from b"
     b.click("#noteForm button[type=submit]")                        # seen, and meant
     b.wait_for_selector("#log li:has-text('from b')")
@@ -3222,7 +3236,7 @@ def test_a_note_changed_or_deleted_on_another_device(browser, live_one_oven):
     (n,) = timed_notes.read(folder)
     timed_notes.delete(folder, n["id"], {"t": n["t"].isoformat(), "text": n["text"]})
     b.click("#noteForm button[type=submit]")
-    b.wait_for_function("document.querySelector('#noteMsg').textContent.includes('deleted on another device')")
+    b.wait_for_function("document.querySelector('#noteMsg').textContent.includes('deleted since you opened it')")
     assert b.is_hidden("#noteDelete") and b.locator("#log button").count() == 0
     b.click("#noteForm button[type=submit]")
     b.wait_for_selector("#log li:has-text('again')")

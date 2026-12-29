@@ -232,22 +232,22 @@ function timedNotes(d, entries, replace, reveal) {
     const t = d.created ? new Date(d.created.slice(0, 19)).getTime() : Date.now();   // `created` is a clock time sent as UTC
     return [t, t];
   }
-  function guessDay() {
-    if (dayTouched || !time.value) return;
+  function cookDate() {   // the day on which the typed time fits the cook, or null
     const [lo, hi] = span(), end = new Date(hi); end.setDate(end.getDate() + 1);
     let best = null, far = Infinity;
     for (const c = new Date(lo), stop = (c.setDate(c.getDate() - 1), end.getTime()); c.getTime() <= stop; c.setDate(c.getDate() + 1)) {
       const t = new Date(`${dateOf(c.getTime())}T${time.value}`).getTime(), off = t > Date.now() ? Infinity : Math.max(lo - t, t - hi, 0);
       if (off < far) { far = off; best = t; }
     }
-    if (best != null) date.value = dateOf(best);
+    return best == null ? null : dateOf(best);
   }
 
   function open(x) {
     if (busy) return;
     if (dirty()) { say('Save or cancel this note first.', true); text.focus(); return; }
-    id = x ? x.id : newId(); was = x ? same(x) : null; dayTouched = !!x;
+    id = x ? x.id : newId(); was = x ? same(x) : null;
     time.value = x ? timeOf(T(x.t)) : ''; date.value = dateOf(x ? T(x.t) : span()[0]); text.value = x ? x.text : '';
+    dayTouched = !!x && date.value !== cookDate();   // a note put on another day than the cook's stays on it
     keepT = x && { t: x.t, shown: time.value + date.value };
     $('noteFormH').textContent = x ? 'Edit note' : 'Add a note';
     $('noteDelete').hidden = !x;
@@ -279,12 +279,12 @@ function timedNotes(d, entries, replace, reveal) {
       const now = j.timed_notes.find(x => x.id === id);
       was = now ? same(now) : null;
       $('noteDelete').hidden = !now;
-      say(now ? `Not ${done.verb}: this note was changed on another device and now reads as in the log. ${done.again}` : 'Not saved: this note was deleted on another device. Save it to add it again.', true);
+      say(now ? `Not ${done.verb}: this note has changed since you opened it and now reads as in the log. ${done.again}` : 'Not saved: this note was deleted since you opened it. Save it to add it again.', true);
     } else say(`Not ${done.verb}: ${!r ? 'server unreachable' : j.message || `the server answered ${r.status}`}`, true);
     (back && form.contains(back) && !back.hidden ? back : text).focus();
   }
 
-  time.addEventListener('input', guessDay);
+  time.addEventListener('input', () => { if (!dayTouched && time.value) date.value = cookDate() ?? date.value; });
   date.addEventListener('input', () => { dayTouched = true; });
   form.addEventListener('input', () => say(''));
   form.addEventListener('submit', e => {
