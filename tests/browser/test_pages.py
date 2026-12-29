@@ -3023,8 +3023,9 @@ def test_a_debrief_lists_the_alerts_that_were_kept_for_the_cook(browser, site):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.goto(f"{site}/debrief.html?fixture=1&cook={cid}")
     page.wait_for_selector("#log li")
-    assert page.locator("#log .k.warn, #log .k.alarm").count() == len(deb["alerts"])
-    assert all(page.inner_text("#debrief").count(a["text"]) == 1 for a in deb["alerts"])      # in the log, and nowhere else
+    kept = [x for x in deb["log"] if x["kind"] == "alert"]
+    assert kept and page.locator("#log .k.warn, #log .k.alarm").count() == len(kept)
+    assert all(page.inner_text("#debrief").count(a["text"]) == 1 for a in kept)      # in the log, and nowhere else
     page.close()
 
 

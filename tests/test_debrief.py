@@ -890,6 +890,13 @@ def test_the_repeats_of_a_pull_alarm_are_one_log_entry(store):
     assert alerts == [(at(180), "PULL NOW", 3, at(190)), (at(183), "other", 1, at(183)), (at(195), "PULL NOW", 1, at(195))]
 
 
+def test_repeats_of_a_pull_alarm_saved_out_of_order_keep_the_first_and_last_time(store):
+    cid = save(store)
+    keep_alerts(store, cid, (None, "alarm", "PULL NOW", "p"), (190, "alarm", "again", "p"), (180, "alarm", "again", "p"))
+    x = next(x for x in db.debrief(store, cid)["log"] if x["kind"] == "alert")
+    assert (x["t"], x["last_t"], x["count"]) == (at(180), at(190), 3)
+
+
 def test_damaged_alerts_do_not_stop_the_log(store):
     cid = save(store)
     (store.path(cid) / "notices.jsonl").write_text('{"level": "warn", "te\n[1]\n', encoding="utf-8")

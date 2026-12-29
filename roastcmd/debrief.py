@@ -366,7 +366,9 @@ def _log_alerts(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
         t, alarm = _alert_time(a["t"]), a.get("pull_alarm")
         first = alarms.get(alarm) if alarm else None
         if first is not None:
-            first.update(t=first["t"] or t, count=first["count"] + 1, last_t=t or first["last_t"])
+            first["count"] += 1
+            if t is not None:   # an edited or imported file may not be in order
+                first.update(t=min(first["t"] or t, t), last_t=max(first["last_t"] or t, t))
             continue
         out.append({"t": t, "kind": "alert", "level": a["level"], "text": a["text"], "count": 1, "last_t": t})
         if alarm:
