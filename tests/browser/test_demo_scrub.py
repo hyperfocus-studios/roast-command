@@ -209,3 +209,11 @@ def test_the_dropout_still_reads_lost_while_scrubbing(browser, site):
     _go(page, 168)
     assert _probe_chip(page, "PROBES") == "PROBES"
     page.close()
+
+
+def test_probes_not_yet_heard_still_read_not_heard_during_setup(browser, site):
+    # the recording has no reading from any probe before minute 30: keeping "never heard" is not the same as healthy
+    page = _open(browser, site)
+    _go(page, 20)
+    assert _probe_chip(page, "PROBE NOT HEARD") == "PROBE NOT HEARD ×3"
+    page.close()
