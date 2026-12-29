@@ -1844,6 +1844,18 @@ def test_setup_plans_without_a_buffer_unless_one_is_set(browser, site):   # #243
     assert not problems, problems
 
 
+def test_setup_keeps_the_starting_temperature_under_advanced(browser, site):
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    page.wait_for_function("document.querySelector('#ans').innerText !== '--'")
+    assert page.is_hidden("#start") and page.input_value("#start") == "38"   # the plan uses it while it is closed
+    put_in = page.inner_text("#ansP")
+    page.click("details summary")
+    page.fill("#start", "60")                          # still part of the plan
+    page.wait_for_function("t => document.querySelector('#ansP').innerText !== t", arg=put_in)
+    page.close()
+    assert not problems, problems
+
+
 def test_the_setup_buffer_fits_on_a_phone(browser, site):   # #243
     page, problems = _open(browser, site, "setup.html", 390, 844)
     page.click("details summary")
@@ -2089,7 +2101,7 @@ def test_setup_saves_an_oven_and_records_it_with_the_cook(browser, live_one_oven
     page.wait_for_function("document.querySelector('#cooker').value === 'top-oven'")
     assert page.is_hidden("#cookerAdd") and page.inner_text("#msg") == ""
     with page.expect_response(lambda r: "/api/plan_preview" in r.url) as got:   # the plan still works with an oven chosen
-        page.fill("#start", "39")
+        page.fill("#length", "9")
     assert got.value.ok
     start()
     assert bodies[-1]["plan"]["cookers"] == {"low_roast": "top-oven", "sear": "top-oven"}
