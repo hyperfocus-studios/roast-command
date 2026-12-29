@@ -346,6 +346,58 @@ def _gaps(eng: CookEngine, t_in: datetime | None, last_entry: datetime | None) -
     return sorted(out, key=lambda g: g["start"])
 
 
+# ------------------------------------------------------------------ log
+
+def _alert_time(s: str | None) -> datetime | None:
+    """When a kept alert was raised, or None if its line does not say in a way that can be put in order."""
+    try:
+        return _aware(_dt(s))
+    except (ValueError, OSError, OverflowError):
+        return None
+
+
+def _log_alerts(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The warnings and alarms. The repeats of one pull alarm are one entry, at the time it first sounded."""
+    out: list[dict[str, Any]] = []
+    alarms: dict[str, dict[str, Any]] = {}
+    for a in alerts:
+        if a["level"] == "info":
+            continue
+        t, alarm = _alert_time(a["t"]), a.get("pull_alarm")
+        first = alarms.get(alarm) if alarm else None
+        if first is not None:
+            first.update(t=first["t"] or t, count=first["count"] + 1, last_t=t or first["last_t"])
+            continue
+        out.append({"t": t, "kind": "alert", "level": a["level"], "text": a["text"], "count": 1, "last_t": t})
+        if alarm:
+            alarms[alarm] = out[-1]
+    return out
+
+
+def _log(eng: CookEngine, gaps: list[dict[str, Any]], alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What happened in the cook as one list, oldest first (#212): phase changes, set points, door openings, typed-in
+    readings, probe gaps (at their start), warnings and alarms. Entries with the same time stay in that order, and in the
+    order they were logged. An alert whose time can't be read goes last, with `t` None. The free-text note has no time,
+    so it is not here."""
+    out: list[dict[str, Any]] = []
+    phase = setpoint = None
+    for e in eng.events:
+        if _is_door(e):
+            out.append({"t": e.t, "kind": "door"})
+        elif not _is_marker(e):
+            out.append({"t": e.t, "kind": "phase", "phase": e.phase.value, "from": phase})
+            phase = e.phase.value
+        # a phase mark often carries the set point the oven already has: that is not a change
+        if e.oven_setpoint_f is not None and (_is_marker(e) or e.oven_setpoint_f != setpoint):
+            out.append({"t": e.t, "kind": "setpoint", "setpoint_f": e.oven_setpoint_f})
+            setpoint = e.oven_setpoint_f
+    out += [{"t": r.t, "kind": "reading", "probe_id": r.probe_id, "temp_f": r.temp_f}
+            for r in eng.readings if r.source == "manual"]
+    out += [{"t": g["start"], "kind": "gap", "probe_id": g["probe_id"], "end": g["end"], "minutes": g["minutes"]} for g in gaps]
+    out += _log_alerts(alerts)
+    return sorted((x for x in out if x["t"] is not None), key=lambda x: x["t"]) + [x for x in out if x["t"] is None]
+
+
 # ------------------------------------------------------------------ whole cook
 
 def cook_label(cook_id: str) -> str | None:
@@ -430,6 +482,7 @@ def debrief(store: CookStore, cid: str) -> dict[str, Any]:
         fs = []
     sear, dinner = eng.phase_start(Phase.SEAR), eng.plan.dinner_time
     rest_end = sear or done
+    gaps, alerts = _gaps(eng, t_in, last_entry), notices.read_cook(store.path(cid))
     return {
         **_summary(cid, eng),
         "profile": profiles.display_info(eng.roast, eng.plan), "roast": asdict(eng.roast), "plan": plan_to_dict(eng.plan),
@@ -445,13 +498,14 @@ def debrief(store: CookStore, cid: str) -> dict[str, Any]:
                  "planned_min": eng.plan.rest_min},
         "temps": _temps(eng, fs, pull),
         "oven": _oven(eng, t_in, pull or done or last_entry, done),
-        "gaps": _gaps(eng, t_in, last_entry),
+        "gaps": gaps,
         "stale_after_min": _minutes(STALE_AFTER),
         "radio_probes": len({r.probe_id for r in eng.readings if r.source != "manual"}),
         "manual_readings": sum(r.source == "manual" for r in eng.readings),
         "door_openings": sum(_is_door(e) for e in eng.events),
         "notes": read_notes(store.path(cid)),
-        "alerts": notices.read_cook(store.path(cid)),
+        "alerts": alerts,
+        "log": _log(eng, gaps, alerts),
         "problems": problems,
     }
 

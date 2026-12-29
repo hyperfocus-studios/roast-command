@@ -472,6 +472,7 @@ missing or can't be read is a 400 (and listed with a `problem`).
 | `oven` | Set point against the middle (median) probe reading for each `periods` entry, once settled and without the readings from the recovery after each logged door opening (the model's recovery time, about 4.5 min at 250 F, 11 min at 500 F); `offset_f` over all of them; `heatup_min` for a cold start; the hottest reading for the sear. A period with only recovery readings has the `why` "Every settled oven reading was just after a door opening." |
 | `gaps` | Radio probes silent for longer than the stale limit, until the sear (meat) or done (oven); a cook never marked done ends at its last reading or button press |
 | `alerts` | The notices the server raised during the cook, oldest first: `[{id, level, text, t, cook_id, cook_name, pull_alarm?}]` (see "Alerts"). A cook from before alerts were kept has `[]` |
+| `log` | What happened, as one list, oldest first (below) |
 | `profile`, `roast`, `plan` | As in State |
 | `stale_after_min`, `radio_probes`, `manual_readings`, `door_openings` | The stale limit in minutes, and counts: radio probes with readings, typed-in readings, logged door openings |
 | `notes`, `problems`, `can_control` | The free-text note; files that could not be read; whether this request had the control key |
@@ -482,6 +483,21 @@ missing or can't be read is a 400 (and listed with a `problem`).
   if none were. `oven_changes_f` lists the later set points of the low roast, in order. It is null until the roast is
   pulled, and for a cook saved without a profile. For a cook with a `serve_temp_f`, `pull_temp_f` was worked out for
   that roast. `/setup.html?from=<id>` opens the setup page with it filled in.
+
+  `log` puts what the cook's files already hold in order (#212). Each entry has `t` and a `kind`:
+
+  | `kind` | Fields |
+  |---|---|
+  | `phase` | `phase`, and `from`: the phase before it, null for the first. The same phase in both means it was marked again |
+  | `setpoint` | `setpoint_f`: each one the user set, and one logged with a phase when it differs from the last |
+  | `door` | A door opening. No other fields |
+  | `reading` | A typed-in reading: `probe_id`, `temp_f` |
+  | `gap` | An entry of `gaps`, at its start: `probe_id`, `end`, `minutes` |
+  | `alert` | A warning or an alarm from `alerts`: `level`, `text`, `count`, `last_t`. The repeats of a pull alarm (one `pull_alarm`) are one entry with the first time and text, counted in `count`, the latest at `last_t` |
+
+  Entries with the same `t` keep the order of this table, and phases, set points and door openings the order they were logged in.
+  An alert without a time that can be read comes last, with `t` null. Radio readings, forecasts, info alerts and the note, which has no
+  time, are not in it. An undone entry is gone from the cook's files, so it is not in it either.
 
   `error_min` is forecast minus actual: + means the forecast was too late. `late_min` is actual minus
   target: + means it happened late. A null value has its reason in the `why` beside it.
@@ -498,7 +514,7 @@ A cook's notices are appended to `notices.jsonl` in its folder; notices that bel
 stopped, a question about a probe id) go to `app-notices.jsonl` in the cooks folder. One JSON object per line:
 `{id, level: "info"|"warn"|"alarm", text, t, cook_id, cook_name}` (`text` cut to 500 characters). A pull alarm also has
 `pull_alarm`: each repeat is kept as its own alert with the same `pull_alarm`, so a page can group them by `cook_id`
-and `pull_alarm` (no page does yet). `step_alert` is not kept. It is otherwise the
+and `pull_alarm` (the debrief's `log` does). `step_alert` is not kept. It is otherwise the
 notice as it was sent; nothing is added to `models.py`.
 
 Only that a notice **happened** is kept. Silencing or dismissing one is not recorded, and neither is `alarm_over`.

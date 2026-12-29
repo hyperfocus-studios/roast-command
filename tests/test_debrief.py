@@ -844,3 +844,87 @@ def test_a_low_rest_check_undoes_reached_when_the_pull_is_logged_after_done(stor
 def test_a_radio_probe_passing_the_safe_temperature_after_done_clears_the_note(store):
     notes, _ = live_notes(store, [*radio(60, 100, 148)], [90, 99], [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(85, Phase.DONE)])
     assert [reached_note(n) for n in notes] == [False, True], notes
+
+
+# ------------------------------------------------------------------ the log (#212)
+
+def keep_alerts(store, cid, *alerts):
+    """Lines for the cook's notices.jsonl: (minute or a raw time, level, text, pull_alarm or None)."""
+    with open(store.path(cid) / "notices.jsonl", "a", encoding="utf-8") as fh:
+        for i, (t, level, text, alarm) in enumerate(alerts):
+            fh.write(json.dumps({"id": str(i), "level": level, "text": text, "cook_id": cid, "cook_name": "x",
+                                 "t": at(t).isoformat() if isinstance(t, (int, float)) else t,
+                                 **({"pull_alarm": alarm} if alarm else {})}) + "\n")
+
+
+def test_the_log_has_every_kind_of_entry_in_order_and_no_noise(store):
+    radio_meat = [meat(m, 40 + m / 2) for m in range(0, 231, 2) if not 100 < m < 120]
+    cid = save(store, events=[*EVENTS, ev(60, Phase.LOW_ROAST, note="door"), ev(90, Phase.LOW_ROAST, 225, "setpoint")],
+               readings=[*radio_meat, meat(70, 75, "manual-meat-1", "manual")])
+    keep_alerts(store, cid, (1, "info", "routine", None), (150, "warn", "careful", None), (199, "alarm", "PULL NOW", "pull-1"))
+    write = db.write_notes(store.path(cid), "a note without a time")
+    d = db.debrief(store, cid)
+    assert [(x["t"], x["kind"]) for x in d["log"]] == [
+        (at(0), "phase"), (at(0), "setpoint"), (at(60), "door"), (at(70), "reading"), (at(90), "setpoint"), (at(100), "gap"),
+        (at(150), "alert"), (at(199), "alert"), (at(200), "phase"), (at(202), "phase"), (at(202), "setpoint"), (at(230), "phase"),
+        (at(240), "phase")]
+    by = {x["t"]: x for x in d["log"]}
+    assert by[at(70)] == {"t": at(70), "kind": "reading", "probe_id": "manual-meat-1", "temp_f": 75}
+    assert by[at(100)] == {"t": at(100), "kind": "gap", "probe_id": "tp08s-1", "end": at(120), "minutes": 20.0}
+    assert by[at(200)] == {"t": at(200), "kind": "phase", "phase": "rest", "from": "low_roast"}
+    assert by[at(150)]["level"] == "warn" and by[at(150)]["text"] == "careful"
+    assert d["notes"] == write and len(d["alerts"]) == 3      # both are still there as before
+
+
+def test_the_log_of_a_cook_with_no_saved_alerts_or_nothing_at_all(store):
+    d = db.debrief(store, save(store))
+    assert d["alerts"] == [] and {x["kind"] for x in d["log"]} == {"phase", "setpoint"}
+    assert db.debrief(store, save(store, events=[], predictions=[], label="empty"))["log"] == []
+
+
+def test_the_repeats_of_a_pull_alarm_are_one_log_entry(store):
+    cid = save(store)
+    keep_alerts(store, cid, (180, "alarm", "PULL NOW", "pull-1"), (183, "warn", "other", None), (185, "alarm", "Pull roast now", "pull-1"),
+                (190, "alarm", "Pull roast now", "pull-1"), (195, "alarm", "PULL NOW", "pull-2"))
+    alerts = [(x["t"], x["text"], x["count"], x["last_t"]) for x in db.debrief(store, cid)["log"] if x["kind"] == "alert"]
+    assert alerts == [(at(180), "PULL NOW", 3, at(190)), (at(183), "other", 1, at(183)), (at(195), "PULL NOW", 1, at(195))]
+
+
+def test_damaged_alerts_do_not_stop_the_log(store):
+    cid = save(store)
+    (store.path(cid) / "notices.jsonl").write_text('{"level": "warn", "te\n[1]\n', encoding="utf-8")
+    keep_alerts(store, cid, ("yesterday", "warn", "odd time", None), (None, "alarm", "no time", None), (100, "warn", "fine", None),
+                ("2026-03-01T13:00:00", "warn", "no zone", None), ("0001-01-01T00:00:00", "warn", "year one", None))
+    log = db.debrief(store, cid)["log"]
+    texts = [x["text"] for x in log if x["kind"] == "alert"]
+    assert sorted(texts) == ["fine", "no time", "no zone", "odd time", "year one"]
+    late = [x for x in log if x["t"] is None]                 # last, and not given a time of ours
+    assert log[-len(late):] == late and {"odd time", "no time"} <= {x["text"] for x in late}
+    jsonable(log)
+
+
+def test_log_entries_at_the_same_time_keep_the_order_they_were_logged_in(store):
+    cid = save(store, events=[ev(0, Phase.LOW_ROAST, 250), ev(50, Phase.LOW_ROAST, note="door"), ev(50, Phase.LOW_ROAST, 275, "setpoint"),
+                              ev(50, Phase.LOW_ROAST, note="door"), ev(200, Phase.REST), ev(200, Phase.SEAR_PREHEAT, 550)],
+               readings=[meat(50, 80, "manual-meat-2", "manual"), meat(50, 81, "manual-meat-1", "manual")])
+    keep_alerts(store, cid, (50, "warn", "same", None))
+    log = db.debrief(store, cid)["log"]
+    assert [x["kind"] for x in log if x["t"] == at(50)] == ["door", "setpoint", "door", "reading", "reading", "alert"]
+    assert [x["probe_id"] for x in log if x["kind"] == "reading"] == ["manual-meat-2", "manual-meat-1"]
+    assert [x["phase"] for x in log if x["t"] == at(200) and x["kind"] == "phase"] == ["rest", "sear_preheat"]
+
+
+def test_the_log_shows_a_retaken_phase_and_not_an_undone_one(store):
+    s = CookSession(store, store.create(Roast(9, 9, 19, ribs=4), plan_for(), T0), db.CookEngine(Roast(9, 9, 19, ribs=4), plan_for()))
+    s.add_event(Phase.LOW_ROAST, at(0), 250)
+    s.add_event(Phase.REST, at(90))
+    s.undo()
+    for m, phase, sp in ((200, Phase.REST, None), (202, Phase.SEAR_PREHEAT, 550), (210, Phase.SEAR_PREHEAT, 550), (230, Phase.SEAR, None),
+                         (232, Phase.SEAR_PREHEAT, 550), (240, Phase.SEAR, None)):
+        s.add_event(phase, at(m), sp)
+    log = db.debrief(store, s.cid)["log"]
+    assert [(x["t"], x["phase"], x["from"]) for x in log if x["kind"] == "phase"] == [
+        (at(0), "low_roast", None), (at(200), "rest", "low_roast"), (at(202), "sear_preheat", "rest"),
+        (at(210), "sear_preheat", "sear_preheat"), (at(230), "sear", "sear_preheat"), (at(232), "sear_preheat", "sear"),
+        (at(240), "sear", "sear_preheat")]
+    assert [(x["t"], x["setpoint_f"]) for x in log if x["kind"] == "setpoint"] == [(at(0), 250), (at(202), 550)]   # not the repeats

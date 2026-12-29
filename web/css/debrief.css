@@ -62,6 +62,21 @@ dl .x{grid-column:1/-1;font-weight:400;font-size:14px;color:var(--ink3);text-ali
 .tbl th:first-child,.tbl td:first-child{text-align:left;padding-left:0}
 .tbl tr.half td{color:var(--ink);font-weight:700;background:var(--rc-tint-info)}
 .tbl small{color:var(--ink3);font-size:13px;font-weight:400}
+/* the log: time, what kind of entry, what happened. The kind is a word, never only a color. */
+.logp{grid-column:1/-1}
+.seg{display:flex;max-width:560px;border:1px solid var(--line);border-radius:5px;overflow:hidden}
+.seg button{flex:1 1 auto;font:600 15px var(--font);min-height:44px;background:var(--panel2);color:var(--ink2);border:0;border-right:1px solid var(--line);cursor:pointer;padding:0 4px}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--rc-tint-info);color:var(--ink);box-shadow:inset 0 -3px 0 var(--p1)}
+.seg button:focus-visible{outline-offset:-3px}
+#log h3{font-size:14px;font-weight:600;color:var(--ink3);margin:16px 0 0}
+#log ol{list-style:none;margin:8px 0 0;padding:0}
+#log li{display:grid;grid-template-columns:5.5em 5.5em minmax(0,1fr);gap:0 14px;padding:8px 0;border-top:1px solid var(--grid);align-items:baseline}
+#log .t{color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap}
+#log .k{color:var(--ink3);font-size:14px}
+#log .k.alarm{color:var(--crit);font-weight:700}#log .k.warn{color:var(--warn);font-weight:700}
+#log .w{overflow-wrap:anywhere}
+#log small{display:block;font-size:14px;color:var(--ink3)}
 textarea{width:100%;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:10px 12px;font:16px/1.45 var(--font);resize:vertical}
 .notes{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
 .notes.none{color:var(--ink3)}
@@ -74,5 +89,6 @@ textarea{width:100%;background:var(--panel2);color:var(--ink);border:1px solid v
   .deb{grid-template-columns:minmax(0,1fr);gap:12px}.title,.big,.chartp,.wide2{grid-column:auto}
   main{padding:12px 12px 28px}.p{padding:16px}
   .cooks a,.cooks .bad{grid-template-columns:minmax(0,1fr) auto}.cooks .e{grid-column:2;grid-row:1/3}
+  #log li{grid-template-columns:5.5em minmax(0,1fr)}#log .w{grid-column:1/-1}
   .chart{height:240px}.tbl th,.tbl td{padding-left:4px;padding-right:4px}.tbl td{font-size:15px}.tbl td:last-child{white-space:nowrap}.tbl small{display:block}.tbl th{font-size:13px}
 }
