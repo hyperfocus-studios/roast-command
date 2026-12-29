@@ -49,7 +49,7 @@ def browser():
 
 
 def _open(browser, site, w=1440, h=900):
-    page = browser.new_page(viewport={"width": w, "height": h})
+    page = browser.new_page(viewport={"width": w, "height": h}, timezone_id="America/Los_Angeles")
     errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(site + URL)
