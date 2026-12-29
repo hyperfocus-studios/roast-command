@@ -143,10 +143,11 @@ to match these rules, and don't joke in one. A pull alert is not a food-safety l
 - Keep the check before carving, in the words of the shared line. For a cut with no safe temperature in the app, such as beef, write
   "check with a thermometer you trust" instead, and never make up a number. The setup page has its own: "Before serving, confirm the final
   temperature in the thickest part with a thermometer you trust."
-- Naming the safe temperature is fine: "NOT SAFE YET. The center reads 141°F and must reach 145°F." Always give the next step too: "If the
+- Naming the safe temperature is fine: "NOT SAFE YET. The center reads 141 F and must reach 145 F." Always give the next step too: "If the
   temperature stops rising before that, put the roast back in the oven."
-- When a reading reaches the safe temperature, report it and keep the check: "One spot reached 165 F. Before carving, check the thickest
-  breast and thigh with a thermometer you trust. Both must read 165 F or higher."
+- When the readings reach the safe temperature, the note may report that alone: "Reached 145 F at the probe." If only one spot of a
+  chicken has been read, keep the check: "One spot reached 165 F. Before carving, check the thickest breast and thigh with a
+  thermometer you trust. Both must read 165 F or higher."
 - At the serving temperature with no sear left, "Carve now" is fine with "check with a thermometer you trust" beside it. If a sear
   is still planned, give the sear step instead. "Safe to eat" is never fine.
 - Say in the PR when a change touches safety text.
