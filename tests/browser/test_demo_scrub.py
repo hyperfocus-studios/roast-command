@@ -181,8 +181,16 @@ def test_the_slider_waits_until_the_cook_has_loaded(browser, site):
     page.close()
 
 
-def _probe_chip(page):
-    return page.evaluate("[...document.querySelectorAll('#ann span')].map(s => s.textContent).find(t => t.startsWith('PROBE')) || ''")
+def _probe_chip(page, want=None):
+    """The probe chip in the header. With `want`, wait (up to 5 s) for it to start with that first: a slow runner
+    can still be showing the frame the page opened on when a fixed pause is over."""
+    read = "[...document.querySelectorAll('#ann span')].map(s => s.textContent).find(t => t.startsWith('PROBE')) || ''"
+    if want is not None:
+        try:
+            page.wait_for_function(f"(() => {{ const t = {read}; return t.startsWith({want!r}); }})()", timeout=5000)
+        except Exception:
+            pass   # the assert below reports what the chip really says
+    return page.evaluate(read)
 
 
 @pytest.mark.parametrize("minute", [40, 90, 168, 200, 250, 300])
@@ -190,14 +198,14 @@ def test_healthy_probes_do_not_read_weak_while_scrubbing(browser, site, minute):
     # #449: the fixture has a reading only every few minutes, so the replay clock outran every probe's last reading
     page = _open(browser, site)
     _go(page, minute)
-    assert _probe_chip(page) == "PROBES", minute   # 168 is 4:03 PM
+    assert _probe_chip(page, "PROBES") == "PROBES", minute   # 168 is 4:03 PM
     page.close()
 
 
 def test_the_dropout_still_reads_lost_while_scrubbing(browser, site):
     page = _open(browser, site)
     _go(page, 112)   # 3:07 PM, in the 3:05 PM dropout
-    assert _probe_chip(page).startswith("PROBE LOST")
+    assert _probe_chip(page, "PROBE LOST").startswith("PROBE LOST")
     _go(page, 168)
-    assert _probe_chip(page) == "PROBES"
+    assert _probe_chip(page, "PROBES") == "PROBES"
     page.close()
