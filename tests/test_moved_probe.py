@@ -394,6 +394,83 @@ def test_after_the_confirmation_the_pull_alarm_is_the_normal_one(tmp_path):
     assert len([t for lv, t in said if lv == "warn" and "Probe move suspected" in t]) == 1
 
 
+def pull_doubt(s, m):
+    s.clock.m = m
+    due = s.predict(at(m)).fitted_params.get("pull_due")
+    return due and due["doubt"]
+
+
+@pytest.mark.parametrize("after", [
+    [127, 127, 128],                     # put back: the spike filter holds the first low reading
+    [147, 145, 143, 141, 138, 134],      # the tip cools slowly, and is over the 140 F pull temperature for a while
+])
+def test_a_reading_from_the_wrong_spot_never_says_pull_after_a_confirmation(tmp_path, after):
+    _, _, s, said = slipped(tmp_path)
+    s.clock = Clock(91)
+    s.predict(at(91))
+    said.clear()
+    s.clock.m = 91.1
+    s.confirm_probe(P1)
+    assert pull_doubt(s, 91.1) is True      # no reading since
+    for i, f in enumerate(after):
+        s.ingest_reading(rd(91.2 + i / 5, f))
+        assert pull_doubt(s, 91.2 + i / 5) is not False, f
+    assert pull_doubt(s, 93) is None and not [t for lv, t in said if t.startswith("Pull roast now")]
+
+
+def test_a_confirmed_probe_that_reads_steady_or_is_checked_by_hand_says_pull(tmp_path):
+    _, _, s, _ = slipped(tmp_path)
+    s.clock = Clock(91.1)
+    s.confirm_probe(P1)
+    assert pull_doubt(s, 91.1) is True
+    s.add_reading("m", 148, at(91.15))
+    assert pull_doubt(s, 91.15) is False
+    s.undo()
+    s.ingest_reading(rd(91.3, 147.6))
+    assert pull_doubt(s, 91.3) is False
+
+
+def test_the_real_alarm_sounds_when_a_cooler_probe_in_doubt_has_gone_silent(tmp_path):
+    _, _, s, said = pork(tmp_path)
+    for m in range(90):
+        s.ingest_reading(rd(m, 40 + m * 85 / 89))
+        s.ingest_reading(rd(m, 40 + m * 85 / 89, "tp08s-2"))
+    for m in (90, 91):
+        s.ingest_reading(rd(m, 148))
+        s.ingest_reading(rd(m, 146, "tp08s-2"))
+    for m in range(92, 115):
+        s.ingest_reading(rd(m, 148 + (m - 91) / 2))
+    s.clock = Clock(114)
+    s.predict(at(114))
+    assert s.prediction.fitted_params["pull_due"]["doubt"]
+    for a in list(s.pull_alarms.values()):
+        s.silence_alarm(a.id)
+    said.clear()
+    s.confirm_probe(P1)
+    s.ingest_reading(rd(115, 160))
+    assert pull_doubt(s, 115) is False
+    assert [t for lv, t in said if lv == "alarm" and t.startswith("Pull roast now")]
+
+
+def test_a_confirmed_probe_never_says_carve_now_for_pork(tmp_path):
+    _, _, s, _ = pork(tmp_path)
+    s.eng.plan.serve_temp_f, s.eng.plan.sear_min = 146.0, 0.0      # "carve now" is only for a cook with no sear
+    for m in range(102):
+        s.ingest_reading(rd(m, 40 + m))
+    s.add_event(Phase.REST, at(102))
+    for m in range(102, 109):       # safe before the jump, so the safe note does not hold it back
+        s.ingest_reading(rd(m, 141 + m - 102))
+    assert s.predict(at(108)).fitted_params["at_serve_temp"] is False     # not at it for long enough yet
+    for m in range(109, 125):
+        s.ingest_reading(rd(m, 170))
+        if m == 110:
+            s.clock = Clock(110)
+            s.confirm_probe(P1)
+    p = s.predict(at(124))
+    assert any(n.startswith("Reached 145 F") for n in p.notes)
+    assert not p.fitted_params["at_serve_temp"] and not any("carve now" in n for n in p.notes)
+
+
 def test_undo_takes_the_confirmation_back_and_a_resume_keeps_it(tmp_path):
     store, cid, s, _ = confirmed(tmp_path)
     assert store.load_engine(cid).probe_moves()[1] == {}
@@ -424,8 +501,6 @@ def test_a_confirmation_never_makes_it_safe(tmp_path, pull):
     note = safety(s, 110)
     assert note.startswith("NOT SAFE YET: tp08s-1 jumped") and "position confirmed" in note and "Meat 1" in note
     assert "may have moved" not in note
-    p = s.predict(at(110))
-    assert not p.fitted_params["at_serve_temp"]
     t = db.debrief(store, cid)["temps"]
     assert t["reached_safe"] is None and "position was confirmed" in t["safe_why"]
     # another thermometer that disagrees decides; one that agrees makes the probe count

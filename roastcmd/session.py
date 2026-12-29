@@ -98,6 +98,7 @@ class CookSession:
         self.prediction_history: list[dict[str, Any]] = []
         self.alerts_fired: set[str] = set()  # pull alerts already raised (alerts.pull_alerts)
         self.pull_alarms: dict[str, PullAlarm] = {}  # the pull alarms that repeat until silenced
+        self._confirmed_in_alarm = False   # a position was confirmed while the pull alarm only asked for a check
         self.reading_requests = ReadingRequests()  # requests for a first meat reading (alerts.first_reading_request)
         self.steps_fired: dict[str, datetime] = {}  # alerts after the pull, and when raised (alerts.step_alerts)
         self.steps_up: frozenset[str] = frozenset()  # kinds of step alert (alerts.STEP_PHASES) raised and still holding
@@ -243,16 +244,10 @@ class CookSession:
             doubts = self.probes_in_doubt(now)
             if probe_id not in doubts:
                 raise ValueError(f"{probe_id} is not in doubt, so there is no position to confirm")
-            # The pull alarm goes by the coolest probe. If that was this one, the alarm so far only asked for a check, so
-            # silencing it must not silence the real one.
             due = self.prediction.fitted_params.get("pull_due") if self.prediction else None
-            over = None
-            if due and due["doubt"] and probe_id == min(doubts, key=lambda p: self.probe_last[p].temp_f):
-                over = active_alarm(self.pull_alarms)
-                self.pull_alarms.clear()
+            if due and due["doubt"]:
+                self._confirmed_in_alarm = True
             self.add_event(self.eng.phase_at(now), now, None, note=confirm_note(probe_id))
-        if over is not None:
-            self.emit({"type": "alarm_over", "pull_alarm": over})
         text = f"Correct probe position confirmed: {probe_id} at {clock(now)}."
         self.notice(text, confirmed_probe=probe_id)
         return text
@@ -341,6 +336,11 @@ class CookSession:
                     pass
             self._add_history(vars(p))
             ringing = active_alarm(self.pull_alarms)
+            pull_now = p.fitted_params.get("pull_due")
+            if self._confirmed_in_alarm and pull_now and pull_now["reading"] and not pull_now["doubt"]:
+                # the alarm so far only asked for a check, so silencing it must not silence the real one
+                self.pull_alarms.clear()
+                self._confirmed_in_alarm = False
             pull_due = pull_alerts(p, self.eng.phase_at(now), self.alerts_fired, self.pull_alarms, self.eng.plan.pull_temp_f,
                                    no_meat_reading(self.eng, now))
             due, moved = [], []

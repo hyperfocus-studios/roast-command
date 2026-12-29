@@ -34,7 +34,7 @@ from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, two_spots
 from .words import SEAR, STALLED, after, carve_check, clock, preheat
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in, roast_geometry, simulate, temp_at)
 from .safecheck import safe_result
-from .spikes import CONFIRMED, HAND_OLD, ProbeMove, confirmations, moved_probes
+from .spikes import CONFIRMED, HAND_OLD, ProbeMove, confirmations, moved_probes, still_settling
 
 DT = 60.0
 HORIZON_MIN = 14 * 60
@@ -146,9 +146,20 @@ class CookEngine:
         """`spikes.moved_probes` for this cook since the roast went in. Worked out from the readings each
         time, so it is the same after a resume or an undo. A probe whose position the cook confirmed is trusted
         again (#455). That is enough for the pull, never for the safe temperature: see `unchecked_moves`."""
+        return moved_probes(self._readings_in_cook(now), self._confirmations(now))
+
+    def _confirmations(self, now: datetime | None) -> list[tuple[datetime, str]]:
         t_in = self.t_in
-        return moved_probes(self._readings_in_cook(now), [(t, pid) for t, pid in confirmations(self.events)
-                                                          if t_in is not None and t >= t_in and (now is None or t <= now)])
+        return [(t, pid) for t, pid in confirmations(self.events) if t_in is not None and t >= t_in and (now is None or t <= now)]
+
+    def _pull_in_doubt(self, probe_id: str, now: datetime) -> bool:
+        """Is this probe's newest reading no proof for the pull? It may have moved, or its position was confirmed and it
+        has not yet read what the meat is there."""
+        if probe_id in self.probe_moves(now)[1]:
+            return True
+        # a hand check that agreed needs no wait
+        return (probe_id in self.unchecked_moves(now)[1]
+                and still_settling(self._readings_in_cook(now), probe_id, self._confirmations(now)))
 
     def unchecked_moves(self, now: datetime | None = None) -> tuple[list[Reading], dict[str, ProbeMove]]:
         """The same for the safe temperature: only another thermometer clears a probe, a confirmed position does not."""
@@ -474,8 +485,7 @@ class CookEngine:
                 pull_now = True
                 p10 = p50 = p90 = 0.0
                 # the alarm still sounds for a probe that may have moved: a missed real one is bad too
-                move = self.probe_moves(now)[1].get(coolest.probe_id)
-                in_doubt = move is not None
+                in_doubt = self._pull_in_doubt(coolest.probe_id, now)
                 # numbers stay out: the page shows the reading and the pull temperature beside this
                 notes.append("CHECK NOW: pull temperature reached, but probe move suspected." if in_doubt else
                              "PULL NOW: pull temperature reached.")

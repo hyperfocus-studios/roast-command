@@ -39,6 +39,7 @@ MOVED_F = {False: 5.0, True: 25.0}    # by "typed in": those are taken by hand, 
 MEAT_F_PER_MIN = 2.5
 SAME_SPOT_F = 5.0         # a probe taken out and put back may read this much more than before
 SAME_SPOT_FOR = timedelta(minutes=30)   # how long the earlier level stays a fair comparison
+COOLING_F = 0.5           # a tip that was just put back falls more than this from one reading to the next
 AGREE_F = 2.0             # a hand check this close to the probe agrees with it (about a thermometer's accuracy)
 CHECK_FOR = timedelta(minutes=10)       # and the two readings must be this close in time
 HAND_RISE_F_PER_MIN = 1.0                # a higher typed-in reading is the same spot only if it rose this slowly (pork rests at most 0.7)
@@ -115,6 +116,20 @@ def confirmed_probe(note: str | None) -> str | None:
 def confirmations(events: Iterable[PhaseEvent]) -> list[tuple[datetime, str]]:
     """(when, probe id) for each probe position the cook confirmed, oldest first."""
     return sorted((e.t, pid) for e in events if (pid := confirmed_probe(e.note)))
+
+
+def still_settling(readings: Iterable[Reading], probe_id: str, confirmed: Iterable[tuple[datetime, str]]) -> bool:
+    """Has this confirmed probe not yet shown the temperature where it is now? So until a reading after the confirmation,
+    and while the tip still cools from the wrong spot. The pull must not go by its reading as a certain one yet."""
+    when = max((t for t, pid in confirmed if pid == probe_id), default=None)
+    if when is None:
+        return False
+    rs = [r for r in readings if r.role == ProbeRole.MEAT and r.probe_id == probe_id]
+    first = next((i for i, r in enumerate(rs) if r.t > when), None)
+    if first is None:
+        return True
+    steps = [b.temp_f - a.temp_f for a, b in zip(rs[max(0, first - 1):], rs[first:] if first else rs[1:])]
+    return bool(steps) and max(steps) <= 0 and steps[-1] < -COOLING_F
 
 
 def moved_probes(readings: Iterable[Reading],
