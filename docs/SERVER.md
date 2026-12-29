@@ -153,6 +153,7 @@ every cook recorded here that went in a cooker or names one. Imported cooks are 
 in another cooker when the value is false, stay as they are. A `sear_preheat` recorded in the sear's cooker goes with the sear. 404 when `id` is not
 saved, 400 for a cook that is not recorded here or whose plan can't be read, 409 for a `busy` one; then no cook is changed.
 A 500 (a full disk) says how many were saved: send it again.
+A run in a `profile.json` stays with that cooker, whatever its cook names: change the file to move or remove it.
 
 A cooker's folder can also hold `profile.json`, `{runs: [...], forecast: [...]}` in the same format, for runs that are not cooks
 (an empty-oven test), cooks that needed a correction, and all forecast scores. A cook listed there is not measured again. The

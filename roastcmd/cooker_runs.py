@@ -364,7 +364,8 @@ class CookerRuns:
                 roast = json.loads((self.store.path(cid) / "roast.json").read_text(encoding="utf-8"))
                 label = cut_name(roast["cut"]) + (f", {round(roast['weight_lb'], 2):g} lb" if _num(roast.get("weight_lb")) else "")
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
-                label = "cook"
+                pass
+        label = label or "cook"
         return label[0].upper() + label[1:]
 
     def _runs_of(self, cooker_id: str, homes: dict[str, Cooker], mine: dict[str, list[tuple[str, bool | None]]]) -> tuple[list, list]:

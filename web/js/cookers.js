@@ -502,6 +502,7 @@ $('cooksF').onsubmit = async e => {
   const none = boxes.filter(b => b.dataset.ph === 'low_roast' && b.checked && !past[b.dataset.i].run).length;
   if (here === id) history.replaceState(null, '', '#' + id);
   await load();
+  if (here !== id) return;             // another cooker was opened meanwhile
   $('cooksSaid').textContent = `Saved ${count(n, 'cook')}.` + (none ? ` ${none} without a run: no usable oven air readings.` : '');
   $('cooksBtn').focus();
 };

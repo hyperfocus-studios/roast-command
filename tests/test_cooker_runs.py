@@ -338,6 +338,13 @@ def test_the_list_says_what_each_cook_has(past):
     assert _plan(hub, OTHER) == ODD
 
 
+@pytest.mark.parametrize("roast", ['{"cut": ""}', '{"cut": 5}', "[]", "{not json"])
+def test_a_damaged_roast_does_not_hide_the_list(past, roast):
+    c, hub = past
+    (hub.store.path(SEARED) / "roast.json").write_text(roast, encoding="utf-8")
+    assert _row(c, SEARED)["name"] == "Cook" and len(c.get("/api/cookers/cooks").json()["cooks"]) == 3
+
+
 def test_a_cook_that_is_open_or_not_finished_is_refused(past):
     c, hub = past
     cook = {"roast": {"weight_lb": 9, "length_in": 9, "girth_in": 19, "ribs": 4, "start_temp_f": 38}, "plan": {}}
