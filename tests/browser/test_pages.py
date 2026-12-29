@@ -4876,7 +4876,7 @@ def test_tab_skips_the_hidden_controls(browser, site, cook):   # #356
     page.route("**/fixtures/state.json", serve)
     page.goto(f"{site}/index.html?fixture=1")
     page.wait_for_selector("nav.rail a[data-section]", timeout=10000)
-    page.wait_for_timeout(1500)
+    page.wait_for_selector("#nocook:not([hidden])" if not cook else "#ctlBtn:not([hidden])", timeout=10000)
     stops = []
     for _ in range(80):
         page.keyboard.press("Tab")
@@ -4886,6 +4886,42 @@ def test_tab_skips_the_hidden_controls(browser, site, cook):   # #356
     assert "drawer" not in stops, "Tab reached the closed drawer"
     if not cook:
         assert "page" not in stops, "Tab reached the page behind the no-cook screen"
+
+
+_STATE_JS = "import('/js/state.js')"
+
+
+def _open_controls(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_selector("#ctlBtn:not([hidden])", timeout=10000)
+    page.click("#ctlBtn")
+    page.wait_for_selector("#drawer.open")
+    return page
+
+
+def test_the_controls_close_when_the_cook_goes_away(browser, site):   # #416 review
+    page = _open_controls(browser, site)
+    page.evaluate(f"{_STATE_JS}.then(m => {{ m.store.view.state.cook_id = null; }})")
+    page.wait_for_selector("#nocook:not([hidden])", timeout=15000)
+    stops = []
+    for _ in range(40):
+        page.keyboard.press("Tab")
+        stops.append(page.evaluate("() => document.activeElement.closest('#drawer') ? 'drawer' : 'other'"))
+    open_now = page.evaluate("document.getElementById('drawer').classList.contains('open')")
+    page.close()
+    assert not open_now, "the drawer stayed open behind the no-cook screen"
+    assert "drawer" not in stops, "Tab reached the controls behind the no-cook screen"
+
+
+def test_closing_the_controls_returns_focus_to_control(browser, site):   # #416 review
+    page = _open_controls(browser, site)
+    page.focus("#drawerX")
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#drawer:not(.open)")
+    focused = page.evaluate("document.activeElement.id")
+    page.close()
+    assert focused == "ctlBtn"
 
 
 @pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
