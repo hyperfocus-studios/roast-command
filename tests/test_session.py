@@ -277,6 +277,22 @@ def test_a_probe_that_goes_quiet_is_warned_about_once(cook):
     assert not any("tp08s-2" in e["text"] for e in got)
 
 
+def test_no_lost_probe_warning_once_the_cook_is_done(cook):
+    """#369: probes are switched off after Done, so a quiet one is not worth a warning."""
+    from roastcmd.models import PhaseEvent
+    store, cid, clock = cook
+    eng = CookEngine(ROAST, plan_for(None))
+    s = CookSession(store, cid, eng, clock=clock)
+    eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    s.expect_probes({"tp08s-1": "meat", "tp08s-2": "meat"}, {}, at(0))
+    s.ingest_reading(Reading(at(5), "tp08s-1", ProbeRole.MEAT, 120.0, "rtl_433"))
+    eng.add_event(PhaseEvent(at(10), Phase.DONE))
+    got = []
+    s.listeners.append(lambda ev: got.append(ev) if ev["type"] == "notice" else None)
+    s.check_probes(at(60))
+    assert [e for e in got if e["text"].startswith("nothing from")] == []
+
+
 def _seared(cook):
     """A cook seared at minute 100 for 8 min, its app stopped at minute 100: (store, cook id, clock)."""
     store, cid, clock = cook

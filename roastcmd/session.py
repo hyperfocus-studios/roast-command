@@ -494,7 +494,7 @@ class CookSession:
         now = now or self.now()
         with self.lock:
             quiet = []
-            for pid in self.radio_expected:
+            for pid in () if self.eng.phase_at(now) == Phase.DONE else self.radio_expected:
                 last = self.probe_last.get(pid)
                 since = last.t if last else self.radio_started
                 if since and (now - since) > STALE_AFTER and pid not in self.radio_dropped:
