@@ -97,7 +97,7 @@ _FIRST_DRAW = {
     "index.html": "document.querySelector('#count').textContent !== '-:--:--'",
     "phone.html": "document.querySelector('#count').textContent !== '-:--:--'",
     "setup.html": "!document.querySelector('#profile').disabled",
-    "cooks.html": "document.querySelector('#hdr').textContent.startsWith('Home')",
+    "cooks.html": "document.querySelector('#hdr').textContent.startsWith('Home ·')",
     "debrief.html": "!document.querySelector('#list').hidden",
     "record.html": "!document.querySelector('#rankSec').hidden",
     "notifications.html": "!document.querySelector('#infoWrap').hidden",
@@ -126,13 +126,17 @@ def _open(browser, site, page_name, w, h):
     page.on("console", lambda m: problems.append(f"console error: {m.text}") if m.type == "error" else None)
     page.on("response", lambda r: problems.append(f"{r.status} {r.url}") if r.status >= 400 else None)
     page.goto(f"{site}/{page_name}?fixture=1")
-    _ready(page)
+    try:
+        _ready(page)
+    except PWTimeout:
+        raise AssertionError(f"{page_name} made no first draw in 15 s\n" + "\n".join(problems)) from None
     return page, problems
 
 
 @pytest.mark.parametrize("page_name,w,h", CASES)
 def test_page_loads_without_errors(browser, site, page_name, w, h):
     page, problems = _open(browser, site, page_name, w, h)
+    page.wait_for_timeout(1200)   # the page's own 1 s timers first run after the first draw, and an error in one must still count
     if page_name == "index.html":   # the 3D view loads after the first draw, and can still fail then
         try:
             page.wait_for_function("(t => !t.hidden && !t.textContent.includes('LOADING'))(document.querySelector('#tag3d'))", timeout=8000)
