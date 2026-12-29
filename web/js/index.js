@@ -1,5 +1,5 @@
 // Command center (mock-up A) wired to live data.
-import { store, FIXTURE, PLAY, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
+import { store, FIXTURE, PLAY, SCRUB, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
 import { pullTemp, atServe, MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, allOvens, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName, PHASE_NAME } from './util.js';
 import { lookFor } from './looks.js';
@@ -688,6 +688,7 @@ document.addEventListener('fullscreenchange', () => {
   if (document.fullscreenElement) document.querySelector('header.top').append(k); else { k.remove(); placeKey(); }
 });
 store.subscribe(v => { if (v.state?.cook_id) setHere('cook:' + v.state.cook_id); });   // the menu marks this cook
+if (SCRUB) import('./scrub.js');   // the demo's scrub bar, only for ?fixture=1&play=1
 initBanners(store, { overlay: true });   // over the page top: banners must not push the alarm or the NOT SAFE notes out of the countdown panel
 bindRelinkButtons($('alarm'));
 watchCooks();

@@ -117,11 +117,12 @@ function setWant(v) {
   if (!v) stopAll(ctx);   // the key mutes sound only; the alarm banner stays until SILENCE or its 3 minutes (#131)
 }
 
-function startAlarm(n) {
+function startAlarm(n, quiet = false) {
   if (n.pull_alarm && readSilenced().includes(pullAlarmKey(n))) return;
   const id = 'alarm' + (n.cook_id ? '-' + n.cook_id : '');
   alarmIds.set(id, alertKey(n));
   showBanner({ id, level: 'alarm', text: noticeText(n), actions: [{ label: 'SILENCE', run: () => { silence(id); hushed.add(nid(n)); if (n.pull_alarm) silencePull(n); } }] });   // another cook's alarm starts with its name
+  if (quiet) return;   // put back by a seek: the banner only, the sound is for an alarm that just came
   alarmUntil = Date.now() + ALARM_FOR_MS;
   if (prefs.vibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
   if (want && ready()) alarmBurst();
@@ -210,6 +211,15 @@ export function initAlerts(store, { mount, askMount = null, keyClass = '', group
   store.subscribe((view, why) => {
     if (why === 'notice') onNotice(view);
     else if (why === 'over') { for (const [id, key] of [...alarmIds]) if (key && view.over.has(key)) { silence(id); bringBack(view, id); } }
+    else if (why === 'seek') {
+      // the demo's scrub bar moved the clock: the alarms up are those raised by then, dismissed ones included, without sound
+      silence();
+      hushed.clear();
+      view.notices.forEach(n => heard.add(nid(n)));
+      const last = new Map();
+      for (const n of view.notices) if (n.level === 'alarm') last.set(n.cook_id || '', n);
+      last.forEach(n => startAlarm(n, true));
+    }
     else if (why === 'snapshot') view.notices.forEach(n => heard.add(nid(n)));
   });
   render();
