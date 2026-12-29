@@ -237,7 +237,8 @@ def _chicken() -> dict:
                   plan={"profile": "roast-chicken", "pull_temp_f": 160.0, "low_oven_f": 425.0, "rest_min": 15.0, "sear_min": 0.0,
                         "sear_preheat_min": 0.0, "sear_oven_f": 425.0, "cold_start": False},
                   profile={"id": "roast-chicken", "name": "Roast chicken", "cut": "chicken", "cut_name": "whole chicken",
-                           "safe_temp_f": 165.0, "safe_spot": "the thickest breast and thigh", "visual": "chicken"},
+                           "safe_temp_f": 165.0, "safe_spot": "the thickest breast and thigh",
+                           "safe_two_spots": True, "visual": "chicken"},
                   oven_setpoint_f=425.0)
 
 
@@ -361,7 +362,7 @@ def test_debrief_with_no_settled_oven_reading_shows_the_reason_not_a_number(brow
 
 def _moved_probe(fixture):
     for d in fixture["debriefs"].values():
-        d["temps"].update(safe_temp_f=145, reached_safe=None, safe_why="tp08s-1 jumped 23 F at 17:30 and may have moved.")
+        d["temps"].update(safe_temp_f=145, reached_safe=None, safe_why="tp08s-1 jumped 23 F at 5:30 PM and may have moved.")
     return fixture
 
 
@@ -553,7 +554,7 @@ def test_banners_stack_dismiss_and_stay_on_screen(browser, site, page_name, w, h
       const b = await import('/js/banners.js');
       b.showBanner({ id: 'a', level: 'info', text: 'Rest has started' });
       b.showBanner({ id: 'b', level: 'warn', text: 'About 15 min to the pull' });
-      b.showBanner({ id: 'c', level: 'alarm', text: 'Pull the roast now' });
+      b.showBanner({ id: 'c', level: 'alarm', text: 'Pull roast now' });
     }""")
     # never more than two on screen, the alarm first, the rest counted
     assert page.locator(".banner").count() == 2
@@ -709,7 +710,7 @@ def test_turning_sound_off_keeps_the_alarm_banner_until_silence(browser, site):
     # #131: the speaker key mutes sound only; SILENCE (or the alarm's 3 minutes) takes the banner away
     page, problems = _open(browser, site, "index.html", 1512, 860)
     page.evaluate("""Promise.all([import('/js/banners.js'), import('/js/alerts.js')]).then(([b, a]) => {
-      b.showBanner({ id: 'alarm', level: 'alarm', text: 'Pull the roast now', actions: [{ label: 'SILENCE', run: a.silence }] });
+      b.showBanner({ id: 'alarm', level: 'alarm', text: 'Pull roast now', actions: [{ label: 'SILENCE', run: a.silence }] });
       window.__alerts = a;
     })""")
     page.wait_for_selector(".banner-alarm")
@@ -785,8 +786,8 @@ def test_an_overdue_pull_says_so_and_never_on_track(browser, site, page_name, st
       P.fitted_params.pull_due = { reading: false, estimated: true, past_f: 7.6, estimate_f: 125.6, read_f: 112, read_min: 20, since: P.computed_at, well_past: true };
       s.localNotice('info', 'poke');
     }""")
-    page.wait_for_function("s => document.querySelector(s).textContent.includes('Past the pull by about 8°F')", arg=status)
-    assert "Due since about" in page.inner_text(sub)
+    page.wait_for_function("s => document.querySelector(s).textContent.includes('Past the pull by an estimated 8°F')", arg=status)
+    assert "Due since" in page.inner_text(sub) and "(estimated)" in page.inner_text(sub)
     assert "Pull is due" in page.locator("#countL").text_content()
     assert "CHECK NOW" in page.inner_text("#alarm")
     # the server decides what is well past, so that a wobble around 5 F does not flip the words
@@ -959,7 +960,7 @@ def _four_banners(page):
       const b = await import('/js/banners.js');
       b.showBanner({ id: 'a', level: 'info', text: 'Rest has started' });
       b.showBanner({ id: 'b', level: 'warn', text: 'tp08s-1 lost signal' });
-      b.showBanner({ id: 'c', level: 'alarm', text: 'Pull the roast now' });
+      b.showBanner({ id: 'c', level: 'alarm', text: 'Pull roast now' });
       b.showBanner({ id: 'd', level: 'complete', text: 'The cook is marked done.' });
     }""")
 
@@ -1076,7 +1077,7 @@ def test_a_new_banner_does_not_replace_the_alarm_node(browser, site):
     page, _ = _open(browser, site, "index.html", 1512, 860)
     page.evaluate("""async () => {
       const b = await import('/js/banners.js');
-      b.showBanner({ id: 'alarm', level: 'alarm', text: 'Pull the roast now' });
+      b.showBanner({ id: 'alarm', level: 'alarm', text: 'Pull roast now' });
       window.__node = document.querySelector('.banner-alarm');
       b.showBanner({ id: 'x', level: 'info', text: 'Radio relinked' });
       b.removeBanner('x');
@@ -1366,6 +1367,9 @@ def _overdue(post, cook_id, hours=9):
     assert post(f"/api/cooks/{cook_id}/command", {"cmd": "in", "args": {"setpoint_f": 250}, "t": t})["ok"]
 
 
+CHECK = "Check center with a thermometer and enter reading. No meat reading for"
+
+
 @pytest.mark.scenario(173, 177)
 @pytest.mark.parametrize("page_name", ["", "phone.html"])
 def test_an_answered_check_leaves_the_page_and_stops_sounding(browser, live, page_name):   # #195
@@ -1379,7 +1383,7 @@ def test_an_answered_check_leaves_the_page_and_stops_sounding(browser, live, pag
     _overdue(post, a)
     _overdue(post, b)
     page.wait_for_function("document.querySelectorAll('.banner-alarm').length === 2", timeout=20000)
-    assert "probably at about" in page.inner_text("#alarm")
+    assert CHECK in page.inner_text("#alarm")
     for cook, left in ((a, "Top loin"), (b, None)):   # this page's cook, then the other one
         assert post(f"/api/cooks/{cook}/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 60}})["ok"]
         n = 1 if left else 0
@@ -1387,7 +1391,7 @@ def test_an_answered_check_leaves_the_page_and_stops_sounding(browser, live, pag
         if left:
             assert left in page.inner_text(".banner-alarm")   # the other cook's alarm still holds
         assert page.evaluate("import('/js/alerts.js').then(a => a.isSounding())") is bool(left)
-    page.wait_for_function("!document.querySelector('#alarm').textContent.includes('probably at about')")
+    page.wait_for_function(f"!document.querySelector('#alarm').textContent.includes('{CHECK}')")
     assert not problems, problems
     page.close()
 
@@ -1402,11 +1406,11 @@ def test_a_check_replaced_by_the_real_alarm_and_silence_reach_the_server(browser
     _overdue(post, a)
     page.wait_for_selector(".banner-alarm", timeout=20000)
     assert post("/api/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 150}})["ok"]
-    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Pull the roast now')", timeout=20000)
+    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Pull roast now')", timeout=20000)
     s = hub.find(a)
     alarm = s.pull_alarms["pull-now"].id
-    pull_cards = "[...document.querySelectorAll('.alarmcard b')].map(b => b.textContent).filter(t => /Pull the roast now/.test(t))"
-    s.notice("Pull the roast now. Now 157 F", "alarm", pull_alarm=alarm)   # as the server repeats it
+    pull_cards = "[...document.querySelectorAll('.alarmcard b')].map(b => b.textContent).filter(t => /Pull roast now/.test(t))"
+    s.notice("Pull roast now. 157 F", "alarm", pull_alarm=alarm)   # as the server repeats it
     page.wait_for_function(f"{pull_cards}.some(t => t.includes('157'))", timeout=10000)
     assert len(page.evaluate(pull_cards)) == 1                             # the older reading is gone
     page.locator(".banner-alarm button", has_text="SILENCE").click()
@@ -1427,12 +1431,12 @@ def test_an_answered_check_leaves_the_same_cooks_other_alarm_sounding(browser, l
     page.wait_for_function("document.querySelector('#mission').textContent.includes(',')")   # connected
     page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
     _overdue(post, a)
-    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('probably at about')", timeout=20000)
-    hub.notice("Roast in for the sear now", "alarm", a)
-    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Roast in for the sear now')", timeout=20000)
+    page.wait_for_function(f"document.querySelector('.banner-alarm')?.textContent.includes('{CHECK}')", timeout=20000)
+    hub.notice("Take meat probe out, put roast in oven, and mark the sear.", "alarm", a)
+    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Take meat probe out, put roast in oven, and mark the sear.')", timeout=20000)
     assert post(f"/api/cooks/{a}/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 60}})["ok"]
-    page.wait_for_function("!document.querySelector('#alarm').textContent.includes('probably at about')", timeout=20000)
-    assert "Roast in for the sear now" in page.inner_text(".banner-alarm")
+    page.wait_for_function(f"!document.querySelector('#alarm').textContent.includes('{CHECK}')", timeout=20000)
+    assert "Take meat probe out, put roast in oven, and mark the sear." in page.inner_text(".banner-alarm")
     assert page.evaluate("import('/js/alerts.js').then(a => a.isSounding())") is True
     assert not problems, problems
     page.close()
@@ -1517,7 +1521,7 @@ def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live,
         page.wait_for_function("t => document.querySelector('.banner-alarm')?.textContent.includes(t)", arg=text, timeout=20000)
     mark("in", 240)
     mark("pull", 90)
-    banner("preheat was never marked")
+    banner("Heat oven to")
     mark("sear", 50)
     banner("Sear time is up")
     if silenced == "button":
@@ -1525,7 +1529,7 @@ def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live,
     elif silenced == "relink":
         page.evaluate("import('/js/alerts.js').then(a => a.silence())")   # as an answered relink question does (commands.js)
     mark("undo")
-    banner("preheat was never marked")                    # one banner per cook: this one takes its place
+    banner("Heat oven to")                    # one banner per cook: this one takes its place
     mark("sear", 51)                                      # corrected to earlier: the sear time is still up
     if silenced:
         page.wait_for_function("!document.querySelector('.banner-alarm')", timeout=20000)
@@ -1534,7 +1538,7 @@ def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live,
     else:
         banner("Sear time is up")
     assert page.evaluate(SOUNDING) is not bool(silenced)
-    assert "Sear time is up" in page.inner_text("#alarm") and "never marked" not in page.inner_text("#alarm")
+    assert "Sear time is up" in page.inner_text("#alarm") and "Heat oven to" not in page.inner_text("#alarm")
     mark("done")
     page.wait_for_function("!document.querySelector('.banner-alarm') && !document.querySelector('#alarm').textContent", timeout=20000)
     page.wait_for_timeout(1000)
@@ -1600,7 +1604,7 @@ def test_the_overview_says_that_a_pull_is_due(browser, live):   # #195
     page.goto(f"{base}/cooks.html?key={LIVE_KEY}")
     page.wait_for_function("document.querySelector('article.card')?.textContent.includes('Due now')", timeout=20000)
     card = page.inner_text("article.card")
-    assert "since about" in card and "Past the pull by about" in card
+    assert "since" in card and "(estimated)" in card and "Past the pull by an estimated" in card
     assert not problems, problems
     page.close()
 
@@ -1825,12 +1829,13 @@ def test_setup_plans_without_a_buffer_unless_one_is_set(browser, site):   # #243
     page, problems = _open(browser, site, "setup.html", 1280, 900)
     assert page.input_value("#buffer") == "0"
     page.fill("#dinner", "18:00")                      # rest 30, sear 10: the latest pull is 5:20
-    page.wait_for_function("document.querySelector('#ansP').textContent.includes('the pull lands by')")
-    assert "the pull lands by 5:20 PM, the latest pull for dinner on time." in page.inner_text("#ansP")
+    pull = "[...document.querySelectorAll('#sched > *')].map(e => e.textContent).join('|')"
+    page.wait_for_function(f"{pull}.includes('5:20 PM')")
+    put_in = page.inner_text("#ans")
     page.locator("#buffer").evaluate("e => { e.value = 15; e.dispatchEvent(new Event('input')); }")   # under Advanced
-    page.wait_for_function("document.querySelector('#ansP').textContent.includes('5:05 PM, 15 min ahead of the latest pull.')")
+    page.wait_for_function("t => document.querySelector('#ans').innerText !== t && document.querySelector('#ans').innerText !== '--'", arg=put_in)   # in the oven earlier
     page.locator("#buffer").evaluate("e => { e.value = 0; e.dispatchEvent(new Event('input')); }")
-    page.wait_for_function("document.querySelector('#ansP').textContent.includes('5:20 PM, the latest pull')")
+    page.wait_for_function("t => document.querySelector('#ans').innerText === t", arg=put_in)
     page.select_option("#profile", "tri-tip")
     assert page.input_value("#buffer") == "10"
     page.select_option("#profile", "pork-loin")
@@ -1839,11 +1844,11 @@ def test_setup_plans_without_a_buffer_unless_one_is_set(browser, site):   # #243
     assert not problems, problems
 
 
-def test_setup_says_what_a_buffer_of_0_means_on_a_phone(browser, site):   # #243
+def test_the_setup_buffer_fits_on_a_phone(browser, site):   # #243
     page, problems = _open(browser, site, "setup.html", 390, 844)
     page.click("details summary")
-    hint = page.locator("label:has(#buffer) .hint")
-    assert "0 means aim for dinner on time" in hint.inner_text()
+    hint = page.locator("label:has(#buffer)")
+    assert "Buffer before dinner" in hint.inner_text()
     box = hint.bounding_box()
     assert box["x"] >= 0 and box["x"] + box["width"] <= 390
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
@@ -2018,7 +2023,7 @@ def test_setup_checks_the_girth_against_weight_and_length(browser, site, profile
     warn = page.locator("#girthWarn")
     assert warn.is_visible() == warns, warn.inner_text()
     if warns:
-        assert "usually about" in warn.inner_text()
+        assert "Estimated girth: " in warn.inner_text()
         if girth > 15:
             assert "over bone ends" in warn.inner_text()
     assert not problems, problems
@@ -2108,7 +2113,7 @@ def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
     page, _ = _live_page(browser)
     page.route("**/api/cookers", lambda r: r.fulfill(status=500, body="{}"))
     page.goto(f"{base}/setup.html?key={LIVE_KEY}")
-    page.wait_for_function("document.querySelector('#cookerHint').textContent.includes('could not be loaded')")
+    page.wait_for_function("document.querySelector('#cookerHint').textContent.includes('Could not load your saved cookers')")
     page.wait_for_selector("#startBtn:not([disabled])")   # it can still start, without an oven
     assert page.is_visible("#cookerHint") and page.input_value("#cooker") == "none"
     page.close()
@@ -3141,7 +3146,7 @@ def test_setup_custom_pull_does_not_follow_to_another_profile(browser, site):
     page.fill("#pullIn", "158")                        # no server here: say that the pull was not checked
     page.wait_for_function("document.querySelector('#pullHint').textContent.includes('has not been checked')")
     hint = page.inner_text("#pullHint")
-    assert "must reach 165°F" in hint and "Rises to 165" not in hint
+    assert "Check for 165°F before carving" in hint and "Rises to 165" not in hint
     page.close()
     assert not problems, problems
 
@@ -3202,7 +3207,7 @@ def test_setup_custom_pull_shows_the_engines_not_safe_warning(browser, live_one_
     note = f"NOT SAFE: pulling at {unsafe} F may never reach {safe} F. Raise the pull temp to at least {safe - 5} F."
     page.fill("#pullIn", str(unsafe))
     page.wait_for_function("t => document.querySelector('#pullWarn').textContent === t", arg=note)
-    assert f"must reach {safe}°F" in page.inner_text("#pullHint") and "Simulated" not in page.inner_text("#pullHint")
+    assert f"Check for {safe}°F before carving" in page.inner_text("#pullHint") and "Simulated" not in page.inner_text("#pullHint")
     page.fill("#weight", "5")                          # another field: the warning stays while the plan is redone
     assert page.inner_text("#pullWarn") == note
     page.fill("#pullIn", str(ok))
@@ -3285,9 +3290,9 @@ def test_setup_plans_from_a_serving_temperature(browser, live_one_oven):
     page.wait_for_function("/Pull at 1[34]\\d°F, serve at 150°F after the rest and the sear/.test(document.querySelector('#serveHint').textContent)")
     assert "Core reaches 1" in page.inner_text("#sched") and page.inner_text("#msg") == ""
     page.click('#by button[data-v="pull"]')                            # back again: the preset as it was
-    page.wait_for_function("document.querySelector('#ansP').textContent.includes('to 140°F')")
+    page.wait_for_function("document.querySelector('#sched').textContent.includes('Core reaches 140°F')")
     page.click('#by button[data-v="serve"]')
-    page.wait_for_function("document.querySelector('#ansP').textContent.includes('to 1')")
+    page.wait_for_function("/Core reaches 1[34]\\d°F/.test(document.querySelector('#sched').textContent) && !document.querySelector('#sched').textContent.includes('Core reaches 140°F')")
     page.click("#startBtn")
     page.wait_for_url("**/?cook=*", timeout=15000)
     assert bodies[0]["plan"]["serve_temp_f"] == 150 and "pull_temp_f" not in bodies[0]["plan"]
@@ -3891,7 +3896,7 @@ def test_every_faq_question_has_an_id_and_its_link_opens_it(browser, site):
 def test_faq_answers_say_what_the_review_asked(browser, site):
     page, problems = _open(browser, site, "faq.html", 1280, 900)
     text = page.evaluate("document.querySelector('main').textContent")
-    for need in ("another thermometer", "about 8 times in 10", "48 of 83",
+    for need in ("another thermometer", "8 times in 10, and less often early in a cook",
                  "no warning does not mean", "well before the forecast", "Measure both with care", "for some cuts",
                  "Why do I pull the roast before", "running early or late",
                  "remove the roast from the oven and reposition the probe", "instant-read thermometer in several places", "switch each transmitter off and on, one at a time"):
@@ -4001,7 +4006,7 @@ def test_probes_page_says_a_mapped_transmitter_was_never_heard_and_counts_neighb
 
 def test_the_probe_pages_say_the_radio_is_silent_instead_of_calling_everything_lost(browser, site):
     page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx["summary"].update(radio_silent=True))
-    assert "radio is silent" in page.inner_text("#oursSum") and "not really lost" in page.inner_text("#ours") and "off and on" in page.inner_text("#ours")
+    assert "radio is silent" in page.inner_text("#oursSum") and "Check the USB receiver, then switch each transmitter off and on" in page.inner_text("#ours")
     page.close()
     page, _ = _heard_variant(browser, site, "cooks.html", lambda fx: fx["summary"].update(radio_silent=True))
     assert "radio is silent" in page.inner_text("#pcRow").lower() and "printed nothing" in page.inner_text("#pcMore") and "off and on" in page.inner_text("#pcMore")
@@ -4252,7 +4257,7 @@ def test_a_stopped_radio_is_said_first_on_the_probes_page_and_the_home_card(brow
         fx["summary"].update(not_heard=1)
     page, problems = _heard_variant(browser, site, "probes.html", stopped)
     ours = page.inner_text("#ours").lower()
-    assert "radio is not running" in ours and "rtl_433 is installed" in ours
+    assert "rtl_433 is installed" in ours
     assert "battery" not in ours and "not heard" not in ours                          # the probes are not blamed
     assert "radio is not running" in page.inner_text("#oursSum")
     page.close()
@@ -4740,24 +4745,48 @@ def test_the_rest_text_goes_by_the_engines_oven_answer(browser, site, page_name,
         return page.inner_text("#countL") + " | " + page.inner_text(sel)
 
     t = text(10, step="in", oven_f=495)
-    assert "at sear temperature" in t and "roast in" in t.lower() and "heat the oven" not in t.lower() and "is over" not in t
+    assert "sear at " in t.lower() and "heat oven" not in t.lower() and "is over" not in t
     t = text(35, step="in", oven_f=495)
-    assert "roast in for the sear now" in t.lower() and "rest is over" in t.lower() and "heat the oven" not in t.lower()
+    assert "sear now" in t.lower() and "rest is over" in t.lower() and "heat oven" not in t.lower()
     t = text(35, step="heat", oven_f=250, target_f=450)       # the temperature logged with the preheat, not the plan's
-    assert "heat the oven to 450°f now" in t.lower() and "rest is over" in t.lower() and "while the roast rests" not in t
+    assert "preheat now" in t.lower() and "rest is over" in t.lower() and (not phone or "Heat oven to 450°F for the sear and mark the preheat." in t)
     t = text(35, step="check")
-    assert "check the oven" in t.lower() and "roast in now if it is at 500°F" in t and "rest is over" in t.lower()
+    assert "check oven" in t.lower() and "rest is over" in t.lower() and (not phone or "When oven is at 500°F, take meat probe out" in t)
     t = text(35, step="heating", marked=True, oven_f=470)     # it may never get there: as the "oven-late" alarm
-    assert "now if it has stopped climbing" in t and "rest is over" in t.lower() and "ends in" not in t.lower()
+    assert "keep oven heating to 500°f" in t.lower() and (not phone or "If it has stopped climbing, take meat probe out" in t) and "rest is over" in t.lower() and "ends in" not in t.lower()
     t = text(10, step="heating", marked=True)
-    assert "keep the oven heating to 500°f" in t.lower() and "is over" not in t
+    assert "keep oven heating to 500°f" in t.lower() and "is over" not in t
     t = text(10)                                              # a server that does not send the field: the plan's advice
-    assert "heat the oven to 550°f" in t.lower() and "undefined" not in t and "NaN" not in t
+    assert "preheat now" in t.lower() and (not phone or "Heat oven to 550°F" in t) and "undefined" not in t and "NaN" not in t
     if phone:
-        assert "The thickest part must read 145°F before carving." in t
+        assert "Before carving, check the thickest part with a thermometer you trust. It must read 145°F or higher." in t
     _change(page, "st.plan.sear_min = 0; st.rest_oven = null;")
     t = page.inner_text(sel)
     assert "oven to" not in t and ("then carve" in t if phone else "check for 145°F before carving" in t)
+    page.close()
+
+
+def test_the_phone_tells_a_chicken_cook_to_check_both_spots_and_what_to_do_if_it_stalls(browser, site):
+    page = _open_state(browser, site, "phone.html", 390, 844, _chicken(), "#rec")
+    _change(page, _resting(5))
+    line = ("Leave meat probe in. Before carving, check the thickest breast and thigh with a thermometer you trust. "
+            "Both must read 165°F or higher. If the temperature stops rising before that, put the roast back in the oven.")
+    assert line in page.inner_text("#rec")
+    _change(page, "st.profile.safe_spot = 'the thickest part'; st.profile.safe_two_spots = false;")
+    assert "check the thickest part with a thermometer you trust. It must read 165°F" in page.inner_text("#rec")
+    page.close()
+
+
+def test_the_phone_hides_a_step_only_when_this_cooks_own_alarm_gives_it(browser, site):
+    page = _open_state(browser, site, "phone.html", 390, 844, _state(profile={"safe_temp_f": None}), "#rec")
+    step = "Take meat probe out, put roast in oven, and mark the sear."
+    _change(page, _resting(35, step="in", oven_f=495))
+    assert step in page.inner_text("#rec")
+    for other, shown in ((True, True), (False, False)):   # another cook's alarm says nothing about this roast
+        page.evaluate("""([text, other]) => import('/js/state.js').then(s => { s.store.view.notices.length = 0;
+          s.store.view.notices.push({ id: 'x', level: 'alarm', text, other, cook_id: 'c', cook_name: 'B', rx: Date.now(), t: new Date().toISOString() }); })""", [step, other])
+        _change(page, "st.status_note = '';")
+        assert step in page.inner_text("#alarm") and (step in page.inner_text("#rec")) is shown
     page.close()
 
 
@@ -4765,9 +4794,9 @@ def test_the_phone_preheat_advice_says_the_safe_temperature_like_the_rest(browse
     page = _open_state(browser, site, "phone.html", 390, 844, _state(profile={"safe_temp_f": 145.0, "safe_spot": "the thickest part"}), "#rec")
     for ro in ("step: 'heating', marked: true, rest_over: false, target_f: 450, oven_f: 300", None):   # None: an older server
         _change(page, _preheating(10) + f" st.rest_oven = {'{' + ro + '}' if ro else 'undefined'};")
-        assert "The thickest part must read 145°F before carving." in page.inner_text("#rec")
+        assert "Before carving, check the thickest part with a thermometer you trust. It must read 145°F or higher." in page.inner_text("#rec")
     _change(page, "st.profile = {safe_temp_f: null};")        # beef: no safe temperature, nothing added
-    assert "before carving" not in page.inner_text("#rec")
+    assert "before carving" not in page.inner_text("#rec").lower()
     page.close()
 
 
@@ -4780,13 +4809,13 @@ def test_the_preheat_text_goes_by_the_engines_oven_answer(browser, site, page_na
         return page.inner_text(sel)
 
     t = text(10, step="in", oven_f=445, target_f=450)
-    assert "at sear temperature" in t and "heating" not in t.lower() and "when the oven reaches" not in t
+    assert "sear at " in t.lower() and "heating" not in t.lower()
     t = text(35, step="in", oven_f=445, target_f=450)
-    assert "roast in for the sear now" in t.lower() and "heating" not in t.lower()
+    assert "sear now" in t.lower() and "heating" not in t.lower()
     t = text(10, step="heating", oven_f=300, target_f=450)    # the temperature logged with the preheat, not the plan's
     assert "heating to 450°f" in t.lower() and "500" not in t
     t = text(35, step="check", target_f=450)
-    assert "check the oven" in t.lower() and "450°F" in t
+    assert "check oven" in t.lower() and (page_name == "index.html" or "450°F" in t)
     _change(page, "st.rest_oven = undefined;")                # an older server does not send the field
     assert "NaN" not in page.inner_text(sel) and "undefined" not in page.inner_text(sel)
     page.close()
@@ -5439,7 +5468,7 @@ def test_setup_says_when_past_cooks_do_not_load(browser, live_one_oven, slow):
         assert page.is_disabled("#startBtn") and page.is_visible("#copyHint")
         held[0].fulfill(status=500, body="{}")
     page.wait_for_selector("#startBtn:not([disabled])")
-    assert page.is_visible("#copyHint") and "could not be loaded" in page.inner_text("#copyHint")
+    assert page.is_visible("#copyHint") and "Could not load your past cooks" in page.inner_text("#copyHint")
     assert "Wait" not in page.inner_text("#msg")
     page.close()
 

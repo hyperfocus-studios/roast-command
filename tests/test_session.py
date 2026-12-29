@@ -14,6 +14,7 @@ from roastcmd.store import CookStore
 
 T0 = datetime(2026, 12, 1, 12, 0, tzinfo=timezone(timedelta(hours=-8)))
 ROAST = Roast(9.6, 9.5, 23, ribs=4, start_temp_f=38)
+PULL_FIRST = "Pull roast now and confirm meat temperature with a thermometer you trust."
 
 
 class Clock:
@@ -170,7 +171,7 @@ def test_pull_alerts_reach_listeners_once(cook):
     s.predict(at(15))
     s.predict(at(16))
     alarms = [e for e in got if e["level"] == "alarm"]
-    assert len(alarms) == 1 and alarms[0]["text"].startswith("Pull the roast now.")
+    assert len(alarms) == 1 and alarms[0]["text"] == PULL_FIRST
     s.ingest_reading(Reading(at(20), "tp08s-1", ProbeRole.MEAT, 124.0, "rtl_433"))
     s.predict(at(20))
     alarms = [e for e in got if e["level"] == "alarm"]
@@ -199,7 +200,7 @@ def test_a_raised_pull_ends_a_silence_while_the_roast_is_past_it(cook):
     s.set_pull_temp(128)
     s.predict(at(207))
     assert got[1] == {"type": "alarm_over", "pull_alarm": first}   # the pages take the old one down, then ring
-    assert got[2]["level"] == "alarm" and got[2]["pull_alarm"] != first and "target 128 F" in got[2]["text"]
+    assert got[2]["level"] == "alarm" and got[2]["pull_alarm"] != first and got[2]["text"] == PULL_FIRST
     s.add_event(Phase.REST, at(208))
     s.predict(at(208))
     s.undo()                                                       # not pulled after all: it sounds at once
@@ -218,11 +219,11 @@ def test_an_answered_check_is_reported_as_over(cook):
     clock.t = at(600)
     s.predict()
     check = got[-1]["pull_alarm"]
-    assert "probably at about" in got[-1]["text"]
+    assert got[-1]["text"].startswith("Check center with a thermometer and enter reading. No meat reading for")
     s.add_reading("m", 150.0, at(601))
     s.predict(at(601))      # the reading is at the pull: the request is over before the real alarm sounds
     assert got[1] == {"type": "alarm_over", "pull_alarm": check}
-    assert got[2]["text"].startswith("Pull the roast now.") and got[2]["pull_alarm"] != check
+    assert got[2]["text"] == PULL_FIRST and got[2]["pull_alarm"] != check
     s.add_event(Phase.REST, at(602))
     s.predict(at(602))
     assert {"type": "alarm_over", "pull_alarm": got[2]["pull_alarm"]} in got
@@ -247,7 +248,7 @@ def test_pulling_into_a_hot_oven_ends_the_pull_alarm_and_still_calls_for_the_sea
     n = len(got)
     s.predict(at(end))
     sear = [e for e in got[n:] if e["type"] == "notice" and e["level"] == "alarm"]
-    assert len(sear) == 1 and "the oven is hot" in sear[0]["text"] and "pull_alarm" not in sear[0]
+    assert len(sear) == 1 and sear[0]["text"].startswith("Take meat probe out, put roast in oven") and "pull_alarm" not in sear[0]
     s.ingest_reading(Reading(at(end + 10), "air", ProbeRole.AMBIENT, eng.plan.sear_oven_f, "rtl_433"))
     s.predict(at(end + 10))      # the sear alarm sounds once: only a pull alarm repeats
     assert len([e for e in got[n:] if e["type"] == "notice" and e["level"] == "alarm"]) == 1
@@ -272,7 +273,7 @@ def test_a_probe_that_goes_quiet_is_warned_about_once(cook):
     assert got == []                                     # not yet: under the stale limit
     s.check_probes(at(30))
     s.check_probes(at(31))
-    quiet = [e for e in got if e["text"].startswith("nothing from")]
+    quiet = [e for e in got if e["text"].endswith("plug, distance, and batteries. No reading for 12 min.")]
     assert len(quiet) == 1 and "tp08s-1" in quiet[0]["text"] and quiet[0]["level"] == "warn"
     assert not any("tp08s-2" in e["text"] for e in got)
 
@@ -315,7 +316,7 @@ def test_a_quiet_meat_probe_is_still_warned_about_after_done_until_it_is_safe(tm
         got = []
         s.listeners.append(lambda ev: got.append(ev) if ev["type"] == "notice" else None)
         s.check_probes(at(115))
-        assert [e["text"].split()[2] for e in got] == ["tp08s-1"] * warned   # the air probe is never warned about
+        assert [e["text"].split(":")[0] for e in got] == ["Check tp08s-1"] * warned   # the air probe is never warned about
 
 
 def _seared(cook):
@@ -383,9 +384,9 @@ def test_undo_then_a_new_sear_and_a_longer_rest_tell_again(cook):
         return out
     assert "Sear time is up" in go(108)[0]
     s.undo()
-    assert "Roast in for the sear now" in go(109)[0]     # never told: the sear was marked before the first check
+    assert "put roast in oven, and mark the sear" in go(109)[0]     # never told: the sear was marked before the first check
     s.set_rest_min(60)
-    assert go(110) == [] and "Roast in" in go(120)[0]
+    assert go(110) == [] and "put roast in oven" in go(120)[0]
     s.phase_change(Phase.SEAR, at(121))
     assert go(121) == [] and "Sear time is up" in go(129)[0] and go(130) == []
 
@@ -616,7 +617,7 @@ def test_a_late_oven_alarm_in_the_rest_survives_a_restart(cook):
     assert "oven-late" in r.steps_up
 
 
-ASK = "No meat temperature has been entered since the roast went in"
+ASK = "Check center with a thermometer and enter reading. No meat reading"
 
 
 def _asked(s, clock, minutes, heard):
@@ -664,7 +665,7 @@ def test_a_working_probe_or_a_typed_reading_gets_no_request(unread):
     clock.t = at(45)
     s.add_reading("m", 90, at(45))
     assert _asked(s, clock, range(45, 90), heard) == []
-    assert any("min to the pull" in t for t in heard) and not any("No meat temperature" in t for t in heard)
+    assert any(t.startswith("Pull roast in") for t in heard) and not any(t.startswith(ASK) for t in heard)
 
 
 def test_a_reading_that_is_removed_does_not_bring_a_request_at_once(unread):
@@ -707,8 +708,8 @@ def test_a_start_temperature_typed_just_after_in_does_not_count(unread):
         clock.t = at(m)
         n = len(heard)
         s.predict()
-        out += [m for t in heard[n:] if t.startswith("A meat temperature has been entered only in the first 20 min")]
-    assert out == [50, 65] and not any(t.startswith(ASK) for t in heard)
+        out += [m for t in heard[n:] if t == f"{ASK} for {m - 1} min."]
+    assert out == [50, 65]   # counted from the start temperature
 
 
 def test_a_request_is_taken_down_by_a_reading_by_the_next_one_and_by_the_pull(unread):
@@ -741,7 +742,7 @@ def test_two_cooks_are_asked_apart(unread, cook, monkeypatch):
     other = CookSession(store, store.create(ROAST, plan_for(None), T0), CookEngine(ROAST, plan_for(None)), clock=clock)
     _forecast(other, monkeypatch)
     other.phase_change(Phase.LOW_ROAST, at(0))
-    other.add_reading("m", 60, at(5))
+    other.add_reading("m", 60, at(25))
     theirs = _listen(other)
     assert _asked(s, clock, range(40, 60), heard) == [50]
     assert _asked(other, clock, range(40, 90), theirs) == []

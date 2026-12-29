@@ -112,8 +112,8 @@ def test_the_alarm_sounds_and_says_what_to_check(tmp_path):
     s.predict(T0 + timedelta(minutes=91))
     s.predict(T0 + timedelta(minutes=91.5))
     alarm, = [t for lv, t in said if lv == "alarm"]
-    assert "may have moved" in alarm and "before you pull" in alarm and "Pull the roast now" not in alarm
-    assert len([t for lv, t in said if lv == "warn" and "faster than meat heats" in t]) == 1
+    assert alarm == "Check center with another thermometer before you pull. Probe move suspected."
+    assert len([t for lv, t in said if lv == "warn" and "Probe move suspected: " in t]) == 1
 
 
 @pytest.mark.scenario(168)

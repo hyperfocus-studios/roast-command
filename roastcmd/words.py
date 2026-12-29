@@ -1,0 +1,49 @@
+"""The lines several messages share (docs/COPY_STYLE.md, "Shared lines"), so that they stay word for word the same.
+The pages have the same lines in web/js/words.js."""
+from __future__ import annotations
+
+from datetime import datetime
+
+from .profiles import safe_spot, safe_temp_f, two_spots
+
+CHECK_CENTER = "Check center with a thermometer and enter reading."
+CHECK_BEFORE_PULL = "Check center with another thermometer before you pull."
+MOVED = "Probe move suspected."
+PULL = "Pull roast now and mark it pulled."
+SEAR = "Take meat probe out, put roast in oven, and mark the sear."
+RADIO_STOPPED = "Check that rtl_433 is installed, then restart the server."
+STALLED = "If the temperature stops rising before that, put the roast back in the oven."
+
+
+def clock(t: datetime) -> str:
+    return f"{t:%I:%M %p}".lstrip("0")
+
+
+def after(condition: str, line: str) -> str:
+    """A shared line after a condition: "If oven is hot, take meat probe out..."."""
+    return f"{condition}, {line[0].lower()}{line[1:]}"
+
+
+def no_reading(minutes: float) -> str:
+    return f"No meat reading for {max(1, round(minutes))} min."
+
+
+def preheat(target_f: float) -> str:
+    return f"Heat oven to {target_f:.0f} F for the sear and mark the preheat."
+
+
+def sear_when(target: str) -> str:
+    return after(f"When oven is at {target}", SEAR)
+
+
+def carve_check(cut: str) -> str:
+    """The check before carving, or "" for a cut with no safe temperature. Food safety: do not shorten it."""
+    safe = safe_temp_f(cut)
+    if safe is None:
+        return ""
+    return carve_check_text(safe_spot(cut), safe, two_spots(cut))
+
+
+def carve_check_text(spot: str, safe_f: float, both: bool) -> str:
+    return (f"Before carving, check {spot} with a thermometer you trust. "
+            f"{'Both' if both else 'It'} must read {safe_f:.0f} F or higher.")

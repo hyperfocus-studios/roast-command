@@ -13,7 +13,7 @@ import { SETS, currentSet, chooseSet } from './soundsets.js';
 import { prefs, save, ALARM_FLOOR } from './prefs.js';
 import { THEMES, UNLOCKABLE, getTheme, setTheme, getFx, setFx, getMotion, setMotion } from './theme.js';
 
-const LEVELS = [['info', 'Info', 'Something happened, nothing to do'], ['warn', 'Warning', 'Attention soon, such as about 15 min to the pull']];
+const LEVELS = [['info', 'Info', 'Something happened, nothing to do'], ['warn', 'Warning', 'Action needed soon, such as a pull in 15 min']];
 let uid = 0;
 
 function el(tag, props = {}, ...kids) {
@@ -92,7 +92,7 @@ export function fillSettings(box, { sound } = {}) {
     }
   });
   const fxc = check(getFx(), setFx, 'Scanlines and glow');
-  box.append(row('Scanlines and glow', 'Turns off the scanline overlay (the dot pattern in Day) and the glow on text and panels, for a flatter, sharper screen. High contrast has neither, so this changes nothing there.', fxc, fxc));
+  box.append(row('Scanlines and glow', 'Turn off for a flatter, sharper screen. High contrast has neither.', fxc, fxc));
 
   box.append(el(H, { textContent: 'Comfort' }));
   const mo = check(getMotion() === 'reduce', v => setMotion(v ? 'reduce' : 'auto'), 'Reduce motion');

@@ -27,10 +27,10 @@ from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number, check_serve_
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .oven import oven_check, oven_ready_notice
 from .planner import has_sear
-from .profiles import safe_temp_f
 from .radio import RadioError  # noqa: F401  (was defined here; the radio itself is in radio.py)
 from .spikes import SpikeFilter
 from .store import CookStore, _dt, signal_to_dict
+from .words import carve_check, clock
 
 PROBES = {
     "m": ("manual-meat-1", ProbeRole.MEAT), "m1": ("manual-meat-1", ProbeRole.MEAT),
@@ -203,20 +203,11 @@ class CookSession:
                 sp = self.eng.plan.sear_oven_f
             self.add_event(phase, t, sp)
             out = [f"ok: {phase.value} at {fmt_t(t)}" + (f", oven {sp:.0f} F" if sp else "")]
-            if phase == Phase.REST and not has_sear(self.eng.plan):
-                out.append(("Rest uncovered" if self.eng.plan.rest_uncovered else "Tent loosely with foil")
-                           + f" for {self.eng.plan.rest_min:.0f} min. Keep the probe in to watch carryover.")
-                safe = safe_temp_f(self.eng.roast.cut)
-                if safe is not None:
-                    out.append(f"Check that the thickest part reads {safe:.0f} F before carving.")
-            elif phase == Phase.REST:
-                if self.eng.plan.rest_uncovered:
-                    out.append("Rest UNCOVERED in a warm spot, probe left in to watch carryover. "
-                               f"Heat the oven to {self.eng.plan.sear_oven_f:.0f} F during the rest, then pull "
-                               f"the probe and sear ~{self.eng.plan.sear_min:.0f} min.")
-                else:
-                    out.append("Tent loosely with foil. Keep a probe in to watch carryover. "
-                               f"Heat the oven to {self.eng.plan.sear_oven_f:.0f} F during the rest.")
+            if phase == Phase.REST:
+                rest = "Rest roast uncovered in a warm spot" if self.eng.plan.rest_uncovered else "Tent loosely with foil"
+                out = [f"ok: pulled at {clock(t)}. {rest} and leave meat probe in."]
+                if not has_sear(self.eng.plan) and (check := carve_check(self.eng.roast.cut)):
+                    out.append(check)
             return out
 
     def set_setpoint(self, sp: float, t: datetime) -> str:
@@ -511,8 +502,7 @@ class CookSession:
                     self.radio_dropped.add(pid)
                     quiet.append((pid, since))
         for pid, since in quiet:
-            self.notice(f"nothing from {pid} for {int((now - since).total_seconds()) // 60} min "
-                        "(out of range, probe unplugged, or batteries?). "
-                        "After new batteries you'll be asked about the new transmitter.", "warn")
+            self.notice(f"Check {pid}: plug, distance, and batteries. "
+                        f"No reading for {int((now - since).total_seconds()) // 60} min.", "warn")
         if quiet:
             self.changed("probe")
