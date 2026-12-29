@@ -32,7 +32,7 @@ from .oven import OvenSchedule, air_series, oven_check, sear_oven_state
 from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, two_spots
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in, roast_geometry, simulate, temp_at)
 from .safecheck import safe_result
-from .spikes import HAND_OLD, HAND_RISE_F_PER_MIN, ProbeMove, moved_probes
+from .spikes import HAND_OLD, ProbeMove, moved_probes
 
 DT = 60.0
 HORIZON_MIN = 14 * 60
@@ -775,14 +775,24 @@ class CookEngine:
 
     def _safe_note(self, pull: datetime, now: datetime, safe: float) -> str:
         """Has the coolest meat probe reached the safe temperature? The same rule as the debrief (`safecheck`): a low
-        hand check from just before the pull counts too, until the rest shows that spot is safe (#235)."""
+        hand check from just before the pull counts too, until the rest shows that spot is safe (#235).
+
+        A reading typed after the cook was marked done can't undo "Reached" (as in the debrief), but can still clear
+        "NOT SAFE YET": the note as of done is kept if it says Reached, else every reading counts."""
+        done = self.phase_start(Phase.DONE)
+        if done is not None and done < now:
+            note = self._safe_note_to(pull, now, safe, done)
+            if note.startswith("Reached"):
+                return note
+        return self._safe_note_to(pull, now, safe, None)
+
+    def _safe_note_to(self, pull: datetime, now: datetime, safe: float, end: datetime | None) -> str:
         # unlike the debrief, a reading in the sear counts: the probe comes out for it, so the first safe reading can
         # come from a hand check then
         trusted, moves = self.probe_moves(now)
-        # a reading typed after the cook was marked done is not part of it, as in the debrief
         held: dict[str, tuple[Reading, list[Reading]]] = {}
         peaks, doubt, _ = safe_result([r for r in self.readings if r.t <= now], self.meat_probe_ids(), trusted, moves,
-                                      self.first_jumps(now), pull, self.phase_start(Phase.DONE), safe, held)
+                                      self.first_jumps(now), pull, end, safe, held)
         if doubt is not None:
             return (f"NOT SAFE YET: {doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {doubt.t:%H:%M} and may "
                     f"have moved, so it does not count. Check {safe_spot(self.roast.cut)} with another thermometer and "
@@ -793,11 +803,10 @@ class CookEngine:
             spot, ignored = held.get(lowest, (None, []))
             if spot is not None and spot.source == "manual" and lowest.startswith("manual-meat-"):   # the low number is a hand check: say which, and where to enter the next
                 note = (f"NOT SAFE YET: your hand check read {low:.0f} F at {spot.t:%H:%M}, needs {safe:.0f} F. Check "
-                        f"{safe_spot(self.roast.cut)} again and enter it as Meat {lowest.rsplit('-', 1)[1]}.")
+                        f"{safe_spot(self.roast.cut)} again{f' after {spot.t + HAND_OLD:%H:%M}' if ignored else ''} and enter it as "
+                        f"Meat {lowest.rsplit('-', 1)[1]}.")
                 if ignored:   # a higher reading on that line did not count: say why, and what does
-                    note += (f" Your {ignored[-1].temp_f:.0f} F at {ignored[-1].t:%H:%M} did not count: meat does not warm that fast "
-                             f"from {low:.0f} F at {spot.t:%H:%M}. A reading counts after {spot.t + HAND_OLD:%H:%M}, or sooner if "
-                             f"it rose {HAND_RISE_F_PER_MIN:.0f} F a minute or less.")
+                    note += (f" Your {ignored[-1].temp_f:.0f} F at {ignored[-1].t:%H:%M} did not count: meat does not warm that fast.")
                 return note
         if low is None or low < safe:
             seen = "no reading since the pull" if low is None else f"peak so far {low:.0f} F"

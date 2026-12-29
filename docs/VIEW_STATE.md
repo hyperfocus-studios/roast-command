@@ -303,11 +303,12 @@ Notes for page builders:
   the lowest reading on it counts (#346): a higher one replaces it only if it rose 1 F a minute or less since then
   (resting pork rises at most 0.7), or the low one is more than 10 minutes old. A lower one always replaces it. When the
   lowest number is a hand check, the note names it and says where to enter the next one ("Your hand check read 140 F
-  at 13:08 ... enter it as Meat 1"). If a higher reading did not count, the note adds which one and when a reading
-  counts ("Your 150 F at 13:16 did not count ... A reading counts after 13:18, or sooner if it rose 1 F a minute or
-  less."), and the debrief's `safe_why` names the spot ("Meat 1 read 140 F at 13:12, below 165 F. ..."). A cook
+  at 13:08 ... enter it as Meat 1"). If a higher reading did not count, the note says when to check again and adds which
+  one ("... again after 13:26 and enter it as Meat 2. Your 168 F at 13:18 did not count: meat does not warm that
+  fast."; a sooner check can still count), and the debrief's `safe_why` names the spot ("Meat 1 read 140 F at 13:12, below 165 F. ..."). A cook
   marked done with no pull logged uses the time it was marked done as the pull. A reading typed after the cook was marked
-  done is left out of the live note, as it is of the debrief. A reading in the sear still counts on the live page; the
+  done can't undo "Reached" (the note as of done is kept if it says Reached), but can still clear "NOT SAFE YET": if the
+  note as of done does not say Reached, every reading counts. The debrief leaves such readings out. A reading in the sear still counts on the live page; the
   debrief stops at the sear. A low reading just before the pull with a higher one just after still reads as reached
   (#424).
 * `peak_temp_f` is a prediction for one probe, the coolest meat probe (after the pull: the coolest at the

@@ -803,3 +803,13 @@ def test_a_reading_after_done_does_not_undo_reached(store):
     notes, reached = live_notes(store, [typed(72, 166), typed(100, 140)], [90, 101])
     assert [n.startswith("Reached") for n in notes] == [True, True], notes
     assert reached is True
+
+
+def test_a_hand_check_after_done_clears_the_note(store):
+    notes, _ = live_notes(store, [typed(80, 150), typed(98, 167)], [90, 99])
+    assert [n.startswith("Reached") for n in notes] == [False, True], notes
+
+
+def test_a_hand_check_after_done_clears_the_note_with_no_pull_logged(store):
+    notes, _ = live_notes(store, [typed(87, 167)], [86, 88], [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE)])
+    assert [n.startswith("Reached") for n in notes] == [False, True], notes
