@@ -81,7 +81,7 @@ def test_it_opens_populated_at_the_chosen_frame_without_the_no_cook_overlay(brow
     look = _look(page)
     assert look["cook"] and look["phase"] == "low_roast" and not look["overlay"]
     assert page.get_attribute("#scrub-r", "role") in (None, "slider")   # a range input is a slider already
-    assert page.get_attribute("#scrub-r", "aria-valuetext") == "3:07 PM · 1h 52m in"
+    assert page.get_attribute("#scrub-r", "aria-valuetext") == "3:07 PM"
     assert page.input_value("#scrub-r") == str(OPEN_MIN)
     assert page.inner_text(".scrub-l") == "Demo only: drag to move through a simulated cook"
     assert look["banners"] == ["warn:tp08s-2 silent for 3 min (radio dropout?)"]
@@ -136,7 +136,7 @@ def test_arrow_keys_move_one_cook_minute(browser, site):
     page.wait_for_timeout(250)
     assert page.input_value("#scrub-r") == str(OPEN_MIN + 1)
     assert _look(page)["pos"] - before == 60000
-    assert page.get_attribute("#scrub-r", "aria-valuetext") == "3:08 PM · 1h 53m in"
+    assert page.get_attribute("#scrub-r", "aria-valuetext") == "3:08 PM"
     page.keyboard.press("ArrowLeft")
     page.keyboard.press("ArrowLeft")
     page.wait_for_timeout(250)
@@ -155,3 +155,27 @@ def test_the_bar_fits_a_phone_and_nothing_else_loads_it(browser, site):
     plain.wait_for_timeout(1500)
     assert plain.locator(".scrub").count() == 0 and plain.evaluate("!document.documentElement.classList.contains('has-scrub')")
     plain.close()
+
+
+@pytest.mark.parametrize("size", [(390, 844), (820, 1100), (1366, 768), (1280, 720)])
+def test_the_end_of_the_page_can_be_scrolled_to_above_the_bar(browser, site, size):
+    page = _open(browser, site, *size)
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    page.wait_for_timeout(150)
+    box = page.evaluate("""() => ({ log: document.querySelector('.log').getBoundingClientRect().bottom,
+                                    bar: document.querySelector('.scrub').getBoundingClientRect().top })""")
+    assert box["log"] <= box["bar"] + 1, box   # the last strip of the page is above the bar
+    page.close()
+
+
+def test_the_slider_waits_until_the_cook_has_loaded(browser, site):
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, timezone_id="America/Los_Angeles")
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("**/fixtures/cook_timeline.json", lambda route: page.wait_for_timeout(400) or route.continue_())
+    page.goto(site + URL)
+    page.wait_for_selector("#scrub-r", state="attached")
+    assert page.is_disabled("#scrub-r")
+    page.wait_for_function("!document.getElementById('scrub-r').disabled", timeout=5000)
+    assert not errors
+    page.close()

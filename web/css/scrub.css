@@ -1,6 +1,7 @@
 /* The demo's scrub bar (web/js/scrub.js, #430): fixed to the bottom, solid, tokens only. */
-html.has-scrub{--scrub-h:84px}
-html.has-scrub .app{height:calc(100% - var(--scrub-h))}
+html.has-scrub{--scrub-h:84px}   /* fallback until scrub.js measures the bar */
+/* Keep the page clear of the bar: --scrub-clear is what it covers (its height and the phone tab bar under it), measured by scrub.js. */
+html.has-scrub .app{height:auto;min-height:100vh;padding-bottom:calc(var(--u)*.6 + var(--scrub-clear,var(--scrub-h)))}
 .scrub{position:fixed;left:var(--rail-w,0);right:0;bottom:0;z-index:30;display:grid;grid-template-columns:1fr auto;gap:var(--rc-space-1) var(--rc-space-4);
   align-items:baseline;box-sizing:border-box;min-height:var(--scrub-h);padding:var(--rc-space-3) var(--rc-space-4);
   background:var(--rc-bg-raised);border-top:2px solid var(--rc-accent-solid);color:var(--rc-text-primary);font-family:var(--rc-font-mono)}
@@ -15,8 +16,8 @@ html.has-scrub .app{height:calc(100% - var(--scrub-h))}
 .scrub-r::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:var(--rc-accent-solid);border:3px solid var(--rc-text-on-accent);box-shadow:0 0 0 2px var(--rc-accent-solid)}
 .scrub-r:focus-visible{outline:2px solid var(--rc-text-hi);outline-offset:4px}
 @media (max-width:600px){
-  html.has-scrub{--scrub-h:92px}
   .scrub{left:0;bottom:calc(62px + env(safe-area-inset-bottom));grid-template-columns:1fr;padding:var(--rc-space-2) var(--rc-space-3)}
-  html.has-scrub .app{height:calc(100% - var(--scrub-h))}
 }
 @media (prefers-reduced-motion:no-preference){.scrub-r::-webkit-slider-thumb{transition:transform .1s}.scrub-r:active::-webkit-slider-thumb{transform:scale(1.15)}}
+
+.scrub-r:disabled{opacity:.5;cursor:default}
