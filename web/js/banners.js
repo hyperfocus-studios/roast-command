@@ -166,6 +166,18 @@ export function initBanners(store, { mount, after, overlay } = {}) {
   const seen = () => { try { return sessionStorage.getItem(SEEN) || ''; } catch (e) { return ''; } };
   const markSeen = id => { try { sessionStorage.setItem(SEEN, id); } catch (e) { /* storage blocked */ } };
   store.subscribe((view, why) => {
+    if (why === 'seek') {
+      // a seek (the demo's scrub bar) rebuilds the banners from the notices up to the new position: they come at
+      // their time, a warning goes after its 15 minutes, and a dismissed one is back. Alarms are alerts.js's.
+      for (const id of [...items.keys()]) if (id === 'complete' || id.startsWith('notice-')) { items.delete(id); nodes.delete(id); }
+      try { sessionStorage.removeItem(SEEN); } catch (e) { /* storage blocked */ }
+      const at = view.now();
+      for (const n of view.notices) {
+        if (n.level === 'warn' && !n.relink && at - T(n.t) < EXPIRE_MS.warn) showBanner({ id: 'notice-' + n.id + '|' + n.t, level: n.level, text: noticeText(n), html: noticeHtml(n), ends: alertKey(n) });
+      }
+      render();
+      return;
+    }
     if (why === 'notice') {
       const n = view.notices[view.notices.length - 1];
       // alarms are raised by alerts.js with their sound; command results already show a toast

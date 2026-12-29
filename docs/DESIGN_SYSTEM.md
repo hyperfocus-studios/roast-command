@@ -2,6 +2,7 @@
 
 The look of every page comes from one token file. Change a value there, run one
 command, and every page follows. A designer can take the same file into Figma, Penpot or Tokens Studio.
+The words on the pages have their own guide: [COPY_STYLE.md](COPY_STYLE.md).
 
 ## Where things are
 
@@ -13,7 +14,7 @@ command, and every page follows. A designer can take the same file into Figma, P
 | Shared effects (scanlines, brackets, tags) | `web/css/look.css` |
 | Icons (interface icons and cuts) | `web/js/icons.js` (the one place to edit), `web/css/icons.css` |
 | App icon and favicon | `web/icons/` |
-| Fonts (B612 Mono, Share Tech Mono, both OFL 1.1) | `web/fonts/` |
+| Fonts (B612 Mono for the large page titles and cook names, Share Tech Mono for everything else; both OFL 1.1) | `web/fonts/` |
 | The live style guide | `/styleguide.html` on a running server |
 | How to hand the tokens to a designer | `web/tokens/README.md` |
 
@@ -40,7 +41,7 @@ and High contrast when it asks for more contrast. The choices are saved in this 
 `rc-motion`). `js/theme-boot.js` applies them before the page paints, so there is no flash. The 3D roast keeps its own
 colors in every theme and follows Reduce motion.
 
-The Settings page (`settings.html`) shows a sample of each theme's colors. A sample is any element with
+Settings is a page (`settings.html`), never a dialog (#292): there is no focus trap, and a note can link to it. The page shows a sample of each theme's colors. A sample is any element with
 `data-preview="night|day|contrast|mission"`: `css/tokens.css` defines every semantic token again under that attribute, so a
 theme can be shown inside a page that is in another theme. A new theme gets its sample from the same generator.
 
@@ -60,6 +61,23 @@ screen in some states (an alarm, a battery-change question, a tooltip), so `test
 in `tests/browser/test_pages.py` puts the real markup for each state in the page and measures the text against what is
 behind it, in every theme. axe-core also runs clean on every page in Night and Day (run by hand, not part of CI).
 
+## Type and figures
+
+* **Share Tech Mono** (regular only) is the face of the interface and of every number: countdowns, temperatures, clocks,
+  counts, table cells, chart labels. `--rc-font-numeric` resolves to it, so a figure uses the token and never a font name.
+* **B612 Mono** (`--rc-font-display`, regular and bold) is used only for the large page titles (`h1.pageh`) and the cook names
+  on Home (`.card h3`). The brand and the other headings are in Share Tech Mono, so they have no bold either. The 3D view's
+  temperature labels are drawn on a canvas in Consolas. Never set a figure in B612 Mono:
+  it is wider, its 1 has serifs and its punctuation cells are wide ("85. 7°F"), so it did not match the cook screen.
+* Digits have equal width (`font-variant-numeric: tabular-nums`, set on `body` and on the large figures in `look.css`), so a
+  ticking value never shifts.
+* Share Tech Mono has no bold, so `look.css` sets `font-synthesis-weight: none`: the browser never fakes one. Emphasize a
+  figure with size, color or the glow, not weight. Alarm text (`.alarm`, `.alarmcard`, `.lost`, `.ask`, `.banner-alarm`,
+  `.note.alarm`, `.banner-warn .banner-title`, `.planalarms`, `#pullWarn`) is the exception: `look.css` sets
+  `font-synthesis-weight: auto` on those so "PULL NOW", "CONNECTION LOST", "NOT SAFE", the custom pull warning and the
+  "Cook marked done, but not safe yet" title keep a bold. Only the B612 Mono titles and cook names have a real bold.
+* `tests/browser/test_pages.py` walks every page and fails on a figure in another face or a synthesized bold.
+
 ## Icons
 
 `icon('home')` and `cut('prime_rib')` in `web/js/icons.js` return the SVG as text, or nothing for a name that is not there; the page also needs `css/icons.css`. The
@@ -72,11 +90,15 @@ style guide shows all of them. The cuts are named by the cut ids in `roastcmd/pr
 * Icons are hidden from screen readers. Put the word next to an icon, or an `aria-label` on a button that has only an icon.
 
 To add an icon, add its paths to `ICONS`; there is no build step. The PNG and ICO files in `web/icons/` are pictures of the SVG
-files beside them, so make them again if an SVG changes.
+files beside them.
 The SVG files there cannot read the tokens, so their colors are typed in. When a color token they use changes, `tests/test_icons.py`
-fails: put the new value in the SVG files, then make the PNG and ICO files again. No test checks the PNG and ICO files.
+fails. Run `python scripts/build_icons.py`: it puts the token values in the SVG files, then redraws the PNG and ICO files from them.
+It draws with Chromium through Playwright, so it needs `requirements-browser.txt` and `python -m playwright install chromium`, not
+`requirements.txt`. Run it only when a token changes; it is not part of any build. `python scripts/build_icons.py --check` exits 1
+when an SVG color is not its token's. `tests/test_build_icons.py` checks that the SVG, PNG and ICO colors match the tokens.
 Every cut except the tri-tip is traced from a FLUX.2 klein 4B drawing (Apache 2.0 weights); the prime rib is also in the app
 icon. The rest is drawn by hand.
+The icon for the selfh.st listing is separate, in [`docs/brand/selfhst/`](brand/selfhst/README.md); the app does not use it.
 
 ## Relation to Material 3
 
@@ -109,7 +131,10 @@ in `tests/browser/test_pages.py`, which are typed in.
 
 ## Not covered yet
 
-* The menu, alerts, probe states and page headers still draw their own icons; they do not use `icons.js` yet.
+* Alerts, probe states and page headers still draw their own icons; only the menu, the button that enlarges
+  the temperature chart and the style guide use `icons.js`.
 * Some drawing code in `web/js` (charts, the 3D roast) still has its own colors.
 * The Figma, Penpot and Tokens Studio import has not been tried with the real tools; the steps are in `web/tokens/README.md`.
+* The charts on the Cookers page give single values only to a mouse or a finger; the keyboard cannot reach them. The table at the
+  end of that page lists the set-point changes. Holds, door openings, cooling and the forecast lines have no table yet.
 * Checked in Chromium only, not on a real phone, Safari, Firefox or a TV.

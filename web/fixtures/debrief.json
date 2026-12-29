@@ -10,6 +10,21 @@
    "weight_lb": 9.5,
    "finished": true,
    "phase": "done",
+   "setup": {
+    "profile": "prime-rib-cold-start",
+    "bone_in": true,
+    "pull_temp_f": 118.0,
+    "cold_start": true,
+    "low_oven_f": 250.0,
+    "rest_min": 30.0,
+    "rest_uncovered": true,
+    "sear_oven_f": 550.0,
+    "sear_preheat_min": 15.0,
+    "sear_min": 10.0,
+    "buffer_min": 0.0,
+    "convection": false,
+    "oven_changes_f": []
+   },
    "error_min": -10.5,
    "problem": null
   },
@@ -22,6 +37,7 @@
    "weight_lb": 8.3,
    "finished": false,
    "phase": "low_roast",
+   "setup": null,
    "error_min": null,
    "problem": null
   },
@@ -34,6 +50,7 @@
    "weight_lb": 8.2,
    "finished": false,
    "phase": "setup",
+   "setup": null,
    "error_min": null,
    "problem": null
   }
@@ -48,6 +65,21 @@
    "weight_lb": 9.5,
    "finished": true,
    "phase": "done",
+   "setup": {
+    "profile": "prime-rib-cold-start",
+    "bone_in": true,
+    "pull_temp_f": 118.0,
+    "cold_start": true,
+    "low_oven_f": 250.0,
+    "rest_min": 30.0,
+    "rest_uncovered": true,
+    "sear_oven_f": 550.0,
+    "sear_preheat_min": 15.0,
+    "sear_min": 10.0,
+    "buffer_min": 0.0,
+    "convection": false,
+    "oven_changes_f": []
+   },
    "profile": {
     "id": "prime-rib-cold-start",
     "name": "Prime rib, medium-rare",
@@ -55,6 +87,7 @@
     "cut_name": "prime rib",
     "safe_temp_f": null,
     "safe_spot": "the thickest part",
+    "can_serve_temp": true,
     "visual": "rib_roast"
    },
    "roast": {
@@ -555,6 +588,7 @@
    "weight_lb": 8.3,
    "finished": false,
    "phase": "low_roast",
+   "setup": null,
    "profile": {
     "id": "prime-rib-cold-start",
     "name": "Prime rib, medium-rare",
@@ -562,6 +596,7 @@
     "cut_name": "prime rib",
     "safe_temp_f": null,
     "safe_spot": "the thickest part",
+    "can_serve_temp": true,
     "visual": "rib_roast"
    },
    "roast": {
@@ -791,6 +826,7 @@
    "weight_lb": 8.2,
    "finished": false,
    "phase": "setup",
+   "setup": null,
    "profile": {
     "id": "prime-rib-cold-start",
     "name": "Prime rib, medium-rare",
@@ -798,6 +834,7 @@
     "cut_name": "prime rib",
     "safe_temp_f": null,
     "safe_spot": "the thickest part",
+    "can_serve_temp": true,
     "visual": "rib_roast"
    },
    "roast": {

@@ -348,12 +348,12 @@ def test_a_shared_air_probe_tells_both_cooks_the_oven_is_ready(two_ovens):
     a = start(c, {**RIB, "plan": hot}, probes=["rib-1", "air-a"])
     b = start(c, {**RIB, "plan": hot, "label": "rib2"}, probes=["loin-1", "air-a"], share=["air-a"])
     now = datetime.now().astimezone()
-    for k in range(201):                     # 40 min: climbs at 17 F/min, then cycles around 200 F
-        m = k * 0.2
-        f = 70 + 17 * m if m < 130 / 17 else 200 + 14 * math.sin(2 * math.pi * (m - 130 / 17) / 14)
-        hear(hub, "air-a", round(f, 1), now - timedelta(minutes=40 - m))
     with c.websocket_connect(f"/ws?cook={a}") as ws:   # notices from every cook reach every socket
-        ws.receive_json()
+        ws.receive_json()   # listening before the first reading: the server's own forecast may raise the notice, only once
+        for k in range(201):                 # 40 min: climbs at 17 F/min, then cycles around 200 F
+            m = k * 0.2
+            f = 70 + 17 * m if m < 130 / 17 else 200 + 14 * math.sin(2 * math.pi * (m - 130 / 17) / 14)
+            hear(hub, "air-a", round(f, 1), now - timedelta(minutes=40 - m))
         for cid in (a, b):
             hub.find(cid).predict(now, log=False)
         heard = set()
@@ -900,3 +900,16 @@ def test_a_transmitter_nothing_was_heard_from_is_not_blamed_on_its_battery_while
     rs.receiver_error, rs.receiver_kind = "x", kind
     after = rs.not_heard([])
     assert after and all(words in d["hint"] and "battery" not in d["hint"] for d in after)
+
+
+@pytest.mark.parametrize("raw", [b"[]", b'["probes"]', b'{"probes": {}}', b'{"probes": [1]}', b'{"probes": [[]]}',
+                                 b"null", b'{"probes": [', b"", b"\xff\xfe\x00bad",
+                                 b'{"probes": [{"model": "m", "probe": Infinity, "probe_id": "a", "role": "meat"}]}'])
+def test_a_damaged_probe_map_is_a_notice_and_the_server_starts(tmp_path, raw):
+    """A probes.json that is the wrong shape fails like a broken one: a notice naming the file (#326)."""
+    hub = radio_hub(tmp_path)
+    (tmp_path / "probes.json").write_bytes(raw)
+    hub.start_radio()
+    texts = [n["text"] for n in hub._notices]
+    assert any("probes.json" in t and t.startswith("radio:") for t in texts), texts
+    assert not hub.radio.running

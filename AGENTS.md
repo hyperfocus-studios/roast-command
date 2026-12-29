@@ -10,7 +10,7 @@ Python 3.14.
 
 ```
 python -m pip install -r requirements.txt
-python scripts/check.py                    # what CI runs (ruff, unit tests) plus the rules below; run before a PR
+python scripts/check.py                    # what CI runs (ruff, unit tests) plus the rules below
 python scripts/check.py --all              # also the browser tests and the backtest
 python -m roastcmd.backtest --radio        # the backtest with radio probes (slow: minutes)
 python -m roastcmd.server --demo --open    # simulated cook in the browser, no hardware
@@ -18,10 +18,20 @@ python -m roastcmd.server --demo --open    # simulated cook in the browser, no h
 
 `scripts/check.py` compares your branch with `master`. To run `--quick` before every push and have commit
 subjects checked, opt in once with `python scripts/check.py --install-hooks` (skip one with `--no-verify`).
-`--quick` is ruff and the rules only. Ruff is not in `requirements.txt`: if the script says it is missing, run
-the install command it prints. The browser tests need
+`--quick` is ruff and the rules only. The rules also note commit emails that are new to `master`'s history,
+author and committer that differ, and one line if any commit is unsigned (notes only; the commit-msg hook also
+notes a new address as you commit, and the fix is `git commit --amend --no-edit --reset-author` for the last
+commit). `python scripts/check.py --coverage` runs the unit tests under coverage (`requirements-dev.txt`) and
+prints a per-package summary; it is informational, with no threshold, and runs alone (not with `--all`).
+Ruff is not in `requirements.txt`: if the script says it is missing, run the install command it prints.
+The browser tests need
 `python -m pip install -r requirements-browser.txt` and either `python -m playwright install chromium` or
 `PW_CHANNEL=chrome` for an installed Chrome.
+
+Before you open a PR, run `--quick` and the test files for what you changed. CI runs the full suite, the browser
+tests and the backtest on every PR, drafts included, so open it as a draft and mark it ready when CI is green.
+Two cases need more: engine changes need the backtest on `master` and on your branch (CI only checks that the goal
+is met), and a new cook profile needs the runs in `docs/NEW_PROFILE.md`.
 
 Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
 `?fixture=1&play=1`) to the page URL.
@@ -32,7 +42,7 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
   lead, and update `CONTRACT.md` with it.
 - **`docs/VIEW_STATE.md` is the server-to-browser contract.** Change it deliberately, and update
   the fixture it describes in the same change: `web/fixtures/state.json`, `overview.json`, `debrief.json`,
-  `awards.json` or `cook_timeline.json` (the live state through a whole cook, so also after the pull).
+  `awards.json`, `cookers.json` or `cook_timeline.json` (the live state through a whole cook, so also after the pull).
 - **Stay in your area.** The table in `CONTRACT.md` maps paths to owners. A change that crosses
   areas should say so in the PR.
 - **Units at module boundaries:** temperatures in degrees F (`_f`), lengths in inches (`_in`),
@@ -44,6 +54,8 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
   the backtest before and after and put both results in the PR.
 - **American English.** Use US spelling in docs, comments and anything a user sees ("color", "canceled").
   Existing code names and frozen stories stay as they are.
+- **Text users read follows `docs/COPY_STYLE.md`**: pages, alerts, chart text and the FAQ. State numbers plainly, say what
+  to do, and never trim a food-safety line for style.
 
 ## Adding a cook profile
 
@@ -76,11 +88,19 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
   may then merge without a re-review when the commits since the approval contain only those changes and merges of
   `master` without conflicts, the author has commented with what changed for each point and the commit, and CI is
   green. Ask for a new review if you did something different from what was asked, or if a change since the approval
-  touches food safety, the engine's numbers, `roastcmd/models.py` or `docs/VIEW_STATE.md`.
+  touches food safety, the engine's numbers, `roastcmd/models.py`, `docs/VIEW_STATE.md`, `.github/` (workflows and
+  `CODEOWNERS` included) or `AGENTS.md`.
 - A reviewer who wants to see the result uses "Request changes", which blocks the merge until they approve.
+- The admin override is never used to merge past a red check, whatever the approval state.
 - An agent merges only a PR its maintainer has told it to merge.
-- When reviewing, fetch the head, merge `master` into a scratch worktree and run `python scripts/check.py --all`
-  there. Check the PR's claims rather than trusting its description, and say what you did not run.
+- When reviewing, check that CI is green on the current head, and do not repeat locally what it already ran.
+  Merge `master` into a scratch worktree, run `python scripts/check.py --quick` there (CI does not check the repo
+  rules), and spend the time on the PR's claims: run the tests that cover them, reproduce the bug, try the edge
+  cases. For engine changes, check the before and after backtest numbers: green CI does not show a loss of
+  accuracy. Check the claims rather than trusting the description, and say what you did not run.
+- Run a full suite locally only for what CI cannot answer, such as anything on macOS, browser tests on Windows, or a
+  failure seen on one machine only. If `master` has changed the same area since CI last ran, ask the author to
+  merge `master` into the PR branch before you approve, so that CI runs again.
 
 ## Two platforms
 

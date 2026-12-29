@@ -564,6 +564,25 @@ def test_list_follows_a_cook_that_is_damaged_and_then_removed(store):
     assert db.list_cooks(store) == []
 
 
+def test_setup_is_what_was_cooked_not_only_what_was_planned(store):
+    plan = plan_for("prime-rib-cold-start", pull_temp_f=121, low_oven_f=240, rest_min=25)
+    events = [ev(0, Phase.LOW_ROAST, 250), ev(60, Phase.LOW_ROAST, None, "door"), ev(90, Phase.LOW_ROAST, 275, "setpoint"),
+              ev(150, Phase.LOW_ROAST, 225, "setpoint"), *EVENTS[1:]]
+    cid = save(store, events=events, plan=plan, roast=Roast(9, 9, 19, bone_in=False))
+    got = db.list_cooks(store)[0]["setup"]
+    assert got == db.debrief(store, cid)["setup"]
+    assert (got["profile"], got["pull_temp_f"], got["rest_min"], got["bone_in"]) == ("prime-rib-cold-start", 121, 25, False)
+    assert got["low_oven_f"] == 250 and got["oven_changes_f"] == [275, 225]   # in at 250, though 240 was planned
+    assert got["sear_oven_f"] == 550
+    assert not {"dinner_time", "weight_lb", "start_temp_f"} & set(got)         # those belong to the new roast
+
+
+def test_setup_is_missing_until_the_pull_and_without_a_profile(store):
+    save(store, events=EVENTS[:1], label="cooking")
+    save(store, plan=replace(plan_for(), profile=None), label="old", when=T0 + timedelta(days=1))
+    assert [c["setup"] for c in db.list_cooks(store)] == [None, None]
+
+
 def test_list_and_debrief_agree(store):
     cid = save(store)
     assert db.list_cooks(store)[0]["error_min"] == db.debrief(store, cid)["accuracy"]["error_min"]
@@ -715,3 +734,108 @@ def test_marked_done_without_a_pull_does_not_flip_back_after_ten_minutes(store):
     events = [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE)]   # no rest event: nothing says when it was pulled
     notes, _ = live_notes(store, [typed(80, 166)], [85.5, 90, 100, 120], events)
     assert [n.startswith("Reached") for n in notes] == [True, True, True, True], notes
+
+
+def test_a_retaken_sear_ends_the_rest_at_the_real_sear():
+    """#299: the rest and the sear time run from the sear that stuck, not the false start."""
+    from datetime import datetime, timedelta, timezone
+    from roastcmd.engine import CookEngine
+    from roastcmd.models import CookPlan, Phase, PhaseEvent, Roast
+    t0 = datetime(2026, 12, 25, 14, 0, tzinfo=timezone.utc)
+    eng = CookEngine(Roast(2.4, 11, 13.5, bone_in=False, cut="tri_tip"), CookPlan(sear_min=8))
+    for m, ph in [(-90, Phase.LOW_ROAST), (0, Phase.REST), (1, Phase.SEAR_PREHEAT), (3, Phase.SEAR),
+                  (5, Phase.SEAR_PREHEAT), (12, Phase.SEAR), (20, Phase.DONE)]:
+        eng.add_event(PhaseEvent(t0 + timedelta(minutes=m), ph))
+    assert eng.phase_start(Phase.SEAR) == t0 + timedelta(minutes=12)
+    assert eng.post_pull_times(t0, t0 + timedelta(minutes=13))[1] == t0 + timedelta(minutes=12)
+
+
+def test_the_debrief_of_a_retaken_sear_counts_the_rest_to_the_real_sear(store):
+    """#299: sear 230 was a false start (preheat marked again at 235), the real sear 250: the rest is 50 min."""
+    events = [ev(0, Phase.LOW_ROAST, 250), ev(200, Phase.REST), ev(202, Phase.SEAR_PREHEAT, 550),
+              ev(230, Phase.SEAR), ev(235, Phase.SEAR_PREHEAT), ev(250, Phase.SEAR), ev(258, Phase.DONE)]
+    d = db.debrief(store, save(store, events=events))
+    assert d["rest"]["minutes"] == 50.0
+    assert d["dinner"]["t"] == at(258)
+
+
+def test_the_debrief_of_a_sear_taken_back_to_the_rest_counts_to_the_real_sear(store):
+    """#299: sear 230, the roast back to the rest (marked again 232), sear 250: the rest ends at 250."""
+    events = [ev(0, Phase.LOW_ROAST, 250), ev(200, Phase.REST), ev(202, Phase.SEAR_PREHEAT, 550),
+              ev(230, Phase.SEAR), ev(232, Phase.REST), ev(250, Phase.SEAR), ev(258, Phase.DONE)]
+    d = db.debrief(store, save(store, events=events))
+    assert d["rest"]["minutes"] == 50.0
+
+
+def test_the_debrief_keeps_the_sear_when_the_rest_is_marked_after_it(store):
+    """#299: the cook marks the real rest after the sear, then done. The sear at 30 still ends the rest (30 min, not
+    48) and its heat (140 F at 35) is not carryover (7.5 F)."""
+    events = [ev(0, Phase.LOW_ROAST, 250), ev(0, Phase.REST), ev(5, Phase.SEAR_PREHEAT, 550), ev(30, Phase.SEAR),
+              ev(38, Phase.REST), ev(48, Phase.DONE)]
+    rs = [meat(-1, 118.5), meat(15, 126), meat(29, 125.5), meat(35, 140), meat(45, 120)]
+    d = db.debrief(store, save(store, events=events, readings=rs))
+    assert d["rest"]["minutes"] == 30.0
+    (p,) = d["temps"]["probes"]
+    assert (p["at_pull_f"], p["peak_f"], p["carryover_f"]) == (118.5, 126, 7.5)
+
+
+def test_a_higher_hand_check_that_rose_too_fast_says_what_clears_it_live_and_in_the_debrief(store):
+    """#346: 140 F, then 150 F four minutes later (meat does not warm that fast): the note names the low spot."""
+    cid = save(store, events=[ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(95, Phase.DONE)], plan=plan_for("roast-chicken"),
+               readings=[typed(72, 140), typed(76, 150)], roast=Roast(4.5, 8, 17, bone_in=False, cut="chicken"))
+    eng = store.load_engine(cid)
+    note = next(n for n in eng.predict(at(77)).notes if "SAFE YET" in n)
+    assert note.startswith("NOT SAFE YET: your hand check read 140 F at 13:12, needs 165 F.")
+    assert "Your 150 F at 13:16 did not count" in note and "after 13:22" in note
+    temps = db.debrief(store, cid)["temps"]
+    assert temps["reached_safe"] is False
+    assert temps["safe_why"].startswith("Meat 1 read 140 F at 13:12, below 165 F.") and "150 F at 13:16" in temps["safe_why"]
+
+
+def test_checking_a_spot_every_four_minutes_clears_it(store):
+    notes, reached = live_notes(store, [typed(71 + 4 * i, 150 + 4 * i) for i in range(5)], [72, 80, 88],
+                                [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(95, Phase.DONE)])
+    assert [n.startswith("Reached") for n in notes] == [False, False, True], notes
+    assert reached is True
+
+
+def test_a_reading_after_done_does_not_undo_reached(store):
+    notes, reached = live_notes(store, [typed(72, 166), typed(100, 140)], [90, 101])
+    assert [n.startswith("Reached") for n in notes] == [True, True], notes
+    assert reached is True
+
+
+def test_a_hand_check_after_done_clears_the_note(store):
+    notes, _ = live_notes(store, [typed(80, 150), typed(98, 167)], [90, 99])
+    assert [n.startswith("Reached") for n in notes] == [False, True], notes
+
+
+def test_a_hand_check_after_done_clears_the_note_with_no_pull_logged(store):
+    notes, _ = live_notes(store, [typed(87, 167)], [86, 88], [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE)])
+    assert [n.startswith("Reached") for n in notes] == [False, True], notes
+
+
+def test_a_low_reading_after_done_does_not_undo_reached_when_a_radio_probe_jumped_earlier(store):
+    """Chicken: the radio probe jumps to 185 F, a hand check of 168 F gives Reached, then done; 140 F as Meat 2 ten
+    minutes after done must not bring NOT SAFE YET back, and the debrief says Yes."""
+    rs = [*radio(60, 77, 150), *[meat(m, 185 + m - 78) for m in range(78, 100)], typed(79, 168), meat(90, 140, "manual-meat-2", "manual")]
+    notes, reached = live_notes(store, rs, [80, 91], [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(81, Phase.DONE)])
+    assert [n.startswith("Reached") for n in notes] == [True, True], notes
+    assert reached is True
+
+
+def test_a_low_reading_after_done_undoes_reached_with_no_pull_logged(store):
+    """No pull: done stands in for it, so a check 2 minutes later on the same line is a rest check (as on master)."""
+    notes, _ = live_notes(store, [typed(80, 166), typed(87, 140)], [86, 88], [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE)])
+    assert [n.startswith("Reached") for n in notes] == [True, False], notes
+
+
+def test_a_low_rest_check_undoes_reached_when_the_pull_is_logged_after_done(store):
+    """Done is tapped first and the pull at minute 86: the rest check at minute 88 is after the pull, so it counts."""
+    notes, _ = live_notes(store, [typed(84, 166), typed(88, 140)], [86, 89], [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE), ev(86, Phase.REST)])
+    assert [n.startswith("Reached") for n in notes] == [True, False], notes
+
+
+def test_a_radio_probe_passing_the_safe_temperature_after_done_clears_the_note(store):
+    notes, _ = live_notes(store, [*radio(60, 100, 148)], [90, 99], [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(85, Phase.DONE)])
+    assert [n.startswith("Reached") for n in notes] == [False, True], notes

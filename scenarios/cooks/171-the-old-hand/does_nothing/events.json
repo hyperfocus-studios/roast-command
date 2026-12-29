@@ -1,0 +1,79 @@
+[
+  {
+    "at": "16:15",
+    "who": "Colette",
+    "what": "Puts the 6 lb leg of lamb in the oven, set to 325 F, with her daughter's thermometer in it. Reckons it will be ready to rest at about 6:15.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "lamb"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "16:15",
+    "who": "Oven",
+    "what": "Is set to 325 F but holds about 285 F. Colette moved in last month and does not know this.",
+    "hidden": true,
+    "source": "timeline"
+  },
+  {
+    "at": "17:30",
+    "who": "Colette",
+    "what": "The thermometer reads far below the 100 F or so she expects by now. The lamb looks a little pale. Her first thought is that the thermometer is wrong.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "who": "Colette",
+    "hidden": false,
+    "at": "17:32",
+    "what": "Decides the thermometer is wrong, and goes by time as she always has. Leaves the oven as it is.",
+    "source": "action"
+  },
+  {
+    "who": "Colette",
+    "hidden": false,
+    "at": "18:15",
+    "what": "Takes the lamb out at the time she had reckoned, whatever the thermometer says, and covers it loosely with foil.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "take_out",
+        "food": "lamb",
+        "tent": true
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Colette",
+    "hidden": false,
+    "at": "18:16",
+    "what": "Turns the oven off.",
+    "effect": {
+      "type": "oven_off"
+    },
+    "source": "action"
+  },
+  {
+    "who": "Colette",
+    "hidden": false,
+    "at": "19:00",
+    "what": "Carves and serves at the planned time.",
+    "effect": {
+      "type": "serve",
+      "food": "lamb"
+    },
+    "source": "action"
+  }
+]

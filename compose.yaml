@@ -1,0 +1,41 @@
+# Roast Command, self-hosted. In a checkout run `docker compose up -d --build`, then open http://localhost:8433/.
+# Read docs/SELF_HOSTING.md first: the control key, backups and the radio are explained there.
+services:
+  roast:
+    # Once a release has published its image, `docker compose pull` fetches it, and plain `docker compose up -d`
+    # runs that image, not the code in this folder. In a checkout, always add `--build`.
+    image: ghcr.io/hyperfocus-studios/roast-command:0.2
+    build: .
+    # Plain HTTP with a control key, meant for a home network. 127.0.0.1 keeps it on this machine.
+    # To reach it from your phone, use your LAN address ("192.168.1.20:8433:8433"). Do not use plain
+    # "8433:8433": on Linux, Docker publishes it past ufw. Never publish it to the internet without a TLS proxy.
+    ports:
+      - "127.0.0.1:8433:8433"
+    # Typed readings, no hardware. Put your own control key in a .env file (ROAST_KEY=...);
+    # left empty, a new key is made on every start and printed in `docker compose logs`.
+    command: ["--data", "/data/cooks", "--allow-sleep", "--key", "${ROAST_KEY:-}"]
+    # A simulated cook for a first look (nothing is saved to the volume):
+    # command: ["--demo", "--loop", "--key", "${ROAST_KEY:-}"]
+    # Your time zone (from .env, e.g. TZ=America/Los_Angeles). Alert times and the date a cook is saved under use it.
+    environment:
+      TZ: ${TZ:-UTC}
+      # The address you open in the browser (from .env, e.g. ROAST_PUBLIC_URL=http://roast.home:8433), so the
+      # links printed in `docker compose logs` are whole. Empty prints a placeholder to fill in.
+      ROAST_PUBLIC_URL: ${ROAST_PUBLIC_URL:-}
+      # Extra host names to answer to (from .env), for a Tailscale name or a domain behind a proxy. See example.env.
+      ROAST_ALLOWED_HOSTS: ${ROAST_ALLOWED_HOSTS:-}
+    volumes:
+      - roast-data:/data
+    restart: unless-stopped
+
+    # Live probes (the RTL-SDR radio). Linux hosts only: Docker Desktop on Windows and macOS cannot pass USB
+    # through, so there run the server on the host instead (docs/RADIO_SETUP.md). The image does not
+    # contain rtl_433; you would need to add it to the image first (see docs/SELF_HOSTING.md).
+    # devices:
+    #   - /dev/bus/usb:/dev/bus/usb
+    # command: ["--radio", "--exe", "rtl_433", "--probes", "/data/probes.json", "--data", "/data/cooks", "--allow-sleep", "--key", "${ROAST_KEY:-}"]
+
+volumes:
+  roast-data:
+    # Fixed name, so `docker run -v roast-data:/data` in the guide reaches this volume (compose would prefix the project name).
+    name: roast-data

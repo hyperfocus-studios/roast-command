@@ -23,17 +23,21 @@ from fastapi.staticfiles import StaticFiles
 from .. import device_models, notices as notices_mod
 from .. import planner, profiles
 from ..alerts import STEP_PHASES, Kitchen, active_alarm
-from ..archive import own_cooks
+from ..archive import is_imported, own_cooks
 from ..cli import PHASE_CMDS, parse_clock
+from ..cooker_runs import CookerRuns, cooks_with_cookers
+from ..cookers import CookerExists, CookerStore, NoCooker, cooker_to_dict, cookers_dir
 from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_serve_temp, check_when
-from ..models import CookPlan, Phase, Reading, Roast
-from ..radio import ASSIGNMENTS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
+from ..models import Cooker, CookPlan, Phase, Reading, Roast
+from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_to_dict, reading_to_dict, roast_from_dict
 from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
+from .guard import BodyTooLarge, Guard, read_json
 from .notices_routes import add_notices_routes
+from .simulation_routes import add_simulation_routes
 from .archive_routes import add_archive_routes
 from .launch import unfinished_cooks
 
@@ -110,6 +114,10 @@ class CookLookupError(LookupError):
         self.message, self.cook_ids, self.status = message, cook_ids, status
 
 
+class CookLoadError(ValueError):
+    """A saved cook exists but its files are damaged. The API answers 400, `--resume` prints it."""
+
+
 class ProbeConflict(ValueError):
     """A new cook names a probe another active cook holds, without saying to move or share it."""
 
@@ -172,6 +180,8 @@ class Hub:
         self.radio_cfg = radio  # {"exe", "probes", "gain"} (tests: also "args", "max_restarts") or None
         self.radio: RadioService | None = None
         self.radio_dir = radio_dir(store)
+        self.cookers = CookerStore(cookers_dir(store))
+        self.cooker_runs = CookerRuns(store, self.cookers)
         self.assignments = ProbeAssignments(None)
         self.radio_last: dict[str, Reading] = {}  # every mapped probe's last reading, assigned or not
         if radio:
@@ -562,6 +572,9 @@ class Hub:
                             **{k: sum(1 for d in cands if d["status"] == k) for k in rank},
                             "radio_silent": bool(r and r.silent_since),
                             "receiver_error": getattr(r, "receiver_error", None),   # the USB receiver can't be used (#274)
+                            # what is wrong with it, in the words of the notice (#312); null while receiver_error is
+                            "receiver_message": (RECEIVER_WORDS.get(getattr(r, "receiver_kind", ""), RECEIVER_WORDS["other"])[0]
+                                                 if getattr(r, "receiver_error", None) is not None else None),
                             "worst": None if worst is None else {k: worst[k] for k in ("transport", "model", "device_id", "name", "status", "hint")}},
                 "unheard": missing,
                 "others": len(rows) - len(ours)}
@@ -600,7 +613,7 @@ class Hub:
                 "cook_id": None, "cook_name": None, "phase": Phase.SETUP.value, "oven_setpoint_f": None,
                 "roast": None, "plan": None, "profile": None, "events": [], "prediction": None,
                 "prediction_history": [], "probes": [], "schedule": [], "radio": radio, "peak_temp_f": None,
-                "pull_alarm": None, "step_alerts": [], "rest_oven": None}
+                "pull_alarm": None, "step_alerts": [], "rest_oven": None, "cookers": {}}
         if include_readings:
             base["readings"] = []
         return base
@@ -615,6 +628,7 @@ class Hub:
         if sl is None:
             return jsonable(base)
         s, radio = sl.session, base["radio"]
+        imported = is_imported(self.store, sl.cid)   # its oven ids are another computer's: never name a local oven for them
         radio["relink"] = self._questions(sl.cid)
         with s.lock:
             now = s.now()
@@ -633,7 +647,7 @@ class Hub:
                 probes=s.probes(now), schedule=schedule_for(eng, pred),
                 peak_temp_f=(pred.fitted_params.get("peak_temp_f") if pred else None),
                 pull_alarm=active_alarm(s.pull_alarms), step_alerts=sorted(s.steps_up),
-                rest_oven=eng.rest_oven(now))
+                rest_oven=eng.rest_oven(now), cookers={} if imported else self.cookers.for_plan(eng.plan.cookers))
             if include_readings:
                 base["readings"] = [reading_to_dict(r) for r in eng.readings]
         return jsonable(base)
@@ -683,7 +697,7 @@ class Hub:
                 "profile": profiles.display_info(eng.roast, eng.plan),
                 "meat_f": min(meat) if meat else None, "oven_f": oven[-1] if oven else None,
                 "oven_setpoint_f": self._setpoint(eng, now, phase), "pull_temp_f": eng.plan.pull_temp_f,
-                "status": pred.status if pred else None,
+                "serve_temp_f": planner.serve_target_f(eng.plan, eng.roast.cut), "status": pred.status if pred else None,
                 "pull_time": pred.pull_time if pred else None,
                 "pull_due": pred.fitted_params.get("pull_due") if pred and phase == Phase.LOW_ROAST else None,
                 "dinner_ready_time": pred.dinner_ready_time if pred else None,
@@ -705,7 +719,7 @@ class Hub:
                 attention = self._attention(sl)
             cooks.append({**(sl.headline or {  # busy since it started: nothing measured to show yet
                 "cook_id": sl.cid, "name": sl.name, "phase": None, "profile": None, "meat_f": None,
-                "oven_f": None, "oven_setpoint_f": None, "pull_temp_f": None, "status": None,
+                "oven_f": None, "oven_setpoint_f": None, "pull_temp_f": None, "serve_temp_f": None, "status": None,
                 "pull_time": None, "pull_due": None, "dinner_ready_time": None, "probe_ids": []}), "attention": jsonable(attention)})
         active = {sl.cid for sl in slots}
         probes = []
@@ -906,11 +920,32 @@ class Hub:
             return s.set_dinner(dt)
         if cmd == "pulltemp":
             return s.set_pull_temp(float(args["temp_f"]))
+        if cmd == "servetemp":
+            return s.set_serve_temp(float(args["temp_f"]))
         if cmd == "undo":
             return s.undo()
         if cmd == "silence":
             return s.silence_alarm(str(args["pull_alarm"]))
         raise ValueError(f"unknown command {cmd!r}")
+
+    def last_cooker(self) -> str | None:
+        """The cooker the newest cook that names one roasted in, or the one its data was moved to. Setup starts with it."""
+        homes, saved = self.cookers.homes(), {c.id for c in self.cookers.list()}
+        for _, used in reversed(cooks_with_cookers(self.store)):
+            if (c := homes.get(used.get(Phase.LOW_ROAST.value))) is not None and c.id in saved:
+                return c.id
+        return None
+
+    def delete_cooker(self, cooker_id: str, move_to: Any = None) -> Cooker:
+        """Delete a cooker and keep its cooks and runs, moved to another cooker if one is named. The hub lock keeps a
+        new cook from naming it in between."""
+        with self._mx:
+            if move_to is not None and (move_to == cooker_id or self.cookers.get(move_to) is None):
+                raise ValueError("move_to must be another saved cooker")   # before anything is deleted
+            c = self.cookers.remove(cooker_id, any(cooker_id in used.values() for _, used in cooks_with_cookers(self.store)))
+            if move_to is not None and cooker_id in self.cookers.homes():   # one with no data is gone: nothing to move
+                self.cookers.move(cooker_id, move_to)
+            return c
 
     def new_cook(self, body: dict) -> str:
         """Start a cook alongside any already active."""
@@ -919,11 +954,14 @@ class Hub:
         p = profiles.get_profile(plan.profile)
         roast = roast_from_dict({"cut": p.cut, "bone_in": p.bone_in, **(body.get("roast") or {})})
         profiles.check_cut(roast.cut)
-        check_cook(roast, plan)
+        check_cook(roast, plan, [c.id for c in self.cookers.list()] if plan.cookers else ())
         eng = CookEngine(roast, plan)  # rejects a bad roast, so build it before anything is on disk
         # One hub lock from the probe check to the assignment, so no other cook can claim the probes in
         # between, and the cook is in `slots` before it holds them: no reading falls in a gap.
         with self._mx:
+            for _, c in plan.cookers:   # it may have been deleted since the check above (delete_cooker holds the same lock)
+                if self.cookers.get(c) is None:
+                    raise ValueError(f"cookers: there is no saved cooker {c!r}")
             claims = self._probe_claims(body)
             cid = self.store.create(roast, plan, now, str(body.get("label") or ""))
             try:
@@ -961,7 +999,15 @@ class Hub:
             raise FileNotFoundError(f"No cook {cid!r} in {self.store.root}")
         if self.find(cid) is not None:
             return cid, []
-        eng = self.store.load_engine(cid)
+        try:
+            eng = self.store.load_engine(cid)
+        except (ValueError, TypeError, KeyError, AttributeError, OSError) as e:
+            # Damaged files raise all of these. One error for them, so they are not taken for "no such cook"
+            # (a 404 in the API). A missing file is named without its path; for any other error the message is
+            # the exception's own text, which can include one (a permission error does).
+            what = f"{Path(e.filename).name} is missing" if isinstance(e, FileNotFoundError) and e.filename \
+                else f"{type(e).__name__}: {e}"
+            raise CookLoadError(f"cook {cid!r} could not be loaded: {what}") from e
         notes: list[str] = []
         with self._mx:
             now = self.now()
@@ -1003,6 +1049,10 @@ def plan_from_body(d: dict, now: datetime) -> CookPlan:
     kw = {k: v for k, v in d.items() if k in names and v is not None}
     if isinstance(kw.get("dinner_time"), str):
         kw["dinner_time"] = parse_dinner(kw["dinner_time"], now)
+    if "cookers" in kw:   # {"low_roast": "top-oven"}, as plan.json has it
+        if not isinstance(kw["cookers"], dict) or not all(isinstance(v, str) for v in kw["cookers"].values()):
+            raise ValueError("cookers must give a cooker id for each phase")
+        kw["cookers"] = tuple((Phase(k), v) for k, v in kw["cookers"].items())
     return profiles.plan_for(kw.pop("profile", None), **kw)
 
 
@@ -1022,6 +1072,11 @@ def _prior(roast_key: tuple, plan_key: tuple, oven_f: float, steered: bool):
     plan = CookPlan(**dict(plan_key))
     prior = planner.prior_cook_minutes(roast, plan, oven_f)
     return prior, planner.setup_range_minutes(roast, plan, oven_f, prior, steered)
+
+
+@lru_cache(maxsize=64)
+def _prior_pull(roast_key: tuple, plan_key: tuple, oven_f: float) -> float:
+    return planner.prior_pull_temp_f(Roast(**dict(roast_key)), CookPlan(**dict(plan_key)), oven_f)
 
 
 def _flag(v: str) -> bool:
@@ -1048,7 +1103,7 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
     flags = ("cold_start", "convection", "rest_uncovered")
     plan = plan_from_body({f.name: q[f.name] if f.name in ("dinner_time", "profile") else
                            _flag(q[f.name]) if f.name in flags else float(q[f.name])
-                           for f in fields(CookPlan) if f.name in q}, now)
+                           for f in fields(CookPlan) if f.name in q and f.name != "cookers"}, now)   # no estimate depends on the cooker
     if plan.serve_temp_f is not None:
         check_serve_temp(roast.cut, plan.serve_temp_f)
     rk = tuple(sorted(asdict(roast).items()))
@@ -1063,14 +1118,21 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
                 "put_in_by": put}
     main = row(plan.low_oven_f)
     table = [row(float(f)) for f in range(int(plan.oven_min_f), int(plan.oven_max_f) + 1, 10)]
-    unsafe = unsafe_pull_note(roast.cut, plan.pull_temp_f) if plan.serve_temp_f is None else None
+    if planner.serve_target_f(plan, roast.cut) is None:
+        pull, note = plan.pull_temp_f, unsafe_pull_note(roast.cut, plan.pull_temp_f)
+    else:
+        pull = round(_prior_pull(rk, pk, plan.low_oven_f), 1)
+        note = planner.low_pull_note(roast.cut, pull)
+        if pull <= planner.min_pull_f(roast.cut):
+            note += f"{' ' if note else ''}The pull is never set below {pull:.0f} F, so it may be served hotter."
     return jsonable({"prior_minutes": {k: main[k] for k in ("p10", "p50", "p90")},
-                     "put_in_by": main["put_in_by"], "table": table, "notes": [unsafe] if unsafe else []})
+                     "put_in_by": main["put_in_by"], "table": table, "pull_temp_f": pull, "notes": [note] if note else []})
 
 
 # ---------------------------------------------------------------------- app
 
-def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR) -> FastAPI:
+def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
+               allow_hosts: list[str] | tuple[str, ...] = ()) -> FastAPI:
     from contextlib import asynccontextmanager
 
     @asynccontextmanager
@@ -1081,10 +1143,17 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
             hub.driver.start()
         yield
         task.cancel()
+        await asyncio.to_thread(simulations.stop)
         await asyncio.to_thread(hub.shutdown)
 
     app = FastAPI(title="Roast Command", lifespan=lifespan)
     app.state.hub = hub
+    app.add_middleware(Guard, allow_hosts=allow_hosts)  # Host and Origin checks, security headers (guard.py)
+
+    @app.exception_handler(BodyTooLarge)
+    async def too_large(request: Request, exc: BodyTooLarge):
+        return Response(dumps({"ok": False, "message": "the request body is too large"}), status_code=413,
+                        media_type="application/json")
 
     @app.middleware("http")
     async def revalidate(request: Request, call_next):
@@ -1129,11 +1198,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
         return j(ov)
 
     async def body_of(request: Request) -> dict:
-        try:
-            b = await request.json()
-            return b if isinstance(b, dict) else {}
-        except Exception:
-            return {}
+        return await read_json(request)  # {} for anything but a JSON object; BodyTooLarge (413) past 256 KB
 
     async def command_response(request: Request, cook_id: str | None) -> Response:
         if not has_key(key_of(request)):
@@ -1207,8 +1272,11 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
         b = await body_of(request)
         try:
             cid, notes = await asyncio.to_thread(hub.resume_cook, b.get("cook_id"))
-        except json.JSONDecodeError as e:  # a ValueError, so it must come before the not-found case
-            return j({"ok": False, "message": f"cook could not be loaded: {e}"}, 400)
+        except CookLoadError as e:  # a ValueError, so it must come before the not-found case
+            # The reply names the error, not where it came from. A bug of ours would read the same, so the
+            # traceback goes in the log here (not in resume_cook: `--resume` prints the message and stays clean).
+            logging.getLogger("roastcmd.server").exception("cook %s could not be loaded", b.get("cook_id"))
+            return j({"ok": False, "message": str(e)}, 400)
         except (ValueError, FileNotFoundError) as e:
             return j({"ok": False, "message": str(e)}, 404)
         except (TypeError, KeyError) as e:  # the cook's files are there but do not load
@@ -1239,6 +1307,46 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
     @app.get("/api/profiles")
     async def get_profiles():
         return j(profiles.catalog())
+
+    @app.get("/api/cookers")
+    async def get_cookers():
+        saved, last = await asyncio.to_thread(lambda: (hub.cookers.list(), hub.last_cooker()))
+        return j({"cookers": [cooker_to_dict(c) for c in saved], "last_used": last})
+
+    @app.get("/api/cookers/profiles")
+    async def get_cooker_profiles():
+        return j(await asyncio.to_thread(hub.cooker_runs.catalog, set(hub.cook_ids())))
+
+    async def change_cooker(request: Request, done: str, change) -> Response:
+        """`change(body)` adds, edits or deletes a cooker and returns it; `done` starts the message."""
+        if not has_key(key_of(request)):
+            return j({"ok": False, "message": "control key required"}, 403)
+        body = await body_of(request)
+        try:
+            c = await asyncio.to_thread(change, body)
+        except NoCooker:
+            return j({"ok": False, "message": "there is no such cooker"}, 404)
+        except ValueError as e:
+            return j({"ok": False, "message": str(e)}, 409 if isinstance(e, CookerExists) else 400)
+        except OSError as e:
+            return j({"ok": False, "message": f"the change could not be saved: {e.strerror}"}, 500)
+        return j({"ok": True, "message": f"{done} {c.name}", "cooker": cooker_to_dict(c)})
+
+    @app.post("/api/cookers")
+    async def post_cooker(request: Request):
+        return await change_cooker(request, "saved", lambda b: hub.cookers.add(b.get("name"), b.get("kind", "oven")))
+
+    @app.post("/api/cookers/{cooker_id}")
+    async def edit_cooker(cooker_id: str, request: Request):
+        return await change_cooker(request, "saved", lambda b: hub.cookers.edit(cooker_id, b.get("name"), b.get("kind")))
+
+    @app.post("/api/cookers/{cooker_id}/delete")
+    async def delete_cooker(cooker_id: str, request: Request):
+        return await change_cooker(request, "deleted", lambda b: hub.delete_cooker(cooker_id, b.get("move_to")))
+
+    @app.post("/api/cookers/{cooker_id}/move")
+    async def move_cooker(cooker_id: str, request: Request):
+        return await change_cooker(request, "moved the runs of", lambda b: hub.cookers.move(cooker_id, b.get("to")))
 
     @app.get("/api/plan_preview")
     async def get_plan_preview(request: Request):
@@ -1292,6 +1400,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
     add_notices_routes(app, hub, j)
     add_awards_routes(app, hub, j)
     add_archive_routes(app, hub, lambda request: has_key(key_of(request)), j)
+    simulations = app.state.simulations = add_simulation_routes(app, hub, lambda request: has_key(key_of(request)), j, plan_from_body)
 
     assets_dir.mkdir(exist_ok=True)
     app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")

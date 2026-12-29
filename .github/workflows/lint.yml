@@ -2,14 +2,17 @@ name: Lint
 
 on:
   push:
-    branches: [master]
+    branches: [master, "release/**"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: lint-${{ github.ref }}
+  # A pull request cancels its own earlier run; pushes to master and release/* are grouped by commit, so
+  # a second merge does not cancel the first commit's checks (the release workflow needs them on the tagged commit).
+  group: lint-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -18,8 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
       # Rules are in ruff.toml. The version is fixed so a new ruff release cannot fail a PR.

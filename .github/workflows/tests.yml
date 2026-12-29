@@ -2,14 +2,17 @@ name: Tests
 
 on:
   push:
-    branches: [master]
+    branches: [master, "release/**"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  # A pull request cancels its own earlier run; pushes to master and release/* are grouped by commit, so
+  # a second merge does not cancel the first commit's checks (the release workflow needs them on the tagged commit).
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -23,13 +26,18 @@ jobs:
         # Windows is where the live cook runs; Linux is the cheap second opinion.
         os: [windows-latest, ubuntu-latest]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
           cache: pip
-      - run: python -m pip install -r requirements.txt
-      - run: python -m pytest -q
+      # requirements-mcp.txt is optional for the app; without it the MCP session tests are skipped (docs/MCP.md)
+      - run: python -m pip install -r requirements.txt -r requirements-mcp.txt
+      # Four workers, one per CPU of the runner (pytest-xdist). A test that runs for over 400 s prints where
+      # it is and fails, and the other tests go on: a Windows run once hung, and nothing said which test it was.
+      # Not less: building the made-up history in test_demo_history.py has taken 189 s here, and the other workers wait
+      # up to 300 s for it (tests/build_once.py). The 15 slowest tests are listed at the end of the log.
+      - run: python -m pytest -q -n 4 --dist worksteal --durations=15 -o faulthandler_timeout=400 -o faulthandler_exit_on_timeout=true
       # Tests show the code runs; the backtest shows the predictions are still accurate. It
       # replays 40 simulated cooks (about 20 s) and fails if the goal line is not met. The full
       # table goes on the run's summary page.
@@ -46,25 +54,50 @@ jobs:
           grep -q -- '-> MET' backtest.txt
 
   # The dashboard pages in a real browser, in fixture mode (#68). Linux only: the Python job above
-  # already covers Windows, and this one only checks that the pages load and render.
-  browser:
-    name: browser smoke test
+  # already covers Windows, and this one only checks that the pages load and render. Split into four parts
+  # (tests/browser/conftest.py), because one test at a time took over 20 minutes. Two workers each, not four: the
+  # runner draws the 3D in software, and with four browsers at once tests timed out waiting for a page.
+  browser-part:
+    name: browser tests (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25   # normally 10 to 14 minutes; at 15, a slow run was stopped with no failing test (#256)
+    timeout-minutes: 25   # well above a normal run: at 15, a slow one was once stopped with no failing test (#256)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/4, 2/4, 3/4, 4/4]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
           cache: pip
       - run: python -m pip install -r requirements.txt -r requirements-browser.txt
-      - run: python -m playwright install --with-deps chromium
-      - run: python -m pytest tests/browser -q
+      # Without --with-deps: the runner image has the libraries Chromium needs, and all it added was fonts for other
+      # languages and a small text library update. That download usually took seconds, but twice took 16 minutes (slow mirror).
+      - run: python -m playwright install chromium
+      - run: python -m pytest tests/browser -q -n 2 --dist worksteal
         env:
+          BROWSER_SHARD: ${{ matrix.shard }}
           BROWSER_SHOTS: browser-shots
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: browser-shots
+          name: browser-shots-${{ strategy.job-index }}
           path: browser-shots
           if-no-files-found: ignore
+
+  # One result for all the parts. The branch rules and release.yml look for a check with this name, so keep it.
+  # It always runs and fails unless every part passed: GitHub counts a skipped check as passed.
+  browser:
+    name: browser smoke test
+    needs: browser-part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.browser-part.result }}
+        run: |
+          echo "browser tests: $RESULT"
+          test "$RESULT" = success

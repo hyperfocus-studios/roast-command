@@ -96,9 +96,8 @@ def test_a_whole_radio_runs_on_it_and_the_heard_list_fills_in(tmp_path):
 
 def run_main(argv, tmp_path, monkeypatch):
     """Run the server's `main` far enough to read its options and make the hub, without serving."""
-    import uvicorn
     seen = {}
-    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(app=app))
+    monkeypatch.setattr(srv, "serve", lambda app, *a: seen.update(app=app))
     monkeypatch.setattr(srv, "port_in_use", lambda p: False)
     monkeypatch.chdir(tmp_path)
     return srv.main(argv), seen

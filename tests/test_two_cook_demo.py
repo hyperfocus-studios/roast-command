@@ -41,6 +41,13 @@ def run_to(drv: MultiDemoDriver, minutes: float) -> None:
     drv.step(START + timedelta(minutes=minutes))
 
 
+def hold_clock(hub, minutes: float) -> None:
+    """Stop the demo clock at `minutes` into the cook. At 600x it runs on while a test works, so a slow
+    machine would see the probes go stale (#374)."""
+    at = START + timedelta(minutes=minutes)
+    hub.clock.now = lambda: at
+
+
 # ---------------------------------------------------------------------- --demo --cooks 1
 
 def test_one_cook_demo_is_unchanged():
@@ -74,6 +81,7 @@ def test_two_ovens_each_cook_gets_only_its_own_probes(tmp_path):
 def test_overview_shows_two_cooks_and_their_probes(tmp_path):
     hub = demo_hub(tmp_path)
     run_to(hub.driver, 30)
+    hold_clock(hub, 30)
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         ov = c.get("/api/overview").json()
     rib, loin = hub.driver.sessions
@@ -191,8 +199,7 @@ def test_replay_check_catches_a_reading_leaking_into_the_companion(tmp_path, mon
 
 @pytest.fixture
 def no_serve(monkeypatch):
-    """Run server main() up to uvicorn and hand back the hub."""
-    import uvicorn
+    """Run server main() up to serving and hand back the hub."""
     seen = {}
     real = server_main.create_app
 
@@ -201,7 +208,7 @@ def no_serve(monkeypatch):
         return real(hub, *a, **kw)
 
     monkeypatch.setattr(server_main, "create_app", capture)
-    monkeypatch.setattr(uvicorn, "run", lambda *a, **kw: None)
+    monkeypatch.setattr(server_main, "serve", lambda *a: None)
     return seen
 
 
@@ -248,6 +255,12 @@ def two_unfinished(tmp_path):
 def test_unfinished_cooks_lists_every_one(tmp_path):
     store, cids = two_unfinished(tmp_path)
     assert sorted(unfinished_cooks(store)) == sorted(cids)
+
+
+def test_unfinished_cooks_skips_a_cook_whose_roast_json_is_a_list(tmp_path):
+    store, cids = two_unfinished(tmp_path)
+    (store.path(cids[0]) / "roast.json").write_bytes(b"[]")
+    assert unfinished_cooks(store) == cids[1:]
 
 
 def test_cli_resume_takes_several_ids(tmp_path, no_serve):

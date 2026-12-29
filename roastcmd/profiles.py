@@ -32,11 +32,11 @@ class Cut:
     # True = logged cooks, or simulated ones that follow the oven advice, back the roast times. Otherwise the range
     # shown before the cook stays cautious and wide (planner.setup_range_minutes). A new cut has to opt in.
     timing_checked: bool = False
-    # Planning from a serving temperature (CookPlan.serve_temp_f): the share of the model's rise in the rest to
-    # count on, or carryover_f if that is more, but never more than the model's rise. None = this cut can't have a
-    # serving temperature, so a new cut has to opt in. PROVISIONAL for pork: on the one hot-oven rest logged
-    # (2026-12-20, 12 min) the probes rose 0.74 and 0.52 times the model, and no pork rest has been logged to its
-    # peak (#128).
+    # Planning from a serving temperature (CookPlan.serve_temp_f): the share of the model's rise after the pull
+    # (the rest, and the sear if there is one) to count on, or carryover_f if that is more, but never more than the
+    # model's rise. None = this cut can't have a serving temperature, so a new cut has to opt in. PROVISIONAL for
+    # pork: on the one hot-oven rest logged (2026-12-20, 12 min) the probes rose 0.74 and 0.52 times the model, and no
+    # pork rest has been logged to its peak (#128).
     serve_rise_share: float | None = None
     # The lowest pull temp the engine may choose for a serving temperature. Food safety; provisional too (#128).
     serve_min_pull_f: float | None = None
@@ -309,10 +309,11 @@ def display_info(roast: Roast, plan: CookPlan) -> dict[str, Any]:
     name = p.name + (" (changed)" if is_changed(p, plan) else "") if p else None
     return {"id": p.id if p else None, "name": name,
             "cut": roast.cut, "cut_name": cut_name(roast.cut), "safe_temp_f": safe_temp_f(roast.cut),
-            "safe_spot": safe_spot(roast.cut), "visual": p.visual if p else DEFAULT_PROFILE.visual}
+            "safe_spot": safe_spot(roast.cut), "can_serve_temp": serve_rise_share(roast.cut) is not None, "visual": p.visual if p else DEFAULT_PROFILE.visual}
 
 
-_CUT_FIELDS = ("has_ribs", "safe_temp_f", "safe_spot", "probe_hint", "probe2_hint", "length_hint", "girth_hint", "example")
+_CUT_FIELDS = ("has_ribs", "safe_temp_f", "safe_spot", "probe_hint", "probe2_hint", "length_hint", "girth_hint", "example",
+               "serve_rise_share")
 
 
 def catalog() -> dict[str, Any]:

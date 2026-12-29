@@ -12,11 +12,17 @@ Install once: `pip install -r requirements.txt` (FastAPI + uvicorn).
 | Resume the latest cook recorded here (or the given ones) | `python -m roastcmd.server --radio --resume [COOK_ID ...]` |
 | Demo: synthetic 4-rib, cold-start 250 F cook at 60x | `python -m roastcmd.server --demo [--speed 60] [--seed 7] [--loop]` |
 | Demo with two simulated cooks on one clock (below) | `python -m roastcmd.server --demo --cooks 2 [--shared-oven]` |
+| Demo with a year of simulated past cooks (below) | `python -m roastcmd.server --demo --history` |
 | Replay a recorded cook | `python -m roastcmd.server --replay COOK_ID [--speed 60]` |
 
 Other options: `--host` (default `0.0.0.0`, all interfaces), `--port` (8433), `--exe` (rtl_433
 path), `--probes` (`data/probes.json`), `--data` (cooks directory; replay reads from it, demo
-writes to a temp dir unless given).
+writes to a temp dir unless given), `--gain`, `--radio-args` and `--radio-sim`/`--sim-speed` (a stand-in or simulated
+radio, see below), `--seed` and `--loop`, `--ask-resume` (offer to resume the unfinished cooks from the last 24 h),
+`--open` (open the control page in the browser), `--allow-sleep` (live mode: do not keep the PC awake) and
+`--allow-host NAME` (also answer to this host name; repeatable; see "What the server refuses"). `--key` sets the
+control key (or `ROAST_KEY`); it is hidden from `--help`, but it works.
+`python -m roastcmd.server --help` lists the rest.
 
 Live mode without `--resume` starts with no cook (`cook_id: null`); start one from the setup
 page (`POST /api/cook`). With `--radio`, rtl_433 starts with the server, and each probe's readings
@@ -60,12 +66,12 @@ probe (unchanged); the server says which cook holds each probe:
   minutes are than the best five minutes this run) and a `hint` when that drop is 10 dB or more (a guess for now: it
   says the distance, the oven door or the battery may be the cause, and leaves the battery out for a device that reports
   its own), and from the models table `name`, `tested` and `battery_reported` (null for a model not in it). The reply
-  also has `summary`: `{ours, others, connected, weak, lost, not_heard, radio_silent, receiver_error, worst}` for a dashboard card. It starts
+  also has `summary`: `{ours, others, connected, weak, lost, not_heard, radio_silent, receiver_error, receiver_message, worst}` for a dashboard card. It starts
   from the probe map: `ours` counts the map's transmitters, and `not_heard` is those nothing has been heard from since the
   server started (a flat battery at the start looks like this), which `worst` ranks first, then lost, weak and connected;
   among equals `worst` is one with a hint. "Connected" means the transmitter is heard, not that a probe is plugged in
   (an unplugged jack still counts). When rtl_433 itself prints nothing, every transmitter turns "lost", so the card should
-  check `radio_silent` first and say the radio is silent, as the pages do. `receiver_error` is what rtl_433 said when it keeps ending at once without printing (the `usb_open` or `usb_claim_interface` line when another program holds the USB receiver, "No supported devices found" when none is plugged in, otherwise its exit code; #274), otherwise null, and it clears when a run stays alive for 30 s or the radio is started again; the cook gets a notice too, and while it is set the silence notice, the Probes page and the home card leave out the advice to switch each transmitter off and on (the receiver message is the only advice), and every `not_heard` row's hint says what is wrong with the receiver, not that the battery is flat. A device that is not ours is named with "or a
+  check `radio_silent` first and say the radio is silent, as the pages do. `receiver_error` is what rtl_433 said when it keeps ending at once without printing (the `usb_open` or `usb_claim_interface` line when another program holds the USB receiver, "No supported devices found" when none is plugged in, otherwise its exit code; #274), otherwise null, and it clears when a run stays alive for 30 s or the radio is started again. `receiver_message` is what is wrong with the receiver in plain words, the same as the notice, and null while `receiver_error` is null; the Probes page and the home card show it with `receiver_error` in place of the advice to check the dongle and the antenna, also for a transmitter that was heard earlier in the cook (#312); the cook gets a notice too, and while `receiver_message` is set the Probes page and the home card say "the radio can't hear anything" in place of the counts, the silence notice, the Probes page and the home card leave out the advice to switch each transmitter off and on (the receiver message is the only advice), and every `not_heard` row's hint says what is wrong with the receiver, not that the battery is flat. A device that is not ours is named with "or a
   similar model", because the TP12 decoder also covers other ThermoPro models. `unheard` lists those never-heard
   transmitters in the shape of a device (with `probes`, `hint` and status `not_heard`, but no signal, first or last heard, or packet fields; `seconds_since` is a placeholder), so a page can show them.
   The 10 dB hint is a guess. In 4,795 packets from our logs (Dec 20 to 23) nothing was weaker than -12.1 dB, which looks like
@@ -107,6 +113,44 @@ Each is raised once, and again only if an undo, a corrected time or a longer res
 resume, alerts from before the stop are not replayed. One that came due in the last 30 min while the app was
 down is raised 20 s after the resume, when the pages have connected again. The CLI checks every 20 s while its radio runs,
 otherwise each time it shows the status.
+
+Saved cookers are in `data/cookers/` (gitignored). Like `data/radio/`, it sits next to the cooks folder: with
+`--data /x/cooks` it is `/x/cookers/`. Back up the parent folder to keep both.
+
+### Cooker profiles
+
+`GET /api/cookers/profiles` (no key) feeds the Cookers page (#135): `{cookers: [...], orphans: [...]}`. `cookers` is each saved cooker as in
+`GET /api/cookers` plus `cooks` (how many cooks recorded here name it, for any phase), `moved_in` (`[{id, name}]`, deleted cookers whose data was moved to it, counted in with its own), `status`, `runs` and `forecast`. No prediction uses any of it. Fixture: `web/fixtures/cookers.json`,
+made-up ovens from `web/fixtures/make_cookers.py`; run that again after changing the format.
+
+* **`runs`**, oldest first: every closed cook whose `plan.cookers.low_roast` is this cooker, measured from the radio
+  air probe heard most
+  (`roastcmd/cooker_runs.py`). Left out: imported cooks, cooks still running, and cooks with typed oven readings only. When the
+  sear was in another cooker, the run ends at the pull.
+* **`orphans`**: deleted cookers whose data has not been moved, `{id, name, kind, cooks, runs}` with the two as counts. A deleted
+  cooker with cooks or runs keeps its folder; `cooker.json` has `"deleted": true`, and `"moved_to"` once its data is moved.
+* **`status`**: `{ready, runs, with_roast}`. `ready` is true once at least 3 runs have forecast scores and the profile's average
+  error is below the app's own.
+* **`forecast`**: scores of forecasts made with the learned profile. Nothing in the app makes them yet.
+
+A cooker's folder can also hold `profile.json`, `{runs: [...], forecast: [...]}` in the same format, for runs that are not cooks
+(an empty-oven test), cooks that needed a correction, and all forecast scores. A cook listed there is not measured again. The
+whole file is ignored, with a warning in the server's log, if any part is not in this format or a run is listed twice.
+
+Minutes are from the run's first reading unless a row says otherwise. Every `air` is `[[minutes, F], ...]`, thinned.
+
+| Part | Fields |
+|---|---|
+| run | `id`, `name`, `date`, `empty`, `minutes`, `readings`, `air`, `commands`, `changes`, `holds`, `doors`, `cooldowns` |
+| `commands` | `at_min`, `kind` (`setpoint`, `load`, `unload`, `door`, `off`, `other`), `setpoint_f` (null when off), `logged` (false: found in the readings) |
+| `changes` | `at_min`, `how` (`cold`, `in`, `up`, `down`), `setpoint_f`, `overshoot_f` (first peak), `at_least` (cut short, so a minimum), `peak_min` and `settle_min` (from the change; `settle_min` is null when not seen), `roast` (one was in), `air` (minutes from the change, F from the set point) |
+| `holds` | `at_min`, `setpoint_f`, `offset_f`, `swing_f` (half of peak to trough), `period_min`, `cycles` |
+| `doors` | `at_min`, `from_f`, `to_f`, `share` (of the heat above room), `back_min` (from opening), `logged`, `air` (minutes from opening, F from `from_f`) |
+| `cooldowns` | Empty runs only: `at_min`, `from_f`, `tau_min`, `air` (minutes from the start of cooling) |
+| `forecast` | `run` (its id), `start_min`, `end_min`, `with_f` and `without_f` (average error), `points` |
+| `points` | `now_min`, `t_min`, `with_f` and `without_f` (forecast air at each `t_min`), `with_err_f`, `without_err_f` |
+
+`with_f` and `without_f` must come from runs the profile had not learned from, or `ready` means nothing.
 
 Files in `data/radio/` (gitignored, next to `data/cooks/`):
 
@@ -157,6 +201,15 @@ later, `sear` when both the rest and the preheat are over, then `done`. After th
 holds, or with `--loop` it starts a new cook. Replay does the same with
 `data/cooks/<id>/readings.jsonl` and `events.jsonl` (and the cook folder's `rtl433_raw.jsonl`, for old
 cooks whose readings file has no radio readings), into a temp copy.
+
+### Demo with past cooks
+
+`--demo --history` first makes 25 simulated past cooks (`server/demo_history.py`), so Past cooks, the Record and
+Notifications have something to show. It works with `--cooks 2` too. The readings are simulated; the forecasts, alerts and
+debriefs are what the app makes of them. The dates count back from today and include the last of each holiday. 24 of
+the cooks count, one short of Lieutenant, so the demo's own cook earns that rank when it finishes. The server
+answers once they are made: 12 s on a Windows desktop, longer with fewer processor cores. They go in the demo's temp folder; with
+`--data`, that folder must have no cooks in it.
 
 ### Two-cook demo
 
@@ -254,10 +307,42 @@ At startup the server prints:
   control: http://192.168.1.23:8433/?key=Xy12...
 ```
 
+In a Docker container the server prints `<this machine's address>` in place of the address, because the container only
+knows its own network address. Fill in your host's address, or set `ROAST_PUBLIC_URL` (for example
+`http://roast.home:8433`) to have the links printed whole.
+
 Open the control URL on the device you will command from (the laptop or your phone). Anyone
 with the view URL sees everything but cannot change the cook. The key is new each run; pass
-`--key` to fix it. Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
-`/debrief.html` (past cooks), `/record.html`, `/notifications.html`, `/probes.html`, `/settings.html`, `/faq.html`, `/assets/...`.
+`--key` to fix it, or set `ROAST_KEY` (`--key` wins; empty means a new key each run). Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
+`/debrief.html` (past cooks), `/record.html`, `/notifications.html`, `/probes.html`, `/cookers.html`, `/settings.html`, `/faq.html`, `/assets/...`.
+
+### What the server refuses
+
+The server is plain HTTP for a home network, with two checks against a web page on another site driving it:
+
+* **Host.** A request is answered only if its `Host` is an IP address, `localhost`, a name with no dots
+  (`brianserver`, a Docker service name), a name ending in `.local`, `.lan`, `.home`, `.home.arpa` or
+  `.internal`, or a name you list. Anything else gets a 421 with this text (the name is the one that was asked for):
+  `Roast Command does not answer to the name 'roast.example.com'. Open it by its IP address or local name, or, if this
+  is your own address (a reverse proxy, a domain), start the server with --allow-host roast.example.com (or set
+  ROAST_ALLOWED_HOSTS=roast.example.com).` This stops DNS rebinding, where
+  a hostile site points its own name at your server. Behind a reverse proxy or on a domain
+  (`https://roast.example.com`), start with `--allow-host roast.example.com` (repeatable) or set
+  `ROAST_ALLOWED_HOSTS=roast.example.com,*.ts.net` (comma separated; `*.` matches any name under that domain).
+  In the compose setup (`docs/SELF_HOSTING.md`), add `"--allow-host", "roast.example.com"` to the end of the existing
+  `command:` list (replacing the list loses the data folder and the key), or set `ROAST_ALLOWED_HOSTS=roast.example.com` in `.env`
+  (`compose.yaml` passes it to the container; see `example.env`). A name like `roast` (the service) has no dots,
+  so pages load, but if a proxy sends `Host: roast`, commands and live updates get a 403: pass the public name through.
+* **Origin.** A WebSocket, or a POST, PUT, PATCH or DELETE, that carries an `Origin` header is refused (403) unless
+  that origin is the request's own `Host`. Requests with no `Origin` (curl, scripts) are not affected. If a proxy
+  rewrites `Host`, pass it through unchanged. The refusal is a 403 with "Roast Command: this request came from another
+  site, so it was refused." (for a WebSocket, the browser never sees a close code: the handshake fails with a 403, also when the host name is wrong).
+
+Every response carries `Referrer-Policy: no-referrer` (the key in a control URL is not sent on to other sites) and
+`X-Content-Type-Options: nosniff`. A JSON request body over 256 KB is refused with 413 (cook notes: 64 KB; a cook
+import: 32 MB).
+
+An AI agent can read your cooks through this server without the key: see [MCP.md](MCP.md).
 
 ## Phones on the LAN, and Windows Firewall
 
@@ -299,3 +384,57 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
   the safe temperature next to the peak while a "NOT SAFE" note is out (`notYetSafe` in `web/js/util.js`).
 * Example of real demo output mid-cook: `docs/examples/state_demo.json` (from an older version: it lacks fields added since,
   such as `cook_name`, `profile`, `step_alerts` and `rest_oven`).
+
+## Simulations
+
+The setup page can cook the planned roast many times before it goes in (`roastcmd/presim.py`, #283), to show how far the
+finish can move and whether to put the roast in earlier. Nothing is saved: a run never touches the cooks folder, a real cook
+or the Record.
+
+**What the numbers are not.** The roasts come from the same kind of heat model the engine uses, so a real roast is harder to
+predict, and the counts are not the odds of a good dinner. The person is assumed to follow the app's advice right away in a
+third of the cooks, 15 min late in a third, and to miss it in a third: there is no data behind that split. The FAQ says all
+this (`faq.html#simulations`), and the panel links to it.
+
+On the page these are called "Simulations", and one is a "run".
+
+`POST /api/simulations` needs the control key. The body is `{roast, plan, n}`: `roast` and `plan` as in `POST /api/cook`,
+with the same limits, and `n` from 1 to 60 (default 42). Each cook borrows what goes wrong in one of the cooking stories, in
+turn. Refused with a 400 and a reason: a plan outside the limits, one without a dinner time or with a serving temperature,
+and one that does not reach its pull temperature in 16 hours.
+
+* **A real cook comes first.** With any cook active that is not done (a demo counts), the answer is a 409. A run stops as
+  soon as a cook starts.
+* **One run at a time,** in at most 4 processes at lower priority. A second waits up to 3 s, then gets an `{error}` line.
+* **Nothing is left running.** The processes end with the run, when the page goes away, and when the server stops, also if it
+  is killed. A stop ends the run first (`launch.make_server`), so it does not wait for the cooks that are left.
+
+It streams one JSON object a line: first `{n, can_start_earlier_min, t_in, starts_now, dinner, post_pull_min, pull_temp_f,
+temp_off_f, safe_temp_f, notes}`, then each cook as it finishes: `{run, seed, story, response, start_min, dinner, delay_min, oven_off_f,
+door_min, pull_min, pull_f, early_min, not_safe, off_plan, finished, sets: [[min, set point]], out: [from, power back, on again] | null, did:
+[[min, "oven" | "oven_found_off" | "turned_up" | "check" | "own_check" | "slip" | "dies" | "dinner", value]], curve: [[min, temp]]}`, with minutes
+from the roast going in. `notes` holds the NOT SAFE warning of a pull that is too low. `response` is what the person does
+with the app's advice, `now`, `late` or `missed`. In `did`, `check` is a check with a second thermometer that the app asked for and
+`own_check` one it did not; `dies` (the meat probe's battery) has no value.
+`start_min` is how late the roast goes in, `dinner` the time dinner ends up at, and `delay_min` how much later against
+dinner the story made this cook. `pull_f` is the simulated center temperature, whatever the probe says; `early_min` is how
+long before dinner it is finished, negative = late. `not_safe` is the rule of the NOT SAFE warning
+(`engine.unsafe_pull_note`) for `pull_f`. `off_plan` is `under` or `over` when `pull_f` is more than `temp_off_f` (5) from the
+planned pull temperature, else null. `finished` is false for a cook that is `not_safe` or `under`, or has no pull (a pull after
+the 16 hours simulated counts as none): it does not count as finished by dinner, in the finish range or toward an earlier start,
+and its `delay_min` is null. The page uses these fields and has no limits of its own.
+
+When fewer than 9 of 10 finish by dinner, an earlier start is worth 10 min or more and there is time for it, the same cooks
+run again with that start: `{trying, done}` at the start and after each (the minutes earlier, how many are done), then the result,
+`{earlier_min, on_time}`. `run` numbers the cooks from 1 in the order they are started.
+
+**Stopping early.** After 10 s the page estimates the time left. Its Stop button closes the stream, which ends the
+run here, and the page keeps the cooks it has. The slipped probe with the advice missed is the second cook to start, so a
+pork run that is stopped early still shows that NOT SAFE pull, unless it is stopped before that cook is done. A run that the server ends early has a
+last line `{error}`.
+
+`GET /api/stories` returns the stories in `scenarios/stories/` as `[{id, title, fields, story, good_outcome, behind, yours,
+trouble, not_cooked}]`: the text as paragraphs, `yours` = what the story does to the user's roast (`trouble`: in a few
+words), and `not_cooked` = why it can't be simulated. What each story does is in `roastcmd/presim_stories.py`: a new story
+needs an entry there. The Docker image has the stories; without the folder the runs still work, but have no titles or
+stories to read.

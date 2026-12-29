@@ -236,7 +236,7 @@ def simulate(script, version, noise_f=None, seed=None, cell=0.003, max_dt=2.0, p
     for n, spec in enumerate(script["thermometers"]):
         sensor_seed = script["seed"] if seed is None else seed
         sensors[spec["id"]] = {
-            "spec": spec, "depth": spec["depth_in"] * INCH, "lag": spec["lag_s"], "until": -1,
+            "spec": spec, "depth": spec["depth_in"] * INCH, "lag": spec["lag_s"], "until": -1, "place": "food",
             "on": spec["in_use_from_start"], "value": f_to_c(script["food"][0]["start_f"]),
             "noise": np.random.default_rng([sensor_seed, n]).normal(size=end - start + 1)}
     per_minute = max(1, math.ceil(60 / min([max_dt] + [f.max_step for f in foods.values()])))
@@ -250,8 +250,14 @@ def simulate(script, version, noise_f=None, seed=None, cell=0.003, max_dt=2.0, p
               "fields": {i: [] for i in foods}, "unexplained_effects": []}
     rows = []
 
+    def around_tip_c(now, s):
+        """Temperature of whatever the tip is in: the food, the oven's air, or a glass of ice water."""
+        if s["place"] == "oven":
+            return now.oven.air
+        return 0.0 if s["place"] == "ice_water" else now.foods[s["spec"]["food"]].at_depth_c(s["depth"])
+
     def tip_c(now, s):
-        return s["value"] if s["lag"] else now.foods[s["spec"]["food"]].at_depth_c(s["depth"])
+        return s["value"] if s["lag"] else around_tip_c(now, s)
 
     def apply_events(now, minute):
         for event in events:
@@ -270,7 +276,14 @@ def simulate(script, version, noise_f=None, seed=None, cell=0.003, max_dt=2.0, p
                 elif kind == "oven_off":
                     now.oven.on = False
                 elif kind == "move_thermometer":
-                    now.sensors[x["thermometer"]]["depth"] = x["depth_in"] * INCH
+                    s = now.sensors[x["thermometer"]]
+                    s["place"] = x.get("to", "food")
+                    if s["place"] not in ("food", "oven", "ice_water"):
+                        raise ValueError(f"cannot move a thermometer to {s['place']!r}")
+                    if s["place"] == "food":
+                        s["depth"] = x["depth_in"] * INCH
+                    # In air the tip follows slowly. Back in food or water it has its own lag again.
+                    s["lag"] = x.get("lag_s", s["spec"]["lag_s"])
                 elif kind == "thermometer_off":
                     now.sensors[x["thermometer"]]["on"] = False
                 elif kind == "spot_check":
@@ -306,8 +319,7 @@ def simulate(script, version, noise_f=None, seed=None, cell=0.003, max_dt=2.0, p
             now.door_seconds -= dt
             for s in now.sensors.values():
                 if s["lag"]:
-                    target = now.foods[s["spec"]["food"]].at_depth_c(s["depth"])
-                    s["value"] += (target - s["value"]) * (1 - math.exp(-dt / s["lag"]))
+                    s["value"] += (around_tip_c(now, s) - s["value"]) * (1 - math.exp(-dt / s["lag"]))
 
     def start_hidden(now, minute, x):
         """Find the size of an unexplained effect by trying the stretch up to the story's reading."""

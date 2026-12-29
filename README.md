@@ -1,26 +1,47 @@
 # Roast Command
 
+[![Tests](https://github.com/hyperfocus-studios/roast-command/actions/workflows/tests.yml/badge.svg)](https://github.com/hyperfocus-studios/roast-command/actions/workflows/tests.yml)
+[![Lint](https://github.com/hyperfocus-studios/roast-command/actions/workflows/lint.yml/badge.svg)](https://github.com/hyperfocus-studios/roast-command/actions/workflows/lint.yml)
+[![Release](https://img.shields.io/github/v/release/hyperfocus-studios/roast-command)](https://github.com/hyperfocus-studios/roast-command/releases)
+[![License: MIT](https://img.shields.io/github/license/hyperfocus-studios/roast-command)](LICENSE)
+[![Python 3.14](https://img.shields.io/badge/python-3.14-blue)](https://www.python.org/)
+
 Mission control for a reverse-seared prime rib. Roast Command predicts when the roast will hit
 its pull temperature, plans back from your dinner time, and recommends oven changes when you're
 running early or late. It reads wireless ThermoPro probes live, or you can type readings in.
 
+**[Try the demo in your browser](https://hyperfocus-studios.github.io/roast-command/demo/index.html?fixture=1&play=1)**, a simulated cook where nothing is saved. More: the [website](https://hyperfocus-studios.github.io/roast-command/) and [Discussions](https://github.com/hyperfocus-studios/roast-command/discussions).
+
 It also has experimental profiles for top loin, tri-tip, pork rib roast, pork loin and chicken.
+
+The demo needs only Python and a browser; live probes need an RTL-SDR USB dongle. It is developed and live-tested
+on Windows 11 with Python 3.14, and CI also runs the tests on Ubuntu. See [Supported hardware and cuts](#supported-hardware-and-cuts).
 
 ![Command center during a demo cook](web/screens/index-live.png)
 
 ## Try it (no hardware needed)
 
-You need Python; it's developed and tested on 3.14.
+**With Docker** (nothing to install but Docker):
 
 ```
-git clone https://github.com/mshark1/roast-command.git
+docker run --rm -p 127.0.0.1:8433:8433 ghcr.io/hyperfocus-studios/roast-command:0.2 --demo --loop
+```
+
+Then open <http://localhost:8433/>. It plays a simulated cook on repeat and saves nothing. (Inside Docker the
+server prints `<this machine's address>` in its links; use `localhost`.) To leave it running on a home server, see
+[Self-host it](#self-host-it). The image is published from v0.2.1 on.
+
+**With Python:** you need Python; it's developed and tested on 3.14.
+
+```
+git clone https://github.com/hyperfocus-studios/roast-command.git
 cd roast-command
 python -m pip install -r requirements.txt
 python -m roastcmd.server --demo --open
 ```
 
 That plays a simulated cook at 60x speed in your browser. Add `--host 127.0.0.1` to keep it off
-your network.
+your network, and `--history` to start with a year of simulated past cooks and awards.
 
 ## Cook with it
 
@@ -35,13 +56,35 @@ resume an unfinished cook. It expects Python 3.14.
 
 The server prints two links: a view link for any TV, laptop or phone on your Wi-Fi, and a control
 link with a key that can change the cook. It uses plain HTTP and is meant for a home network, so
-don't expose it to the internet.
+don't expose it to the internet. Anyone on the network can open the view link and read the cook, so
+use `--host 127.0.0.1` to keep the server on this machine. The server also refuses requests that come from
+other web sites (it checks the `Host` and `Origin` headers; see
+[docs/SERVER.md](docs/SERVER.md#what-the-server-refuses)).
+
+### Self-host it
+
+To leave it running on a home server, there is a Dockerfile and `compose.yaml`: in a checkout run
+`docker compose up -d --build`, and see [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for the control key, time zone,
+backups and updating. Docker support is experimental. From v0.2.1 each release also publishes an image to
+`ghcr.io/hyperfocus-studios/roast-command`, which `compose.yaml` names; before that, you build it yourself.
 
 ### Probe hardware
 
 Live readings need an RTL-SDR USB dongle and [rtl_433](https://github.com/merbanan/rtl_433).
-Tested on Windows 11 with a Nooelec NESDR Smart v5, a ThermoPro TP-08S (two meat probes) and a
-TP-07S (oven air). Setup steps are in [docs/RADIO_SETUP.md](docs/RADIO_SETUP.md).
+Tested by the maintainers on Windows 11 with a Nooelec NESDR Smart v5 and a ThermoPro TP-08S (two meat probes),
+and a TP-07S (oven air). Both have been used in real cooks, the TP-07S has the weaker signal, and few other people have reported on these models; see the table below. Setup steps are in [docs/RADIO_SETUP.md](docs/RADIO_SETUP.md).
+
+### Supported hardware and cuts
+
+| Status | Hardware and software | Cuts |
+|---|---|---|
+| **Tested** by the maintainers | ThermoPro TP-08S, two meat probes (used in real cooks; the decoder is rated Medium in [RADIO_SETUP](docs/RADIO_SETUP.md), a rating written before the hardware arrived: the TP-08 it is based on is well reported, but few others have reported on the "S"). ThermoPro TP-07S, oven air (used in real cooks, with the weaker signal of the two; rated Medium-low there, also before the hardware arrived: it decodes as a TP11, and the one outside report covers a TP07B, not the S). Nooelec NESDR Smart v5. Windows 11 for the live radio. CI runs the tests on Windows and Ubuntu (tests only, no radio). Docker with typed readings, on macOS and on a Linux server with the published image ([experimental](docs/SELF_HOSTING.md#what-is-and-is-not-tested)). The demo, also run on macOS (without a radio). | Prime rib, low and slow (one real cook). The rare, medium-rare and medium variants are not experimental, but have not been checked against a real cook yet. |
+| **Expected to work**, not tried | RTL-SDR Blog V3 and V4 dongles (the radio guide marks the V4 steps "not tried"). The server without a radio (demo, typed readings) on Linux. | |
+| **Untested** (not "unsupported") | Live radio on Linux and macOS. Docker with a radio (Docker cannot pass USB through on Windows or macOS). Docker on Windows. | |
+| **Experimental cuts** | | Top loin (checked against one real cook), bone-in pork rib roast (one), boneless pork loin (one), tri-tip (two), roast chicken (none). Go by the probe for timing. Before serving, check with a separate thermometer that pork has reached 145 F and chicken 165 F, in more than one place. |
+| **Not supported** | ThermoPro TP-829B, TP828B and any other model with no decoder in the app. Bluetooth probes (there is a [survey tool](docs/BLE_SURVEY.md) only). Smokers and grills: you can save one and name it in a cook, but the forecast treats it as an oven. Any cooker other than an oven. | |
+
+The models the app reads are also listed on the probes page (`/probes.html`).
 
 ## How it works
 
@@ -122,13 +165,31 @@ opens the view link can see the cook; start it with `--host 127.0.0.1` to preven
 | `mockups/` | Early design directions |
 | `site/` | The public landing page ([how to build it](site/README.md)) |
 | `scenarios/` | Cooking stories and simulated cooks for testing the app ([docs](scenarios/README.md)) |
-| `scripts/` | Repo checks, the post-roast report and the design token build |
+| `scripts/` | `check.py` (lint, tests and repo rules, as CI runs them), `post_roast.py` (the post-roast report), `real_cooks.py` (the local list of real cooks it uses) and `build_tokens.py` (the design token build) |
+| `scripts/hooks/` | Git hooks that `python scripts/check.py --install-hooks` installs: checks before a push, and a limit on commit subject length |
+| `tests/` | The unit tests (`python -m pytest`) and `tests/browser/`, the browser tests |
+| `Dockerfile`, `compose.yaml` | Run it in a container ([docs/SELF_HOSTING.md](docs/SELF_HOSTING.md)) |
+| `docs/COPY_STYLE.md` | How to write the text on pages, alerts and charts |
 | `docs/VIEW_STATE.md` | Server-to-browser data format |
+| `docs/SELF_HOSTING.md` | Docker or plain Python on a home server: key, backups, updating |
+| `docs/MCP.md` | Ask your own AI agent about a cook (read-only tools) |
+| `docs/RADIO_SETUP.md` | Setting up the RTL-SDR dongle and rtl_433 |
 | `docs/NEW_PROFILE.md` | How to add a cook profile and its 3D model |
 | `docs/POST_ROAST.md` | What to do after a roast: report, questions, write-up |
+| `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md` | How to help, how to report a vulnerability, and how we behave |
 
 Run the tests with `python -m pytest`. Cook logs and your probe map stay in `data/`, which git
 ignores.
+
+## Contributing
+
+Most of the code can be worked on without any hardware. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, then open an
+issue or a pull request. Questions and ideas go in [Discussions](https://github.com/hyperfocus-studios/roast-command/discussions); bugs go in issues. Everyone taking part is asked to follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Security
+
+Please do not report a vulnerability in a public issue. Use GitHub's private report, as [SECURITY.md](SECURITY.md)
+describes. It also says what is and is not in scope for a server that is plain HTTP and meant for a home network.
 
 ## License
 

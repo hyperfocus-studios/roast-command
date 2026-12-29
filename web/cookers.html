@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e12">
+<title>Roast Command cookers</title>
+<script src="js/theme-boot.js"></script>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/look.css">
+<link rel="stylesheet" href="css/cooks.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/cookers.css">
+<link rel="stylesheet" href="css/icons.css">
+<link rel="stylesheet" href="css/nav.css">
+<script src="js/rail-boot.js"></script>
+</head>
+<body>
+<header>
+  <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" class="lg-ring" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" class="lg-flame"/><circle cx="12" cy="12" r="2" class="lg-core"/></svg>Roast Command</div>
+  <span class="hdr">Cookers</span>
+</header>
+<main class="ck">
+  <div class="lost" id="lost" role="status" hidden>Can't reach the server · retrying</div>
+  <p id="wait" role="status">Loading…</p>
+  <div id="none" hidden>
+    <h1 class="pageh">Cookers</h1>
+    <p>No cookers yet. Each oven, smoker or grill you add gets a page of what its cooks show.</p>
+  </div>
+  <div class="ck-top" id="top" hidden><span id="pick"></span><label id="cmpL">Compare with<select id="cmp"></select></label><button type="button" id="addBtn" aria-expanded="false" aria-controls="form" hidden>Add a cooker</button></div>
+  <form class="ck-p ck-form" id="form" aria-labelledby="formH" hidden>
+    <h2 id="formH"></h2>
+    <div class="ck-fields">
+      <label>Name<input id="fName" type="text" maxlength="40" placeholder="Top oven" autocomplete="off" aria-describedby="formMsg"></label>
+      <label>Type<select id="fKind"><option value="oven">Oven</option><option value="smoker">Smoker</option><option value="grill">Grill</option></select></label>
+      <span class="ck-acts" id="fActs"><button type="submit" id="fSave">Save</button><button type="button" id="fCancel">Cancel</button><button type="button" id="fDelete">Delete</button></span>
+    </div>
+    <div id="fAsk" role="group" aria-labelledby="fAskT" hidden><p id="fAskT"></p><label id="fToL">Move them to<select id="fTo"></select></label><span class="ck-acts"><button type="button" id="fKeep">Keep it</button><button type="button" class="danger" id="fSure">Delete cooker</button></span></div>
+    <div id="fMoved" hidden></div>
+    <p class="ck-msg" id="formMsg" role="status"></p>
+  </form>
+  <div id="page" hidden>
+    <div id="panel">
+      <div class="ck-title"><h1 class="pageh" id="name"></h1><button type="button" id="editBtn" aria-expanded="false" aria-controls="form" hidden>Edit</button></div>
+      <p class="ck-lede" id="lede"></p>
+      <span class="ck-state" id="state"></span>
+      <p id="noRuns" hidden>No runs yet. Choose this cooker when you set up a cook, and put a radio probe in its air. The run appears here once the cook is closed.</p>
+      <div id="body">
+        <div id="sel" hidden><span id="selT"></span><button type="button" id="selC">Show charts</button><button type="button" id="selX">Clear</button></div>
+
+        <section class="ck-p rc-brk ck-hero" id="sigP" aria-labelledby="sigH"><div><h2 id="sigH">Set-point change response</h2>
+          <div class="ck-ctl"><span id="bands" class="ck-seg" role="group" aria-label="Set point"></span></div>
+          <svg id="sig" role="img"></svg><div class="ck-key" id="sigK"></div></div><dl class="ck-facts" id="facts"></dl></section>
+
+        <div class="ck-two">
+          <section class="ck-p rc-brk" id="peakP" aria-labelledby="peakH"><h2 id="peakH">Peak overshoot by set point</h2><p class="ck-sub" id="peakS"></p><svg id="peak" role="img"></svg><div class="ck-key" id="peakK"></div></section>
+          <section class="ck-p rc-brk" id="holdP" aria-labelledby="holdH"><h2 id="holdH">Steady-state offset and cycling</h2><p class="ck-sub" id="holdS"></p><svg id="hold" role="img"></svg><div class="ck-key" id="holdK"></div></section>
+          <section class="ck-p rc-brk" id="doorP" aria-labelledby="doorH"><h2 id="doorH">Door-opening heat loss and recovery</h2><p class="ck-sub" id="doorS"></p><svg id="door" role="img"></svg><div class="ck-key" id="doorK"></div></section>
+          <section class="ck-p rc-brk" id="coolP" aria-labelledby="coolH"><h2 id="coolH">Passive cooling after shutoff</h2><p class="ck-sub" id="coolS"></p><svg id="cool" role="img"></svg><div class="ck-key" id="coolK"></div></section>
+        </div>
+
+        <section class="ck-p rc-brk" id="fcP" aria-labelledby="fcH"><h2 id="fcH">Forecast error with and without the profile</h2><p class="ck-sub" id="fcS"></p><svg id="fc" role="img"></svg><div class="ck-key" id="fcK"></div>
+          <label for="when" id="whenT"></label><input type="range" id="when" min="0" value="0">
+          <p class="ck-sub" id="testsH">Average error by run</p><div class="ck-tests" id="tests" role="group" aria-labelledby="testsH"></div></section>
+
+        <section class="ck-p rc-brk" aria-labelledby="runsH"><h2 id="runsH">Source runs</h2><p class="ck-sub">Pick one to highlight it above.</p><div class="ck-runs" id="runs"></div></section>
+        <section class="ck-p rc-brk" id="tabP"><details><summary>Set-point change data</summary><div class="ck-scroll" tabindex="0" role="region" aria-label="Set-point change data"><table id="tab"></table></div></details></section>
+      </div>
+    </div>
+  </div>
+  <section class="ck-p" id="lostP" aria-labelledby="lostH" hidden><h2 id="lostH">Runs without a cooker</h2><p class="ck-sub">From cookers you deleted. Move them to another cooker to add them to its charts.</p><div id="lostL"></div><p class="ck-msg" id="lostMsg" role="status"></p></section>
+</main>
+<div id="tip" hidden></div>
+<script type="module" src="js/cookers.js"></script>
+<script type="module">import { mountNav } from "./js/nav.js"; mountNav("cookers");</script>
+</body>
+</html>

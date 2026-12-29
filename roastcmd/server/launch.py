@@ -2,6 +2,8 @@
 server that is already running, find an unfinished cook, open the browser."""
 from __future__ import annotations
 
+import asyncio
+import os
 import sys
 import threading
 import time
@@ -9,6 +11,7 @@ import socket
 import webbrowser
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from ..archive import own_cooks
 from ..models import Phase
@@ -39,6 +42,29 @@ def keep_awake():
     finally:
         if ok:
             _set_execution_state(ES_CONTINUOUS)
+
+
+def make_server(app, host: str, port: int):
+    """The web server for `create_app`. When it is told to stop, uvicorn first waits for every open response, and only
+    then runs the app's own shutdown. Simulations stream for seconds, so they are ended before that wait."""
+    import uvicorn
+
+    class Server(uvicorn.Server):
+        async def shutdown(self, sockets=None) -> None:
+            await asyncio.to_thread(app.state.simulations.stop)
+            await super().shutdown(sockets)
+    return Server(uvicorn.Config(app, host=host, port=port, log_level="warning"))
+
+
+def serve(app, host: str, port: int) -> None:
+    """Run it until it is stopped, as `uvicorn.run` does."""
+    server = make_server(app, host, port)
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    if not server.started:
+        raise SystemExit(3)
 
 
 def port_in_use(port: int, host: str = "127.0.0.1") -> bool:
@@ -72,7 +98,7 @@ def unfinished_cooks(store: CookStore, now: datetime | None = None, max_age_h: f
             if (store.path(cid) / "events.jsonl").stat().st_mtime < now.timestamp() - max_age_h * 3600:
                 continue
             events = store.load(cid)[3]
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
         if events and not any(e.phase == Phase.DONE for e in events) and \
                 now - min(e.t for e in events) <= timedelta(hours=max_age_h):
@@ -89,3 +115,22 @@ def open_when_ready(url: str, port: int, timeout_s: float = 20) -> None:
                 return
             time.sleep(0.25)
     threading.Thread(target=wait, daemon=True, name="open-browser").start()
+
+
+def in_container() -> bool:
+    """True inside the project's Docker image (it sets ROAST_IN_CONTAINER) or any Docker container."""
+    return bool(os.environ.get("ROAST_IN_CONTAINER")) or Path("/.dockerenv").exists()
+
+
+def base_url(bind_host: str, port: int, lan: str, container: bool, public: str = "") -> str:
+    """The address printed as the view and control links.
+
+    `public` (ROAST_PUBLIC_URL) wins. Inside a container the LAN address is the container's own on a Docker network,
+    which no phone can reach, so print a placeholder to fill in with the host's address instead of a wrong link.
+    """
+    if public.strip():
+        return public.strip().rstrip("/") + "/"
+    if container and bind_host in ("0.0.0.0", "::"):
+        return f"http://<this machine's address>:{port}/"
+    host = lan if bind_host in ("0.0.0.0", "::") else bind_host
+    return f"http://{host}:{port}/"

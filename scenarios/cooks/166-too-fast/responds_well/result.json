@@ -1,0 +1,30 @@
+{
+  "story": 166,
+  "version": "responds_well",
+  "anchors": [
+    {
+      "at": "16:15",
+      "thermometer": "instant",
+      "reads_f": 105,
+      "tolerance_f": 2,
+      "quote": "she sees that the center is already at 105°F",
+      "simulated_f": 105,
+      "passed": true
+    }
+  ],
+  "checks": [
+    {
+      "quote": "Priya finds out early enough to act",
+      "passed": true,
+      "expected": true,
+      "found": "new_plan: 16:17"
+    },
+    {
+      "quote": "can slow or hold the roast safely until 6:30",
+      "passed": true,
+      "expected": true,
+      "found": "slowest-heating point peaked at 132.0 F; coldest point was 132.0 F when served; served at 18:30"
+    }
+  ],
+  "for_a_person": []
+}

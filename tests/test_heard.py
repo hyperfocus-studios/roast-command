@@ -9,6 +9,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from roastcmd import device_models, heard
+from roastcmd.radio import RECEIVER_WORDS
 from roastcmd.heard import MAX_DEVICES, HeardRegistry, Sighting
 from roastcmd.server.app import Hub, create_app
 from roastcmd.store import CookStore
@@ -113,7 +114,11 @@ def test_the_api_lists_ours_and_a_neighbors_with_the_signal(tmp_path):
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         end = time.monotonic() + 15
         body = c.get("/api/radio/heard", headers=KEY).json()
-        while time.monotonic() < end and not (len(body["devices"]) == 2 and all(p["temp_f"] is not None for p in body["devices"][0]["probes"])):
+
+        def heard_it_all(b):   # both devices, our reading, and both of the neighbor's packets (#380)
+            return (len(b["devices"]) == 2 and all(p["temp_f"] is not None for p in b["devices"][0]["probes"])
+                    and b["devices"][1]["packets"] == 2)
+        while time.monotonic() < end and not heard_it_all(body):
             time.sleep(0.1)       # the device is noted a moment before its reading reaches the server
             body = c.get("/api/radio/heard", headers=KEY).json()
         view_only = c.get("/api/radio/heard").json()
@@ -137,7 +142,7 @@ def test_without_a_radio_the_list_is_empty_and_says_so(tmp_path):
         assert c.get("/api/radio/heard").json() == {
             "radio": False, "running": False, "full": False, "others": 0, "devices": [],
             "summary": {"ours": 0, "others": 0, "lost": 0, "weak": 0, "connected": 0, "not_heard": 0,
-                        "radio_silent": False, "receiver_error": None, "worst": None},
+                        "radio_silent": False, "receiver_error": None, "receiver_message": None, "worst": None},
             "unheard": []}
 
 
@@ -149,6 +154,10 @@ def test_the_summary_carries_the_receiver_error_when_the_radio_has_one(tmp_path)
     hub.radio.receiver_error = "usb_claim_interface error -6"
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         assert c.get("/api/radio/heard", headers=KEY).json()["summary"]["receiver_error"] == "usb_claim_interface error -6"
+        sm = c.get("/api/radio/heard", headers=KEY).json()["summary"]
+        assert sm["receiver_message"] == RECEIVER_WORDS["other"][0]
+        hub.radio.receiver_kind = "busy"
+        assert c.get("/api/radio/heard", headers=KEY).json()["summary"]["receiver_message"] == RECEIVER_WORDS["busy"][0]
 
 
 def test_the_two_cook_demo_answers_instead_of_failing(tmp_path):

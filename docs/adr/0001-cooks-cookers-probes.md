@@ -1,13 +1,13 @@
 # 0001: Cooks, cookers and probes
 
 Status: proposed, partly built (checked 2026-12-26). Several cooks at once, their routes, the overview and probe
-assignment are built; separate cooker records (`data/cookers/`, `/api/cookers`) are not. The text below is as written
-before that work. Tracks #20; the work it describes is #21 to #24.
+assignment are built; of separate cooker records, only saving, editing and deleting a cooker and naming it in a cook is built
+(`data/cookers/<id>/cooker.json`, `/api/cookers`). The text below is as written before that work. Tracks #20; the work it describes is #21 to #24.
 
 ## Why
 
-Today the server runs one cook. The `Hub` holds a single `CookSession`, the page state describes
-one cook, commands carry no cook id, and each session starts its own radio. The oven is not a
+Before #21: the server ran one cook. The `Hub` held a single `CookSession`, the page state described
+one cook, commands carried no cook id, and each session started its own radio. The oven is not a
 thing of its own: its set point lives in the cook's phase events and its temperature in the
 cook's readings.
 
@@ -60,11 +60,11 @@ ambient readings and set-point history as inputs, which is what it reads from th
   answers 409 and lists the active cook ids. It never guesses.
 
 **Active** means the cook has a session in the `Hub`: it was started or resumed since the server
-started, and it has not reached `done`. An unfinished cook on disk is not active. As today,
-nothing is resumed on restart unless the person asks (`--resume`, `--ask-resume`, the resume
-button), so an old abandoned cook cannot block commands. The overview lists unfinished cooks
-separately, as cooks that can be resumed. A cook stops being active when it reaches `done` or
-when the person closes it from the overview.
+started, and it has not been closed. A cook that reaches `done` stays active, so its page still shows it, until
+the person closes it from the overview or another cook is started or resumed (which closes it). An unfinished
+cook on disk is not active. As today, nothing is resumed on restart unless the person asks (`--resume`,
+`--ask-resume`, the resume button), so an old abandoned cook cannot block commands. The overview lists unfinished
+cooks separately, as cooks that can be resumed.
 
 ### 3. State
 
