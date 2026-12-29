@@ -13,14 +13,14 @@ A plan with ``sear_min`` 0 has no sear: pull, rest, serve.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Callable
 
 import numpy as np
 
 from .models import CookPlan, Recommendation, Roast, Status
-from .physics import (H_REST_TENTED, H_REST_UNCOVERED, c2f, default_params, end_map, f2c, first_crossing, simulate,
+from .physics import (H_REST_TENTED, H_REST_UNCOVERED, H_SEAR, c2f, default_params, end_map, f2c, first_crossing, simulate,
                       temp_at)
 from .fit import PRIOR_SD_LOG_H, PRIOR_SD_LOG_R, structural_sd_min
 from .physics import with_fit
@@ -38,6 +38,11 @@ AHEAD_SLACK_MIN = 10.0      # finishing early is cheap: the roast can rest/hold 
 # cook follows the oven advice), and all five roasts logged so far.
 SETUP_SD_SHARE = 0.55
 ADVICE_AT = 0.4             # share of the roast gone at the first oven change; median 0.39 in those simulations
+# A late start has almost no margin while the median beats dinner by less than this share of the slow side shown (p90 -
+# median). Over eight cooks of six cuts, dinner is then late in 40-53% of simulated roasts with the oven left alone. A
+# share of the buffer would not do: many plans have none, and with 15 min left a big rib roast is late in 42% but a
+# chicken in 26%.
+NO_MARGIN_SHARE = 0.15
 PRIOR_STEPS = 16 * 60       # minutes the uncalibrated model runs
 
 
@@ -55,6 +60,10 @@ def shows_gray_band(plan: CookPlan, cut: str) -> bool:
 def rest_minutes(plan: CookPlan) -> float:
     """How long the roast really rests. The oven preheats for the sear during the rest, so the longer one counts."""
     return max(plan.rest_min, plan.sear_preheat_min) if has_sear(plan) else plan.rest_min
+
+
+# Minutes a seared roast stands before it is carved: its center goes on rising for that long at least.
+STAND_MIN = 10
 
 
 def post_pull_minutes(plan: CookPlan) -> float:
@@ -202,7 +211,7 @@ def serve_target_f(plan: CookPlan, cut: str) -> float | None:
 
 
 def counted_rise_f(cut: str, model_rise_f):
-    """The rise in the rest (F) a serving temperature counts on, from the model's rise at the end of it.
+    """The rise after the pull (F) a serving temperature counts on, from the model's rise.
 
     The cut's share of it, or its rule-of-thumb carryover if that is more, but never more than the model's own rise
     (a short rest, or one that ends after the roast has cooled). Never negative: a rest long enough to cool the
@@ -217,14 +226,48 @@ def min_pull_f(cut: str) -> float:
     return max(PULL_TEMP_F[0], serve_min_pull_f(cut) or 0.0)
 
 
+def low_pull_note(cut: str, pull_f: float) -> str:
+    """What to say about a pull worked out from a serving temperature that is below what a typed pull temp may be ("" if
+    it isn't): when it is safe to eat."""
+    safe, fixed = safe_temp_f(cut), fixed_carryover_f(cut)
+    if safe is None or fixed is None or pull_f + fixed >= safe:
+        return ""
+    return (f"That pull is under {safe - fixed:.0f} F, so don't carve until the coolest probe has read {safe:.0f} F "
+            "after the pull.")
+
+
+def serve_rises_f(params, fld_c: np.ndarray, rho: float, plan: CookPlan) -> tuple[np.ndarray, np.ndarray]:
+    """For each row of a simulated field, the model's rise (F) at rho of a roast pulled then: (by the end of the rest, by
+    the time it is carved). With a sear it is carved STAND_MIN after it, else at the end of the rest.
+
+    A sear never counts as less than none: for a thin roast resting bare the model has it cool through the sear and the
+    stand (tri-tip: 4 F), which no cook has shown, and believing it would pull the roast hotter."""
+    rest = _rest_params(params, plan.rest_uncovered)
+    start, room = temp_at(fld_c, rho), f2c(REST_ROOM_F)
+
+    def rise(M: np.ndarray, c: np.ndarray) -> np.ndarray:
+        return (fld_c @ temp_at(M.T, rho) + temp_at(c[None, :], rho)[0] - start) * 9 / 5
+    M, c = end_map(rest, np.full(max(0, round(rest_minutes(plan))), room))
+    in_rest = rise(M, c)
+    if not has_sear(plan):
+        return in_rest, in_rest
+    sear = replace(with_fit(params, 1.0, H_SEAR / params.h), evap_wm2=0.0)
+    for p, air, minutes in ((sear, f2c(plan.sear_oven_f), plan.sear_min), (rest, room, STAND_MIN)):
+        M2, c2 = end_map(p, np.full(max(0, round(minutes)), air))
+        M, c = M2 @ M, M2 @ c + c2
+    return in_rest, np.maximum(in_rest, rise(M, c))
+
+
 def pull_temps_f(params, fld_c: np.ndarray, rho: float, plan: CookPlan, cut: str) -> np.ndarray:
     """For each row of a simulated field: the temperature at rho from which a roast pulled then is served at
-    the serving temperature. The hotter the oven has been, the bigger the rise and the lower this is."""
-    rest = _rest_params(params, plan.rest_uncovered)
-    M, c = end_map(rest, np.full(max(0, round(rest_minutes(plan))), f2c(REST_ROOM_F)))
-    end = fld_c @ temp_at(M.T, rho) + temp_at(c[None, :], rho)[0]
-    rise = (end - temp_at(fld_c, rho)) * 9 / 5
-    return np.maximum(min_pull_f(cut), serve_target_f(plan, cut) - counted_rise_f(cut, rise))
+    the serving temperature. The hotter the oven has been, the bigger the rise and the lower this is.
+
+    The probe comes out for the sear, so a cut with a safe temperature must get there in the rest already: the sear's
+    rise never lowers the pull below that."""
+    in_rest, at_carving = serve_rises_f(params, fld_c, rho, plan)
+    pulls = np.maximum(min_pull_f(cut), serve_target_f(plan, cut) - counted_rise_f(cut, at_carving))
+    safe = safe_temp_f(cut)
+    return pulls if safe is None else np.maximum(pulls, safe - counted_rise_f(cut, in_rest))
 
 
 def pull_step(params, fld_c: np.ndarray, rho: float, plan: CookPlan, cut: str, i0: int = 0
@@ -348,26 +391,45 @@ def put_in_time(roast: Roast, plan: CookPlan, oven_f: float | None = None) -> di
             "put_in_at": tgt - timedelta(minutes=plan_min), "target_pull": tgt}
 
 
-def oven_for_start(roast: Roast, plan: CookPlan, start: datetime) -> dict | None:
-    """Oven set point (5 F steps within plan limits) so a roast put in at `start` hits the target."""
+def oven_for_start(roast: Roast, plan: CookPlan, start: datetime, start_f: float | None = None) -> dict | None:
+    """The oven for a roast put in at `start`, after the planned put-in time (`put_in_time`): the planned oven while its
+    median still makes dinner, else the coolest hotter one (5 F steps within the plan's limits) whose median does.
+
+    It goes by the median: the slow side would ask for a much hotter oven one minute after the planned one was still
+    fine. ``late``: the planned oven would miss dinner. ``feasible``: the oven returned would not. Both are about dinner
+    itself, so a late start may use up the buffer (``buffer_used_min``, at the planned oven). `recommend` aims at dinner
+    minus the buffer, so once the roast is in it can call the same start behind (#262). ``no_margin``: not late, but
+    about an even chance of it if the oven stays as planned (`NO_MARGIN_SHARE`).
+    """
     tgt = target_pull_time(plan)
     if tgt is None:
         return None
-    avail = (tgt - start).total_seconds() / 60.0
-    best = None
-    for s in np.arange(round5(plan.oven_min_f), round5(plan.oven_max_f) + 0.1, 5.0):
-        q = prior_cook_minutes(roast, plan, float(s), k=24)
-        if q is None:
-            continue
-        plan_min = slow_side_minutes(q[1], q[2])
-        err = abs(plan_min - avail)
-        if best is None or err < best[0]:
-            best = (err, float(s), q, plan_min)
-    if best is None:
-        return None
-    _, s, q, plan_min = best
-    return {"oven_f": s, "available_min": avail, "cook_min_p50": q[1], "cook_min_plan": plan_min,
-            "feasible": abs(plan_min - avail) <= 20.0}
+    avail = (tgt - start).total_seconds() / 60.0 + plan.buffer_min
+    planned = float(plan.low_oven_f)
+
+    def median(oven_f: float) -> float:
+        return prior_cook_minutes(roast, plan, oven_f, start_f)[1]
+    prior = prior_cook_minutes(roast, plan, planned, start_f)
+    at_planned = p50 = prior[1]
+    oven_f, late, no_margin = planned, at_planned > avail, False
+    if not late and avail - at_planned < NO_MARGIN_SHARE * (prior[2] - at_planned):    # the range shown is no wider
+        slow = setup_range_minutes(roast, plan, planned, prior, False, start_f)[1]
+        no_margin = avail - at_planned < NO_MARGIN_SHARE * (slow - at_planned)
+    hotter = [s for s in np.arange(round5(planned), plan.oven_max_f + 0.1, 5.0).tolist() if s > planned]
+    if late and hotter:
+        oven_f, p50 = hotter[-1], median(hotter[-1])
+        lo, hi = 0, len(hotter) - 1
+        while p50 <= avail and lo < hi:     # every oven tried costs a full set of simulations, so halve the range
+            mid = (lo + hi) // 2
+            m = median(hotter[mid])
+            if m <= avail:
+                hi, oven_f, p50 = mid, hotter[mid], m
+            else:
+                lo = mid + 1
+    return {"oven_f": oven_f, "available_min": avail, "cook_min_p50": p50, "late": late, "feasible": p50 <= avail,
+            "no_margin": no_margin,
+            "buffer_used_min": min(plan.buffer_min, max(0.0, at_planned - (avail - plan.buffer_min))),
+            "latest_start": start + timedelta(minutes=avail - at_planned)}
 
 
 def oven_start_text(plan: CookPlan) -> str:
@@ -381,7 +443,6 @@ REST_CURVE_EXTRA_MIN = 45   # the rest curve runs this long past rest_min, for a
 def _rest_params(params, uncovered: bool):
     """The roast resting at room temperature. The wet surface keeps evaporating during the rest, which is
     included as a steady surface loss."""
-    from dataclasses import replace
     h_rest = H_REST_UNCOVERED if uncovered else H_REST_TENTED
     return replace(with_fit(params, 1.0, h_rest / params.h), evap_frac=0.7 if uncovered else 0.5,
                    t_wb_c=18.0, evap_wm2=0.0)

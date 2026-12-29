@@ -13,6 +13,7 @@ The rules, and why:
   profile's, at least 3 minutes for pork, and at most 2 hours. Accuracy and discipline trophies need one, so
   pulling early, cutting the rest short or lowering the pull temperature can never earn anything.
 * Rewards are about accuracy and completion, never speed, a longer or lower-oven cook, or a streak of days.
+  The one exception is the hidden Long Weekend Campaign, for three days in a row.
   Early and late count the same for a forecast. A trophy compares you with your own past, never another kitchen.
 * Four kinds: **permanent** trophies (levels, kept once earned; a few are hidden until earned), **recurring**
   awards (each calendar month, quarter or year, nothing lost by missing one), **seasonal** editions (a holiday,
@@ -23,16 +24,18 @@ The rules, and why:
 from __future__ import annotations
 
 import json
+import math
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from . import archive, debrief, profiles
-from .store import CookStore
+from .store import CookStore, _write_whole
 
-RULES_VERSION = 3
+RULES_VERSION = 6
 MIN_PULL_MIN = 30.0        # roast in to pull: shorter is a test click, not a cook
 FORECAST_WITHIN_MIN = 10.0
 PROMPT_PULL_MIN = 5.0
@@ -46,6 +49,13 @@ REST_CAP_MIN = 120.0       # the rest asked for is never more than this
 PORK_MIN_REST_MIN = 3.0    # the USDA rest for pork
 HOLIDAY_DAY_STARTS = 3     # hour: a dinner done before it counts as the day before for a holiday
 BEST_AFTER = 5             # a personal best needs this many earlier scored cooks to beat
+
+# Looks the Record unlocks (#258): (theme id as in tokens.json, name, rank that unlocks it). Night, Day and High contrast are
+# never here: readability is not a reward. A look changes the palette only. Once earned it is saved by the live server, in UNLOCKS_FILE
+# next to the cook folders, so it stays unlocked if a cook is later removed or cannot be read.
+UNLOCKS_FILE = "unlocks.json"
+_UNLOCKS_LOCK = threading.Lock()   # two first-time requests must not share one temporary file
+THEME_UNLOCKS = (("mission", "Mission Ops", "senior-cook"),)
 
 # (id, name, cooks needed, kind of mark, how many marks). Bars for the first four, diamonds for the last three.
 RANKS = (
@@ -167,6 +177,114 @@ def _best_run(cooks: list[Facts]) -> list[str]:
     return best
 
 
+def _week(day: date) -> date:
+    return day - timedelta(days=day.weekday())          # the Monday of the week the dinner was finished
+
+
+def _quarter(week: date) -> tuple[int, int]:
+    return week.year, (week.month - 1) // 3
+
+
+def _weekly_runs(cooks: list[Facts]) -> tuple[list[list[str]], dict[tuple[int, int], int]]:
+    """Runs of weeks, Monday to Sunday, with at least one counted cook each, as the id of the first cook in each week.
+    A dinner finished before 3 am belongs to the evening before, as it does for a holiday. One missing week in a calendar
+    quarter is forgiven by itself: it does not break the run and does not count as a week. A missed week belongs to the
+    quarter its Monday is in. Two missing weeks in a row end the run. A second missing week in the same quarter also ends
+    it, and the next run restarts just after the first one, so an extra earlier cook can never shorten what came after.
+    Nothing is bought or asked for. Also returns the quarters used in the last run, each with where its skip falls."""
+    first: dict[date, str] = {}
+    for f in cooks:
+        first.setdefault(_week(_holiday_day(f)), f["id"])
+    runs: list[list[str]] = []
+    run: list[str] = []
+    skipped: dict[tuple[int, int], int] = {}       # quarter -> how many weeks of the run came before its forgiven skip
+    prev: date | None = None
+    for w in sorted(first):
+        if prev is not None:
+            gap = (w - prev).days // 7 - 1
+            q = _quarter(prev + timedelta(days=7))
+            if gap == 1:
+                if q in skipped:
+                    runs.append(run)
+                    run = run[skipped[q]:]
+                    skipped = {}
+                skipped[q] = len(run)
+            elif gap > 0:
+                runs.append(run)
+                run, skipped = [], {}
+        run.append(first[w])
+        prev = w
+    if run:
+        runs.append(run)
+    return runs, skipped
+
+
+def _weekly_streak(cooks: list[Facts]) -> list[str]:
+    """The longest run of weeks (the earliest when two tie). The best run is kept, like Steady Hand."""
+    best: list[str] = []
+    for r in _weekly_runs(cooks)[0]:
+        if len(r) > len(best):
+            best = r
+    return best
+
+
+def streak_now(cooks: list[Facts], today: date) -> int:
+    """Weeks in the run that is still going. The run shows while its last week is this week or the one before, and also
+    while the only full week missed since can still be forgiven (this week is the second one after the last cook). When that
+    missed week's quarter already used its skip, the count starts just after that skip, as the next cook will. 0 when there is none; the page then shows only the best, with no warning
+    that anything ended."""
+    runs, skipped = _weekly_runs(cooks)
+    if not runs or not runs[-1]:
+        return 0
+    last = max(_week(_holiday_day(f)) for f in cooks)
+    away = (_week(today) - last).days // 7
+    if away <= 1:
+        return len(runs[-1])
+    if away == 2:
+        q = _quarter(last + timedelta(days=7))
+        # that quarter's skip is already used: this week's cook would restart the run just after it, so count from there
+        return len(runs[-1]) - skipped.get(q, 0)
+    return 0
+
+
+WHOLE_HOG_LB = 50.0
+HEAVY_ORDNANCE_LB = 20.0
+LIGHT_DUTY_LB = 2.0
+BULLSEYE_MIN = 2.0
+
+
+def _on(f: Facts, test: Callable[[date], bool]) -> bool:
+    return test(date.fromisoformat(f["done_on"]))
+
+
+def _long_weekend(cooks: list[Facts]) -> list[str]:
+    """Counted cooks on three days in a row: one unit for each run, the first cook of its third day."""
+    first: dict[date, str] = {}
+    for f in cooks:
+        first.setdefault(date.fromisoformat(f["done_on"]), f["id"])
+    out, run, prev = [], 0, None
+    for d in sorted(first):
+        run = run + 1 if prev is not None and (d - prev).days == 1 else 1
+        if run == 3:
+            out.append(first[d])
+        prev = d
+    return out
+
+
+def _second_helping(cooks: list[Facts]) -> list[str]:
+    """The same cut cooked on two different days of one week (Monday to Sunday): one unit for each cut and week, at the cook
+    that adds the second day. Two roasts of one cut in the oven on the same day do not count; Dual Operations covers that."""
+    days: dict[tuple[date, str], set[date]] = {}
+    out = []
+    for f in cooks:
+        day = _holiday_day(f)
+        seen = days.setdefault((_week(day), f["cut"] or ""), set())
+        if day not in seen and len(seen) == 1:
+            out.append(f["id"])
+        seen.add(day)
+    return out
+
+
 def _out_of_oven(f: Facts):
     """When the roast came out: the pull, else the end of the cook."""
     return f.get("pull") or f["done"]
@@ -207,6 +325,9 @@ TROPHIES: tuple[Trophy, ...] = (
     Trophy("service-medal", "Service Medal", "service", "Counted cooks: 5, 10, 25, 50.", (5, 10, 25, 50), per_cook(lambda f: True)),
     Trophy("months-aboard", "Months Aboard", "service", "Counted cooks in 3, 6 and 12 different calendar months. They need not be in a row.",
            (3, 6, 12), _months, unit="months"),
+    Trophy("weekly-streak", "Weekly Streak", "service",
+           "Counted cooks in weeks in a row (Monday to Sunday): 2, 4, 8, 12, 26 and 52. One skipped week in each quarter is "
+           "forgiven by itself, and your best run is kept.", (2, 4, 8, 12, 26, 52), _weekly_streak, unit="weeks"),
     Trophy("back-at-the-grill", "Back at the Grill", "service",
            "A counted cook after 60 days or more away. Welcome back; nothing is lost by a break.", (1, 3), _returns, unit="returns"),
     # accuracy: the forecast and the pull agree (full method)
@@ -253,6 +374,22 @@ TROPHIES: tuple[Trophy, ...] = (
            per_cook(lambda f: _full(f) and (f["weight_lb"] or 0) >= HEAVY_LB)),
     Trophy("dual-operations", "Dual Operations", "craft", "A counted cook that overlapped another counted cook in the oven.",
            (1, 5), _overlaps, unit="overlaps"),
+    # hidden: the name and rule stay blank until earned. None needs new data, and none rewards speed or a lower pull.
+    Trophy("operation-whole-hog", "Operation Whole Hog", "craft", "A counted cook of 50 lb or more.", (1,),
+           per_cook(lambda f: (f["weight_lb"] or 0) >= WHOLE_HOG_LB), hidden=True),
+    Trophy("heavy-ordnance", "Heavy Ordnance", "craft", "A full-method cook of 20 lb or more.", (1,),
+           per_cook(lambda f: _full(f) and (f["weight_lb"] or 0) >= HEAVY_ORDNANCE_LB), hidden=True),
+    Trophy("light-duty", "Light Duty", "craft", "A full-method cook under 2 lb.", (1,),
+           per_cook(lambda f: _full(f) and 0 < (f["weight_lb"] or 0) < LIGHT_DUTY_LB), hidden=True),
+    Trophy("second-helping", "Second Helping", "craft", "The same cut on two different days of one week.", (1, 3), _second_helping, unit="weeks", hidden=True),
+    Trophy("bullseye", "Bullseye", "accuracy", "The forecast within 2 minutes at the quarter, halfway and three-quarter marks of one cook.",
+           (1,), per_cook(lambda f: all(_abs_le(k, BULLSEYE_MIN)(f) for k in ("cp25_err", "error_min", "cp75_err"))), hidden=True),
+    Trophy("intercalary-service", "Intercalary Service", "service", "A counted cook finished on February 29.", (1,),
+           per_cook(lambda f: _on(f, lambda d: d.month == 2 and d.day == 29)), hidden=True),
+    Trophy("ill-omened-service", "Ill-Omened Service", "service", "A counted cook finished on Friday the 13th.", (1,),
+           per_cook(lambda f: _on(f, lambda d: d.weekday() == 4 and d.day == 13)), hidden=True),
+    Trophy("long-weekend-campaign", "Long Weekend Campaign", "service", "Counted cooks on three days in a row.", (1, 3),
+           _long_weekend, unit="runs", hidden=True),
     Trophy("full-muster", "Full Muster", "craft", "A full-method cook of every cut the app plans.", (1,), _full_muster, unit="sets", hidden=True),
     # discipline: the safe way
     Trophy("safe-confirmed", "Safe Temperature Confirmed", "discipline",
@@ -355,6 +492,100 @@ LIMITED: tuple[Limited, ...] = (
 )
 
 
+# ------------------------------------------------------------------ stats and personal records (#268)
+
+MONTHS_SHOWN = 12          # the by-month list shows this many months, the latest ones
+
+
+def _cut_name(cut: str | None) -> str:
+    c = profiles.CUTS.get(cut or "")
+    return (c.name if c else str(cut or "other")).capitalize()
+
+
+def _month_label(key: str) -> str:
+    return date(int(key[:4]), int(key[5:7]), 1).strftime("%B %Y")
+
+
+def _record(rid: str, name: str, pick: Facts, value: float, unit: str, text: str) -> dict:
+    return {"id": rid, "name": name, "value": value, "unit": unit, "text": text, "earned_on": pick["done_on"],
+            "cook_id": pick["id"], "label": pick.get("label")}
+
+
+def _best(cooks: list[Facts], key: Callable[[Facts], float | None], high: bool = True) -> tuple[Facts, float] | None:
+    """The cook with the highest (or lowest) value; the earliest one when several tie."""
+    best: tuple[Facts, float] | None = None
+    for f in cooks:
+        v = key(f)
+        if v is None:
+            continue
+        if best is None or (v > best[1] if high else v < best[1]):
+            best = (f, v)
+    return best
+
+
+MAX_REST_RECORD_MIN = 120.0     # a rest longer than this is a forgotten Done button, not a rest held
+
+BUSIEST_MONTH_MIN = 2           # one cook in a month is not a busy month
+
+
+def _whole(x: float) -> int:
+    return int(math.floor(x + 0.5))       # halves round up, so 0.5 and 1.5 read as 1 and 2
+
+
+def _lb_text(lb: float) -> str:
+    lbs, oz = divmod(_whole(lb * 16), 16)
+    return f"{lbs} lb {oz} oz" if lbs and oz else f"{lbs} lb" if lbs else f"{oz} oz"
+
+
+def _hm(minutes: float) -> str:
+    h, m = divmod(int(round(minutes)), 60)
+    return f"{h} h {m} min" if h else f"{m} min"
+
+
+def stats(counted: list[Facts], today: date) -> dict:
+    """Numbers behind the Record page, from counted cooks only, and personal records. A record is only ever a best:
+    nothing here is a miss, a low or a streak that ended. The forecast record needs a full-method cook, like the
+    accuracy trophies, so a cook pulled early or with the rest cut short can never hold it."""
+    by_month: dict[str, int] = {}
+    by_cut: dict[str, dict] = {}
+    for f in counted:
+        by_month[f["done_on"][:7]] = by_month.get(f["done_on"][:7], 0) + 1
+        c = by_cut.setdefault(f["cut"] or "other", {"cut": f["cut"] or "other", "name": _cut_name(f["cut"]), "cooks": 0, "pounds": 0.0,
+                                                    "errs": []})
+        c["cooks"] += 1
+        c["pounds"] += f.get("weight_lb") or 0.0
+        if _full(f) and f["error_min"] is not None:
+            c["errs"].append(abs(f["error_min"]))
+    months = sorted(by_month)
+    out: dict[str, Any] = {
+        "totals": {"cooks": len(counted), "hours": round(sum(f.get("roast_min") or 0.0 for f in counted) / 60.0, 1),
+                   "pounds": round(sum(f.get("weight_lb") or 0.0 for f in counted), 1)},
+        "by_cut": sorted(({"cut": c["cut"], "name": c["name"], "cooks": c["cooks"], "pounds": round(c["pounds"], 1),
+                          # how far the forecast was from the real pull on average, full-method cooks only (#66); None with no such cook
+                          "avg_error_min": round(sum(c["errs"]) / len(c["errs"]), 1) if c["errs"] else None,
+                          "forecast_cooks": len(c["errs"])} for c in by_cut.values()), key=lambda c: (-c["cooks"], c["name"])),
+        "by_month": [{"key": k, "label": _month_label(k), "cooks": by_month[k]} for k in months[-MONTHS_SHOWN:]],
+        "records": [],
+        "streak": {"best": len(_weekly_streak(counted)), "current": streak_now(counted, today) if counted else 0},
+    }
+    recs = out["records"]
+    if (b := _best(counted, lambda f: f.get("weight_lb"))) and b[1] > 0:
+        recs.append(_record("heaviest-roast", "Heaviest roast", b[0], b[1], "lb", _lb_text(b[1])))
+    if b := _best([f for f in counted if _full(f)], lambda f: None if f["error_min"] is None else abs(f["error_min"]), high=False):
+        recs.append(_record("closest-forecast", "Closest forecast", b[0], round(b[1], 1), "min",
+                            "Spot on" if _whole(b[1]) == 0 else f"{_whole(b[1])} min off the forecast"))
+    if b := _best([f for f in counted if _full(f)],
+                  lambda f: f.get("rest_min") if (f.get("rest_min") or 0.0) <= MAX_REST_RECORD_MIN else None):
+        recs.append(_record("longest-rest", "Longest rest held", b[0], round(b[1], 1), "min", _hm(b[1])))
+    top = max(months, key=lambda k: (by_month[k], k), default=None)      # the later month wins a tie
+    if top and by_month[top] >= BUSIEST_MONTH_MIN:
+        first = next(f for f in counted if f["done_on"][:7] == top)
+        recs.append({"id": "busiest-month", "name": "Busiest month", "value": by_month[top], "unit": "cooks",
+                     "text": f"{by_month[top]} cook{'s' if by_month[top] != 1 else ''} in {_month_label(top)}", "earned_on": top + "-01",
+                     "cook_id": first["id"], "label": first.get("label")})
+    return out
+
+
 # ------------------------------------------------------------------ facts (reads a cook folder)
 
 _cache: dict[tuple[str, str, bool], tuple[Any, dict]] = {}
@@ -411,6 +642,7 @@ def _facts(store: CookStore, cid: str, allow_sim: bool) -> dict:
     f["start_on"] = start.date().isoformat() if start else None
     f["weight_lb"] = d["roast"].get("weight_lb")
     f["roast_min"] = _mins(start, pull)
+    f["rest_min"] = d["rest"].get("minutes")
     notes = d.get("notes") or ""
     f["notes_len"] = len(notes.strip())
     probes = temps.get("probes") or []
@@ -541,7 +773,45 @@ def _period_label(period: str, key: str) -> str:
     return key.replace("-Q", " quarter ") if period == "quarter" else key
 
 
-def evaluate(facts: list[Facts], today: date) -> dict:
+def _themes(n: int, kept: Collection[str] = ()) -> list[dict]:
+    need = {r[0]: (r[1], r[2]) for r in RANKS}
+    out = []
+    for tid, name, rank_id in THEME_UNLOCKS:
+        rank_name, cooks = need[rank_id]
+        open_ = n >= cooks or tid in kept
+        out.append({"id": tid, "name": name, "unlocked": open_, "rank_id": rank_id, "rank_name": rank_name, "need": cooks,
+                    "left": 0 if open_ else cooks - n,
+                    "how": f"Reach the rank of {rank_name}: {cooks} counted cooks."})
+    return out
+
+
+def _read_unlocks(path: Path) -> tuple[set[str], list[str], bool]:
+    """What the saved file says: (known looks, entries this version does not know, whether the file is unusable).
+    A missing file is just empty. Anything that is not an object with a list under "themes" counts as no unlocks."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return set(), [], False
+    except OSError:
+        return set(), [], True
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return set(), [], True
+    items = data.get("themes") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return set(), [], True
+    known = {t[0] for t in THEME_UNLOCKS}
+    strs = [x for x in items if isinstance(x, str)]
+    return {x for x in strs if x in known}, [x for x in strs if x not in known], False
+
+
+def _load_unlocks(path: Path) -> set[str]:
+    """The looks saved as earned. A missing, unreadable or odd file means none; only known look ids count."""
+    return _read_unlocks(path)[0]
+
+
+def evaluate(facts: list[Facts], today: date, reveal: bool = False, unlocked: Collection[str] = ()) -> dict:
     counted = sorted((f for f in facts if f["counted"]), key=lambda f: (f["done"], f["id"]))
     by_id = {f["id"]: f for f in counted}
     skipped = [{"cook_id": f["id"], "label": f.get("label"), "why": f["why_not"]} for f in facts if not f["counted"]]
@@ -555,11 +825,11 @@ def evaluate(facts: list[Facts], today: date) -> dict:
             need = t.levels[len(rows)]
             nxt = {"level": len(rows) + 1, "have": len(mine), "need": need, "unit": t.unit,
                    "detail": f"{len(mine)} of {need} {t.unit}"}
-        veiled = t.hidden and not rows
+        veiled = t.hidden and not rows and not reveal
         trophies.append({"id": t.id, "name": "Hidden trophy" if veiled else t.name, "group": t.group, "kind": "permanent",
                          "rule_text": "Found by cooking well and never by rushing. It shows here once earned." if veiled else t.rule,
                          "levels": [{"level": i, "need": n} for i, n in enumerate(t.levels, 1)],
-                         "earned": rows, "progress": None if veiled else nxt, "provisional": t.provisional, "hidden": t.hidden})
+                         "earned": rows, "progress": None if veiled else nxt, "provisional": t.provisional, "hidden": t.hidden, "veiled": veiled})
         earned_rows += [{**r, "id": t.id, "name": t.name, "group": t.group, "levels": len(t.levels)} for r in rows]
     recurring = []
     now_key = {p: _period_key(p, today.isoformat()) for p in ("month", "quarter", "year")}
@@ -622,12 +892,28 @@ def evaluate(facts: list[Facts], today: date) -> dict:
         earned_rows += [{"id": lim.id, "name": lim.name, "group": "season", "level": 1, "levels": 1, "earned_on": e["earned_on"],
                          "cook_id": e["cook_id"], "period": e["label"]} for e in eds]
     earned_rows.sort(key=lambda e: (e["earned_on"], e["id"]), reverse=True)
-    near = sorted((t for t in trophies if t["progress"] and t["progress"]["have"] > 0),
+    near = sorted((t for t in trophies if t["progress"] and t["progress"]["have"] > 0 and not (t["hidden"] and not t["earned"])),
                   key=lambda t: t["progress"]["need"] - t["progress"]["have"])
     return {"rules_version": RULES_VERSION, "counted_cooks": len(counted), "skipped": skipped, "rank": _rank(len(counted)),
             "latest": earned_rows[:5], "trophies": trophies, "recurring": recurring, "seasonal": seasonal,
-            "in_progress": near[:3]}
+            "in_progress": near[:3], "stats": stats(counted, today), "themes": _themes(len(counted), unlocked)}
 
 
-def awards(store: CookStore, allow_sim: bool = False, today: date | None = None) -> dict:
-    return evaluate(all_facts(store, allow_sim), today or date.today())
+def awards(store: CookStore, allow_sim: bool = False, today: date | None = None, reveal: bool = False) -> dict:
+    """The Record. On a live server (not `allow_sim`) a look is saved the first time it is earned and then stays unlocked; a
+    demo or replay server neither reads nor writes that file, so its simulated cooks can never unlock anything for real."""
+    if allow_sim:
+        return evaluate(all_facts(store, allow_sim), today or date.today(), reveal)
+    path = store.root / UNLOCKS_FILE
+    with _UNLOCKS_LOCK:
+        kept, unknown, bad = _read_unlocks(path)
+        res = evaluate(all_facts(store, allow_sim), today or date.today(), reveal, kept)
+        earned = {t["id"] for t in res["themes"] if t["unlocked"]}
+        if earned - kept:
+            try:
+                if bad:         # keep what was there, so nobody loses a look to a damaged file
+                    path.replace(path.with_name(path.name + ".bad"))
+                _write_whole(path, json.dumps({"themes": sorted(earned | kept) + sorted(set(unknown))}, indent=1))
+            except OSError:
+                pass            # not saved this time; it is worked out again from the cooks on the next read
+    return res

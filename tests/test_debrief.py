@@ -2,12 +2,14 @@
 import json
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from statistics import median
 
 import pytest
 from fastapi.testclient import TestClient
 
 from roastcmd import debrief as db
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
+from roastcmd.oven import door_recovery
 from roastcmd.profiles import plan_for
 from roastcmd.server.app import Hub, create_app, jsonable
 from roastcmd.session import CookSession, RealClock
@@ -355,6 +357,72 @@ def test_oven_against_the_set_point(store):
     assert o["sear_setpoint_f"] == 550 and o["sear_highest_f"] == 509
 
 
+def door_dips(doors, dip, over, end=200):
+    """An oven holding 250 F that falls by `dip` at each opening and climbs back in a straight line over `over` min."""
+    rs = []
+    for m in range(end):
+        since = min((m - d for d in doors if d <= m), default=over)
+        rs.append(oven(m, 250 - dip * max(0.0, 1 - since / over)))
+    return rs
+
+
+def oven_with(store, doors, readings, events=EVENTS, plan=None):
+    marks = [ev(m, Phase.LOW_ROAST, note="door") for m in doors]
+    return db.debrief(store, save(store, events=events + marks, readings=readings,
+                                  plan=plan or plan_for(cold_start=False)))["oven"]
+
+
+def test_door_openings_do_not_make_the_oven_look_cooler(store):
+    doors = range(20, 200, 6)     # with the recoveries left in, the middle reading is well below 250
+    o = oven_with(store, doors, door_dips(doors, 54, 4.5))
+    assert [(p["read_f"], p["why"]) for p in o["periods"]] == [(250.0, None)]
+    assert o["offset_f"] == 0.0
+
+
+def test_without_door_events_every_settled_reading_counts(store):
+    # the same dips with no door logged: nothing says why the oven was low
+    readings = door_dips(range(20, 200, 6), 54, 4.5)
+    o = oven_with(store, [], readings)
+    middle = median(r.temp_f for r in readings if r.t >= at(15))
+    assert middle < 240
+    assert o["periods"][0]["read_f"] == round(middle, 1) and o["offset_f"] == round(middle - 250, 1)
+
+
+def test_only_the_recovery_after_the_door_is_left_out(store):
+    # 4.5 min at 250 F: the readings at 100 (the opening) to 104 are left out, 99 and 105 are not
+    rs = [oven(99, 251)] + [oven(m, 230) for m in range(100, 105)] + [oven(105, 253)]
+    o = oven_with(store, [100], rs)
+    assert o["periods"][0]["read_f"] == 252.0 and o["offset_f"] == 2.0
+
+
+@pytest.mark.parametrize("sp, minutes", [(70, 0), (250, 4.5), (500, 10.75)])
+def test_a_hotter_oven_takes_longer_to_recover_from_the_door(sp, minutes):
+    assert door_recovery(sp) / timedelta(minutes=1) == pytest.approx(minutes)
+
+
+def test_door_openings_with_no_settled_reading_between_them(store):
+    doors = range(15, 200, 4)
+    o = oven_with(store, doors, door_dips(doors, 54, 4.5))
+    assert o["periods"][0]["read_f"] is None and o["offset_f"] is None
+    assert o["periods"][0]["why"] == "Every settled oven reading was just after a door opening."
+
+
+def test_door_openings_around_a_set_point_change(store):
+    # one just before the change, one just before the oven counts as settled again (115)
+    events = [EVENTS[0], ev(100, Phase.LOW_ROAST, 225, "setpoint"), *EVENTS[1:]]
+    rs = [oven(m, 250) for m in range(15, 98)] + [oven(m, 200) for m in range(98, 118)] + [oven(118, 225)]
+    o = oven_with(store, [98, 114], rs, events)
+    assert [(p["read_f"], p["why"]) for p in o["periods"]] == [(250.0, None), (225.0, None)]
+
+
+def test_door_openings_do_not_change_the_heat_up_time_or_the_sear(store):
+    rs = [oven(-1, 70)] + [oven(m, min(250, 70 + 12 * m)) for m in range(0, 200)]
+    rs += [oven(m, 480 + m - 210) for m in range(210, 240)]
+    a = oven_with(store, [], rs, plan=plan_for())
+    b = oven_with(store, [5, 14, 212, 235], rs, plan=plan_for())
+    assert a == b and a["heatup_min"] == 15.0 and a["sear_highest_f"] == 509
+
+
 def test_cold_start_heat_up_time(store):
     rs = [oven(-1, 70)] + [oven(m, 70 + 12 * m) for m in range(0, 30)]
     o = db.debrief(store, save(store, readings=rs))["oven"]
@@ -494,6 +562,25 @@ def test_list_follows_a_cook_that_is_damaged_and_then_removed(store):
     import shutil
     shutil.rmtree(store.path(cid))
     assert db.list_cooks(store) == []
+
+
+def test_setup_is_what_was_cooked_not_only_what_was_planned(store):
+    plan = plan_for("prime-rib-cold-start", pull_temp_f=121, low_oven_f=240, rest_min=25)
+    events = [ev(0, Phase.LOW_ROAST, 250), ev(60, Phase.LOW_ROAST, None, "door"), ev(90, Phase.LOW_ROAST, 275, "setpoint"),
+              ev(150, Phase.LOW_ROAST, 225, "setpoint"), *EVENTS[1:]]
+    cid = save(store, events=events, plan=plan, roast=Roast(9, 9, 19, bone_in=False))
+    got = db.list_cooks(store)[0]["setup"]
+    assert got == db.debrief(store, cid)["setup"]
+    assert (got["profile"], got["pull_temp_f"], got["rest_min"], got["bone_in"]) == ("prime-rib-cold-start", 121, 25, False)
+    assert got["low_oven_f"] == 250 and got["oven_changes_f"] == [275, 225]   # in at 250, though 240 was planned
+    assert got["sear_oven_f"] == 550
+    assert not {"dinner_time", "weight_lb", "start_temp_f"} & set(got)         # those belong to the new roast
+
+
+def test_setup_is_missing_until_the_pull_and_without_a_profile(store):
+    save(store, events=EVENTS[:1], label="cooking")
+    save(store, plan=replace(plan_for(), profile=None), label="old", when=T0 + timedelta(days=1))
+    assert [c["setup"] for c in db.list_cooks(store)] == [None, None]
 
 
 def test_list_and_debrief_agree(store):
@@ -647,3 +734,46 @@ def test_marked_done_without_a_pull_does_not_flip_back_after_ten_minutes(store):
     events = [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE)]   # no rest event: nothing says when it was pulled
     notes, _ = live_notes(store, [typed(80, 166)], [85.5, 90, 100, 120], events)
     assert [n.startswith("Reached") for n in notes] == [True, True, True, True], notes
+
+
+def test_a_retaken_sear_ends_the_rest_at_the_real_sear():
+    """#299: the rest and the sear time run from the sear that stuck, not the false start."""
+    from datetime import datetime, timedelta, timezone
+    from roastcmd.engine import CookEngine
+    from roastcmd.models import CookPlan, Phase, PhaseEvent, Roast
+    t0 = datetime(2026, 12, 25, 14, 0, tzinfo=timezone.utc)
+    eng = CookEngine(Roast(2.4, 11, 13.5, bone_in=False, cut="tri_tip"), CookPlan(sear_min=8))
+    for m, ph in [(-90, Phase.LOW_ROAST), (0, Phase.REST), (1, Phase.SEAR_PREHEAT), (3, Phase.SEAR),
+                  (5, Phase.SEAR_PREHEAT), (12, Phase.SEAR), (20, Phase.DONE)]:
+        eng.add_event(PhaseEvent(t0 + timedelta(minutes=m), ph))
+    assert eng.phase_start(Phase.SEAR) == t0 + timedelta(minutes=12)
+    assert eng.post_pull_times(t0, t0 + timedelta(minutes=13))[1] == t0 + timedelta(minutes=12)
+
+
+def test_the_debrief_of_a_retaken_sear_counts_the_rest_to_the_real_sear(store):
+    """#299: sear 230 was a false start (preheat marked again at 235), the real sear 250: the rest is 50 min."""
+    events = [ev(0, Phase.LOW_ROAST, 250), ev(200, Phase.REST), ev(202, Phase.SEAR_PREHEAT, 550),
+              ev(230, Phase.SEAR), ev(235, Phase.SEAR_PREHEAT), ev(250, Phase.SEAR), ev(258, Phase.DONE)]
+    d = db.debrief(store, save(store, events=events))
+    assert d["rest"]["minutes"] == 50.0
+    assert d["dinner"]["t"] == at(258)
+
+
+def test_the_debrief_of_a_sear_taken_back_to_the_rest_counts_to_the_real_sear(store):
+    """#299: sear 230, the roast back to the rest (marked again 232), sear 250: the rest ends at 250."""
+    events = [ev(0, Phase.LOW_ROAST, 250), ev(200, Phase.REST), ev(202, Phase.SEAR_PREHEAT, 550),
+              ev(230, Phase.SEAR), ev(232, Phase.REST), ev(250, Phase.SEAR), ev(258, Phase.DONE)]
+    d = db.debrief(store, save(store, events=events))
+    assert d["rest"]["minutes"] == 50.0
+
+
+def test_the_debrief_keeps_the_sear_when_the_rest_is_marked_after_it(store):
+    """#299: the cook marks the real rest after the sear, then done. The sear at 30 still ends the rest (30 min, not
+    48) and its heat (140 F at 35) is not carryover (7.5 F)."""
+    events = [ev(0, Phase.LOW_ROAST, 250), ev(0, Phase.REST), ev(5, Phase.SEAR_PREHEAT, 550), ev(30, Phase.SEAR),
+              ev(38, Phase.REST), ev(48, Phase.DONE)]
+    rs = [meat(-1, 118.5), meat(15, 126), meat(29, 125.5), meat(35, 140), meat(45, 120)]
+    d = db.debrief(store, save(store, events=events, readings=rs))
+    assert d["rest"]["minutes"] == 30.0
+    (p,) = d["temps"]["probes"]
+    assert (p["at_pull_f"], p["peak_f"], p["carryover_f"]) == (118.5, 126, 7.5)

@@ -1,9 +1,11 @@
 """Cook alerts (#51), the pull and the steps after it: when they fire, once each, and when they re-arm."""
+import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from roastcmd.alerts import Kitchen, pull_alerts, step_alerts
+from roastcmd.alerts import (Kitchen, ReadingRequests, first_reading_request, no_meat_reading, pull_alerts, step_alerts,
+                           step_dues)
 from roastcmd.engine import CookEngine
 from roastcmd.models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status
 from roastcmd.server.app import schedule_for
@@ -221,6 +223,19 @@ def test_silencing_a_doubtful_alarm_does_not_silence_the_real_one():
     assert not any(go(due(m, 170, est=100 + m, doubt=True)) for m in range(1, 60))
     real = {m: a[0][1] for m in range(60, 71) if (a := go(due(m, 170, est=160 + (m % 2) * -1, doubt=True)))}
     assert list(real) == [60, 65, 70] and doubtful not in real.values()   # the estimate got there; its wobble changes nothing
+
+
+def test_the_doubt_comes_from_the_flag_not_from_the_wording_of_the_note():   # #205
+    go = Pull()
+    p = due(0, 170, est=100, doubt=True)
+    p.notes[0] = "PULL NOW: the coolest probe reads 170 F, check where its tip is."   # reworded: no "may have moved"
+    text = go(p)[0][0]
+    assert text.startswith("Time to pull?")
+    plain = due(0, 170, est=170)    # a trusted probe: the same alarm is a plain pull now
+    assert Pull()(plain)[0][0].startswith("Pull the roast now.")
+    reworded = due(0, 170, est=170)
+    reworded.notes[0] += " The probe may have moved, says the old text."   # the words alone do not make it doubtful
+    assert Pull()(reworded)[0][0].startswith("Pull the roast now.")
 
 
 def test_a_repeated_alarm_keeps_the_doubt_about_a_probe_that_may_have_moved():
@@ -445,7 +460,8 @@ def test_unmarked_preheat_without_a_hot_oven_still_adds_one(temps):
     for m, f in temps.items():
         air(eng, m, f)
     note, ready = forecast(eng, 16)
-    assert "Heat the oven to 500 F" in note and ready == 16 + 15 + 3
+    assert note.startswith("Rest is over: ") and ready == 16 + 15 + 3
+    assert ("heat the oven to 500 F now" if 16 in temps else "check the oven. If it is at 500 F, roast in now") in note[:90]
     assert "never marked" in steps(eng, [16])[0][2]
 
 
@@ -455,7 +471,7 @@ def test_an_oven_hot_from_the_roast_counts_until_it_has_cooled():
         air(eng, m, 500 - 6 * m)         # roasted at 500 and switched off at the pull: below 485 after 2 min
     assert "roast in when the rest ends" in forecast(eng, 5)[0] and forecast(eng, 5)[1] == 33
     note, ready = forecast(eng, 30)
-    assert "Heat the oven to 500 F" in note and ready == 48
+    assert "heat the oven to 500 F" in note and ready == 48
     assert "never marked" in steps(eng, [30])[0][2]
 
 
@@ -521,3 +537,274 @@ def test_how_long_an_oven_reading_counts_in_the_forecast(source, minutes):
     air(eng, 15, 495, source)
     assert forecast(eng, 15 + minutes)[1] == 15 + minutes + 3
     assert forecast(eng, 15 + minutes + 1)[1] == 15 + minutes + 1 + 15 + 3
+
+
+def requests(minutes, pull, lo=None, unread=lambda m: True, asks=None):
+    """The minutes at which a first reading is asked for. ``pull`` and ``lo``: minute of the forecast, or a function of now."""
+    asks = ReadingRequests() if asks is None else asks
+    pull_at = pull if callable(pull) else lambda m: pull
+    lo_at = lo if callable(lo) else lambda m: pull_at(m) - 20 if lo is None else lo
+    return [m for m in minutes
+            if first_reading_request(at(m), at(0), at(pull_at(m)), at(lo_at(m)), "None yet." if unread(m) else None, asks) is not None]
+
+
+def test_a_first_reading_is_asked_for_halfway_and_before_the_early_end():   # #231
+    assert requests(range(0, 100), 100) == [50, 65]
+    assert requests(range(0, 600), 600, 500) == [300, 485]   # a long cook: still only two
+
+
+@pytest.mark.parametrize("pull, asked", [(30, []), (45, []), (50, [20]), (60, [25]), (75, [38])])
+def test_a_short_cook_is_asked_once_at_most_and_never_right_after_roast_in(pull, asked):
+    assert requests(range(0, pull), pull) == asked
+
+
+def test_a_forecast_that_moves_does_not_repeat_a_request():
+    later = requests(range(0, 200), lambda m: 100 if m < 70 else 200)
+    assert later == [50, 65]
+    wobbling = requests(range(0, 100), lambda m: 100 + (12 if m % 2 else -12))
+    assert len(wobbling) == 2 and wobbling[1] - wobbling[0] >= 15
+    earlier = requests(range(0, 100), lambda m: 200 if m < 60 else 100)   # both moments are over at once
+    assert earlier == [60]   # 25 min to the pull from 75 on: the warnings ask
+
+
+def test_no_request_while_there_is_a_reading_nor_at_once_when_it_is_removed():
+    assert requests(range(0, 100), 100, unread=lambda m: False) == []
+    assert requests(range(0, 100), 100, unread=lambda m: not 40 <= m < 55) == [65]   # there at 50, removed at 55
+    assert requests(range(0, 100), 100, unread=lambda m: not 40 <= m < 70) == []
+
+
+def test_a_request_never_reads_like_a_measurement_or_says_the_food_is_safe():
+    eng = cook()
+    for typed in (False, True):
+        if typed:
+            eng.add_reading(Reading(at(-89), "manual-meat-1", ProbeRole.MEAT, 38, "manual"))
+        text = first_reading_request(at(-40), at(-90), at(10), at(-10), no_meat_reading(eng, at(-40)), ReadingRequests())
+        assert "thermometer" in text and "enter the reading" in text and "estimate" in text
+        assert " F" not in text and "safe" not in text.lower()
+        assert ("No meat temperature has been entered" in text) is not typed   # it would not be true
+        assert ("entered only in the first 20 min" in text) is typed
+
+
+def test_what_counts_as_a_meat_reading():
+    eng = cook()                        # in at -90
+    now = at(-20)
+    eng.add_reading(Reading(at(-95), "manual-meat-1", ProbeRole.MEAT, 38, "manual"))   # the start temperature
+    eng.add_reading(Reading(at(-30), "tp12-0", ProbeRole.AMBIENT, 250, "rtl_433"))
+    assert no_meat_reading(eng, now).startswith("No meat temperature")
+    eng.add_reading(Reading(at(-71), "manual-meat-1", ProbeRole.MEAT, 40, "manual"))   # typed 19 min in: still the start
+    assert no_meat_reading(eng, now).startswith("A meat temperature has been entered only in the first 20 min")
+    late = cook()
+    late.add_reading(Reading(at(-70), "manual-meat-1", ProbeRole.MEAT, 45, "manual"))
+    assert no_meat_reading(late, now) is None
+    eng.add_reading(Reading(at(-89), "tp08s-1", ProbeRole.MEAT, 38, "rtl_433"))        # a probe counts from the start
+    assert no_meat_reading(eng, now) is None
+
+
+def test_the_pull_warnings_say_that_no_temperature_was_entered():
+    for unread in ("No meat temperature has been entered.", None):
+        fired = set()
+        for left in (14, 4):
+            (level, text, _), = pull_alerts(pred(left), Phase.LOW_ROAST, fired, {}, 118.0, unread)
+            assert level == "warn" and f"{left} min to the pull" in text
+            assert ("No meat temperature has been entered" in text) is (unread is not None)
+
+
+def test_a_check_alarm_is_the_same_with_or_without_the_request():
+    for unread in ("None yet.", None):
+        (level, _, alarm), = pull_alerts(due(0, est=161), Phase.LOW_ROAST, set(), {}, 160.0, unread)
+        assert level == "alarm" and alarm.startswith("check-")
+
+
+# ---------------------------------------------------------------- what to do about the oven in the rest (#229, #233)
+@pytest.mark.parametrize("temps, step", [({}, "check"), ({29: 250}, "heat"), ({2: 250}, "check"), ({29: 495}, "in")],
+                         ids=["no probe", "low", "silent", "hot"])
+def test_the_rest_note_after_the_rest_puts_the_action_first(temps, step):
+    eng = cook(rest=30)
+    for m, f in temps.items():
+        air(eng, m, f)
+    running = forecast(eng, 29.8)[0]
+    assert running.startswith("Resting: 1 min left. ") and eng.rest_oven(at(29.8))["rest_over"] is False
+    note = forecast(eng, 30)[0]
+    assert eng.rest_oven(at(30))["step"] == step and eng.rest_oven(at(30))["rest_over"] is True
+    assert note.startswith("Rest is over: ") and "min left" not in note and "during the rest" not in note
+    # the event log cuts notes at 90 characters
+    assert {"check": "check the oven. If it is at 500 F, roast in now; if not", "heat": "heat the oven to 500 F now",
+            "in": "roast in now"}[step] in note[:90]
+    assert no_warning_words(eng, 30) and ("250 F" in note) is (step == "heat")
+
+
+def no_warning_words(eng, m):
+    """The oven note must not count as a warning on the pages: util.js goes by the words hot and cold."""
+    return not re.search(r"\b(hot|cold)", forecast(eng, m)[0])
+
+
+def test_a_preheat_marked_before_the_pull():
+    eng = cook(rest=20, pull=None)
+    mark(eng, Phase.SEAR_PREHEAT, -2, 450)     # not the plan's 500
+    mark(eng, Phase.REST, 0)
+    assert eng.rest_oven(at(5)) == {"step": "heating", "rest_over": False, "marked": True, "target_f": 450, "oven_f": None}
+    assert "Keep the oven heating to 450 F" in forecast(eng, 5)[0]
+    note = forecast(eng, 20)[0]
+    assert note.startswith("Rest is over: check the oven. If it is at 450 F, roast in now; if not, wait")
+    assert "check that the oven is at 450 F" in steps(eng, [20])[0][2]
+    air(eng, 21, 300)
+    assert forecast(eng, 21)[0].startswith("Rest is over: keep the oven heating to 450 F") and "300 F" in forecast(eng, 21)[0]
+    air(eng, 22, 440)
+    assert "roast in now" in forecast(eng, 22)[0] and "the oven is hot" in steps(eng, [22])[0][2]
+
+
+def test_rest_oven_also_answers_in_the_preheat_phase():   # #298
+    eng = cook(rest=20, pull=None)
+    mark(eng, Phase.REST, 0)
+    mark(eng, Phase.SEAR_PREHEAT, 5, 450)
+    assert eng.rest_oven(at(6)) == {"step": "heating", "rest_over": False, "marked": True, "target_f": 450, "oven_f": None}
+    air(eng, 7, 445)
+    assert eng.rest_oven(at(8))["step"] == "in" and eng.rest_oven(at(8))["target_f"] == 450
+    assert eng.rest_oven(at(25))["rest_over"] is True
+    mark(eng, Phase.SEAR, 26)
+    assert eng.rest_oven(at(27)) is None
+
+
+def test_no_oven_probe_keeps_heating_until_the_planned_preheat_is_over():   # #324: Mike's example
+    eng = cook(rest=30, pull=None)
+    mark(eng, Phase.REST, 0)
+    mark(eng, Phase.SEAR_PREHEAT, 20, 500)
+    assert eng.rest_oven(at(31))["step"] == "heating" and forecast(eng, 31)[0] == "Preheating for the sear."
+    assert not steps(eng, [31, 34])
+    assert eng.rest_oven(at(35))["step"] == "check" and forecast(eng, 35)[0].startswith("Check that the oven is at 500 F")
+    assert "Roast in for the sear now" in steps(eng, [35])[0][2]
+
+
+def test_an_oven_that_was_hot_and_has_cooled_is_to_be_heated():
+    eng = cook()
+    air(eng, 14, 495)
+    assert eng.rest_oven(at(14))["step"] == "in"
+    air(eng, 16, 300)
+    assert eng.rest_oven(at(16))["step"] == "heat" and forecast(eng, 16)[0].startswith("Rest is over: heat the oven to 500 F now")
+
+
+def test_rest_oven_is_only_for_the_rest_of_a_cook_with_a_sear():
+    assert cook(sear=0).rest_oven(at(5)) is None and cook(pull=None).rest_oven(at(5)) is None
+    eng = cook(cut="pork_loin")
+    assert eng.rest_oven(at(5))["step"] == "heat" and any(n.startswith("NOT SAFE YET") for n in eng.predict(at(5)).notes)
+    mark(eng, Phase.SEAR, 6)
+    assert eng.rest_oven(at(7)) is None
+
+
+def test_the_rest_oven_answer_agrees_with_the_alarm_at_every_minute():
+    late = False
+    for marked in (None, -2, 10, 20):   # not marked, before the pull, during the rest, after the rest (15 min)
+        for temps in ({}, {m: 495 for m in range(40)}, {m: 250 for m in range(40)}, {m: 250 + 10 * m for m in range(40)}, {3: 495},
+                      {m: min(250 + 20 * m, 470) for m in range(40)}):   # the last one levels off below 485
+            eng, fired = cook(pull=None), {}
+            if marked is not None:
+                mark(eng, Phase.SEAR_PREHEAT, marked)
+            mark(eng, Phase.REST, 0)
+            for m, f in temps.items():
+                air(eng, m, f)
+            for m in range(40):
+                ro = eng.rest_oven(at(m))
+                if ro and not temps and marked is not None and ro["rest_over"]:   # no oven probe: go by the clock (Mike, #324)
+                    heated = max(15, marked + 15)
+                    assert (ro["step"] == "check") is (m >= heated)
+                    if eng.phase_at(at(m)) == Phase.SEAR_PREHEAT:
+                        assert forecast(eng, m)[0].startswith("Check that the oven is at") is (m >= heated)
+                for *_, text in steps(eng, [m], fired):
+                    if "Roast in for the sear now" in text:
+                        assert ro["rest_over"] and ro["step"] == ("in" if "the oven is hot" in text else "check")
+                    elif "Start the sear preheat" in text or "never marked" in text:
+                        assert ro["step"] in ("heat", "check") and ro["rest_over"] is ("never marked" in text)
+                    else:
+                        assert "Sear now if it is as hot as it gets" in text and ro["step"] == "heating" and ro["rest_over"]
+                        assert "or sear now if it has stopped climbing" in forecast(eng, m)[0][:90]
+                        late = True
+    assert late
+
+
+def test_a_sear_taken_back_is_timed_from_the_second_mark():
+    """#299: sear marked, roast out again (preheat marked again), sear marked for real. The 8 min run from the
+    real sear: no false 'time is up' at the first mark plus 8 min, and the real one still sounds."""
+    eng = cook(sear=8)
+    mark(eng, Phase.SEAR_PREHEAT, 0)
+    mark(eng, Phase.SEAR, 3)               # false start
+    mark(eng, Phase.SEAR_PREHEAT, 5)       # taken back out
+    mark(eng, Phase.SEAR, 12)              # the real sear
+    assert eng.phase_start(Phase.SEAR) == at(12)
+    assert eng.phase_start(Phase.SEAR_PREHEAT) == at(0)    # the preheat keeps its first mark
+    assert eng.phase_start(Phase.REST) == at(0)
+    out = steps(eng, [8.5, 11, 12.5, 15, 19.9, 20, 25])
+    assert [(m, lv) for m, lv, _ in out] == [(20, "alarm")]
+    assert out[0][2].startswith("Sear time is up") and "4:20 PM" in out[0][2]
+
+
+def test_a_sear_taken_back_and_not_yet_remarked_has_no_sear_alarm():
+    eng = cook(sear=8)
+    mark(eng, Phase.SEAR_PREHEAT, 0)
+    mark(eng, Phase.SEAR, 3)
+    mark(eng, Phase.SEAR_PREHEAT, 5)
+    assert eng.phase_start(Phase.SEAR) is None
+    assert "sear-out" not in step_dues(eng)
+    assert all("Sear time is up" not in t for _, _, t in steps(eng, [11.5, 12, 20, 40]))
+
+
+def test_a_preheat_marked_again_restarts_its_timers():
+    """#299: pull 5, preheat 37, preheat 39. The planned 15 min run from 39, so the preheat is over at 54, not 52.
+    The first preheat mark is still the first (callers use it as the pull when none was logged)."""
+    eng = cook(rest=20, preheat=15, sear=8, pull=5)
+    mark(eng, Phase.SEAR_PREHEAT, 37)
+    mark(eng, Phase.SEAR_PREHEAT, 39)
+    assert eng.phase_start(Phase.SEAR_PREHEAT) == at(37) and eng.latest_preheat() == at(39)
+    assert step_dues(eng)["heated"] == at(54)
+    assert eng.post_pull_times(at(5), at(40))[0] == at(39)
+    assert eng.post_pull_times(at(5), at(40))[1] == at(54)
+    assert eng.rest_oven(at(53))["step"] == "heating" and eng.rest_oven(at(54))["step"] == "check"
+    assert [m for m, _, _ in steps(eng, [52, 53, 54, 70], {})] == [54]    # the "no oven reading" sear alarm
+
+
+def test_a_restarted_preheat_without_a_pull_still_counts_from_its_first_mark_as_the_pull():
+    eng = cook(rest=20, preheat=15, sear=8, pull=None)
+    mark(eng, Phase.SEAR_PREHEAT, 0)
+    mark(eng, Phase.SEAR_PREHEAT, 3)
+    assert step_dues(eng)["rest-over"] == at(20)
+
+
+def test_a_sear_and_a_preheat_marked_for_the_same_minute_keep_their_order():
+    """#299: `preheat @14:31` then `sear @14:31` on the command line: the sear stands and its alarm sounds."""
+    eng = cook(sear=8)
+    mark(eng, Phase.SEAR_PREHEAT, 14)
+    mark(eng, Phase.SEAR, 14)
+    assert eng.phase_start(Phase.SEAR) == at(14)
+    out = steps(eng, [20, 21.9, 22, 30])
+    assert [(m, lv) for m, lv, _ in out] == [(22, "alarm")] and out[0][2].startswith("Sear time is up")
+
+
+def test_a_preheat_marked_ahead_of_the_sear_gives_no_sear_alarm_and_no_error():
+    """#299: the sear is marked now, the preheat for 4 min ahead. No sear to time until a later sear mark."""
+    eng = cook(sear=8)
+    mark(eng, Phase.SEAR, 10)
+    mark(eng, Phase.SEAR_PREHEAT, 14)
+    assert eng.phase_start(Phase.SEAR) is None and eng.phase_at(at(12)) == Phase.SEAR
+    assert steps(eng, [12, 13]) == []
+
+
+def test_a_return_to_the_rest_restarts_the_sear():
+    """#299: sear 30, rest marked again 32, sear 45: the alarm comes at 45 + 8 = 53, not at 38."""
+    eng = cook(sear=8, rest=15, preheat=15)
+    mark(eng, Phase.SEAR, 30)
+    mark(eng, Phase.REST, 32)
+    mark(eng, Phase.SEAR, 45)
+    assert eng.phase_start(Phase.SEAR) == at(45)
+    assert eng.phase_start(Phase.REST) == at(0)    # the pull keeps its first mark
+    out = steps(eng, [31, 38.5, 40, 52.9, 53, 60])
+    assert [(m, lv) for m, lv, _ in out if lv == "alarm" and "Sear time is up" in _] == [(53, "alarm")]
+
+
+def test_the_dinner_time_follows_a_sear_taken_back_and_remarked():
+    eng = cook(sear=8, rest=15, preheat=15)
+    mark(eng, Phase.SEAR_PREHEAT, 1)
+    mark(eng, Phase.SEAR, 3)
+    mark(eng, Phase.SEAR_PREHEAT, 5)
+    ready = lambda m: (eng.predict(at(m)).dinner_ready_time - T0).total_seconds() / 60
+    assert ready(6) == 28          # preheat from 5 -> 20, then 8 min of sear: not 3 + 8 = 11
+    mark(eng, Phase.SEAR, 12)
+    assert ready(13) == 20         # the sear that stuck, 12 + 8

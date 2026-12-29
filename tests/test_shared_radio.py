@@ -348,12 +348,12 @@ def test_a_shared_air_probe_tells_both_cooks_the_oven_is_ready(two_ovens):
     a = start(c, {**RIB, "plan": hot}, probes=["rib-1", "air-a"])
     b = start(c, {**RIB, "plan": hot, "label": "rib2"}, probes=["loin-1", "air-a"], share=["air-a"])
     now = datetime.now().astimezone()
-    for k in range(201):                     # 40 min: climbs at 17 F/min, then cycles around 200 F
-        m = k * 0.2
-        f = 70 + 17 * m if m < 130 / 17 else 200 + 14 * math.sin(2 * math.pi * (m - 130 / 17) / 14)
-        hear(hub, "air-a", round(f, 1), now - timedelta(minutes=40 - m))
     with c.websocket_connect(f"/ws?cook={a}") as ws:   # notices from every cook reach every socket
-        ws.receive_json()
+        ws.receive_json()   # listening before the first reading: the server's own forecast may raise the notice, only once
+        for k in range(201):                 # 40 min: climbs at 17 F/min, then cycles around 200 F
+            m = k * 0.2
+            f = 70 + 17 * m if m < 130 / 17 else 200 + 14 * math.sin(2 * math.pi * (m - 130 / 17) / 14)
+            hear(hub, "air-a", round(f, 1), now - timedelta(minutes=40 - m))
         for cid in (a, b):
             hub.find(cid).predict(now, log=False)
         heard = set()
@@ -661,6 +661,16 @@ def _silent_radio(told):
     return rs, clock
 
 
+def test_the_silence_notice_leaves_out_the_switch_off_advice_while_the_receiver_has_an_error():
+    told = []
+    rs, clock = _silent_radio(told)
+    t0 = clock["t"]
+    rs.last_heard, rs.receiver_error = t0, "usb_claim_interface error -6"
+    clock["t"] = t0 + timedelta(seconds=200)
+    rs.check_silence(t0)
+    assert len(told) == 1 and "heard nothing" in told[0][0] and "off and on" not in told[0][0]
+
+
 def test_radio_with_no_line_at_all_says_so_once_then_says_it_is_back():
     told = []
     rs, clock = _silent_radio(told)
@@ -672,7 +682,7 @@ def test_radio_with_no_line_at_all_says_so_once_then_says_it_is_back():
     clock["t"] = t0 + timedelta(seconds=200)
     rs.check_silence(t0); rs.check_silence(t0)            # checked again: still one notice
     assert len(told) == 1 and told[0][1] == "warn"
-    assert "heard nothing for 3 min" in told[0][0] and "USB receiver" in told[0][0] and "restarted" not in told[0][0]
+    assert "heard nothing for 3 min" in told[0][0] and "USB receiver" in told[0][0] and "off and on" in told[0][0] and "restarted" not in told[0][0]
     assert rs.silent_since == t0
     rs.last_heard = t0 + timedelta(seconds=210)           # lines are back
     rs.check_silence(t0); rs.check_silence(t0)
@@ -770,3 +780,135 @@ def test_a_failing_cook_check_does_not_stop_the_radio_notice(tmp_path):
         with pytest.raises(RuntimeError):
             hub._check_probes()
         assert seen                                                 # the radio was asked first
+
+
+# ------------------------------------------------------------ another program holds the USB receiver (#274)
+def _stand_in(code):
+    return [sys.executable, "-c", code]
+
+
+# what a Windows rtl_433 prints when another program holds the receiver: the USB error is not the last line
+BUSY = ["Found Rafael Micro R820T tuner", "usb_open error -3",
+        "Please fix the device permissions, e.g. by installing the udev rules file rtl-sdr.rules",
+        'Use "-F log" if you want any messages, warnings, and errors in the console.']
+
+
+def _source(cmd, **kw):
+    from roastcmd.ingest.rtl433 import ProbeMap, Rtl433Source
+    return Rtl433Source(ProbeMap([]), exe=cmd[0], args=cmd[1:], restart_delay_s=0.01, silence_timeout_s=None, **kw)
+
+
+def _says(lines, code=1):
+    return _stand_in("import sys\n" + "".join(f"print({x!r}, file=sys.stderr)\n" for x in lines) + f"sys.exit({code})")
+
+
+def test_an_rtl433_that_ends_at_once_without_a_line_counts_as_a_receiver_that_cannot_be_used():
+    src = _source(_says(BUSY), max_restarts=2)
+    assert list(src.iter_lines()) == []
+    assert src.failed_starts == 3 and src.error_kind == "busy"       # one run, and two restarts
+    assert src.last_error == "usb_open error -3"                      # the USB line, not the last line it printed
+    ok = _stand_in("print('{}', flush=True)")
+    src = _source(ok, max_restarts=2)
+    assert len(list(src.iter_lines())) == 3 and src.failed_starts == 0   # a run that printed is not a failed start
+
+
+@pytest.mark.parametrize("lines,code,kind,text", [
+    (["usb_claim_interface error -6", "Failed to open rtlsdr device #0."], 1, "busy", "usb_claim_interface error -6"),
+    (["No supported devices found.", 'Use "-F log" if you want any messages, warnings, and errors in the console.'], 1, "missing",
+     "No supported devices found."),
+    (['Use "-F log" if you want any messages, warnings, and errors in the console.'], 3, "other", "rtl_433 exited with code 3"),
+    ([], 2, "other", "rtl_433 exited with code 2"),
+])
+def test_the_receiver_error_names_the_usb_line_or_else_the_exit_code(lines, code, kind, text):
+    src = _source(_says(lines, code), max_restarts=0)
+    assert list(src.iter_lines()) == []
+    assert (src.error_kind, src.last_error) == (kind, text)
+
+
+def test_a_run_that_stays_alive_has_the_receiver_and_ends_the_streak(monkeypatch):
+    from roastcmd.ingest import rtl433
+    monkeypatch.setattr(rtl433, "FAILED_START_S", 0.3)
+    src = _source(_stand_in("import time; time.sleep(0.6)"), max_restarts=0)   # alive past the limit, then quiet exit
+    src.failed_starts = 1                                               # an earlier failure
+    assert list(src.iter_lines()) == []
+    assert src.failed_starts == 0                                       # fail, a run that opened, fail: not two in a row
+
+
+def _radio_with(told, kind="busy", fails=2, error="usb_open error -3"):
+    rs, _ = _silent_radio(told)
+    rs.source = type("S", (), {"failed_starts": fails, "last_error": error, "error_kind": kind})()
+    return rs
+
+
+def test_the_radio_says_once_that_the_receiver_cannot_be_opened_and_once_when_it_can_again():
+    told = []
+    rs = _radio_with(told, fails=1)
+    rs.check_receiver()
+    assert told == [] and rs.receiver_error is None                    # one failed start can be a hiccup
+    rs.source.failed_starts = 2
+    rs.check_receiver()
+    rs.check_receiver()
+    assert len(told) == 1 and told[0][1] == "warn"
+    assert "could not be opened" in told[0][0] and "usb_open error -3" in told[0][0] and "another program" in told[0][0].lower()
+    assert "battery" not in told[0][0].lower()
+    assert rs.receiver_error == "usb_open error -3"
+    rs.source.failed_starts = 0                                       # a run stayed alive or printed: the receiver is ours
+    rs.check_receiver()
+    rs.check_receiver()
+    assert len(told) == 2 and told[1] == ("The USB receiver is open again.", "info") and rs.receiver_error is None
+
+
+@pytest.mark.parametrize("kind,error,words", [
+    ("missing", "No supported devices found.", "plugged in"),
+    ("other", "rtl_433 exited with code 3", "keeps stopping"),
+])
+def test_only_a_usb_error_blames_another_program(kind, error, words):
+    told = []
+    rs = _radio_with(told, kind=kind, error=error)
+    rs.check_receiver()
+    assert words in told[0][0] and "another program" not in told[0][0].lower() and error in told[0][0]
+
+
+def test_a_started_radio_forgets_an_old_receiver_error(tmp_path):
+    """A restart must not say "open again" for a receiver nothing has opened."""
+    from roastcmd.radio import RadioService
+    pfile = tmp_path / "probes.json"
+    pfile.write_text(json.dumps(SIX), encoding="utf-8")
+    told = []
+    rs = RadioService(sys.executable, str(pfile), args=["-c", "import time; time.sleep(3)"],
+                      notice=lambda text, level, **kw: told.append(text))
+    rs.receiver_error, rs.receiver_kind = "usb_open error -3", "busy"
+    try:
+        rs.start(lambda r: None)
+        assert rs.receiver_error is None
+        rs.check_receiver()
+        assert not any("open again" in t for t in told)
+    finally:
+        rs.stop()
+
+
+@pytest.mark.parametrize("kind,words", [("busy", "could not be opened"), ("missing", "plugged in"), ("other", "keeps stopping")])
+def test_a_transmitter_nothing_was_heard_from_is_not_blamed_on_its_battery_while_the_receiver_is_unusable(tmp_path, kind, words):
+    from roastcmd.ingest.rtl433 import ProbeMap
+    from roastcmd.radio import RadioService
+    pfile = tmp_path / "probes.json"
+    pfile.write_text(json.dumps(SIX), encoding="utf-8")
+    rs = RadioService("rtl_433", str(pfile))
+    rs.probe_map = ProbeMap.load(str(pfile))
+    before = rs.not_heard([])
+    assert before and all("battery" in d["hint"] for d in before)
+    rs.receiver_error, rs.receiver_kind = "x", kind
+    after = rs.not_heard([])
+    assert after and all(words in d["hint"] and "battery" not in d["hint"] for d in after)
+
+
+@pytest.mark.parametrize("raw", [b"[]", b'["probes"]', b'{"probes": {}}', b'{"probes": [1]}', b'{"probes": [[]]}',
+                                 b"null", b'{"probes": [', b"", b"\xff\xfe\x00bad"])
+def test_a_damaged_probe_map_is_a_notice_and_the_server_starts(tmp_path, raw):
+    """A probes.json that is the wrong shape fails like a broken one: a notice naming the file (#326)."""
+    hub = radio_hub(tmp_path)
+    (tmp_path / "probes.json").write_bytes(raw)
+    hub.start_radio()
+    texts = [n["text"] for n in hub._notices]
+    assert any("probes.json" in t and t.startswith("radio:") for t in texts), texts
+    assert not hub.radio.running

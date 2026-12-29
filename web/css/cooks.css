@@ -96,7 +96,9 @@ h2 small{text-transform:none;letter-spacing:.04em;color:var(--rc-text-muted)}
 .card .ph{border-radius:var(--rc-radius-md);text-transform:uppercase;letter-spacing:.12em}
 .stat{border-radius:var(--rc-radius-md)}
 .stat span{text-transform:uppercase;letter-spacing:.14em;font-size:12px}
-.stat b{font-family:var(--rc-font-display);color:var(--rc-text-hi);text-shadow:var(--rc-fx-glow-text);font-weight:700}
+.stat b{color:var(--rc-text-hi);text-shadow:var(--rc-fx-glow-text)}
 main .btn,main button,header .btn{border-radius:var(--rc-radius-md);text-transform:uppercase;letter-spacing:.1em;font-size:14px}
 .btn.pri{clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
 .chip{border-radius:var(--rc-radius-md);text-transform:uppercase;letter-spacing:.12em}
+.faqlink{margin:24px 0 0;font-size:14px;color:var(--ink3)}.faqlink a{color:var(--ink2);text-decoration:underline}
+.faqlink+.faqlink{margin-top:10px}

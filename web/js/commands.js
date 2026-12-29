@@ -42,6 +42,14 @@ export function command(cmd, args = {}, t = null) {
     return r;
   });
 }
+// The saved ovens (docs/VIEW_STATE.md "Cookers"): [{id, name, kind, ...}].
+export async function getCookers() {
+  if (FIXTURE) return [];
+  const r = await fetch('/api/cookers');
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return (await r.json()).cookers;
+}
+export const addCooker = name => post('/api/cookers', { name });
 export const startCook = body => post('/api/cook', body);
 
 // After a battery change the radio asks before following a new transmitter id: an alarm notice
@@ -78,6 +86,13 @@ export async function getProfiles() {
   const r = await fetch(FIXTURE ? 'fixtures/profiles.json' : '/api/profiles');
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
+}
+
+// Past cooks, newest first (docs/VIEW_STATE.md "Past cooks"). waitMs: give up after this long (0: never).
+export async function getPastCooks(waitMs = 0) {
+  const r = await fetch(FIXTURE ? 'fixtures/debrief.json' : '/api/cooks', { headers: KEY ? { 'X-Roast-Key': KEY } : {}, ...(waitMs ? { signal: AbortSignal.timeout(waitMs) } : {}) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return (await r.json()).cooks;
 }
 
 export async function planPreview(params) {

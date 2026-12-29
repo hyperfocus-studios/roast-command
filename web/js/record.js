@@ -2,6 +2,7 @@
 // Shape, text and bar counts carry the meaning, color is only decoration. docs/VIEW_STATE.md "Awards".
 import { KEY, FIXTURE } from './state.js';
 import { $, esc, withKey } from './util.js';
+import { prefs } from './prefs.js';
 
 const GROUPS = ['service', 'accuracy', 'completion', 'craft', 'discipline'];
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
@@ -39,14 +40,14 @@ const lvlText = (t, n) => (t.levels.length > 1 ? `Level ${n} of ${t.levels.lengt
 
 function trophyCard(t) {
   const got = t.earned.length, top = t.levels.length;
-  if (t.hidden && !got) {
+  if (t.veiled) {
     return `<li class="trophy locked hiddenone"><svg viewBox="0 0 64 64" aria-hidden="true">${SHAPE[t.group] || SHAPE.service}<text class="mark" x="32" y="36" text-anchor="middle">?</text></svg>` +
       `<b>Hidden trophy</b><span class="lvl">Not yet earned</span><span class="rule">${esc(t.rule_text)}</span></li>`;
   }
   const last = t.earned[got - 1];
   const state = got ? (got === top ? (top > 1 ? `Complete: level ${top} of ${top}` : 'Earned') : `${lvlText(t, got)} earned`) : 'Not yet earned';
   const extra = t.progress ? `Next: ${esc(t.progress.detail)}` : '';
-  return `<li class="trophy${got ? '' : ' locked'}">${badge(t.group, top, got)}<b>${esc(t.name)}${t.provisional ? ' <i class="tag">Provisional</i>' : ''}</b>` +
+  return `<li class="trophy${got ? '' : ' locked'}">${badge(t.group, top, got)}<b>${esc(t.name)}${t.provisional ? ' <i class="tag">Provisional</i>' : ''}${t.hidden && !got ? ' <i class="tag">Hidden</i>' : ''}</b>` +
     `<span class="lvl">${esc(state)}${last ? ' · ' + esc(day(last.earned_on)) : ''}${extra && got < top ? '<br>' + extra : ''}</span>` +
     `<span class="rule">${esc(t.rule_text)}${t.provisional ? ' Its cut is still experimental.' : ''}${!got && t.progress ? ' ' + esc(t.progress.detail) + '.' : ''}</span></li>`;
 }
@@ -67,9 +68,33 @@ function seasonCard(c) {
     `<span class="period">${state}</span><span class="rule">${esc(c.rule_text)}</span></div><span class="hist">${years}</span></div>`;
 }
 
+const num = n => Number(n).toLocaleString(undefined, { maximumFractionDigits: 1 });
+const plural = (n, one, many = one + 's') => `${num(n)} ${n === 1 ? one : many}`;
+
+// Totals, cooks by cut and by month, and personal records. Only bests: nothing here says a cook fell short.
+function renderStats(s) {
+  const st = s || { totals: { cooks: 0, hours: 0, pounds: 0 }, by_cut: [], by_month: [], records: [] };
+  const t = st.totals;
+  $('tiles').innerHTML = [[num(t.cooks), 'counted cooks'], [num(t.hours), 'hours from roast in to pull'], [num(t.pounds), 'pounds roasted']]
+    .map(([v, l]) => `<div><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join('');
+  // quiet: the run that is going, and the best one. Nothing says a run ended; with no current run only the best shows.
+  const sk = st.streak || { best: 0, current: 0 };
+  $('streakLine').hidden = !sk.best;
+  $('streakLine').textContent = sk.best ? (sk.current ? `Weekly streak: ${plural(sk.current, 'week')} now. Best: ${plural(sk.best, 'week')}.` : `Weekly streak, best: ${plural(sk.best, 'week')}.`) : '';
+  $('byCut').innerHTML = st.by_cut.length ? st.by_cut.map(c => `<li><b>${esc(c.name)}</b><span class="cut-n">${plural(c.cooks, 'cook')} · ${num(c.pounds)} lb</span>` +
+    (c.avg_error_min == null ? '' : `<span class="cut-d">forecast: average miss ${num(c.avg_error_min)} min (${plural(c.forecast_cooks, 'cook')})</span>`) + '</li>').join('')
+    : '<li class="empty-note">No counted cooks yet.</li>';
+  $('byMonth').innerHTML = st.by_month.length ? [...st.by_month].reverse().map(m => `<li><b>${esc(m.label)}</b><span>${plural(m.cooks, 'cook')}</span></li>`).join('')
+    : '<li class="empty-note">No counted cooks yet.</li>';
+  $('bests').innerHTML = st.records.length ? st.records.map(r => {
+    const link = r.cook_id ? ` <a href="${esc(withKey('debrief.html?cook=' + encodeURIComponent(r.cook_id)))}">${esc(r.label || 'See the cook')}</a>` : '';
+    return `<li><b>${esc(r.name)}</b><em>${esc(r.text)}${link}</em><span>${esc(r.id === 'busiest-month' ? '' : day(r.earned_on))}</span></li>`;
+  }).join('') : '<li class="empty-note">Records appear after your first counted cook.</li>';
+}
+
 export function render(a) {
   $('msg').textContent = '';
-  for (const id of ['rankSec', 'latestSec', 'progSec', 'permSec', 'recSec', 'seaSec', 'whySec']) $(id).hidden = false;
+  for (const id of ['rankSec', 'numSec', 'bestSec', 'latestSec', 'progSec', 'permSec', 'recSec', 'seaSec', 'whySec']) $(id).hidden = false;
   const r = a.rank;
   const nxt = r.next;
   const pct = nxt ? Math.min(100, Math.round(100 * (a.counted_cooks - (previous(r, a))) / Math.max(1, nxt.need - previous(r, a)))) : 100;
@@ -77,6 +102,7 @@ export function render(a) {
     `<p>${a.counted_cooks} counted cook${a.counted_cooks === 1 ? '' : 's'}. ${r.insignia.count} ${r.insignia.kind === 'bars' ? 'bar' : 'diamond'}${r.insignia.count === 1 ? '' : 's'}.</p>` +
     (nxt ? `<p>${nxt.left} more counted cook${nxt.left === 1 ? '' : 's'} to ${esc(nxt.name)}.</p><div class="meter" role="img" aria-label="${pct}% of the way to ${esc(nxt.name)}"><i style="width:${pct}%"></i></div>` : '<p>Highest rank.</p>') +
     '</div></div>' + (a.counted_cooks ? '' : '<p class="empty-note">No counted cooks yet. A cook counts when it is finished, real (not a simulation or an import), at least 30 minutes from roast in to pull, and, for chicken and pork, every meat probe read the safe temperature in the rest. See "How a cook counts" below.</p>');
+  renderStats(a.stats);
   $('latest').innerHTML = a.latest.length ? a.latest.map(e =>
     `<li><b>${esc(e.name)}</b><em>${e.levels > 1 ? 'Level ' + e.level + ' of ' + e.levels : 'Earned'}${e.period ? ' · ' + esc(e.period) : ''}</em><span>${esc(day(e.earned_on))}</span></li>`).join('')
     : '<li class="empty-note">Nothing earned yet.</li>';
@@ -105,9 +131,19 @@ const RANK_NEED = { cadet: 0, cook: 3, 'senior-cook': 8, 'roast-officer': 15, li
 const previous = r => RANK_NEED[r.id] ?? 0;
 
 async function load() {
-  const r = FIXTURE ? await fetch('fixtures/awards.json') : await fetch('/api/awards', { headers: KEY ? { 'X-Roast-Key': KEY } : {} });
+  const r = FIXTURE ? await fetch('fixtures/awards.json') : await fetch('/api/awards' + (prefs.revealHidden ? '?reveal=hidden' : ''), { headers: KEY ? { 'X-Roast-Key': KEY } : {} });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
 
-if (document.getElementById('rank')) load().then(render, e => { $('msg').textContent = "The record could not be read (" + e.message + ")."; });
+let shown = null, asked = 0;        // the reveal setting the page on screen was fetched with, and which fetch is the latest
+function refresh() {
+  const seq = ++asked;
+  load().then(a => { if (seq === asked) render(a); }, e => { if (seq === asked) $('msg').textContent = "The record could not be read (" + e.message + ")."; });
+}
+if (document.getElementById('rank')) {
+  shown = prefs.revealHidden;
+  refresh();
+  // Settings opened on this page, or another tab, turns reveal on or off: fetch the awards again so the names follow without a reload
+  window.addEventListener('rc-prefs', () => { if (prefs.revealHidden !== shown) { shown = prefs.revealHidden; refresh(); } });
+}

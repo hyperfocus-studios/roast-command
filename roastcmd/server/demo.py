@@ -13,6 +13,7 @@ import numpy as np
 
 from ..engine import CookEngine
 from ..models import Phase, PhaseEvent, ProbeRole, Reading
+from ..planner import has_sear
 from ..profiles import get_profile, plan_for
 from ..radio import ProbeAssignments
 from ..session import CookSession, VirtualClock
@@ -26,14 +27,15 @@ DEMO_IDS = {"meat1": "tp08s-1", "meat2": "tp08s-2", "air": "tp07s-1"}
 
 
 def demo_timeline(seed: int, start: datetime, profile_id: str | None = None, ribs: int = 4,
-                  probe_ids: dict[str, str] | None = None, air: bool = True, **plan_changes):
+                  probe_ids: dict[str, str] | None = None, air: bool = True, pull_late_min: float = 0.0, **plan_changes):
     """Synthetic cook, simulated by `sim.make_cook`. Returns (roast, plan, items).
 
     The default is the original demo: a 4-rib prime rib, cold start, 250 F reverse sear, with
     probes `tp08s-1`, `tp08s-2` and `tp07s-1`. `profile_id` and `plan_changes` pick another
     plan; a boneless profile turns the simulated roast into that cut (the simulation itself is
     still a rib-shaped cross-section). `probe_ids` renames the probes (keys `meat1`, `meat2`,
-    `air`), and `air=False` leaves out the oven air readings (an oven shared with another cook)."""
+    `air`), and `air=False` leaves out the oven air readings (an oven shared with another cook).
+    `pull_late_min` takes the roast out that long after the coolest probe reaches the pull temperature."""
     ids = {**DEMO_IDS, **(probe_ids or {})}
     m1, m2, a1 = ids["meat1"], ids["meat2"], ids["air"]
     plan = plan_for(profile_id, **plan_changes)
@@ -44,9 +46,11 @@ def demo_timeline(seed: int, start: datetime, profile_id: str | None = None, rib
     p = get_profile(plan.profile)
     if not p.bone_in:
         roast = replace(roast, bone_in=False, ribs=None, cut=p.cut)
+    elif p.cut != roast.cut:   # a rack of pork: bone-in, but not beef ribs
+        roast = replace(roast, ribs=None, cut=p.cut)
     t_in = start + timedelta(minutes=3)
     lag = 10.0 if plan.cold_start else 0.0  # cold oven: the meat sits still while the oven comes up to heat
-    truth = c.info["truth_min"] or 180.0
+    truth = (c.info["truth_min"] or 180.0) + pull_late_min
     pull_min = 3 + lag + truth  # minutes from start
     pull_t = start + timedelta(minutes=pull_min)
     sear_t = pull_t + timedelta(minutes=max(plan.rest_min, plan.sear_preheat_min))
@@ -105,10 +109,11 @@ def demo_timeline(seed: int, start: datetime, profile_id: str | None = None, rib
         s += 15
     items += [(t_in, PhaseEvent(t_in, Phase.LOW_ROAST, oven_setpoint_f=oven_f)),
               (pull_t, PhaseEvent(pull_t, Phase.REST)),
-              (pull_t + timedelta(minutes=2),
-               PhaseEvent(pull_t + timedelta(minutes=2), Phase.SEAR_PREHEAT, oven_setpoint_f=plan.sear_oven_f)),
-              (sear_t, PhaseEvent(sear_t, Phase.SEAR, oven_setpoint_f=plan.sear_oven_f)),
               (done_t, PhaseEvent(done_t, Phase.DONE))]
+    if has_sear(plan):
+        preheat_t = pull_t + timedelta(minutes=2)
+        items += [(preheat_t, PhaseEvent(preheat_t, Phase.SEAR_PREHEAT, oven_setpoint_f=plan.sear_oven_f)),
+                  (sear_t, PhaseEvent(sear_t, Phase.SEAR, oven_setpoint_f=plan.sear_oven_f))]
     items.sort(key=lambda x: x[0])
     return roast, plan, items
 
@@ -216,6 +221,7 @@ class SimRadio:
         self.started: datetime | None = None
         self.last_packet: datetime | None = None
         self.silent_since: datetime | None = None   # a simulated radio never goes silent
+        self.receiver_error: str | None = None      # nor does it lose its receiver
         self._on = None
 
     def check_silence(self, waiting_since) -> None:

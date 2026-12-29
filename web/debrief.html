@@ -2,7 +2,9 @@
 <html lang="en-US">
 <head>
 <meta charset="utf-8">
-<link rel="icon" href="data:,">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roast Command past cooks</title>
 <script src="js/theme-boot.js"></script>
@@ -11,6 +13,7 @@
 <link rel="stylesheet" href="css/look.css">
 <link rel="stylesheet" href="css/debrief.css">
 <link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/icons.css">
 <link rel="stylesheet" href="css/nav.css">
 <script src="js/rail-boot.js"></script>
 </head>
@@ -30,7 +33,7 @@
 </main>
 
 <main id="debrief" class="deb" hidden>
-  <div class="title"><h1 id="title"></h1><p class="sub" id="subtitle"></p><ul class="problems" id="problems"></ul></div>
+  <div class="title"><h1 id="title"></h1><p class="sub" id="subtitle"></p><p class="sub" id="again" hidden><a id="againLink">Cook this again</a></p><ul class="problems" id="problems"></ul></div>
 
   <section class="p big" aria-labelledby="accH">
     <h2 id="accH">Forecast accuracy</h2>

@@ -27,6 +27,7 @@ from typing import Any
 from . import notices, planner, profiles
 from .engine import CookEngine, _note_kind
 from .models import Phase, PhaseEvent, ProbeRole, Reading
+from .oven import door_recovery
 from .session import HISTORY_EVERY, STALE_AFTER
 from .safecheck import RECENT, around_pull, safe_result
 from .store import CookStore, _dt, event_from_dict, plan_from_dict, plan_to_dict, roast_from_dict
@@ -260,16 +261,20 @@ def _oven(eng: CookEngine, t_in: datetime | None, end: datetime | None, done: da
     for t, sp in sched.setpoints:
         if t < end and (not sps or sps[-1][1] != sp):
             sps.append((t, sp))
+    # Readings while the oven climbs back from a door opening say nothing about where it holds (#136).
+    recovering = [(d, d + door_recovery(sched.setpoint_at(d))) for d in sched.doors]
     diffs: list[float] = []
     for i, (t, sp) in enumerate(sps):
         t_end = sps[i + 1][0] if i + 1 < len(sps) else end
         settled = t + (COLD_SETTLE if i == 0 and plan.cold_start else OVEN_SETTLE)
-        vals = [r.temp_f for r in amb if settled <= r.t < t_end]
+        rs = [r for r in amb if settled <= r.t < t_end]
+        vals = [r.temp_f for r in rs if not any(a <= r.t < b for a, b in recovering)]
         diffs += [v - sp for v in vals]
         out["periods"].append({"start": t, "end": t_end, "setpoint_f": sp,
                                "read_f": round(median(vals), 1) if vals else None,
                                "why": None if vals else "No oven readings." if not amb
                                else "Changed before the oven settled." if t_end < settled
+                               else "Every settled oven reading was just after a door opening." if rs
                                else "No oven readings once it settled."})
     if diffs:
         out["offset_f"] = round(median(diffs), 1)
@@ -370,11 +375,38 @@ def _cook_forecasts(eng: CookEngine, records: list[Any], last_entry: datetime | 
     return _forecasts(records, eng.t_in, end)
 
 
+# What a new cook can copy from this one, by the names the profile and the plan use. The new roast's own numbers (weight,
+# size, starting temperature), its dinner time and its probes are left out.
+_SETUP_FIELDS = ("pull_temp_f", "cold_start", "low_oven_f", "rest_min", "rest_uncovered", "sear_oven_f",
+                 "sear_preheat_min", "sear_min", "buffer_min", "convection")
+
+
+def _setup(eng: CookEngine) -> dict[str, Any] | None:
+    """The cook's settings, for starting another like it. None until the roast is pulled, and for a cook from
+    before profiles were saved. The plan is not told when the oven is set differently during the cook, so the
+    oven temperatures are the logged ones where there are any."""
+    pull = _logged_pull(eng)
+    if eng.plan.profile is None or eng.t_in is None or pull is None:
+        return None
+    logged = [e for e in eng.events if e.oven_setpoint_f]
+    low = [e.oven_setpoint_f for e in logged if e.phase == Phase.LOW_ROAST and e.t <= pull]
+    sear = [e.oven_setpoint_f for e in logged if e.phase in (Phase.SEAR_PREHEAT, Phase.SEAR)]
+    out = {"profile": eng.plan.profile, "bone_in": eng.roast.bone_in,
+           **{k: getattr(eng.plan, k) for k in _SETUP_FIELDS}}
+    if low:
+        out["low_oven_f"] = low[0]
+    if sear:
+        out["sear_oven_f"] = sear[0]
+    steps = [f for i, f in enumerate(low) if i == 0 or f != low[i - 1]]
+    return {**out, "oven_changes_f": steps[1:]}
+
+
 def _summary(cid: str, eng: CookEngine) -> dict[str, Any]:
     return {"id": cid, "label": cook_label(cid), "created": _created(cid), "start": eng.t_in,
             "cut_name": profiles.cut_name(eng.roast.cut), "weight_lb": eng.roast.weight_lb,
             "finished": eng.phase_start(Phase.DONE) is not None,
-            "phase": (eng.phase_at(eng.events[-1].t) if eng.events else Phase.SETUP).value}
+            "phase": (eng.phase_at(eng.events[-1].t) if eng.events else Phase.SETUP).value,
+            "setup": _setup(eng)}
 
 
 def debrief(store: CookStore, cid: str) -> dict[str, Any]:
@@ -466,7 +498,7 @@ def list_cooks(store: CookStore) -> list[dict[str, Any]]:
             out.append(dict(entry))
         except Exception as e:  # whatever is wrong with one folder, the others must still show
             out.append({"id": cid, "label": cook_label(cid), "created": _created(cid), "start": None, "cut_name": None,
-                        "weight_lb": None, "finished": False, "phase": None, "error_min": None,
+                        "weight_lb": None, "finished": False, "phase": None, "setup": None, "error_min": None,
                         "problem": f"This cook's files could not be read ({type(e).__name__})."})
 
     def when(c: dict[str, Any]) -> tuple[float, str]:

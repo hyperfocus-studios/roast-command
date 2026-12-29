@@ -1,0 +1,56 @@
+{
+  "story": 178,
+  "version": "does_nothing",
+  "anchors": [
+    {
+      "at": "16:50",
+      "thermometer": "probe",
+      "reads_f": 118,
+      "tolerance_f": 2,
+      "quote": "At 4:50, the center is at 118°F and almost ready to come out.",
+      "simulated_f": 119,
+      "passed": true
+    }
+  ],
+  "checks": [
+    {
+      "quote": "After each change, Ben knows what is still possible and what to do next",
+      "passed": false,
+      "expected": false,
+      "found": "knows_530: never; knows_eleven: never; knows_700: never; knows_630: never"
+    },
+    {
+      "quote": "Everyone sits down soon after 6:30",
+      "passed": true,
+      "expected": true,
+      "found": "served at 18:37"
+    },
+    {
+      "quote": "warm",
+      "passed": false,
+      "expected": false,
+      "found": "coldest point was 90.3 F when served"
+    },
+    {
+      "quote": "medium-rare beef",
+      "passed": true,
+      "expected": true,
+      "found": "slowest-heating point peaked at 134.9 F"
+    },
+    {
+      "quote": "browned at the last moment",
+      "passed": false,
+      "expected": false,
+      "found": "browned: 42 min before serving"
+    },
+    {
+      "quote": "the toddler has eaten something earlier",
+      "passed": false,
+      "expected": false,
+      "found": "toddler_fed: never"
+    }
+  ],
+  "for_a_person": [
+    "There's enough for eleven"
+  ]
+}

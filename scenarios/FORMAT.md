@@ -9,9 +9,11 @@ kitchen, the food and the people, and nothing else.
 |---|---|
 | `id`, `title` | From the story file. `id` is the number its name starts with, or the whole name without `.md` if there is none |
 | `issue` | The same number, or `null` if there is none |
+| `cook`, `seed` | The cook's name, used as `who` for the actions, and a whole number that fixes the sensor noise |
 | `start`, `dinner` | Clock times, `HH:MM` 24-hour, as the cook plans them at the start |
 | `wants` | Doneness the cook wants, in their words, plus a final temperature in F and its source (story or assumption) |
 | `food` | List: `id`, `cut`, `weight_lb`, dimensions in inches, `start_f`, simplifying shape. Optional `starts_in`: `"fridge"` keeps it at `start_f` until it goes in; left out, it starts on the counter |
+| `kitchen` | `room_f`, `counter_h_w_m2k` (heat transfer on the counter) and `tent_factor` (the share of it left under loose foil) |
 | `cooker` | Kind, set temperature, and how it really behaves (offset, cycling, heat loss, door openings). Optional `starts_off`: `true` if it is cold and off until an `oven_on`; left out, it starts hot |
 | `thermometers` | List: `id`, where it is (food id and depth), error, and the times it moves or fails. Only ones the story gives the cook or that the cook must have |
 | `timeline` | List of `at`, `who`, `what`, `hidden`, and an optional machine-readable `effect`. `hidden: true` means the cook does not know it at that time. Only what happens in every version. An `unexplained` effect goes here too: see below |
@@ -38,12 +40,12 @@ What an `effect` can be: one, or a list. Anything else the story needs has to be
 | `oven_on`, `oven_off` | `set_f` on `oven_on` | A new setting, or no heat at all |
 | `door_open` | `seconds` | |
 | `spot_check` | `thermometer`, `minutes` | The cook reads a thermometer that is not left in |
-| `move_thermometer` | `thermometer`, `depth_in` | |
+| `move_thermometer` | `thermometer`; `depth_in`, or `to` | To another depth in the food, or `to` the `"oven"` air (`lag_s` sets a slower response) or `"ice_water"` |
 | `thermometer_off` | `thermometer` | |
 | `mark` | `tag`; `dinner` if dinner moves | Something the cook knows, decides or says, for a check to find. Use `dinner` (`HH:MM`) every time the cook accepts a new dinner time, also when a guest asks for it |
 | `unexplained` | `food`, `thermometer`, `until` | See below |
 
-A thermometer in the cooker's air is not there yet either: `simulate.py` needs one in a food.
+A thermometer starts in a food. It can be moved to the oven's air later, but cannot start there.
 
 An action the cook takes because of a reading also has `decided_by`: a `thermometer`, and `at_least_f` or `below_f`.
 

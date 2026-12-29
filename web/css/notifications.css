@@ -18,5 +18,5 @@
 .scope{margin:6px 0 0;color:var(--ink2)}
 .scope a,.alerts .meta a{color:var(--ink2)}
 .alerts .meta .sep{margin:0 .5em;color:var(--line)}
-.alerts .meta .id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;overflow-wrap:anywhere}
+.alerts .meta .id{font-family:var(--rc-font-mono);font-size:12px;overflow-wrap:anywhere}
 .live{font-style:normal;font-weight:700;font-size:11px;letter-spacing:.04em;text-transform:uppercase;border:1px solid var(--p1);color:var(--ink);border-radius:4px;padding:0 5px;margin-left:6px}

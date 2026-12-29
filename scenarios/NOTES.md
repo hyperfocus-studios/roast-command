@@ -9,6 +9,7 @@ Run `py -3.14 simulate.py` for every cook, and `py -3.14 -m pytest tests` for th
 - **Counter**: 70 F still air. Loose foil cuts losses.
 - **Before cooking**: food with `"starts_in": "fridge"` stays at its start temperature until it goes in the oven. A cooker with `"starts_off": true` starts at room temperature and unlit, until `oven_on`. Without these, food starts on the counter and the oven starts hot.
 - **Thermometers** show the temperature at their tip, plus lag, error, seeded noise and rounding to 1 F. Actions with `decided_by` are tested against the display, not the true temperature.
+- **Moved thermometers**: `move_thermometer` can also take `"to": "oven"` (the oven's air) or `"to": "ice_water"` (32 F) instead of a depth. `lag_s` on it sets a slower response there, as in air. A move back to a depth in the food restores the usual lag. The probe's own effect on the oven is ignored.
 - **Safety and doneness** use the slowest-heating point: every part of the meat must reach the target at some time. The `coldest` column is the coldest point at that minute. During a rest that is often a corner that was cooked long before, so it can fall while the middle still rises.
 - **Warm when served**: the rule `coldest_at_serving_at_least` compares the coldest point at the minute of serving with `f`.
 - **Kept warm** (the `kept_warm` check) uses the true coldest point, every minute from a given time until serving. That is often the surface or a corner, not the middle.
@@ -19,7 +20,7 @@ Run `py -3.14 simulate.py` for every cook, and `py -3.14 -m pytest tests` for th
 | Conductivity | 0.43 to 0.47 W/mK | Raw meat; lower with more fat |
 | Heat capacity | 3100 to 3400 J/kgK | Same |
 | Convection | 7 oven, 5 counter, W/m2K | Still air |
-| Surface wetness | 0.2 to 0.3 | Tuned. Gives 11 to 16% water loss, a normal amount |
+| Surface wetness | 0.2 to 0.3 | Tuned. Gives 10 to 21% water loss; the most is in roasts that stay in too long or are kept warm |
 | Oven walls, heat loss | 15 kJ/K, 5 W/K | Cools with a time constant near 50 minutes |
 | Oven vent | 1.5 L/s hot | A guess. It slows as the oven cools |
 

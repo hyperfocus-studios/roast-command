@@ -183,11 +183,7 @@ ALL_READ = readings_between(IN_T, END_T)
 PREDICT_CACHE: dict[datetime, dict] = {}
 
 
-def predict(now: datetime) -> dict | None:
-    if now in PREDICT_CACHE:
-        return PREDICT_CACHE[now]
-    if now < SETUP_T:
-        return None
+def engine_at(now: datetime) -> CookEngine:
     eng = CookEngine(roast, plan)
     for e in events_all:
         if e.t <= now:
@@ -195,7 +191,15 @@ def predict(now: datetime) -> dict | None:
     for r in ALL_READ:
         if r.t <= now:
             eng.add_reading(r)
-    p = eng.predict(now).to_dict()
+    return eng
+
+
+def predict(now: datetime) -> dict | None:
+    if now in PREDICT_CACHE:
+        return PREDICT_CACHE[now]
+    if now < SETUP_T:
+        return None
+    p = engine_at(now).predict(now).to_dict()
     PREDICT_CACHE[now] = p
     return p
 
@@ -250,7 +254,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
              "cook_name": None, "phase": None, "oven_setpoint_f": None, "roast": None, "plan": None, "profile": None, "events": [],
              "prediction": None, "prediction_history": [], "probes": [], "schedule": [],
              "radio": {"enabled": True, "running": False, "gain": 30, "last_packet": None},
-             "peak_temp_f": None, "pull_alarm": None, "step_alerts": []}
+             "peak_temp_f": None, "pull_alarm": None, "step_alerts": [], "rest_oven": None, "cookers": {}}
         if with_readings:
             s["readings"] = []
         return s
@@ -274,7 +278,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
         "schedule": schedule(now, pred),
         "radio": {"enabled": True, "running": ph != Phase.SETUP, "gain": 30,
                   "last_packet": iso(last_pkt[-1].t) if last_pkt else None},
-        "peak_temp_f": peak, "pull_alarm": None, "step_alerts": [],
+        "peak_temp_f": peak, "pull_alarm": None, "step_alerts": [], "rest_oven": engine_at(now).rest_oven(now), "cookers": {},
     }
     if with_readings:
         s["readings"] = [reading_to_dict(r) for r in ALL_READ if r.t <= now]
@@ -290,6 +294,7 @@ def overview(st: dict) -> dict:
     rib = {"cook_id": st["cook_id"], "name": st["cook_name"], "phase": st["phase"], "profile": st["profile"],
            "meat_f": min(meat) if meat else None, "oven_f": air[-1] if air else None,
            "oven_setpoint_f": st["oven_setpoint_f"], "pull_temp_f": st["plan"]["pull_temp_f"],
+           "serve_temp_f": st["plan"].get("serve_temp_f"),
            "status": p.get("status"), "pull_time": p.get("pull_time"), "pull_due": None,
            "dinner_ready_time": p.get("dinner_ready_time"),
            "probe_ids": [x["probe_id"] for x in probes]}
@@ -297,8 +302,8 @@ def overview(st: dict) -> dict:
     loin_id = "2026-12-24_1455_loin"
     loin = {"cook_id": loin_id, "name": "Top loin, low and slow", "phase": "low_roast",
             "profile": {"id": "top-loin-low-slow", "name": "Top loin, low and slow", "cut": "top_loin",
-                        "cut_name": "top loin roast", "safe_temp_f": None, "visual": "top_loin"},
-            "meat_f": 104.3, "oven_f": 226.0, "oven_setpoint_f": 225.0, "pull_temp_f": 125.0, "status": "behind",
+                        "cut_name": "top loin roast", "safe_temp_f": None, "can_serve_temp": True, "visual": "top_loin"},
+            "meat_f": 104.3, "oven_f": 226.0, "oven_setpoint_f": 225.0, "pull_temp_f": 125.0, "serve_temp_f": None, "status": "behind",
             "pull_time": iso(now + timedelta(minutes=118)), "pull_due": None, "dinner_ready_time": iso(now + timedelta(minutes=148)),
             "probe_ids": ["tp08s-3", "tp08s-4", "tp07s-2"]}
     seen = {x["probe_id"]: x for x in probes}

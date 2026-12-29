@@ -18,6 +18,7 @@ from __future__ import annotations
 import http.server
 import json
 import os
+import re
 import threading
 from datetime import datetime, timedelta
 from functools import partial
@@ -77,8 +78,16 @@ CASES = [
     ("debrief.html", 1440, 900),
     ("debrief.html", 390, 844),
     ("sounds.html", 1280, 900),
+    ("probes.html", 1280, 900),
+    ("probes.html", 390, 844),
+    ("cookers.html", 1280, 900),
+    ("cookers.html", 390, 844),
+    ("faq.html", 1280, 900),
+    ("faq.html", 390, 844),
     ("settings.html", 1280, 900),
     ("settings.html", 390, 844),
+    ("styleguide.html", 1280, 900),
+    ("styleguide.html", 390, 844),
 ]
 
 
@@ -87,7 +96,7 @@ def _open(browser, site, page_name, w, h):
     problems: list[str] = []
     page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
     page.on("console", lambda m: problems.append(f"console error: {m.text}") if m.type == "error" else None)
-    page.on("response", lambda r: problems.append(f"{r.status} {r.url}") if r.status >= 400 and not r.url.endswith("favicon.ico") else None)
+    page.on("response", lambda r: problems.append(f"{r.status} {r.url}") if r.status >= 400 else None)
     page.goto(f"{site}/{page_name}?fixture=1")
     page.wait_for_timeout(2500)   # the fixture loads, then the first render runs
     return page, problems
@@ -102,6 +111,19 @@ def test_page_loads_without_errors(browser, site, page_name, w, h):
         page.screenshot(path=str(Path(shots) / f"{Path(page_name).stem}-{w}x{h}.png"))
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def test_style_guide_draws_every_icon_and_cut(browser, site):
+    page, _ = _open(browser, site, "styleguide.html", 1280, 900)
+    got = page.evaluate("""async () => {
+      const m = await import('./js/icons.js');
+      const drawn = id => [...document.querySelectorAll(`#${id} svg`)].filter(s => { const b = s.getBBox(); return b.width + b.height > 0; }).length;
+      return { icons: [drawn('iconList'), Object.keys(m.ICONS).length], cuts: [drawn('cutList'), Object.keys(m.CUTS).length], unknown: m.icon('nope') + m.cut('nope') };
+    }""")
+    page.close()
+    assert got["icons"][0] == got["icons"][1] > 0
+    assert got["cuts"][0] == got["cuts"][1] > 0
+    assert got["unknown"] == ""
 
 
 def test_dashboard_shows_the_cook(browser, site):
@@ -211,7 +233,7 @@ _SIGHT_JS = """s => [...document.querySelectorAll(s)].some(e => {
 })"""
 
 
-def _in_sight(page, selector: str, wait_ms: int = 3000) -> bool:
+def _in_sight(page, selector: str, wait_ms: int = 10000) -> bool:
     """The middle of the element is on screen and nothing else is drawn over it. It may take a moment to settle on a
     busy machine, so this waits up to `wait_ms` for it; an alarm that stays covered still fails (#150)."""
     try:
@@ -276,6 +298,26 @@ def test_debrief_names_a_hand_check_only_when_it_was_not_counted(browser, site, 
     page.wait_for_selector("#debrief:not([hidden])")
     text = page.inner_text("#temps")
     assert "At every meat probe, at the pull or in the rest" + said in text and ("hand check" in text) == bool(skipped)
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_debrief_with_no_settled_oven_reading_shows_the_reason_not_a_number(browser, site):   # #136
+    page, problems = _open(browser, site, "debrief.html", 1440, 900)
+    why = "Every settled oven reading was just after a door opening."
+
+    def doors(fixture):
+        for d in fixture["debriefs"].values():
+            d["oven"]["offset_f"] = None
+            for p in d["oven"]["periods"]:
+                p.update(read_f=None, why=why)
+        return fixture
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=doors(r.fetch().json())))
+    page.reload()
+    page.locator("#list a").first.click()
+    page.wait_for_selector("#debrief:not([hidden])")
+    text = page.inner_text("#oven")
+    assert why in text and "--" in text and "Against the dial" not in text and "read " not in text
     page.close()
     assert not problems, "\n".join(problems)
 
@@ -401,7 +443,8 @@ def test_main_page_shows_the_expected_peak_in_the_rest_and_after_done(browser, s
     assert "expected peak 167°F" in sub()
     _change(page, "st.phase = 'done'; st.events.push({t: new Date().toISOString(), phase: 'done', oven_setpoint_f: null, note: ''})")
     assert "Carve and enjoy" in sub() and "expected peak 167°F" in sub()   # marked done early: still resting
-    _change(page, "st.events.splice(-1, 0, {t: new Date(Date.now() - 60000).toISOString(), phase: 'sear', oven_setpoint_f: null, note: ''})")
+    _change(page, "st.events.splice(-1, 0, {t: new Date(Date.now() - 60000).toISOString(), phase: 'sear', oven_setpoint_f: null, note: ''});"
+                  " st.schedule.find(s => s.phase === 'sear').estimated = false")   # the server's schedule says the sear was marked (#299)
     assert "expected peak" not in sub()                                       # seared: the rest peak no longer applies
     _change(page, "st.phase = 'rest'; st.peak_temp_f = null; st.events = st.events.filter(e => !['sear', 'done'].includes(e.phase))")
     assert "expected peak" not in sub()
@@ -562,19 +605,23 @@ def test_header_keeps_warning_chips_whole(browser, site, w, wide_font):
     if wide_font:   # CI has no Bahnschrift: the fallback font is wider
         page.add_style_tag(content="*{font-family:'DejaVu Sans',Verdana,sans-serif !important}")
         page.wait_for_timeout(300)
-    page.evaluate("document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class=\"a\">RADIO STOP</span><span class=\"w\">PROBE STALE ×1</span><span class=\"w\">DATA STALE</span>')")
-    chips = page.locator("#ann span.w, #ann span.a")
-    assert chips.count() == 4          # the fixture's own weak probe (PROBE WEAK ×1, #110) and the three above
-    for i in range(4):
-        chip = chips.nth(i)
-        assert chip.is_visible()
-        assert chip.evaluate("e => e.scrollWidth <= e.clientWidth"), chip.inner_text()
-        assert chip.evaluate("e => { const a = document.getElementById('ann').getBoundingClientRect(), r = e.getBoundingClientRect(); return r.left >= a.left - 1 && r.right <= a.right + 1 && r.top >= a.top - 1 && r.bottom <= a.bottom + 1; }"), chip.inner_text()
+    # added and measured in one step: the page redraws the header at least every 10 s, which takes the added chips away
+    got = page.evaluate("""() => {
+      const ann = document.getElementById('ann');
+      ann.insertAdjacentHTML('beforeend', '<span class="a">RADIO STOP</span><span class="w">PROBE STALE ×1</span><span class="w">DATA STALE</span>');
+      const box = e => e.getBoundingClientRect(), a = box(ann), cog = box(document.querySelector('.cog'));
+      const chips = [...ann.querySelectorAll('span.w, span.a')].map(e => { const r = box(e); return { text: e.innerText,
+        visible: r.width > 0 && r.height > 0 && getComputedStyle(e).visibility === 'visible', whole: e.scrollWidth <= e.clientWidth,
+        inside: r.left >= a.left - 1 && r.right <= a.right + 1 && r.top >= a.top - 1 && r.bottom <= a.bottom + 1 }; });
+      return { chips, mission: box(document.getElementById('mission')).width, page: document.documentElement.scrollWidth, cog: cog.right }; }""")
+    assert len(got["chips"]) == 4, got          # the fixture's own weak probe (PROBE WEAK ×1, #110) and the three above
+    for chip in got["chips"]:
+        assert chip["visible"] and chip["whole"] and chip["inside"], chip
     # the cook name keeps some width: with two cooks it is how you tell the dashboards apart
-    assert page.locator("#mission").bounding_box()["width"] >= 100
+    assert got["mission"] >= 100
     # nothing is pushed off the screen: the keys and the page both still fit
-    assert page.evaluate("document.documentElement.scrollWidth") <= w
-    assert page.locator(".cog").bounding_box()["x"] + page.locator(".cog").bounding_box()["width"] <= w
+    assert got["page"] <= w
+    assert got["cog"] <= w
     page.close()
 
 
@@ -611,6 +658,7 @@ def test_speaker_key_says_when_only_the_alarm_sounds(browser, site):
 def test_sound_switch_agrees_with_the_key_before_the_first_tap(browser, site):
     page = _locked(browser, site, "index.html", 1512, 860, "header.top .snd.snd-ask")
     _fake_fullscreen(page)
+    page.wait_for_selector(".cog", state="attached")   # the menu can arrive after the speaker key
     assert "not enabled" in page.get_attribute("header.top .snd", "aria-label")
     page.evaluate("document.querySelector('.cog').click()")   # opened without a tap: a real one would unlock the audio
     assert not page.locator("input[aria-label='Sound on']").is_checked()
@@ -718,6 +766,34 @@ def test_an_overdue_pull_says_so_and_never_on_track(browser, site, page_name, st
     }""")
     page.wait_for_function("s => document.querySelector(s).textContent.includes('Past the pull by 3°F')", arg=status)
     assert not problems, problems
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,status,w", [("index.html", "#status", 1512), ("phone.html", "#st", 390)])
+def test_status_line_gives_only_the_dinner_time(browser, site, page_name, status, w):
+    page, problems = _open(browser, site, page_name, w, 860)
+    page.wait_for_function("s => /^Dinner at \\d+:\\d\\d [AP]M$/.test(document.querySelector(s + ' span').textContent)", arg=status)
+    page.evaluate("""async () => {
+      const s = await import('/js/state.js');
+      s.store.view.state.phase = 'done';
+      s.localNotice('info', 'poke');
+    }""")
+    page.wait_for_function("s => /^Served \\d+:\\d\\d [AP]M$/.test(document.querySelector(s + ' span').textContent)", arg=status)
+    assert not problems, problems
+    page.close()
+
+
+def test_cooks_page_says_roast_ready_then_served(browser, site):
+    overview = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))
+    overview["cooks"][1]["phase"] = "done"
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route("**/fixtures/overview.json*", lambda r: r.fulfill(json=overview))
+    page.goto(f"{site}/cooks.html?fixture=1")
+    cards = page.locator("article.card")
+    cards.nth(1).wait_for()
+    roasting, served = (cards.nth(i).locator(".stats").text_content() for i in (0, 1))
+    assert "Roast ready" in roasting and "Served" not in roasting
+    assert "Served" in served and "Roast ready" not in served
     page.close()
 
 
@@ -1159,6 +1235,37 @@ def _live_page(browser, w=1512, h=860):
     return page, problems
 
 
+@pytest.mark.parametrize("key", ["%F0%9F%94%A5", "%E2%80%99", "caf%C3%A9", "a%0Ab", "a%0Db", "a%00b"])
+def test_a_key_the_browser_cannot_send_leaves_the_pages_view_only(browser, live, key):
+    """#282: fetch() throws on a header outside Latin-1, which made the pages act as if the server was down."""
+    base, hub, post = live
+    post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/cooks.html?key={key}")
+    page.wait_for_function("document.querySelectorAll('article.card').length === 1")
+    assert page.text_content("#ctlChip") != "Control"
+    assert "retrying" not in page.inner_text("body").lower()
+    page.goto(f"{base}/setup.html")
+    page.wait_for_function("document.querySelector('body').innerText.length > 50")
+    assert not problems, problems
+
+
+@pytest.mark.parametrize("pad", ["%20", "%09", "%20%20"])
+def test_a_key_with_spaces_at_either_end_gives_control_on_every_page(browser, live, pad):
+    """#309: the browser trims the header but not the WebSocket's URL, so the pages disagreed about control."""
+    base, hub, post = live
+    post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/cooks.html?key={pad}{LIVE_KEY}{pad}")
+    page.wait_for_function("document.querySelectorAll('article.card').length === 1")
+    assert page.text_content("#ctlChip") == "Control"
+    page.goto(f"{base}/")                                   # the dashboard learns about control from the WebSocket
+    page.wait_for_function("document.querySelector('#mission').textContent.includes(',')")
+    page.wait_for_function("!document.getElementById('ctlBtn').hidden", timeout=10000)
+    assert not problems, problems
+    page.close()
+
+
 def test_two_live_cooks_each_page_shows_its_own(browser, live):
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})["cook_id"]
@@ -1288,7 +1395,7 @@ def test_an_answered_check_leaves_the_same_cooks_other_alarm_sounding(browser, l
     _overdue(post, a)
     page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('probably at about')", timeout=20000)
     hub.notice("Roast in for the sear now", "alarm", a)
-    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Roast in for the sear now')", timeout=10000)
+    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Roast in for the sear now')", timeout=20000)
     assert post(f"/api/cooks/{a}/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 60}})["ok"]
     page.wait_for_function("!document.querySelector('#alarm').textContent.includes('probably at about')", timeout=20000)
     assert "Roast in for the sear now" in page.inner_text(".banner-alarm")
@@ -1756,6 +1863,7 @@ def test_phone_says_target_not_set_without_a_dinner_time(browser, site):
     # #140: the phone showed "Target --" where the dashboard says "not set"
     page = _open_state(browser, site, "phone.html", 390, 844, _state(plan={"dinner_time": None}), "#plan")
     assert "Target not set" in page.inner_text("#steps") and "Target --" not in page.inner_text("body")
+    assert page.inner_text("#st span") == "No dinner time set"
     page.close()
     page = _open_state(browser, site, "phone.html", 390, 844, _state(), "#plan")   # with a dinner time it is unchanged
     assert "Target 7:00 PM" in page.inner_text("#steps")
@@ -1880,6 +1988,177 @@ def test_setup_checks_the_girth_against_weight_and_length(browser, site, profile
         if girth > 15:
             assert "over bone ends" in warn.inner_text()
     assert not problems, problems
+    page.close()
+
+
+def _weight(page, lb, oz=None):
+    page.fill("#weight", lb)
+    if oz is not None:
+        page.fill("#weightOz", oz)
+
+
+@pytest.mark.parametrize("lb,oz,sent,shown,hint", [
+    ("4", "12", "4.75", "4 lb 12 oz", "= 4.75 lb"),
+    ("9", "5", "9.31", "9 lb 5 oz", "= 9.31 lb"),      # rounded to 0.01 lb
+    ("", "76", "4.75", "76 oz", "= 4.75 lb"),          # a scale that only shows ounces
+    ("5", "", "5", "5 lb", ""),
+    ("4.75", None, "4.75", "4.75 lb", "= 4 lb 12 oz"),  # decimal pounds: one box
+])
+def test_setup_takes_the_weight_in_pounds_and_ounces(browser, live_one_oven, lb, oz, sent, shown, hint):
+    """The planner always gets pounds; the page shows the weight the way it was typed."""
+    base = live_one_oven[0]
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#profile:not([disabled])")
+    page.click(f"#weightUnit [data-u={'lb' if oz is None else 'lb_oz'}]")
+    assert page.is_visible("#weightOz") == (oz is not None)
+    with page.expect_request(lambda r: "/api/plan_preview" in r.url and f"weight_lb={sent}&" in r.url):
+        _weight(page, lb, oz)
+    assert f">{shown}</text>" in page.inner_html("#pic")
+    assert page.inner_text("#weightHint") == hint
+    page.wait_for_function("document.querySelector('.big').style.opacity === '1'")
+    page.click(f"#weightUnit [data-u={'lb_oz' if oz is None else 'lb'}]")    # the plan is the same: not dimmed as out of date
+    assert page.evaluate("document.querySelector('.big').style.opacity") == "1"
+    page.close()
+
+
+def test_setup_saves_an_oven_and_records_it_with_the_cook(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    bodies: list[dict] = []
+    page.on("request", lambda r: bodies.append(json.loads(r.post_data)) if r.url.endswith("/api/cook") and r.method == "POST" else None)
+
+    def open_setup():
+        page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+        page.wait_for_selector("#profile:not([disabled])")
+        assert page.is_hidden("#cookerFld")      # under Advanced
+        page.click("details > summary")
+        page.wait_for_selector("#cooker")
+
+    def start():
+        page.wait_for_selector("#startBtn:not([disabled])")
+        page.click("#startBtn")
+        page.wait_for_url("**/?cook=*", timeout=15000)
+
+    open_setup()
+    page.wait_for_selector("#startBtn:not([disabled])")
+    assert page.input_value("#cooker") == "none" and page.is_hidden("#cookerAdd")
+    page.select_option("#cooker", "add")
+    assert page.is_enabled("#startBtn")          # a label only: it never holds up Start
+    page.click("#cookerSave")
+    page.wait_for_function("document.querySelector('#cookerHint').textContent.startsWith('Not saved')")
+    page.fill("#cookerName", "Top")
+    page.press("#cookerName", "Enter")
+    page.wait_for_function("document.querySelector('#cooker').value === 'top-oven'")
+    assert page.is_hidden("#cookerAdd") and page.inner_text("#msg") == ""
+    with page.expect_response(lambda r: "/api/plan_preview" in r.url) as got:   # the plan still works with an oven chosen
+        page.fill("#start", "39")
+    assert got.value.ok
+    start()
+    assert bodies[-1]["plan"]["cookers"] == {"low_roast": "top-oven", "sear": "top-oven"}
+    page.wait_for_function("document.querySelector('#planLine').textContent.includes(' in Top')")
+
+    # a saved oven is offered, never chosen for the cook
+    open_setup()
+    assert page.locator("#cooker option").all_inner_texts() == ["Not recorded", "Top", "Add an oven…"]
+    assert page.input_value("#cooker") == "none"
+    page.check("#pk-none")
+    start()
+    assert "cookers" not in bodies[-1]["plan"]
+    assert not problems, problems
+    page.close()
+
+
+def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    hub.cookers.add_oven("Top")
+    page, _ = _live_page(browser)
+    page.route("**/api/cookers", lambda r: r.fulfill(status=500, body="{}"))
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("document.querySelector('#cookerHint').textContent.includes('could not be loaded')")
+    page.click("details > summary")
+    page.wait_for_selector("#startBtn:not([disabled])")   # it can still start, without an oven
+    assert page.is_visible("#cookerHint") and page.input_value("#cooker") == "none"
+    page.close()
+
+
+def test_setup_weight_unit_converts_and_is_remembered(browser, site):
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    lb, lb_oz = "#weightUnit [data-u=lb]", "#weightUnit [data-u=lb_oz]"
+
+    def boxes():
+        return page.input_value("#weight"), page.input_value("#weightOz")
+
+    assert boxes()[0] == "9.6" and page.is_hidden("#weightOz") and page.get_attribute(lb, "aria-pressed") == "true"
+    page.click(lb_oz)                                 # the example converts, and stays an example
+    assert boxes() == ("9", "9.6") and page.get_attribute(lb_oz, "aria-pressed") == "true"
+    page.select_option("#profile", "pork-loin")
+    assert boxes() != ("9", "9.6") and float(boxes()[0]) >= 1     # another cut's example, split too
+    page.fill("#weight", "4")                         # the ounces were the example's: they are not added to the cook's 4 lb
+    assert boxes() == ("4", "")
+    page.fill("#weightOz", "2")                       # 4.125 lb, sent as 4.13 lb
+    assert boxes() == ("4", "2")
+    page.click(lb)
+    assert boxes()[0] == "4.13"
+    page.click(lb_oz)
+    assert boxes() == ("4", "2")                      # what was typed, not 2.1 oz
+    page.fill("#weightOz", "-8")                      # impossible, so nothing to convert: the pounds are kept
+    page.click(lb)
+    assert boxes()[0] == "4" and page.get_attribute("#weight", "aria-invalid") == "false"
+    page.click(lb_oz)
+    page.reload()
+    page.wait_for_selector("#profile:not([disabled])")
+    assert boxes() == ("9", "9.6")                    # the unit is saved, the weight is not
+    page.click(".cog")                                # the settings have the same choice, and the page follows it
+    assert page.locator(".set-panel input[aria-label='Weight in pounds and ounces']").is_checked()
+    page.locator(".set-panel input[aria-label='Weight in decimal pounds']").check()
+    page.keyboard.press("Escape")
+    assert boxes()[0] == "9.6" and page.is_hidden("#weightOz")
+    assert page.evaluate("JSON.parse(localStorage.getItem('rc-settings')).weightUnit") == "lb"
+    assert not problems, problems
+    page.close()
+
+
+def test_setup_does_not_plan_or_start_without_a_weight(browser, live_one_oven):
+    """No earlier or example weight stands in for boxes that are empty or impossible (#271 review)."""
+    from roastcmd.limits import ROAST_LIMITS
+    low, high = ROAST_LIMITS["weight_lb"]
+    base = live_one_oven[0]
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#startBtn:not([disabled])")
+    split = [("", ""), ("", "0"), ("", "7"), ("4", "-8"), ("-1", "76"), (str(high), "1")]
+    for unit, bads in (("lb", [("", None), ("0", None), ("-8", None), ("0.4", None), (str(high + 1), None)]), ("lb_oz", split)):
+        page.click(f"#weightUnit [data-u={unit}]")
+        for bad in bads:
+            _weight(page, str(high), None if unit == "lb" else "")     # the limit itself is fine
+            page.wait_for_selector("#startBtn:not([disabled])")
+            assert "Enter the weight" not in page.inner_text("#msg")
+            _weight(page, *bad)
+            page.wait_for_selector("#startBtn[disabled]")
+            assert page.inner_text("#ans") == "--", bad
+            assert page.inner_text("#weightHint") == f"Enter a weight from {low} to {high} lb", bad
+            assert "-- lb" in page.locator("#pic").text_content()
+            assert "Enter the weight" in page.inner_text("#msg")
+    _weight(page, "", "8")                            # the lower limit, in ounces
+    page.wait_for_selector("#startBtn:not([disabled])")
+    _weight(page, "", "")                             # empty: another cut brings its example
+    page.select_option("#profile", "pork-loin")
+    page.wait_for_selector("#startBtn:not([disabled])")
+    assert float(page.input_value("#weight")) >= 1
+    page.close()
+
+
+@pytest.mark.parametrize("width", [320, 390, 521, 641, 701, 901, 1024, 1280, 1600])
+def test_setup_weight_boxes_show_the_whole_number(browser, site, width):
+    page, _ = _open(browser, site, "setup.html", width, 900)
+    page.click("#weightUnit [data-u=lb_oz]")
+    _weight(page, "12.5", "12.5")
+    for box in ("#weight", "#weightOz"):
+        need, room = page.eval_on_selector(box, """el => {
+            const c = getComputedStyle(el), g = document.createElement('canvas').getContext('2d'); g.font = c.font;
+            return [g.measureText(el.value).width, el.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight)]; }""")
+        assert need <= room + 0.5, (box, width, need, room)
     page.close()
 
 
@@ -2031,7 +2310,7 @@ def test_the_menu_is_on_every_page_and_marks_where_you_are(browser, site, page_n
     page, problems = _open(browser, site, page_name, 1280, 900)
     links = _rail(page)
     texts = [t for t, _, _ in links]
-    assert texts[0] == "Home" and "Start a cook" in texts and texts[-2:] == ["Record", "Notifications"]
+    assert texts[0] == "Home" and "Start a cook" in texts and texts[-5:] == ["Record", "Notifications", "Probes", "Cookers", "FAQ"]
     assert [t for t, _, c in links if c == "page"] == [here]
     assert all("fixture=1" in h for _, h, _ in links)        # the fixture mode rides along, like the key
     page.close()
@@ -2127,7 +2406,7 @@ def test_on_a_phone_the_menu_is_a_bottom_bar_that_covers_nothing(browser, site, 
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
     assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).every(a => a.getBoundingClientRect().height >= 44)")
     assert page.evaluate("getComputedStyle(document.body).paddingBottom") != "0px"   # the page leaves room
-    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 5   # Home, Start, Past cooks, Record, Notifications
+    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 5   # Home, Start, Past cooks, Record, Notifications (Probes is off the bar)
     page.close()
 
 
@@ -2245,6 +2524,31 @@ def _still(page, selector, frames=15):
       const s = window.__still = window.__still && window.__still.sel === sel ? window.__still : {sel, at: r(), n: 0};
       const now = r(); s.n = now === s.at ? s.n + 1 : 0; s.at = now; return s.n >= n; }""",
                            arg=[selector, frames], polling="raf", timeout=10000)
+
+
+def test_the_key_brings_sound_back_after_an_interruption(browser, site):
+    """Safari can report 'interrupted' (a phone call), not only 'suspended': the key's tap must resume from it too."""
+    page = _locked(browser, site, "index.html", 1280, 720, "header.top .snd.snd-ask")
+    page.locator("header.top .snd.snd-ask").click()
+    page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
+    page.wait_for_selector("header.top .snd", state="detached", timeout=3000)
+    page.evaluate("() => { window.__ctx.state = 'interrupted'; window.__ctx.onstatechange?.(); }")   # a call comes in
+    page.wait_for_selector("header.top .snd.snd-ask")
+    page.locator("header.top .snd.snd-ask").click()
+    page.wait_for_function("window.__ctx.state === 'running'", timeout=3000)
+    page.close()
+
+
+def test_a_tap_anywhere_brings_sound_back_after_an_interruption(browser, site):   # #327
+    page = _locked(browser, site, "index.html", 1280, 720, "header.top .snd.snd-ask")
+    page.locator("header.top .snd.snd-ask").click()
+    page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
+    page.mouse.click(700, 500)                                # a later tap while sound runs
+    page.evaluate("() => { window.__ctx.state = 'interrupted'; window.__ctx.onstatechange?.(); }")
+    page.wait_for_selector("header.top .snd.snd-ask")
+    page.mouse.click(700, 500)                                # not on the key
+    page.wait_for_function("window.__ctx.state === 'running'", timeout=3000)
+    page.close()
 
 
 @pytest.mark.parametrize("w,button", [(1280, "#ctlBtn"), (1280, "#fsBtn"), (1100, "#bigBtn")])
@@ -2473,10 +2777,43 @@ def test_record_page_shows_rank_trophies_and_how_a_cook_counts(browser, site):
     assert page.locator(".trophy.locked").count() >= sum(1 for t in fx["trophies"] if not t["earned"])
     assert "How a cook counts" in page.text_content("main")
     assert "Seasons and limited editions" in page.text_content("main") and "limited edition" in page.inner_text("main").lower()
-    assert page.locator(".hiddenone").count() == sum(1 for t in fx["trophies"] if t["hidden"] and not t["earned"])
+    assert page.locator(".hiddenone").count() == sum(1 for t in fx["trophies"] if t["veiled"])
     assert page.evaluate("document.documentElement.scrollWidth") <= 1440 + 1
     # meaning is never by color alone: every locked trophy says so in words
     assert all("Not yet earned" in t for t in page.eval_on_selector_all(".trophies .trophy.locked", "els => els.map(e => e.innerText)"))
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_record_page_shows_totals_by_cut_and_month_and_personal_records(browser, site):
+    page, problems = _open(browser, site, "record.html", 1440, 900)
+    st = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))["stats"]
+    tiles = page.eval_on_selector_all("#tiles div", "els => els.map(e => [e.querySelector('dt').innerText, e.querySelector('dd').innerText])")
+    assert [v for _, v in tiles][0] == str(st["totals"]["cooks"]) and [k for k, _ in tiles] == [
+        "counted cooks", "hours from roast in to pull", "pounds roasted"]
+    assert "average miss" in page.locator("#byCut li").first.inner_text()      # the forecast's average miss for the cut (#66)
+    assert re.search(r"average miss [\d.]+ min \(\d+ cooks?\)", page.locator("#byCut li").first.inner_text())
+    assert page.locator("#byCut li").count() == len(st["by_cut"]) and page.locator("#byMonth li").count() == len(st["by_month"])
+    assert page.locator("#byMonth li b").first.inner_text() == st["by_month"][-1]["label"]      # newest month first
+    assert page.locator("#bests li").count() == len(st["records"])
+    assert page.inner_text("#streakLine") == f"Weekly streak: {st['streak']['current']} weeks now. Best: {st['streak']['best']} weeks."
+    heaviest = page.locator("#bests li", has_text="Heaviest roast")
+    assert "lb" in heaviest.inner_text() and "debrief.html?cook=" in heaviest.locator("a").get_attribute("href")
+    # nothing here reads as a loss
+    text = page.inner_text("#numSec").lower() + page.inner_text("#bestSec").lower()
+    assert not any(w in text for w in ("missed", "worst", "lost", "broken"))
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_by_cut_rows_do_not_overlap(browser, site, width):
+    page, problems = _open(browser, site, "record.html", width, 900)
+    rows = page.eval_on_selector_all("#byCut li *", "els => els.map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })")
+    assert rows
+    for i, a in enumerate(rows):
+        for b in rows[i + 1:]:
+            assert a[2] <= b[0] + 1 or b[2] <= a[0] + 1 or a[3] <= b[1] + 1 or b[3] <= a[1] + 1, (a, b)
     page.close()
     assert not problems, "\n".join(problems)
 
@@ -2528,6 +2865,24 @@ def test_a_debrief_lists_the_alerts_that_were_kept_for_the_cook(browser, site):
     page.wait_for_selector("#alerts div")
     assert page.locator("#alerts > div").count() == len(deb["alerts"])
     assert deb["alerts"][0]["text"] in page.inner_text("#alerts")
+    page.close()
+
+
+def test_alert_text_from_an_imported_cook_is_shown_as_text(browser, site):   # #220: a zip can come from anyone
+    evil = "<img src=x onerror='window.hit=1'><b>bold</b>"
+    fx = json.loads((ROOT / "web" / "fixtures" / "debrief.json").read_text(encoding="utf-8"))
+    cid = next(iter(fx["debriefs"]))
+    a = {"id": evil, "level": "warn", "text": evil, "t": "2026-12-24T15:55:00-08:00", "cook_id": cid, "cook_name": evil}
+    fx["debriefs"][cid]["alerts"] = [a]
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=fx))
+    page.route("**/fixtures/notices.json", lambda r: r.fulfill(json={"cooks": [a], "app": [], "truncated": False}))
+    for url, box in ((f"debrief.html?fixture=1&cook={cid}", "#alerts"), ("notifications.html?fixture=1", "#cookList"),
+                     (f"notifications.html?fixture=1&cook={cid}", "main")):
+        page.goto(f"{site}/{url}")
+        page.wait_for_function("([box, s]) => document.querySelector(box).innerText.includes(s)", arg=[box, evil])
+        assert page.locator(f"{box} img[src=x], {box} b:text-is('bold')").count() == 0
+        assert page.evaluate("window.hit") is None
     page.close()
 
 
@@ -2755,6 +3110,66 @@ def test_setup_start_waits_for_the_check_of_a_custom_pull(browser, live_one_oven
     page.close()
 
 
+# ---------------------------------------------------------------- planning from a serving temperature (#357)
+def test_setup_plans_from_a_serving_temperature(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    bodies = _cook_posts(page)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("!document.querySelector('#startBtn').disabled")
+    page.select_option("#profile", "roast-chicken")
+    assert page.is_hidden("#byFld")                                    # a bird can't have one
+    page.select_option("#profile", "pork-rib-roast")
+    page.fill("#dinner", "18:00")
+    page.click('#by button[data-v="serve"]')
+    assert page.is_hidden("#pullFld") and page.evaluate("document.activeElement.id") == "serveIn"
+    assert page.is_disabled("#startBtn") and "serving temperature first" in page.inner_text("#msg")
+    page.fill("#serveIn", "140")
+    assert page.is_disabled("#startBtn") and "must reach 145°F" in page.inner_text("#serveWarn")
+    page.fill("#serveIn", "150")
+    page.wait_for_function("/Pull at 1[34]\\d°F, serve at 150°F after the rest and the sear/.test(document.querySelector('#serveHint').textContent)")
+    assert "Core reaches 1" in page.inner_text("#sched") and page.inner_text("#msg") == ""
+    page.click('#by button[data-v="pull"]')                            # back again: the preset as it was
+    page.wait_for_function("document.querySelector('#ansP').textContent.includes('to 140°F')")
+    page.click('#by button[data-v="serve"]')
+    page.wait_for_function("document.querySelector('#ansP').textContent.includes('to 1')")
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*", timeout=15000)
+    assert bodies[0]["plan"]["serve_temp_f"] == 150 and "pull_temp_f" not in bodies[0]["plan"]
+    if page.is_visible("#modalOk"):
+        page.click("#modalOk")
+    page.wait_for_function("/to 1[34]\\d°F/.test(document.querySelector('.planline').textContent)", timeout=20000)
+    assert "serve at 150°F" in page.inner_text(".planline")
+    page.evaluate("document.querySelector('.planline').click()")
+    page.wait_for_function("document.querySelector('#planPanel').textContent.includes('Serve at150°F')")
+    page.keyboard.press("Escape")
+    page.click("#ctlBtn")                                              # change it, then type a pull temp instead
+    page.fill("#svIn", "160")
+    page.click("#svBtn")
+    page.click("#modalOk")
+    page.wait_for_function("document.querySelector('.planline').textContent.includes('serve at 160°F')", timeout=20000)
+    page.fill("#ptIn", "142")
+    page.click("#ptBtn")
+    assert "no longer planned from the serving temperature" in page.inner_text("#modalQ")
+    page.click("#modalOk")
+    page.wait_for_function("/to 142°F/.test(document.querySelector('.planline').textContent)", timeout=20000)
+    assert "serve at" not in page.inner_text(".planline")
+    assert not problems, problems
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,w,where", [("index.html", 1280, "#pullat"), ("phone.html", 390, "#rec")])
+def test_the_rest_says_when_it_is_at_the_serving_temperature(browser, site, page_name, w, where):
+    page, problems = _open(browser, site, page_name, w, 860)
+    _change(page, """st.phase = 'rest'; st.plan.serve_temp_f = 130; st.plan.sear_min = 0;
+                     st.prediction.fitted_params.at_serve_temp = false;""")
+    assert "Carve now" not in page.inner_text(where)
+    _change(page, "st.prediction.fitted_params.at_serve_temp = true;")
+    assert "Carve now: at the serving temperature (130°F)" in page.inner_text(where)
+    assert not problems, problems
+    page.close()
+
+
 # ---------------------------------------------------------------- the meat axis of the temperature chart (#127)
 _AXIS_JS = """async ([series, pull, prev]) => { const { axisTemps, meatAxis } = await import('/js/axis.js');
     return meatAxis(series.flatMap(s => axisTemps(s.map(([m, t]) => [m * 60000, t]))), pull, prev); }"""
@@ -2810,19 +3225,60 @@ def test_chart_gives_the_meat_more_room_and_a_larger_view(browser, site, w, h):
     # before #127 the axis ran from 30 to 140 F: 0.92, 0.68 and 1.42 px per degree at these sizes
     assert small["perDeg"] > {1512: 1.5, 1280: 1.1, 390: 2.3}[w]
     assert small["pull"] and small["dots"] == 3 and not small["hit"] and min(small["gaps"]) >= 14, small
+    assert _big_icon(page) == 0
     page.focus("#bigBtn")
     page.keyboard.press("Enter")
     _chart_settled(page)
     big = page.evaluate(_CHART_JS)
     assert big["lo"] <= 38 and big["perDeg"] > 3 and not big["hit"], big      # the whole cook, and still larger
     assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
-    assert page.inner_text("#bigBtn") == "SMALLER" and page.is_visible("#count")
+    assert _big_state(page) == ("Larger temperature chart of the whole cook", "true") and page.is_visible("#count")
+    assert _big_icon(page) == 1
+    box = page.locator("#bigBtn").bounding_box()
+    assert (box["width"], box["height"]) == ((44, 44) if w <= 900 else (36, 26)), box
+    assert page.get_attribute("#bigBtn", "title") == "Back to the normal chart (Escape)"
     page.keyboard.press("Escape")
+    assert page.get_attribute("#bigBtn", "title") == "Larger chart of the whole cook"
     _chart_settled(page)
-    assert page.inner_text("#bigBtn") == "LARGER" and page.evaluate("document.activeElement.id") == "bigBtn"
+    assert _big_state(page) == ("Larger temperature chart of the whole cook", "false") and page.evaluate("document.activeElement.id") == "bigBtn"
     assert page.evaluate(_CHART_JS)["perDeg"] == pytest.approx(small["perDeg"])
     page.close()
     assert not problems, problems
+
+
+def test_enlarged_chart_does_not_turn_the_sound_icon_over(browser, site):
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    _fake_fullscreen(page)
+    page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
+    page.wait_for_selector(".snd svg")
+    page.click("#bigBtn")
+    assert page.get_attribute("#bigBtn", "aria-pressed") == "true"
+    assert page.locator(".snd").get_attribute("aria-pressed") == "true"
+    assert page.eval_on_selector(".snd svg", "e => getComputedStyle(e).transform") == "none"
+    assert page.eval_on_selector_all("#bigBtn svg", "l => l.map(e => getComputedStyle(e).transform)") == ["none", "none"]
+    assert not problems, problems
+    page.close()
+
+
+def _big_state(page):
+    return page.get_attribute("#bigBtn", "aria-label"), page.get_attribute("#bigBtn", "aria-pressed")
+
+
+def _big_icon(page):
+    """The one icon on the button, with no word beside it: 0 is enlarge, 1 is shrink."""
+    assert page.text_content("#bigBtn") == ""
+    widths = page.eval_on_selector_all("#bigBtn svg", "l => l.map(e => e.getBoundingClientRect().width)")
+    assert sorted(widths) == [0, 24], widths
+    return widths.index(24)
+
+
+@pytest.mark.parametrize("w,h,least,icon", [(1920, 1080, (37, 26), 24), (2560, 1440, (50, 27), 24), (3840, 2160, (75, 41), 48)])
+def test_chart_button_grows_with_a_large_screen(browser, site, w, h, least, icon):
+    page, _ = _fixture_cook(browser, site, w, h, lambda st: None)
+    box, svg = page.locator("#bigBtn").bounding_box(), page.locator("#bigBtn svg").first.bounding_box()
+    page.close()
+    assert box["width"] >= least[0] and box["height"] >= least[1], box
+    assert (svg["width"], svg["height"]) == (icon, icon)
 
 
 @pytest.mark.parametrize("note,shown", [(PULL_NOW, ".alarmcard b"), (NOT_SAFE, "#notes .note span")])
@@ -2837,9 +3293,9 @@ def test_larger_chart_never_hides_an_alarm(browser, site, note, shown):
         page.wait_for_selector(top)
         page.keyboard.press("Escape")
         page.wait_for_selector(top, state="hidden")
-        assert page.inner_text("#bigBtn") == "SMALLER", opener
+        assert _big_state(page) == ("Larger temperature chart of the whole cook", "true"), opener
     page.keyboard.press("Escape")
-    assert page.inner_text("#bigBtn") == "LARGER"
+    assert _big_state(page) == ("Larger temperature chart of the whole cook", "false")
     page.close()
 
 
@@ -2898,6 +3354,7 @@ def test_chart_keeps_the_dot_of_a_reading_that_jumped_and_clips_lines(browser, s
     c = page.evaluate(_CHART_JS)
     assert c["dots"] == 3 and c["hi"] == 120, c
     assert page.locator("#tsvg .meatline[clip-path]").count() == 2 and page.locator("#earlier").count() == 1
+    assert page.text_content("#earlier") == "Earlier: expand"
     page.click("#bigBtn")
     _chart_settled(page)
     assert page.locator("#earlier").count() == 0
@@ -2914,6 +3371,231 @@ def test_no_earlier_note_for_one_bad_packet(browser, site):
         assert page.locator("#earlier").count() == 0
         page.click("#bigBtn")
         _chart_settled(page)
+    page.close()
+
+
+# ---- phase-change clips (web/roast3d/transitions.js)
+def _viewer(browser, site, query="", quality="low", **context):
+    """The viewer's demo page, with step(phase, more) to move the cook on; returns the clip that then plays, or null."""
+    page = browser.new_page(viewport={"width": 480, "height": 320}, **context)
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(str(e)))
+    page.on("console", lambda m: problems.append(m.text) if m.type == "error" and "favicon" not in m.location.get("url", "") else None)
+    page.goto(f"{site}/roast3d/demo.html?bare=1&quality={quality}&phase=setup{query}")
+    page.wait_for_function("window.viewer && document.getElementById('hud').textContent")
+    page.evaluate("window.step = (phase, more) => { viewer.update({ phase, ...more }); return viewer.transition; }; null")   # null: a function here would be called
+    return page, problems
+
+
+def test_each_phase_change_plays_its_clip(browser, site):
+    page, problems = _viewer(browser, site)
+    step = lambda ph, more=None: page.evaluate("([p, m]) => step(p, m)", [ph, more or {}])   # noqa: E731
+    assert page.evaluate("viewer.transition") is None, "a clip played on load"
+    assert [step(p) for p in ("low_roast", "rest", "sear_preheat", "sear", "done")] == ["oven_entry", "pull", "preheat", "sear", "served"]
+    # going back (undo) stops the clip and plays none; no sear goes straight from the rest to served
+    assert [step(p) for p in ("sear", "rest", "done")] == [None, None, "served_no_sear"]
+    # another cook on the same view, and a cook that is not in an oven
+    assert step("setup", {"cookId": "b"}) is None
+    assert step("low_roast", {"cookId": "c"}) is None
+    assert step("rest", {"cookId": "c", "ovenCook": False}) is None
+    # a tap skips it
+    assert step("sear_preheat", {"ovenCook": True}) == "preheat"
+    assert page.evaluate("viewer.inspect()") is False and page.evaluate("viewer.transition") is None
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_clip_ends_by_itself(browser, site):
+    page, problems = _viewer(browser, site)
+    assert page.evaluate("step('low_roast')") == "oven_entry"
+    page.wait_for_function("viewer.transition === null", timeout=25000)
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_no_clip_under_reduced_motion(browser, site):
+    page, _ = _viewer(browser, site, reduced_motion="reduce")
+    assert page.evaluate("step('low_roast')") is None
+    page.close()
+
+
+# what theme.js does when the Reduce motion setting is turned on
+REDUCE = "document.documentElement.setAttribute('data-motion', 'reduce'); window.dispatchEvent(new Event('rc-theme'));"
+
+
+def test_the_reduce_motion_setting_stops_the_clips(browser, site):
+    page, _ = _viewer(browser, site)   # the device setting stays at its default
+    assert page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches") is False
+    assert page.evaluate("step('low_roast')") == "oven_entry"
+    page.evaluate(REDUCE)
+    assert page.evaluate("viewer.transition") is None, "a clip went on after the setting was turned on"
+    assert page.evaluate("step('rest')") is None
+    page.close()
+    page = browser.new_page()   # and when it was on before the page loaded
+    page.add_init_script("localStorage.setItem('rc-motion', 'reduce')")
+    page.route("**/roast3d/demo.html*", lambda r: r.fulfill(content_type="text/html", body=(ROOT / "web/roast3d/demo.html").read_text(
+        encoding="utf-8").replace("<head>", '<head><script src="/js/theme-boot.js"></script>', 1)))
+    page.goto(f"{site}/roast3d/demo.html?bare=1&quality=low&phase=setup")
+    page.wait_for_function("window.viewer && document.getElementById('hud').textContent")
+    assert page.evaluate("document.documentElement.dataset.motion") == "reduce"
+    assert page.evaluate("viewer.update({ phase: 'low_roast' }); viewer.transition") is None
+    page.close()
+
+
+def test_a_clip_ends_when_the_view_goes_off_screen(browser, site):
+    page, problems = _viewer(browser, site)
+    assert page.evaluate("step('low_roast')") == "oven_entry"
+    page.evaluate("viewer._internals.renderer.domElement.parentElement.style.transform = 'translateY(-3000px)'")
+    page.wait_for_function("viewer.transition === null", timeout=3000)   # a clip left alone runs for six seconds
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+# what is on the 3D canvas, as the mean red, green and blue (0-255) of 48 x 32 blocks. Read right after the viewer has
+# drawn (its own frame callback is ahead of this one), since the canvas is empty again once the frame is shown.
+PIXELS = """() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
+  const c = document.createElement('canvas'); c.width = 48; c.height = 32;
+  const g = c.getContext('2d'); g.drawImage(viewer._internals.renderer.domElement, 0, 0, 48, 32);
+  done([...g.getImageData(0, 0, 48, 32).data].filter((_, i) => i % 4 < 3)); })))"""
+
+
+def _apart(a, b) -> float:
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+
+
+def test_a_clip_is_drawn_with_bloom_and_hands_back_to_the_cutaway(browser, site):
+    # "high" is the default quality without its automatic step down, which a slow test machine would trigger
+    page, problems = _viewer(browser, site, "&still&noscan", quality="high")
+    assert page.evaluate("viewer.stats.bloom") is True
+    cutaway = page.evaluate(PIXELS)
+    page.evaluate("viewer._internals.holdClip('pull', 20)")
+    clip = page.evaluate(PIXELS)
+    assert _apart(clip, cutaway) > 20, "the cutaway was still on screen during the clip"
+    page.set_viewport_size({"width": 640, "height": 400})
+    page.wait_for_function("viewer._internals.renderer.domElement.clientWidth === 640")
+    assert _apart(page.evaluate(PIXELS), cutaway) > 20 and page.evaluate("viewer.stats.bloom") is True
+    page.set_viewport_size({"width": 480, "height": 320})
+    page.wait_for_function("viewer._internals.renderer.domElement.clientWidth === 480")
+    page.evaluate("viewer.skipTransition()")
+    assert _apart(page.evaluate(PIXELS), cutaway) < 5, "the cutaway did not come back as it was"
+    page.close()
+    page, more = _viewer(browser, site, "&still&noscan")   # the same frame without bloom
+    page.evaluate("viewer._internals.holdClip('pull', 20)")
+    plain = page.evaluate(PIXELS)
+    page.close()
+    assert sum(clip) / sum(plain) < 2.7, "the bloom washes the clip out"   # 2.0 as set for the clips, 3.5 at the strength of the cutaway
+    assert not problems + more, "\n".join(problems + more)
+
+
+# headless pages are never hidden, so say so as the browser does when another tab comes to the front
+HIDE = """hidden => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+  document.dispatchEvent(new Event('visibilitychange')); }"""
+
+
+def test_a_clip_ends_when_the_tab_is_hidden(browser, site):
+    page, problems = _viewer(browser, site)
+    assert page.evaluate("step('low_roast')") == "oven_entry"
+    assert page.evaluate(f"({HIDE})(true); viewer.transition") is None
+    page.evaluate(HIDE, False)
+    assert page.evaluate("viewer.transition") is None, "the clip came back with the tab"
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_no_clip_for_a_phase_change_in_a_hidden_tab(browser, site):
+    page, problems = _viewer(browser, site)
+    page.evaluate(HIDE, True)
+    assert page.evaluate("step('low_roast')") is None
+    page.evaluate(HIDE, False)
+    assert page.evaluate("viewer.transition") is None, "a missed clip played late"
+    assert page.evaluate("step('rest')") == "pull"   # the next step plays as usual
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("cookers, kinds, clip", [
+    ({"low_roast": "backyard-smoker", "sear": "backyard-smoker"}, {}, None),
+    ({"low_roast": "backyard-smoker", "sear": "kitchen-oven"}, {}, None),   # one oven is not enough
+    ({"low_roast": "Top Oven", "sear": "bottom-oven"}, {}, "pull"),
+    ({"low_roast": "upstairs"}, {"upstairs": "oven"}, "pull"),          # a saved cooker goes by its kind, not its id
+    ({"low_roast": "pizza-oven"}, {"pizza-oven": "grill"}, None),
+    (None, {}, "pull"),   # no cooker named: an oven cook on purpose
+])
+def test_the_dashboard_plays_clips_only_for_an_oven_cook(browser, site, cookers, kinds, clip):
+    # the real page and the real viewer: from the cooker ids in the state to the clip
+    st = _state(phase="low_roast")
+    st["plan"].pop("cookers", None)
+    if cookers:
+        st["plan"]["cookers"] = cookers
+    st["cookers"] = {k: {"name": k, "kind": v} for k, v in kinds.items()}
+    page = browser.new_page(viewport={"width": 1280, "height": 720})
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
+    page.route("**/roast3d/roast3d.js", lambda r: r.fulfill(content_type="text/javascript", body="""
+      import * as real from '/roast3d/roast3d.js?real';
+      export const createRoastViewer = async (el, opts) => {
+        const v = await real.createRoastViewer(el, { ...opts, quality: 'low' }), update = v.update;
+        v.update = s => { update(s); if (s.phase) window.__drawn = { phase: s.phase, clip: v.transition }; };
+        return v; };"""))
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_function("window.__drawn && document.querySelector('#count').textContent !== '-:--:--'")
+    assert page.evaluate("__drawn") == {"phase": "low_roast", "clip": None}
+    _change(page, "st.phase = 'rest';")
+    page.wait_for_function("__drawn.phase === 'rest'")
+    assert page.evaluate("__drawn.clip") == clip
+    page.close()
+
+
+@pytest.mark.parametrize("look", ["rib_roast", "top_loin", "tri_tip", "pork_rack", "pork_loin", "chicken"])
+def test_every_roast_fits_the_pan_and_the_oven(browser, site, look):
+    page, problems = _viewer(browser, site, f"&look={look}")
+    size = page.evaluate("""async () => {
+      const THREE = await import('/vendor/three/build/three.module.js');
+      viewer.update({ roast: { length_in: 30, girth_in: 40 } });   // the largest the viewer draws
+      viewer._internals.holdClip("oven_entry", 180); viewer._internals.clip.view.seek(180);   // on the rack
+      const scene = viewer._internals.clip.view.scene; scene.updateMatrixWorld(true);
+      const b = new THREE.Box3();
+      scene.traverse(n => { if (n.isMesh && n.material.isMeshLambertMaterial) b.expandByObject(n, true); });
+      return [b.min.toArray(), b.max.toArray()]; }""")
+    page.close()
+    (x0, y0, z0), (x1, y1, z1) = size   # Y up; the rack is at 0.155 and the upper coils at 0.41
+    assert x0 > -0.125 and x1 < 0.125 and z1 - z0 < 0.215
+    assert 0.155 < y0 and y1 < 0.36
+    assert not problems, "\n".join(problems)
+
+
+def test_dashboard_tells_the_viewer_about_the_cook_and_says_a_tap_skips(browser, site):
+    fake = """export async function createRoastViewer(el, opts) { window.__opts = opts;
+      return { update(s) { if (s.phase) window.__sent = s; }, resize() {}, setPadding() {}, dispose() {} }; }"""
+    page = _roast_view(browser, site, lambda route: route.fulfill(content_type="text/javascript", body=fake))
+    page.wait_for_function("window.__sent")
+    sent = page.evaluate("({ ...window.__sent, state: undefined })")
+    assert sent["cookId"] and sent["ovenCook"] is True and sent["phaseNames"]["done"] == "Served"
+    page.evaluate("window.__opts.onTransition(true)")
+    assert page.inner_text("#tag3d") == "PHASE CHANGE · TAP OR ESC TO SKIP"
+    page.evaluate("window.__opts.onTransition(false)")
+    assert page.inner_text("#tag3d") == "3D THERMAL CUTAWAY · TAP TO INSPECT"
+    page.close()
+
+
+def test_escape_skips_a_clip_after_whatever_is_open_and_leaves_focus_alone(browser, site):
+    fake = """export async function createRoastViewer(el, opts) {
+      return window.__v = { transition: null, update() {}, resize() {}, setPadding() {}, dispose() {},
+        play() { this.transition = 'pull'; opts.onTransition(true); }, skipTransition() { this.transition = null; opts.onTransition(false); } }; }"""
+    page = _roast_view(browser, site, lambda route: route.fulfill(content_type="text/javascript", body=fake))
+    page.wait_for_function("document.querySelector('#tag3d').textContent.startsWith('3D THERMAL')")
+    playing = lambda: page.evaluate("__v.transition") is not None   # noqa: E731
+    page.click("#bigBtn")
+    assert page.locator(".app.bigchart").count() == 1
+    page.evaluate("__v.play()")
+    page.keyboard.press("Escape")   # the larger chart is on top: it closes first
+    assert page.locator(".app.bigchart").count() == 0 and playing()
+    page.evaluate("document.getElementById('drawer').classList.add('open')")
+    page.keyboard.press("Escape")
+    assert page.locator(".drawer.open").count() == 0 and playing()
+    page.focus("#ctlBtn")
+    page.keyboard.press("Escape")
+    assert not playing() and page.evaluate("document.activeElement.id") == "ctlBtn"
+    assert page.inner_text("#tag3d") == "3D THERMAL CUTAWAY · TAP TO INSPECT"
     page.close()
 
 
@@ -2960,6 +3642,244 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
     page.close()
 
 
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+def test_roast_figures_are_readable_over_the_2d_and_the_3d_view(browser, site, theme):
+    """#285: the 3D view is black in every theme, while the 2D roast has the card's color behind it."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 720})
+    ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
+    page = ctx.new_page()
+    page.route("**/roast3d/roast3d.js", lambda route: route.abort())
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_selector("#roastSvg text", state="visible")
+    page.wait_for_function("/1 IN/.test(document.querySelector('#figs').textContent)")
+    # the panel behind the figures does not cover the probe labels of the 2D roast (their capitals start near y = 16)
+    assert page.evaluate("""() => { const m = document.querySelector('#roastSvg text').getScreenCTM();
+      return document.querySelector('#figs').getBoundingClientRect().bottom <= m.f + m.d * 16; }""")
+    assert page.evaluate("getComputedStyle(document.querySelector('#figs')).textShadow") == "none"   # it blurred dark text
+    found = {}
+    for view, ground in (("2D", ""), ("3D", "#000")):   # black stands in for the 3D view, which needs WebGL
+        page.evaluate("c => { document.querySelector('.stage').style.background = c; }", ground)
+        found[view] = page.evaluate(CONTRAST_JS, "#figs")
+        for corner in ("#tag3d", "#legend3d"):   # #303: the tag and the color legend at the bottom of the view
+            found[f"{view} {corner}"] = page.evaluate(CONTRAST_JS, corner)
+    page.evaluate("() => { document.querySelector('#figs').innerHTML = '<span>NO TEMPERATURE PROFILE YET</span>'; }")
+    found["no profile"] = page.evaluate(CONTRAST_JS, "#figs")
+    ctx.close()
+    assert len(found["2D"]) >= 6 and len(found["3D"]) >= 6 and len(found["no profile"]) == 1, found   # labels and values
+    assert all(found[f"{v} {c}"] for v in ("2D", "3D") for c in ("#tag3d", "#legend3d")), found
+    bad = [f"{view}: {t} '{x}' {r}:1" for view, rows in found.items() for t, x, r in rows if r < 4.5]
+    assert not bad, f"{theme}: " + "; ".join(bad)
+
+
+def test_probes_page_says_each_transmitters_health_in_words_and_keeps_neighbors_apart(browser, site):
+    fx = json.loads((ROOT / "web" / "fixtures" / "heard.json").read_text(encoding="utf-8"))
+    page, problems = _open(browser, site, "probes.html", 1280, 900)
+    ours = [d for d in fx["devices"] if d["ours"]]
+    assert page.locator("#ours .tx").count() == len(ours)
+    assert page.locator("#ours .tx.h-weak .st").inner_text().strip().endswith("weak")   # a word, not only a color
+    assert "weaker than its best" in page.inner_text("#ours .tx.h-weak .hint")
+    assert page.locator("#others li").count() == len(fx["devices"]) - len(ours)       # the neighbors are not in our list
+    assert "our transmitters" in page.inner_text("#oursH").lower() and "Meat 1" in page.inner_text("#ours")
+    assert "Prime rib" in page.inner_text("#ours")                                    # the cook that holds the probe
+    assert "not reported" in page.inner_text("#ours").lower()                         # no battery level is invented
+    assert page.inner_text("nav.rail a[aria-current=page] .t") == "Probes"
+    assert "SOON" not in page.inner_text("nav.rail")
+    assert page.locator("#models tbody tr").count() >= 2
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_probes_page_on_a_phone_does_not_overflow(browser, site):
+    page, problems = _open(browser, site, "probes.html", 390, 844)
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_menu_links_to_the_faq_and_marks_it_when_there(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 1280, 900)
+    link = page.locator("nav.rail a[data-section='faq']")
+    assert link.inner_text().strip() == "FAQ" and "faq.html" in link.get_attribute("href")
+    page.close()
+    page, problems2 = _open(browser, site, "faq.html", 1280, 900)
+    assert page.inner_text("nav.rail a[aria-current=page] .t") == "FAQ"
+    page.close()
+    assert not problems and not problems2, "\n".join(problems + problems2)
+
+
+def test_every_faq_question_has_an_id_and_its_link_opens_it(browser, site):
+    page, problems = _open(browser, site, "faq.html", 1280, 900)
+    qs = page.locator("details.q")
+    ids = [qs.nth(i).get_attribute("id") for i in range(qs.count())]
+    assert len(ids) >= 5 and all(ids) and len(set(ids)) == len(ids)
+    assert "weight" in ids and "Which weight" in page.inner_text("#weight summary")
+    assert page.eval_on_selector_all("details.q", "els => els.every(e => !e.open)")
+    for i in ids:                                            # every question: its own link opens it, the others stay shut
+        page.goto("about:blank")                             # a fresh load each time: a changed #hash alone would not reload
+        page.goto(f"{site}/faq.html?fixture=1#{i}")
+        page.wait_for_function("id => document.getElementById(id).open", arg=i)
+        assert page.locator("details.q[open]").count() == 1
+    page.goto(f"{site}/faq.html?fixture=1")
+    page.focus("#weight summary")
+    page.keyboard.press("Enter")                             # keyboard: opens it and the address becomes its link
+    page.wait_for_function("location.hash === '#weight'")
+    assert page.evaluate("document.getElementById('weight').open")
+    other = next(i for i in ids if i != "weight")
+    page.focus(f"#{other} summary")
+    page.keyboard.press("Enter")                             # a second question takes the highlight from the first
+    page.wait_for_function("id => location.hash === '#' + id", arg=other)
+    assert page.eval_on_selector_all("details.q.hit", "els => els.map(e => e.id)") == [other]
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_faq_answers_say_what_the_review_asked(browser, site):
+    page, problems = _open(browser, site, "faq.html", 1280, 900)
+    text = page.evaluate("document.querySelector('main').textContent")
+    for need in ("NOT SAFE YET", "no safety note at all", "another thermometer", "about 8 times in 10", "48 of 83",
+                 "no warning does not mean", "well before the forecast", "Measure both with care", "The moved probe's own reading does not count", "for some cuts",
+                 "Why do I pull the roast before", "running early or late"):
+        assert need in text, need
+    assert "more than weight" not in text and "Back to the setup page" not in text
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_malformed_faq_address_does_not_throw_and_opens_nothing(browser, site):
+    page = browser.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(f"{site}/faq.html?fixture=1#%E0%A4%A")
+    page.wait_for_timeout(800)
+    assert not errors and page.locator("details.q[open]").count() == 0
+    page.close()
+
+
+def test_home_has_a_faq_link_at_the_foot_that_keeps_the_fixture(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 390, 844)
+    href = page.get_attribute("#faqLink", "href")
+    assert href.startswith("/faq.html") and "fixture=1" in href
+    assert page.evaluate("document.querySelector('#faqLink').getBoundingClientRect().top > document.querySelector('main').getBoundingClientRect().top")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_faq_on_a_phone_does_not_overflow_with_every_answer_open(browser, site):
+    page, problems = _open(browser, site, "faq.html", 390, 844)
+    page.evaluate("document.querySelectorAll('details.q').forEach(d => d.open = true)")
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
+    assert page.evaluate("[...document.querySelectorAll('details.q summary')].every(s => s.getBoundingClientRect().height >= 44)")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_setup_weight_box_points_at_the_first_faq_answer(browser, site):
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    href = page.get_attribute("#weightFaq", "href")
+    assert href.startswith("/faq.html") and "fixture=1" in href and href.endswith("#weight")
+    assert page.get_attribute("#weightFaq", "target") == "_blank" and "noopener" in page.get_attribute("#weightFaq", "rel")
+    assert page.locator("#weightFaq").evaluate("a => a.closest('.hint').textContent.trim().startsWith('Which weight')")   # its own line
+    assert "Measure both with care" in page.inner_text("body") and "matter about equally" not in page.content() and "more than weight" not in page.content()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+def test_faq_text_and_links_are_readable_in_every_theme(browser, site, theme):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
+    page = ctx.new_page()
+    page.goto(f"{site}/faq.html?fixture=1#weight")           # one answer open and marked (.hit)
+    page.wait_for_timeout(1000)
+    found = page.evaluate(CONTRAST_JS, "main")
+    ctx.close()
+    assert len(found) >= 5, found
+    bad = [f"{t} '{x}' {r}:1" for t, x, r in found if r < 4.5]
+    assert not bad, f"faq in {theme}: " + "; ".join(bad)
+
+
+def test_home_shows_a_one_line_probe_health_card_that_opens_the_probes_page(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 1280, 900)
+    assert page.is_visible("#probeCard")
+    text = page.inner_text("#probeCard")
+    assert "1 connected" in text and "1 weak" in text and "0 lost" in text
+    assert "weak" in page.inner_text("#pcMore") and "Probes page" in page.inner_text("#pcMore")
+    page.click("#pcLink")
+    page.wait_for_url("**/probes.html*")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def _heard_variant(browser, site, page_name, change):
+    """Open a page in fixture mode with `heard.json` changed by `change(dict)`."""
+    fx = json.loads((ROOT / "web" / "fixtures" / "heard.json").read_text(encoding="utf-8"))
+    change(fx)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.route("**/fixtures/heard.json", lambda r: r.fulfill(json=fx))
+    page.goto(f"{site}/{page_name}?fixture=1")
+    page.wait_for_timeout(2500)
+    return page, problems
+
+
+def test_probes_page_says_a_mapped_transmitter_was_never_heard_and_counts_neighbors_without_the_key(browser, site):
+    def view_only(fx):
+        ours = [d for d in fx["devices"] if d["ours"]]
+        fx.update(full=False, others=2, devices=ours)
+        fx["unheard"] = [{"transport": "rtl_433", "model": "Thermopro-TP12", "device_id": "56", "ours": True, "name": "ThermoPro TP-08S",
+                          "status": "not_heard", "hint": "Not heard since the server started. Check its battery and that it is in range.",
+                          "seconds_since": 1e9, "probes": []}]
+        fx["summary"].update(not_heard=1, ours=3)
+    page, problems = _heard_variant(browser, site, "probes.html", view_only)
+    assert "not heard" in page.inner_text("#ours .tx.h-not_heard .st") and "Not heard since the server started" in page.inner_text("#ours .tx.h-not_heard")
+    assert "1 not heard" in page.inner_text("#oursSum")
+    others = page.inner_text("#others")
+    assert "2 other transmitters heard nearby" in others and "control link" in others   # a count, no ids
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", lambda fx: fx["summary"].update(not_heard=1))
+    assert "1 not heard" in page.inner_text("#pcRow")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_probe_pages_say_the_radio_is_silent_instead_of_calling_everything_lost(browser, site):
+    page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx["summary"].update(radio_silent=True))
+    assert "radio is silent" in page.inner_text("#oursSum") and "not really lost" in page.inner_text("#ours") and "off and on" in page.inner_text("#ours")
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", lambda fx: fx["summary"].update(radio_silent=True))
+    assert "radio is silent" in page.inner_text("#pcRow").lower() and "printed nothing" in page.inner_text("#pcMore") and "off and on" in page.inner_text("#pcMore")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_probe_pages_leave_out_the_switch_off_advice_while_the_receiver_has_an_error(browser, site):
+    def chg(fx):
+        fx["summary"].update(radio_silent=True, receiver_error="usb_claim_interface error -6", receiver_message="No USB receiver was found. Is it plugged in?")
+    page, problems = _heard_variant(browser, site, "probes.html", chg)
+    assert "No USB receiver was found" in page.inner_text("#ours") and "off and on" not in page.inner_text("#ours")
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", chg)
+    assert "No USB receiver was found" in page.inner_text("#pcMore") and "off and on" not in page.inner_text("#pcMore")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+def test_the_probe_pages_say_what_is_wrong_with_the_receiver_even_when_transmitters_were_heard_earlier(browser, site):
+    """#312: the receiver's own words and error replace the dongle-and-antenna advice."""
+    def chg(fx):
+        fx["summary"].update(radio_silent=True, receiver_error="usb_claim_interface error -6",
+                             receiver_message="The USB receiver could not be opened. Another program may be using it.")
+    page, problems = _heard_variant(browser, site, "probes.html", chg)
+    ours = page.inner_text("#ours")
+    assert "The USB receiver could not be opened" in ours and "usb_claim_interface error -6" in ours and "antenna" not in ours
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", chg)
+    more = page.inner_text("#pcMore")
+    assert "The USB receiver could not be opened" in more and "usb_claim_interface error -6" in more and "antenna" not in more
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 # ---------------------------------------------------------------- readable text in every theme (#259)
 # axe and the token test cannot see states that are not on screen (an alarm, a battery-change question, a tooltip), so
 # these put the real markup for each into the page and measure the text against what is actually behind it.
@@ -2995,7 +3915,7 @@ CONTRAST_CASES = {
 }
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
 @pytest.mark.parametrize("page_name", sorted(CONTRAST_CASES))
 def test_alarm_and_status_text_is_readable_in_every_theme(browser, site, page_name, theme):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
@@ -3124,6 +4044,91 @@ def test_a_short_window_follows_alarms_large_text_and_the_larger_chart(browser, 
     page.close()
 
 
+# --- review of #253: ages, a stopped radio, calm zeros, no page rebuild ---
+
+def test_probes_page_dims_an_old_probe_and_replaces_one_that_has_not_been_read_for_minutes(browser, site):
+    def stale(fx):
+        d = next(x for x in fx["devices"] if x["ours"] and x["device_id"] == "56")     # heard 9 s ago; its probes are meat 1 and 2
+        d["probes"][0]["read_at"] = "2026-12-24T16:09:57-08:00"                        # 120 s before the device was last heard
+        d["probes"][1]["read_at"] = "2026-12-24T16:06:57-08:00"                        # 300 s before: unplugged from a working transmitter
+        d["probes"][1]["temp_f"] = 104.0
+    page, problems = _heard_variant(browser, site, "probes.html", stale)
+    rows = page.locator("#ours .tx.h-connected .prl > li")
+    assert rows.nth(0).get_attribute("class") == "prl-old" and "old: read" in rows.nth(0).inner_text()   # a word, and dimmed
+    assert "not read lately" in rows.nth(1).inner_text() and "last 104.0°" in rows.nth(1).inner_text()   # the number is not shown as current
+    assert "104.0°" not in rows.nth(1).locator(".prl-t").inner_text()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_probes_page_shows_a_fresh_probe_with_its_age(browser, site):
+    page, problems = _open(browser, site, "probes.html", 1280, 900)
+    row = page.locator("#ours .tx.h-connected .prl > li").first
+    assert "read " in row.locator(".prl-age").inner_text() and "ago" in row.locator(".prl-age").inner_text()
+    assert "prl-old" not in (row.get_attribute("class") or "")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_stopped_radio_is_said_first_on_the_probes_page_and_the_home_card(browser, site):
+    def stopped(fx):
+        fx["running"] = False
+        fx["unheard"] = [{"transport": "rtl_433", "model": "Thermopro-TP12", "device_id": "56", "ours": True, "name": "ThermoPro TP-08S",
+                          "status": "not_heard", "hint": "Not heard since the server started. Check its battery and that it is in range.",
+                          "seconds_since": 1e9, "probes": []}]
+        fx["summary"].update(not_heard=1)
+    page, problems = _heard_variant(browser, site, "probes.html", stopped)
+    ours = page.inner_text("#ours").lower()
+    assert "radio is not running" in ours and "rtl_433 is installed" in ours
+    assert "battery" not in ours and "not heard" not in ours                          # the probes are not blamed
+    assert "radio is not running" in page.inner_text("#oursSum")
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", stopped)
+    assert page.inner_text("#pcRow").strip() == "The radio is not running" and "rtl_433 is installed" in page.inner_text("#pcMore")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_count_of_zero_is_gray_and_only_a_count_above_zero_takes_its_color(browser, site):
+    page, problems = _open(browser, site, "probes.html", 1280, 900)          # the fixture: 1 connected, 1 weak, 0 lost
+    cls = lambda w: page.locator(f"#oursSum .cnt:has-text('{w}')").get_attribute("class")
+    assert "h-weak" in cls("weak") and "h-connected" in cls("connected") and "h-lost" not in cls("lost")
+    page.close()
+    page, _ = _open(browser, site, "cooks.html", 1280, 900)
+    zero = page.locator("#pcRow .st", has_text="0 lost")
+    assert "zero" in zero.get_attribute("class") and "h-lost" not in zero.get_attribute("class")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_probes_page_is_not_rebuilt_every_second(browser, site):
+    # Covers the one-second tick only: it must move ages and nothing else. Refreshing with new data is the next tests.
+    page, problems = _open(browser, site, "probes.html", 1280, 900)
+    page.evaluate("document.querySelector('#ours .tx').dataset.mark = 'kept'")
+    page.evaluate("const r = document.createRange(); r.selectNodeContents(document.querySelector('#ours .tx h3')); getSelection().removeAllRanges(); getSelection().addRange(r)")
+    page.wait_for_timeout(2600)
+    assert page.evaluate("document.querySelector('#ours .tx').dataset.mark") == "kept"        # the same element: nothing was rebuilt
+    assert page.evaluate("getSelection().toString().length") > 0                              # so selected text stays selected
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_ages_on_the_probes_page_still_move_each_second(browser, site):
+    page, problems = _open(browser, site, "probes.html", 1280, 900)
+    before = page.locator("#ours .tx .age").first.inner_text()
+    page.wait_for_timeout(2600)
+    assert page.locator("#ours .tx .age").first.inner_text() != before
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_home_probe_card_does_not_touch_the_card_above_it(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 1280, 900)
+    assert page.evaluate("getComputedStyle(document.getElementById('probeCard')).marginTop") == "14px"
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 # ---------------------------------------------------------------- look and comfort settings (#258)
 @pytest.mark.parametrize("page_name,w,h", [("index.html", 1280, 800), ("phone.html", 390, 844)])
 def test_high_contrast_is_a_choice_in_settings_and_survives_a_reload(browser, site, page_name, w, h):
@@ -3174,6 +4179,89 @@ def test_reduce_motion_in_settings_stops_every_animation_and_is_remembered(brows
     assert not problems, "\n".join(problems)
 
 
+def test_the_phone_bar_leaves_probes_off_since_the_home_card_links_to_it(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 360, 800)
+    assert not page.locator("nav.rail a[data-section=probes]").is_visible()
+    assert page.locator("nav.rail a[data-section=past]").is_visible()
+    assert page.locator("#pcLink").is_visible()
+    page.close()
+    page, _ = _open(browser, site, "cooks.html", 1280, 900)
+    assert page.locator("nav.rail a[data-section=probes]").is_visible()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+# --- the refresh path (the page's own poll, run on demand): what a second answer does to the first paint ---
+
+def _heard_fixture():
+    return json.loads((ROOT / "web" / "fixtures" / "heard.json").read_text(encoding="utf-8"))
+
+
+def _probes_page_with_answers(browser, site, answers):
+    """Open probes.html with a frozen clock (no tick can change an age) and a heard.json that serves `answers` in order,
+    one per load. Returns the page and a function that makes the page load again, as its 5-second poll would."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.clock.install()
+    queue = list(answers)
+    page.route("**/fixtures/heard.json", lambda r: r.fulfill(json=queue.pop(0) if len(queue) > 1 else queue[0]))
+    page.goto(f"{site}/probes.html?fixture=1")
+    page.wait_for_selector("#ours .tx, #ours .empty-note")
+    return page, problems, lambda: page.evaluate("window.__probesRefresh()")
+
+
+def test_probes_summary_recovers_cleanly_when_the_radio_goes_silent_and_comes_back(browser, site):
+    ok, silent = _heard_fixture(), _heard_fixture()
+    silent["summary"]["radio_silent"] = True
+    page, problems, refresh = _probes_page_with_answers(browser, site, [ok, silent, ok, silent])
+    sum_text = lambda: page.inner_text("#oursSum")
+    assert "connected" in sum_text() and "silent" not in sum_text()
+    refresh()
+    assert sum_text().strip() == "the radio is silent"
+    refresh()                                                                  # back to normal: no leftover words in front of the counts
+    assert "silent" not in sum_text() and "1 connected" in sum_text() and "1 weak" in sum_text()
+    refresh()
+    assert sum_text().strip() == "the radio is silent" and page.locator("#oursSum .cnt").count() == 0
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_probes_refresh_keeps_a_card_that_did_not_change_and_replaces_one_that_did(browser, site):
+    first, second = _heard_fixture(), _heard_fixture()
+    ours = [d for d in second["devices"] if d["ours"]]
+    ours[1]["probes"][0]["temp_f"] = 251.0                                       # only the TP-07S moved
+    page, problems, refresh = _probes_page_with_answers(browser, site, [first, second])
+    assert page.locator("#ours .tx").count() == 2
+    page.evaluate("document.querySelectorAll('#ours .tx').forEach((e, i) => e.__mark = 'm' + i)")   # a property, not an attribute: isEqualNode compares attributes
+    refresh()
+    marks = page.evaluate("[...document.querySelectorAll('#ours .tx')].map(e => e.__mark || null)")
+    assert marks == ["m0", None]                                                 # the first card is the same element; the changed one is new
+    assert "251.0" in page.inner_text("#ours")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_probe_without_its_own_timestamp_takes_the_age_of_its_transmitter(browser, site):
+    fx = _heard_fixture()
+    d = next(x for x in fx["devices"] if x["ours"] and x["device_id"] == "56")
+    d["seconds_since"] = 300                                                     # the transmitter itself has been quiet for 5 minutes
+    d["probes"][0]["read_at"] = None
+    page, problems, _ = _probes_page_with_answers(browser, site, [fx])
+    row = page.locator("#ours .tx").first.locator(".prl > li").first
+    assert "not read lately" in row.inner_text() and "prl-old" in (row.get_attribute("class") or "")   # not shown as a fresh number
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_models_table_region_has_a_short_name(browser, site):
+    page, problems = _open(browser, site, "probes.html", 1280, 900)
+    assert page.get_attribute(".tablewrap", "aria-label") == "Supported models"
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+
 @pytest.mark.parametrize("w,h", [(1100, 700), (1280, 720), (1280, 800), (1366, 768), (1512, 860), (1920, 1080), (390, 844)])
 def test_the_countdown_fits_inside_its_card_at_common_screen_sizes(browser, site, w, h):
     """The figures are in a monospace font, which is wider than the old one: the countdown must not run out of its card."""
@@ -3190,6 +4278,16 @@ def test_the_countdown_fits_inside_its_card_at_common_screen_sizes(browser, site
 DAY_PAGE = "b6c0a1"   # color.sage.300 in tokens.json, the Day page color
 
 
+@pytest.mark.parametrize("w", [1280, 390])
+def test_settings_theme_samples_keep_their_size(browser, site, w):
+    page, problems = _open(browser, site, "settings.html", w, 900)
+    dots = page.eval_on_selector_all(".set-sw-one i", "els => els.map(e => Math.round(e.getBoundingClientRect().width))")
+    assert len(dots) == 18 and set(dots) == {10}, dots   # the dots stay round, the label gives way instead
+    assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_settings_page_has_the_same_choices_as_the_dialog_and_they_share_one_saved_state(browser, site):
     page, problems = _open(browser, site, "settings.html", 1280, 900)
     assert page.text_content("h1") == "Settings" and page.locator("main").count() == 1
@@ -3197,7 +4295,7 @@ def test_settings_page_has_the_same_choices_as_the_dialog_and_they_share_one_sav
     assert sections[:3] == ["look", "comfort", "sound"] and "sound set" in sections
     for label in ("Match this device", "Night", "Day", "High contrast"):
         assert page.locator(f"input[aria-label='{label}']").count() == 1
-    assert page.locator(".set-sw-one").count() == 5   # a sample for Night and Day under Match this device, then each theme
+    assert page.locator(".set-sw-one").count() == 6   # a sample for Night and Day under Match this device, then each theme, Mission Ops included
     page.locator("input[aria-label='High contrast']").check()
     page.locator("input[aria-label='Reduce motion']").check()
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
@@ -3261,7 +4359,7 @@ def test_the_dialog_links_to_the_settings_page(browser, site):
     assert not problems, "\n".join(problems)
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
 @pytest.mark.parametrize("w,h", [(1280, 900), (390, 844)])
 def test_settings_page_text_and_theme_samples_are_readable_and_fit(browser, site, theme, w, h):
     ctx = browser.new_context(viewport={"width": w, "height": h})
@@ -3327,3 +4425,719 @@ def test_the_same_elements_do_animate_when_the_device_has_no_preference(browser,
     missing = [what for what, (cls, _) in ANIMATED.items() if not any(cls in m for m in moving)]
     assert not missing, f"{missing} should animate by default; moving: {moving}"
     ctx.close()
+
+
+def _saved_prefs(page):
+    return page.evaluate("JSON.parse(localStorage.getItem('rc-settings') || '{}')")
+
+
+def test_revealing_hidden_trophies_asks_first_and_can_be_turned_off_without_asking(browser, site):
+    page, problems = _open(browser, site, "settings.html", 1280, 900)
+    box = page.get_by_label("Reveal hidden trophies", exact=True)
+    assert not box.is_checked() and page.locator(".set-ask").is_hidden()
+    box.click()                                                       # asks; nothing is saved yet
+    assert page.locator(".set-ask").is_visible() and not box.is_checked()
+    assert "spoiler" in page.inner_text(".set-ask").lower()
+    desc = page.locator(".set-ask").get_attribute("aria-describedby")
+    assert desc and page.locator(f"#{desc}").inner_text() == page.locator(".set-ask p").inner_text()
+    assert not _saved_prefs(page).get("revealHidden")
+    page.get_by_role("button", name="Keep them hidden").click()
+    assert page.locator(".set-ask").is_hidden() and not _saved_prefs(page).get("revealHidden")
+    box.click()
+    page.get_by_role("button", name="Show them").click()
+    assert box.is_checked() and _saved_prefs(page)["revealHidden"] is True
+    box.uncheck()                                                     # hiding again needs no question
+    assert page.locator(".set-ask").is_hidden() and _saved_prefs(page)["revealHidden"] is False
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_record_page_names_hidden_trophies_only_after_reveal_is_on(browser, live):
+    base, hub, post = live
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/record.html")
+    page.wait_for_selector(".trophy")
+    assert page.locator(".hiddenone").count() >= 8 and "Operation Whole Hog" not in page.inner_text("main")
+    page.evaluate("localStorage.setItem('rc-settings', JSON.stringify({revealHidden: true}))")
+    page.goto(f"{base}/record.html")
+    page.wait_for_selector(".trophy")
+    assert page.locator(".hiddenone").count() == 0
+    text = page.inner_text("main")
+    assert "Operation Whole Hog" in text and "50 lb" in text and "hidden" in text.lower()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def _unlock_mission(page, unlocked: bool):
+    """Answer the page's awards request with Mission Ops unlocked (or not), as a server with fewer or more counted cooks would."""
+    def answer(route):
+        fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
+        for t in fx["themes"]:
+            t["unlocked"], t["left"] = unlocked, 0 if unlocked else 3
+        route.fulfill(json=fx)
+    page.route("**/fixtures/awards.json", answer)
+
+
+def test_a_locked_look_is_listed_with_how_to_earn_it_and_cannot_be_picked(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    _unlock_mission(page, False)
+    page.goto(f"{site}/settings.html?fixture=1")
+    page.wait_for_timeout(2500)
+    fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))["themes"][0]
+    radio = page.get_by_label("Mission Ops", exact=True)
+    assert radio.is_disabled() and not radio.is_checked()
+    text = page.inner_text("main")
+    assert "Locked." in text and fx["rank_name"] in text and "3 to go" in text
+    # Night, Day and High contrast are never locked
+    assert all(page.get_by_label(n, exact=True).is_enabled() for n in ("Night", "Day", "High contrast"))
+    page.close()
+
+
+def test_the_record_page_follows_the_reveal_option_without_a_reload(browser, live):
+    base, hub, post = live
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/record.html")
+    page.wait_for_selector(".trophy")
+    assert page.locator(".hiddenone").count() >= 8 and "Operation Whole Hog" not in page.inner_text("main")
+    # what Settings does, here or in another tab: save the option and announce it
+    page.evaluate("localStorage.setItem('rc-settings', JSON.stringify({revealHidden: true})); "
+                  "window.dispatchEvent(new StorageEvent('storage', {key: 'rc-settings'}))")
+    page.wait_for_function("document.querySelectorAll('.hiddenone').length === 0")
+    assert "Operation Whole Hog" in page.inner_text("main")
+    page.evaluate("localStorage.setItem('rc-settings', JSON.stringify({revealHidden: false})); "
+                  "window.dispatchEvent(new StorageEvent('storage', {key: 'rc-settings'}))")
+    page.wait_for_function("document.querySelectorAll('.hiddenone').length >= 8")
+    assert "Operation Whole Hog" not in page.inner_text("main")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_an_unlocked_look_can_be_picked_and_is_kept(browser, site):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    _unlock_mission(page, True)
+    page.goto(f"{site}/settings.html?fixture=1")
+    radio = page.get_by_label("Mission Ops", exact=True)
+    page.wait_for_function("!document.querySelector('input[aria-label=\"Mission Ops\"]').disabled")
+    assert "Unlocked." in page.inner_text("main")
+    radio.check()
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "mission"
+    assert page.evaluate("localStorage.getItem('rc-theme')") == "mission"
+    page.goto(f"{site}/index.html?fixture=1")                        # the choice is applied before the next page paints
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "mission"
+    ctx.close()
+
+
+def test_a_saved_look_is_never_changed_even_when_the_server_says_it_is_locked(browser, site):
+    """Locked here (a demo server at the same address, a cook that cannot be read) must not change what the user chose."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    ctx.add_init_script("localStorage.setItem('rc-theme', 'mission')")
+    page = ctx.new_page()
+    _unlock_mission(page, False)
+    page.goto(f"{site}/settings.html?fixture=1")
+    page.wait_for_function("document.querySelector('input[aria-label=\"Mission Ops\"]').disabled && /Locked/.test(document.querySelector('main').innerText)")
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "mission"
+    assert page.evaluate("localStorage.getItem('rc-theme')") == "mission"
+    assert page.get_by_label("Mission Ops", exact=True).is_checked()          # a look is still selected
+    ctx.close()
+
+
+def _preheating(ago: int, **rest_oven) -> str:
+    """JS: as _resting, but the preheat is marked too (phase sear_preheat)."""
+    return (_resting(ago, marked=True, **rest_oven) + " st.phase = 'sear_preheat'; st.events = st.events.filter(e => e.phase !== 'sear_preheat'); "
+            "st.events.push({t: new Date(new Date(st.now).getTime() - 5 * 60000).toISOString(), phase: 'sear_preheat', oven_setpoint_f: 450, note: ''});")
+
+
+def _resting(ago: int, **rest_oven) -> str:
+    """JS: a cook pulled `ago` minutes ago (30 min rest), with what the engine says about the oven."""
+    ro = {"step": "heat", "rest_over": ago >= 30, "marked": False, "target_f": 500, "oven_f": None, **rest_oven}
+    return ("st.phase = 'rest'; st.events = st.events.filter(e => e.phase !== 'rest'); "
+            f"st.events.push({{t: new Date(new Date(st.now).getTime() - {ago} * 60000).toISOString(), phase: 'rest', oven_setpoint_f: null, note: ''}}); "
+            f"st.rest_oven = {json.dumps(ro) if rest_oven else 'undefined'};")
+
+
+@pytest.mark.parametrize("page_name,w,h,sel", [("phone.html", 390, 844, "#rec"), ("index.html", 1512, 860, "#pullat")])
+def test_the_rest_text_goes_by_the_engines_oven_answer(browser, site, page_name, w, h, sel):   # #229, #233
+    page = _open_state(browser, site, page_name, w, h, _state(profile={"safe_temp_f": 145.0, "safe_spot": "the thickest part"}), sel)
+    phone = page_name == "phone.html"
+
+    def text(ago, **ro):
+        _change(page, _resting(ago, **ro))
+        return page.inner_text("#countL") + " | " + page.inner_text(sel)
+
+    t = text(10, step="in", oven_f=495)
+    assert "at sear temperature" in t and "roast in" in t.lower() and "heat the oven" not in t.lower() and "is over" not in t
+    t = text(35, step="in", oven_f=495)
+    assert "roast in for the sear now" in t.lower() and "rest is over" in t.lower() and "heat the oven" not in t.lower()
+    t = text(35, step="heat", oven_f=250, target_f=450)       # the temperature logged with the preheat, not the plan's
+    assert "heat the oven to 450°f now" in t.lower() and "rest is over" in t.lower() and "while the roast rests" not in t
+    t = text(35, step="check")
+    assert "check the oven" in t.lower() and "roast in now if it is at 500°F" in t and "rest is over" in t.lower()
+    t = text(35, step="heating", marked=True, oven_f=470)     # it may never get there: as the "oven-late" alarm
+    assert "now if it has stopped climbing" in t and "rest is over" in t.lower() and "ends in" not in t.lower()
+    t = text(10, step="heating", marked=True)
+    assert "keep the oven heating to 500°f" in t.lower() and "is over" not in t
+    t = text(10)                                              # a server that does not send the field: the plan's advice
+    assert "heat the oven to 550°f" in t.lower() and "undefined" not in t and "NaN" not in t
+    if phone:
+        assert "The thickest part must read 145°F before carving." in t
+    _change(page, "st.plan.sear_min = 0; st.rest_oven = null;")
+    t = page.inner_text(sel)
+    assert "oven to" not in t and ("then carve" in t if phone else "check for 145°F before carving" in t)
+    page.close()
+
+
+def test_the_phone_preheat_advice_says_the_safe_temperature_like_the_rest(browser, site):   # #324
+    page = _open_state(browser, site, "phone.html", 390, 844, _state(profile={"safe_temp_f": 145.0, "safe_spot": "the thickest part"}), "#rec")
+    for ro in ("step: 'heating', marked: true, rest_over: false, target_f: 450, oven_f: 300", None):   # None: an older server
+        _change(page, _preheating(10) + f" st.rest_oven = {'{' + ro + '}' if ro else 'undefined'};")
+        assert "The thickest part must read 145°F before carving." in page.inner_text("#rec")
+    _change(page, "st.profile = {safe_temp_f: null};")        # beef: no safe temperature, nothing added
+    assert "before carving" not in page.inner_text("#rec")
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,w,h,sel", [("phone.html", 390, 844, "#rec"), ("index.html", 1512, 860, "#pullat")])
+def test_the_preheat_text_goes_by_the_engines_oven_answer(browser, site, page_name, w, h, sel):   # #298
+    page = _open_state(browser, site, page_name, w, h, _state(), sel)
+
+    def text(ago, **ro):
+        _change(page, _preheating(ago, **ro))
+        return page.inner_text(sel)
+
+    t = text(10, step="in", oven_f=445, target_f=450)
+    assert "at sear temperature" in t and "heating" not in t.lower() and "when the oven reaches" not in t
+    t = text(35, step="in", oven_f=445, target_f=450)
+    assert "roast in for the sear now" in t.lower() and "heating" not in t.lower()
+    t = text(10, step="heating", oven_f=300, target_f=450)    # the temperature logged with the preheat, not the plan's
+    assert "heating to 450°f" in t.lower() and "500" not in t
+    t = text(35, step="check", target_f=450)
+    assert "check the oven" in t.lower() and "450°F" in t
+    _change(page, "st.rest_oven = undefined;")                # an older server does not send the field
+    assert "NaN" not in page.inner_text(sel) and "undefined" not in page.inner_text(sel)
+    page.close()
+
+
+# ---------------------------------------------------------------- the Cookers page (#135)
+def _cookers(browser, site, change=None, w=1280, h=900, hash_=""):
+    """Open cookers.html with cookers.json changed by `change(list of cookers)`, which may return a new list."""
+    fx = json.loads((ROOT / "web" / "fixtures" / "cookers.json").read_text(encoding="utf-8"))
+    if change:
+        fx["cookers"] = change(fx["cookers"]) or fx["cookers"]
+    page = browser.new_page(viewport={"width": w, "height": h})
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.on("console", lambda m: problems.append(f"console error: {m.text}") if m.type == "error" else None)
+    page.route("**/fixtures/cookers.json", lambda r: r.fulfill(json=fx))
+    page.goto(f"{site}/cookers.html?fixture=1{hash_}")
+    page.wait_for_selector("#wait", state="hidden")
+    return page, problems
+
+
+def _bad_numbers(page):
+    return page.evaluate("/NaN|undefined|Infinity|null/.test(document.querySelector('main').innerHTML)")
+
+
+@pytest.mark.parametrize("w,h", [(1280, 900), (390, 844), (320, 700)])
+def test_a_cooker_shows_its_charts_and_says_what_they_show(browser, site, w, h):
+    page, problems = _cookers(browser, site, w=w, h=h)
+    assert page.inner_text("#name").lower() == "kitchen oven"          # the one with the most runs opens first
+    assert page.inner_text("#state") == "Ready: 4 runs, 3 with a roast"
+    assert page.inner_text("#lede").startswith("Runs hot after a change. Allow")
+    for chart in ("sig", "peak", "hold", "door", "cool", "fc"):
+        assert page.locator(f"#{chart} path, #{chart} circle").count() > 1, chart
+        assert page.get_attribute(f"#{chart}", "aria-label")
+    face, token = page.evaluate("[getComputedStyle(document.querySelector('#sig text')).fontFamily, getComputedStyle(document.documentElement).getPropertyValue('--rc-font-numeric')]")
+    assert face == token.strip()                                        # chart values are in the numeral face
+    assert not _bad_numbers(page)
+    assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+_LABELS_THAT_TOUCH = """() => ['sig', 'peak', 'hold', 'door', 'cool', 'fc'].flatMap(id => {
+  const t = [...document.querySelectorAll(`#${id} text:not([transform])`)].map(e => [e.textContent, e.getBoundingClientRect()]);
+  return t.flatMap(([a, p], i) => t.slice(i + 1).filter(([b, q]) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > .5
+    && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 5).map(([b]) => `${id}: ${a} / ${b}`));
+})"""
+
+
+@pytest.mark.parametrize("w", [1280, 390, 320])
+def test_chart_labels_do_not_overlap(browser, site, w):
+    page, problems = _cookers(browser, site, w=w)
+    page.evaluate("document.fonts.ready.then(() => 1)")
+    bad = set(page.evaluate(_LABELS_THAT_TOUCH))
+    for i in range(page.locator("#tests button").count()):               # each forecast puts its set-point labels elsewhere
+        page.locator("#tests button").nth(i).click()
+        for k in range(int(page.get_attribute("#when", "max")) + 1):
+            page.eval_on_selector("#when", "(e, k) => { e.value = k; e.dispatchEvent(new Event('input')); }", k)
+            bad |= set(page.evaluate(_LABELS_THAT_TOUCH))
+    page.close()
+    assert not problems, "\n".join(problems)
+    assert not bad, "\n".join(sorted(bad))
+
+
+def test_comparing_adds_the_second_cooker_and_switching_swaps_them(browser, site):
+    page, problems = _cookers(browser, site)
+    before = page.locator("#hold g").count()
+    page.select_option("#cmp", "upper-oven")
+    assert page.locator("#hold g").count() > before
+    assert "Upper oven" in page.inner_text("#facts") and "Upper oven" in page.inner_text("#sigK")
+    page.click("#t-upper-oven")
+    assert page.inner_text("#state").startswith("Still learning: 1 run, no roast yet")
+    assert page.input_value("#cmp") == "kitchen-oven" and page.url.endswith("#upper-oven")
+    page.keyboard.press("Home")                                          # arrow keys, Home and End move between the tabs
+    assert page.inner_text("#name").lower() == "garage smoker"
+    assert page.evaluate("document.activeElement.id") == "t-smoker"
+    assert page.locator("#coolP").is_hidden() and page.locator("#fcP").is_hidden()   # nothing measured: no empty charts
+    assert not _bad_numbers(page)
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_new_width_redraws_the_charts_and_keeps_the_focus(browser, site):
+    page, problems = _cookers(browser, site)
+    box = "document.getElementById('{}').getAttribute('viewBox')"
+    for button in ("#t-upper-oven", "#tests button", "#runs button"):
+        page.click(button)
+        was = page.evaluate(box.format("sig")), page.evaluate(box.format("fc"))
+        page.set_viewport_size({"width": 1000 if page.viewport_size["width"] == 1280 else 1280, "height": 900})
+        page.wait_for_function(f"{box.format('sig')} !== '{was[0]}' && {box.format('fc')} !== '{was[1]}'")
+        assert page.evaluate(f"document.activeElement.matches('{button}')"), button
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_picking_a_run_highlights_it_and_opens_its_forecast(browser, site):
+    page, problems = _cookers(browser, site)
+    page.click("#runs button:has-text('Pork loin')")
+    assert page.inner_text("#selT") == "Highlighting Pork loin, Oct 17"
+    assert page.inner_text("#whenT").startswith("Pork loin, Oct 17")
+    assert page.locator("#tab tr.on").count() == 3
+    said = page.inner_text("#whenT")
+    page.eval_on_selector("#when", "e => { e.value = 0; e.dispatchEvent(new Event('input')); }")
+    assert page.inner_text("#whenT") != said
+    page.click("#selX")
+    assert page.locator("#sel").is_hidden()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_pointing_at_a_chart_shows_the_value(browser, site):
+    page, problems = _cookers(browser, site)
+    page.locator("#peak").scroll_into_view_if_needed()
+    page.locator("#peak circle").first.hover(force=True)
+    assert "Kitchen oven, " in page.inner_text("#tip") and "°F over" in page.inner_text("#tip")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_four_cookers_are_a_dropdown_and_one_without_runs_says_so(browser, site):
+    new = {"id": "new-oven", "name": "New <b>oven</b>", "kind": "oven", "status": {"ready": False, "runs": 0, "with_roast": 0}, "runs": [], "forecast": []}
+    page, problems = _cookers(browser, site, lambda cs: [*cs, new])
+    assert page.locator("#pick [role=tab]").count() == 0 and page.locator("#ck option").count() == 4
+    assert page.locator("#cmp option").count() == 3                      # None and the two others with runs
+    page.select_option("#ck", "new-oven")
+    assert page.inner_text("#name").lower() == "new <b>oven</b>"         # a typed name is text, not markup
+    assert page.locator("#noRuns").is_visible() and page.locator("#body").is_hidden() and page.locator("#state").is_hidden()
+    page.select_option("#ck", "smoker")
+    assert page.locator("#sig path").count() > 1
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_broken_link_opens_the_usual_cooker(browser, site):
+    page, problems = _cookers(browser, site, hash_="#%E0%A4%A")
+    assert page.inner_text("#name").lower() == "kitchen oven"
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_one_cooker_has_nothing_to_choose_and_none_says_how_to_add_one(browser, site):
+    page, problems = _cookers(browser, site, lambda cs: cs[:1])
+    assert page.locator("#pick").is_hidden() and page.locator("#cmpL").is_hidden()
+    page.close()
+    page, more = _cookers(browser, site, lambda cs: cs.clear())
+    page.wait_for_selector("#addLink")
+    assert "No cookers yet" in page.inner_text("#none") and "fixture=1" in page.get_attribute("#addLink", "href")
+    page.close()
+    assert not problems + more, "\n".join(problems + more)
+
+
+def test_the_phone_reaches_cookers_from_home(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 360, 800)
+    assert not page.locator("nav.rail a[data-section=cookers]").is_visible()
+    page.click("#cookersLink")
+    page.wait_for_url("**/cookers.html*")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+# ---------------------------------------------------------------- one numeral face on every page
+NUMERAL_PAGES = [("index.html", 1280, 800), ("phone.html", 390, 844), ("cooks.html", 1280, 900), ("debrief.html", 1280, 900),
+                 ("record.html", 1280, 900), ("probes.html", 1280, 900), ("cookers.html", 1280, 900), ("setup.html", 1280, 900), ("settings.html", 1280, 900),
+                 ("sounds.html", 1280, 900), ("notifications.html", 1280, 900), ("faq.html", 1280, 900), ("styleguide.html", 1280, 900)]
+
+# Every element that holds a digit, with its own face. Only the page titles and cook names are skipped (B612 Mono by design); the brand and other headings must be Share Tech Mono.
+# What this cannot see: alarms and banners that are hidden until a cook raises them, and the 3D view's temperature labels
+# (canvas text in Consolas). It also skips the text inside <input>s, which the second loop in this script covers.
+_NUMERALS_JS = """() => {
+  const out = [];
+  for (const el of document.querySelectorAll('body *')) {
+    if (['SCRIPT', 'STYLE', 'TITLE', 'OPTION', 'NOSCRIPT'].includes(el.tagName)) continue;
+    if (el.closest('h1.pageh,.card h3')) continue;   // the only B612 Mono text
+    if (!el.getClientRects().length) continue;
+    const own = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+    if (!/\\d/.test(own)) continue;
+    const c = getComputedStyle(el);
+    out.push({ tag: el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\\s+/).join('.') : ''),
+               text: own.slice(0, 40), family: c.fontFamily.split(',')[0].replace(/["']/g, '').trim(), weight: +c.fontWeight,
+               synth: c.fontSynthesisWeight });
+  }
+  for (const el of document.querySelectorAll('input,textarea')) {
+    if (!el.getClientRects().length || !/\\d/.test(el.value || '') || ['checkbox', 'radio', 'range', 'color', 'file'].includes(el.type)) continue;
+    const c = getComputedStyle(el);
+    out.push({ tag: 'input#' + (el.id || el.name || el.type), text: el.value.slice(0, 40), family: c.fontFamily.split(',')[0].replace(/["']/g, '').trim(),
+               weight: +c.fontWeight, synth: c.fontSynthesisWeight });
+  }
+  return out;
+}"""
+
+
+@pytest.mark.parametrize("page_name,w,h", NUMERAL_PAGES)
+def test_every_figure_uses_the_one_numeral_face(browser, site, page_name, w, h):
+    """Every number on every page is in Share Tech Mono (B612 Mono is the heading face), and no figure is a synthesized
+    bold of it, since that face has only a regular weight."""
+    page, problems = _open(browser, site, page_name, w, h)
+    found = page.evaluate(_NUMERALS_JS)
+    loaded = page.evaluate("document.fonts.check('16px \"Share Tech Mono\"', '0123456789')")
+    page.close()
+    assert not problems, "\n".join(problems)
+    assert loaded and (found or page_name == "sounds.html")   # the sound page shows no figure
+    bad = [f"{f['tag']} {f['text']!r}: {f['family']}" for f in found if f["family"] != "Share Tech Mono"]
+    assert not bad, "figures not in Share Tech Mono:\n" + "\n".join(bad)
+    faux = [f"{f['tag']} {f['text']!r}: weight {f['weight']}" for f in found if f["weight"] >= 600 and f["synth"] != "none"]
+    assert not faux, "figures drawn as a synthesized bold:\n" + "\n".join(faux)
+
+
+@pytest.mark.parametrize("page_name,w,h,sel", [("index.html", 1280, 800, ".count"), ("index.html", 1280, 800, ".clk b"), ("phone.html", 390, 844, ".core .v"),
+                                                ("phone.html", 390, 844, ".count"), ("cooks.html", 1280, 900, ".stat b"), ("debrief.html", 1280, 900, ".big .a")])
+def test_the_large_figures_share_the_numeral_token_with_tabular_digits(browser, site, page_name, w, h, sel):
+    page, problems = _open(browser, site, page_name, w, h)
+    got = page.evaluate("""s => { const e = document.querySelector(s); const c = getComputedStyle(e);
+        return [c.fontFamily, c.fontVariantNumeric, +c.fontWeight, getComputedStyle(document.documentElement).getPropertyValue('--rc-font-numeric')]; }""", sel)
+    page.close()
+    assert not problems, "\n".join(problems)
+    assert got[0] == got[3].strip() and got[0].startswith('"Share Tech Mono"'), got
+    assert "tabular-nums" in got[1] and got[2] == 400, got
+
+
+def _no_cook(st):
+    st["cook_id"] = None
+
+
+@pytest.mark.parametrize("w,h", [(1920, 1080), (1280, 900), (1024, 700), (390, 844), (568, 320), (320, 400)])
+def test_menu_stays_clickable_with_no_cook(browser, site, w, h):   # #351
+    page = browser.new_page(viewport={"width": w, "height": h})
+
+    def serve(route):
+        st = json.loads((ROOT / "web/fixtures/state.json").read_text())
+        _no_cook(st)
+        route.fulfill(json=st)
+    page.route("**/fixtures/state.json", serve)
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_selector("nav.rail a[data-section]", timeout=10000)
+    page.wait_for_timeout(1500)
+    assert page.is_visible("#nocook"), "the no-cook screen did not show"
+    links = page.evaluate("""() => [...document.querySelectorAll('nav.rail a[data-section]')].filter(a => a.offsetParent).map(a => {
+      const r = a.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { id: a.dataset.section, ok: !!hit && (hit === a || a.contains(hit)) };
+    })""")
+    assert links, "no menu entries found"
+    assert [l["id"] for l in links if not l["ok"]] == [], "the no-cook screen covers these menu entries"
+    box = page.evaluate("""() => { const r = document.querySelector('#nocook').getBoundingClientRect(), n = document.querySelector('nav.rail').getBoundingClientRect();
+      return { overlap: r.left < n.right && r.right > n.left && r.top < n.bottom && r.bottom > n.top }; }""")
+    assert not box["overlap"], "the no-cook screen sits behind the menu"
+    assert page.is_visible("#setupLink")
+    page.click("nav.rail a[data-section='start']", timeout=10000)   # includes the start of the next page, slow on a busy machine
+    page.wait_for_url(re.compile(r"setup\.html"), timeout=10000)
+    page.close()
+
+
+@pytest.mark.parametrize("cook", [False, True])
+def test_tab_skips_the_hidden_controls(browser, site, cook):   # #356
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+
+    def serve(route):
+        st = json.loads((ROOT / "web/fixtures/state.json").read_text())
+        if not cook:
+            _no_cook(st)
+        route.fulfill(json=st)
+    page.route("**/fixtures/state.json", serve)
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_selector("nav.rail a[data-section]", timeout=10000)
+    page.wait_for_selector("#nocook:not([hidden])" if not cook else "#ctlBtn:not([hidden])", timeout=10000)
+    stops = []
+    for _ in range(80):
+        page.keyboard.press("Tab")
+        stops.append(page.evaluate("""() => { const e = document.activeElement;
+          return e.closest('#drawer') ? 'drawer' : (e.closest('.app') ? 'page' : 'other'); }"""))
+    page.close()
+    assert "drawer" not in stops, "Tab reached the closed drawer"
+    if not cook:
+        assert "page" not in stops, "Tab reached the page behind the no-cook screen"
+
+
+_STATE_JS = "import('/js/state.js')"
+
+
+def _open_controls(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_selector("#ctlBtn:not([hidden])", timeout=10000)
+    page.click("#ctlBtn")
+    page.wait_for_selector("#drawer.open")
+    return page
+
+
+def test_the_controls_close_when_the_cook_goes_away(browser, site):   # #416 review
+    page = _open_controls(browser, site)
+    page.evaluate(f"{_STATE_JS}.then(m => {{ m.store.view.state.cook_id = null; }})")
+    page.wait_for_selector("#nocook:not([hidden])", timeout=15000)
+    stops = []
+    for _ in range(40):
+        page.keyboard.press("Tab")
+        stops.append(page.evaluate("() => document.activeElement.closest('#drawer') ? 'drawer' : 'other'"))
+    open_now = page.evaluate("document.getElementById('drawer').classList.contains('open')")
+    page.close()
+    assert not open_now, "the drawer stayed open behind the no-cook screen"
+    assert "drawer" not in stops, "Tab reached the controls behind the no-cook screen"
+
+
+def test_closing_the_controls_returns_focus_to_control(browser, site):   # #416 review
+    page = _open_controls(browser, site)
+    page.focus("#drawerX")
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#drawer:not(.open)")
+    focused = page.evaluate("document.activeElement.id")
+    page.close()
+    assert focused == "ctlBtn"
+
+
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+@pytest.mark.parametrize("w", [430, 390, 360, 320])
+def test_phone_core_temperature_keeps_its_unit_over_100f(browser, site, theme, w):
+    # #337: the Core number was a fixed 52px, so "123.3°F" ran out of its card and the F was cut off
+    ctx = browser.new_context(viewport={"width": w, "height": 844}, timezone_id="America/Los_Angeles")
+    ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
+    page = ctx.new_page()
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=_state()))
+    page.goto(f"{site}/phone.html?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    for value in ("123.3", "107.6", "43.3"):
+        page.evaluate("v => { document.getElementById('core').innerHTML = v + '<sup>°F</sup>'; }", value)
+        fit = page.evaluate("""() => {
+            const card = document.querySelector('.core').getBoundingClientRect(), v = document.getElementById('core');
+            const r = document.createRange(); r.selectNodeContents(v);
+            const t = r.getBoundingClientRect(), u = v.querySelector('sup').getBoundingClientRect();
+            return {cardRight: card.right, textRight: t.right, unitRight: u.right, clipped: v.scrollWidth > v.clientWidth,
+                    unitWidth: u.width, lines: v.getClientRects().length && Math.round(t.height / parseFloat(getComputedStyle(v).fontSize))};
+        }""")
+        assert fit["unitWidth"] > 0 and not fit["clipped"], (theme, w, value, fit)
+        assert fit["unitRight"] <= fit["cardRight"] - 1 and fit["textRight"] <= fit["cardRight"] - 1, (theme, w, value, fit)
+    # readable from across the kitchen: about 47px on a 390px phone, and nothing spills sideways
+    size = page.evaluate("parseFloat(getComputedStyle(document.getElementById('core')).fontSize)")
+    if w == 390:
+        assert 44 <= size <= 50, (theme, w, size)
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), (theme, w)
+    page.close()
+    ctx.close()
+
+
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+def test_header_status_chips_are_readable_in_every_theme(browser, site, theme):
+    """#345: RADIO OFF and VIEW ONLY sat on a fixed dark background, so in Day their text was 1.9 to 1."""
+    st = _state(radio={"enabled": False}, can_control=False)
+    ctx = browser.new_context(viewport={"width": 1512, "height": 860})   # the plain chips are hidden below 1360 px
+    ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
+    page = ctx.new_page()
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    text = page.inner_text("#ann")
+    assert "RADIO OFF" in text and "VIEW ONLY" in text
+    page.evaluate("document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class=\"a\">ALARM</span><span class=\"w\">WARN</span>')")
+    page.add_style_tag(content=".ann span{animation:none!important}")   # the alarm chip blinks
+    chips = page.evaluate(CONTRAST_JS, "#ann")
+    ctx.close()
+    names = [c[1] for c in chips]
+    assert {"RADIO OFF", "VIEW ONLY", "ALARM", "WARN", "FIXTURE"} <= set(names), names
+    weak = [c for c in chips if c[2] < 4.5]
+    assert not weak, (theme, weak)
+
+
+_ALARM_BOLD_JS = """() => {
+  const mk = (html) => { const d = document.createElement('div'); d.innerHTML = html; document.body.append(d); return d.firstElementChild; };
+  const read = (e) => { const c = getComputedStyle(e); return { weight: +c.fontWeight, synth: c.fontSynthesisWeight, shown: !!e.getClientRects().length }; };
+  const out = {};
+  out.planalarm = read(mk('<div class="planalarms"><div>PULL NOW</div></div>').firstElementChild);
+  out.banner = read(mk('<div class="banner banner-warn"><div class="banner-title">Cook marked done, but not safe yet</div></div>').firstElementChild);
+  const pw = document.getElementById('pullWarn');
+  if (pw) { pw.textContent = 'Pull temperature is below the safe minimum.'; out.pullWarn = read(pw); }
+  return out;
+}"""
+
+
+@pytest.mark.parametrize("page_name,w,h,keys", [("index.html", 600, 900, {"planalarm", "banner"}), ("setup.html", 1280, 900, {"pullWarn"})])
+def test_alarm_and_safety_text_keeps_a_real_bold(browser, site, page_name, w, h, keys):
+    """The Plan panel alarms on narrow screens, the custom pull warning and the 'not safe yet' banner title opt back in to
+    bold (font-synthesis-weight: auto) even though the page default is none. The elements are injected with the real
+    classes/ids so the CSS rules are what is tested (the fixtures do not show these states)."""
+    page, problems = _open(browser, site, page_name, w, h)
+    got = page.evaluate(_ALARM_BOLD_JS)
+    page.close()
+    assert not problems, "\n".join(problems)
+    for k in keys:
+        assert got[k]["shown"], (k, got[k])
+        assert got[k]["weight"] >= 600 and got[k]["synth"] == "auto", (k, got[k])
+
+
+@pytest.mark.parametrize("page_name,w,h,sel", [("phone.html", 390, 844, "#rec"), ("index.html", 1512, 860, "#pullat")])
+def test_a_retaken_sear_does_not_show_the_false_start_on_the_pages(browser, site, page_name, w, h, sel):   # #299
+    """Sear marked, then the preheat again: the sear is still to come. The server's schedule says when; the first sear
+    event must not (that left "Roast back in for the sear in" at 0:00:00 and a false start on the timeline)."""
+    page = _open_state(browser, site, page_name, w, h, _state(), sel)
+    _change(page, """
+        const now = new Date(st.now).getTime(), at = m => new Date(now + m * 60000).toISOString();
+        st.phase = 'sear_preheat'; st.rest_oven = undefined;
+        st.events = st.events.filter(e => !['rest', 'sear_preheat', 'sear'].includes(e.phase));
+        st.events.push({t: at(-40), phase: 'rest', oven_setpoint_f: null, note: ''},
+                       {t: at(-30), phase: 'sear_preheat', oven_setpoint_f: 550, note: ''},
+                       {t: at(-12), phase: 'sear', oven_setpoint_f: null, note: ''},
+                       {t: at(-6), phase: 'sear_preheat', oven_setpoint_f: 550, note: ''});
+        st.schedule = st.schedule.filter(s => !['rest', 'sear_preheat', 'sear', 'done'].includes(s.phase));
+        st.schedule.push({phase: 'rest', start: at(-40), estimated: false}, {phase: 'sear_preheat', start: at(-30), estimated: false},
+                         {phase: 'sear', start: at(9), estimated: true}, {phase: 'done', start: at(19), estimated: true});
+    """)
+    shown = page.evaluate("import('/js/util.js').then(u => import('/js/state.js').then(s => { const p = u.phaseTimes(s.store.view.state); return [p.t.sear, p.actual.sear ?? null, new Date(s.store.view.state.now).getTime()]; }))")
+    assert shown[1] is None and shown[0] - shown[2] == 9 * 60000, shown   # the schedule's sear, 9 min on, not the false start
+    assert "0:00:00" not in page.inner_text("#count")
+    page.close()
+
+
+def _past_cook(hub, label, events=(), **plan):
+    """A pulled pork loin in the server's store, with `events` between the roast going in and the pull."""
+    from roastcmd.models import Phase, PhaseEvent, Roast
+    from roastcmd.profiles import plan_for
+    t = datetime.now().astimezone() - timedelta(days=3)
+    cid = hub.store.create(Roast(3.5, 9, 13, bone_in=False, cut="pork_loin"), plan_for("pork-loin", **plan), t, label)
+    for m, phase, sp, note in [(0, Phase.LOW_ROAST, plan["low_oven_f"], ""), *events, (90, Phase.REST, None, ""), (110, Phase.DONE, None, "")]:
+        hub.store.append_event(cid, PhaseEvent(t + timedelta(minutes=m), phase, sp, note))
+    return cid
+
+
+def test_setup_copies_a_past_cooks_settings(browser, live_one_oven):
+    from roastcmd.models import Phase
+    base, hub, _ = live_one_oven
+    cid = _past_cook(hub, "good one", [(40, Phase.LOW_ROAST, 325, "setpoint")], pull_temp_f=139, low_oven_f=310, rest_min=22, buffer_min=7)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#profile:not([disabled])")
+    page.wait_for_timeout(500)
+    assert page.is_hidden("#copyFld")                    # prime rib: no past cook of this profile
+    page.select_option("#profile", "pork-loin")
+    before = page.input_value("#oven")
+    page.fill("#length", "11")
+    page.select_option("#copyFrom", cid)
+    values = lambda: [page.input_value(f"#{k}") for k in ("pullIn", "oven", "rest", "buffer", "length", "dinner")]   # noqa: E731
+    assert values() == ["139", "310", "22", "7", "11", ""]          # the typed length stays
+    assert "from 310°F to 325°F" in page.inner_text("#copyHint")
+    page.wait_for_selector("#startBtn:not([disabled])")
+    assert "NOT SAFE" in page.inner_text("#pullWarn")               # a copied pull is checked like a typed one
+    page.select_option("#copyFrom", "")
+    assert page.input_value("#oven") == before and page.is_hidden("#pullCustom") and page.input_value("#length") == "11"
+    page.select_option("#copyFrom", cid)
+    page.select_option("#profile", "tri-tip")                       # another profile starts from its own settings
+    assert page.is_hidden("#copyFld") and page.input_value("#oven") != "310"
+    page.close()
+
+
+def test_copying_a_past_cook_ends_planning_from_a_serving_temperature(browser, live_one_oven):
+    """Only the pull is copied, also from a cook that was planned from a serving temperature: the one typed for the new
+    roast must not stay on, unseen, and be sent with the copied settings."""
+    base, hub, _ = live_one_oven
+    cid = _past_cook(hub, "planned from serving", pull_temp_f=143.4, serve_temp_f=150, low_oven_f=310)
+    page, problems = _live_page(browser, 1280, 900)
+    bodies = _cook_posts(page)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#profile:not([disabled])")
+    page.select_option("#profile", "pork-loin")
+    page.click('#by button[data-v="serve"]')
+    page.fill("#serveIn", "155")
+    page.select_option("#copyFrom", cid)
+    assert page.is_hidden("#serveFld") and page.is_visible("#pullFld") and page.input_value("#pullIn") == "143"
+    page.click('#by button[data-v="serve"]')
+    assert page.input_value("#serveIn") == ""                       # the 155 was for the settings before the copy
+    page.click('#by button[data-v="pull"]')
+    page.wait_for_selector("#startBtn:not([disabled])")
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*", timeout=15000)
+    assert bodies[0]["plan"]["pull_temp_f"] == 143 and "serve_temp_f" not in bodies[0]["plan"]
+    assert not problems, problems
+    page.close()
+
+
+def test_debrief_cook_this_again_opens_setup_with_its_settings(browser, live_one_oven):
+    base, hub, _ = live_one_oven
+    cid = _past_cook(hub, "good one", pull_temp_f=145, low_oven_f=310)
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.goto(f"{base}/debrief.html?cook={cid}&key={LIVE_KEY}")
+    page.click("#againLink")
+    page.wait_for_function("id => document.getElementById('copyFrom')?.value === id", arg=cid)
+    assert page.input_value("#profile") == "pork-loin" and page.input_value("#oven") == "310"
+    assert page.evaluate("document.documentElement.scrollWidth") <= 391
+    page.wait_for_selector("#startBtn:not([disabled])")
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*")
+    assert [s.session.eng.plan.low_oven_f for s in hub.slots.values()] == [310]
+    page.goto(f"{base}/setup.html?from=nope&key={LIVE_KEY}")
+    page.wait_for_function("document.getElementById('copyHint').textContent.startsWith('Settings not copied')")
+    page.close()
+
+
+@pytest.mark.parametrize("slow", ["profiles", "cooks"])
+def test_setup_says_when_past_cooks_do_not_load(browser, live_one_oven, slow):
+    """In either load order: the reason stays on the page, and Start is held only until it is there."""
+    import time
+    base, hub, _ = live_one_oven
+    cid = _past_cook(hub, "good one", pull_temp_f=145, low_oven_f=310)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    held = []
+
+    def profiles(route):
+        if slow == "profiles":
+            time.sleep(1)
+        route.continue_()
+
+    page.route("**/api/profiles", profiles)
+    page.route("**/api/cooks", lambda r: held.append(r) if slow == "cooks" else r.fulfill(status=500, body="{}"))
+    page.goto(f"{base}/setup.html?from={cid}&key={LIVE_KEY}")
+    page.wait_for_selector("#profile:not([disabled])")
+    if slow == "cooks":
+        page.wait_for_function("document.getElementById('msg').textContent.startsWith('Wait: loading')")
+        assert page.is_disabled("#startBtn") and page.is_visible("#copyHint")
+        held[0].fulfill(status=500, body="{}")
+    page.wait_for_selector("#startBtn:not([disabled])")
+    assert page.is_visible("#copyHint") and "could not be loaded" in page.inner_text("#copyHint")
+    assert "Wait" not in page.inner_text("#msg")
+    page.close()
+
+
+def test_closed_settings_drawer_casts_no_shadow(browser, site):   # #331
+    page = browser.new_page(viewport={"width": 1000, "height": 700})
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    assert page.evaluate("getComputedStyle(document.getElementById('drawer')).boxShadow") == "none"
+    page.evaluate("document.getElementById('drawer').classList.add('open')")
+    assert page.evaluate("getComputedStyle(document.getElementById('drawer')).boxShadow") != "none"
+    page.close()

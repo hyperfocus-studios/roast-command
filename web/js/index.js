@@ -1,11 +1,13 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
-import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
+import { pullTemp, atServe, MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, allOvens, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName, PHASE_NAME } from './util.js';
 import { lookFor } from './looks.js';
+import { restOvenText } from './rest-oven.js';
 import { initAlerts, soundKey, placeKey } from './alerts.js';
 import { mountNav, setHere } from './nav.js';
 import { initBanners } from './banners.js';
+import { icon } from './icons.js';
 import { steady, axisTemps, meatAxis, gridStep } from './axis.js';
 
 const C = cssVar;
@@ -90,10 +92,12 @@ function countTarget(d) {
   const { phase, pt, pull, P, plan } = d;
   switch (phase) {
     case 'setup': return ['Not in the oven yet · est. ' + roastName(plan).toLowerCase(), null, `Pull ~${ampm(pull)} <span>if in now</span>`];
-    case 'low_roast': if (pullDue(P)?.since) return ['Pull is due · check the meat', pull, `Due since about <span class="v">${ampm(T(pullDue(P).since))}</span> <span>at</span> ${f0(plan.pull_temp_f)}°F`];
-      return ['Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${f0(plan.pull_temp_f)}°F`];
-    case 'rest': return ['Rest ends in', restEnd(d.st, pt), `Resting ${restStyle(plan)} · ` + (hasSear(plan) ? `heat the oven to ${f0(plan.sear_oven_f)}°F` : d.st.profile?.safe_temp_f ? `check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : 'then carve and serve') + expectedPeak(d.st, !hasSear(plan))];
-    case 'sear_preheat': return ['Roast back in for the sear in', pt.t.sear, `Oven heating to ${f0(plan.sear_oven_f)}°F` + expectedPeak(d.st)];
+    case 'low_roast': if (pullDue(P)?.since) return ['Pull is due · check the meat', pull, `Due since about <span class="v">${ampm(T(pullDue(P).since))}</span> <span>at</span> ${pullTemp(plan)}`];
+      return ['Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${pullTemp(plan)}`];
+    case 'rest': if (hasSear(plan)) { const end = restEnd(d.st, pt), r = restOvenText(d.st, end); return [r.label, end, r.line + expectedPeak(d.st)]; }
+      if (atServe(d.st)) return ['Ready · planned rest ends in', restEnd(d.st, pt), `Carve now: ${atServe(d.st)} · check with a thermometer you trust`];
+      return ['Rest ends in', restEnd(d.st, pt), `Resting ${restStyle(plan)} · ` + (d.st.profile?.safe_temp_f ? `check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : 'then carve and serve') + expectedPeak(d.st, true)];
+    case 'sear_preheat': return ['Roast back in for the sear in', pt.t.sear, (d.st.rest_oven ? restOvenText(d.st, pt.t.sear).line : `Oven heating to ${f0(plan.sear_oven_f)}°F`) + expectedPeak(d.st)];
     case 'sear': return ['Out of the oven in', pt.t.done ?? T(P.dinner_ready_time), `Searing at ${f0(plan.sear_oven_f)}°F · ${f0(plan.sear_min)} min`];
     case 'done': return ['Served', null, (notYetSafe(d.st) ? `Check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : 'Carve and enjoy')
       + (pt.actual.sear == null ? expectedPeak(d.st, true) : '')];
@@ -118,7 +122,7 @@ function renderHero(d) {
   const word = pastPull(pullDue(P)) || s[0] + (m != null && P.status !== 'on_track' && P.status !== 'insufficient_data' ? ' ' + m + ' min' : '');
   const el = $('status'); el.style.background = s[2]; el.style.borderColor = s[3];
   el.classList.toggle('dim', !d.st.prediction);
-  el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${s[4]}</svg><div><b style="color:${s[1]}">${word}</b><span>Dinner ready ${ampm(readyTime(d.st))} · target ${dinner != null ? ampm(dinner) : 'not set'}</span></div>`;
+  el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${s[4]}</svg><div><b style="color:${s[1]}">${word}</b><span>${dinnerLine(d.st, dinner)}</span></div>`;
 }
 
 // ------------------------------------------------------------------ side: alarm, rec, probes, notes, fit
@@ -213,7 +217,8 @@ function renderRoast(d, full) {
   if (viewer) {
     try {
       const probes = d.probes.map(p => ({ ...p, temp_f: d.lastOf(p.probe_id), color: d.col[p.probe_id] }));
-      if (full) viewer.update({ roast: { length_in: roast.length_in, girth_in: roast.girth_in }, profile: prof, pullTempF: pt, phase: d.phase, probes });
+      if (full) viewer.update({ roast: { length_in: roast.length_in, girth_in: roast.girth_in }, profile: prof, pullTempF: pt, phase: d.phase, probes,
+        cookId: d.st.cook_id, phaseNames: { ...PHASE_NAME, low_roast: roastName(plan) }, ovenCook: allOvens(d.st) });
       else viewer.update({ probes });
       // a sensor sweep when a fresh prediction lands (at most every 2 min of wall time)
       if (full && P.computed_at && P.computed_at !== renderRoast.lastScan && Date.now() - (renderRoast.scanAt || 0) > 120000) { renderRoast.lastScan = P.computed_at; renderRoast.scanAt = Date.now(); viewer.scan && viewer.scan(); }
@@ -242,6 +247,7 @@ function showView(what, tag = '') {
   $('tag3d').hidden = !tag;
   $('tag3d').textContent = tag;
 }
+const TAG_3D = '3D THERMAL CUTAWAY · TAP TO INSPECT';
 async function load3D(files) {
   if (viewer) {   // another cook's look: the spinner until the new one is ready
     viewer.dispose(); viewer = null; $('view').querySelector('.host3d').remove(); lastProfileKey = '';
@@ -252,9 +258,10 @@ async function load3D(files) {
   try {
     const m = await import('/roast3d/roast3d.js');
     $('view').appendChild(host);
-    viewer = await m.createRoastViewer(host, { ...files, twine: 'none', autoInspect: 3, padding: viewPad() });
+    viewer = await m.createRoastViewer(host, { ...files, twine: 'none', autoInspect: 3, padding: viewPad(),
+      onTransition: on => showView('3d', on ? 'PHASE CHANGE · TAP OR ESC TO SKIP' : TAG_3D) });
     clearTimeout(slow);
-    showView('3d', '3D THERMAL CUTAWAY · TAP TO INSPECT');
+    showView('3d', TAG_3D);
     const cs = viewer.colorScale;
     if (cs && cs.stops && cs.stops.length > 1) colorStops = cs.stops.map(s => [s.f, s.color]);
   } catch (e) {
@@ -269,7 +276,7 @@ async function load3D(files) {
 }
 
 // ------------------------------------------------------------------ temperature chart
-// The normal chart fits the meat axis to the last hour and the pull temperature; LARGER shows the whole cook (#127).
+// The normal chart fits the meat axis to the last hour and the pull temperature; the larger chart shows the whole cook (#127).
 let bigChart = false, axisWas = null;   // axisWas: the axis on screen { key, range }, so that it only moves in steps
 function drawT() {
   if (!V.state || !V.state.cook_id) return;
@@ -317,7 +324,7 @@ function drawT() {
   // pull-temp label under the line at the left edge (early times: the curves are still low there)
   // (over the line when the axis ends close below it, late in a rest)
   const pullY = y(pT) + (mTop + mH - y(pT) < fs * 2.8 ? -fs * .45 : fs * 1.25);
-  if (pT != null) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(pT)}" y2="${y(pT)}" stroke="var(--rc-status-crit-solid)" stroke-width="2"/><text x="${L + 6}" y="${pullY}" fill="${C('--ink')}" font-size="${fs}" font-weight="600" class="lb">Pull ${f0(pT)}°F</text>`;
+  if (pT != null) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(pT)}" y2="${y(pT)}" stroke="var(--rc-status-crit-solid)" stroke-width="2"/><text x="${L + 6}" y="${pullY}" fill="${C('--ink')}" font-size="${fs}" font-weight="600" class="lb">Pull ${pullTemp(plan)}</text>`;
   // forecast + pull-time range cone (median curve time-scaled to pull_time_lo / hi)
   const fc = (P.core_forecast || []).map(([t, v]) => [T(t), v]);
   if (d.phase === 'low_roast' && fc.length > 1 && pull != null && lo != null && hi != null && pull > fc[0][0]) {
@@ -333,7 +340,7 @@ function drawT() {
   ovenS.forEach(sr => { s += `<path d="${line(cut(sr), x, yo)}" fill="none" stroke="${C('--oven')}" stroke-width="2" stroke-linejoin="round"/>`; });
   meatS.map((sr, i) => [sr, i]).reverse().forEach(([sr, i]) => { s += `<path class="meatline" clip-path="url(#meatClip)" d="${line(cut(sr), x, y)}" fill="none" stroke="${col[meat[i].probe_id]}" stroke-width="${i ? 2 : 2.5}" stroke-linejoin="round"/>`; });
   // the lines start below the axis: say where the rest of them is, if there is room left of where they come in
-  const early = meatS.flatMap(sr => steady(cut(sr))), seen = early.filter(p => onAxis(p[1])).map(p => p[0]), more = 'Earlier: LARGER';
+  const early = meatS.flatMap(sr => steady(cut(sr))), seen = early.filter(p => onAxis(p[1])).map(p => p[0]), more = 'Earlier: expand';
   const crowded = pT != null && mTop + mH - y(pT) < fs * 1.5;   // the pull line and its label are down there
   if (!bigChart && !crowded && early.some(p => p[1] < yBot) && x(Math.min(...seen, now)) > L + 12 + tw(more, .85)) s += `<text class="lb" id="earlier" x="${L + 6}" y="${mTop + mH - fs * .5}" fill="${C('--ink3')}" font-size="${fs * .85}">${more}</text>`;
   // now + dinner markers
@@ -387,21 +394,24 @@ function drawT() {
   };
   svg.onpointerleave = () => { $('xh').setAttribute('visibility', 'hidden'); tip.style.display = 'none'; };
 }
+$('bigBtn').innerHTML = icon('enlarge') + icon('shrink');   // CSS shows one of them, on aria-pressed
 // The larger chart takes the place of the roast and the forecast history. The countdown card, with its alarms, stays as
 // it is, and nothing opens on top of the page, so focus never leaves the button.
 function setBigChart(on) {
   bigChart = on;
   document.querySelector('.app').classList.toggle('bigchart', on);
-  $('bigBtn').textContent = on ? 'SMALLER' : 'LARGER';
-  $('bigBtn').setAttribute('aria-label', (on ? 'Smaller' : 'Larger') + ' temperature chart');
+  const b = $('bigBtn');
+  b.setAttribute('aria-pressed', on);
+  b.title = on ? 'Back to the normal chart (Escape)' : 'Larger chart of the whole cook';
   $('tip').style.display = 'none';
   drawT(); drawE();
 }
 $('bigBtn').onclick = () => setBigChart(!bigChart);
 // Escape closes what is on top first. On window, to look before the other Escape handlers close theirs.
+// With nothing open it skips a phase-change clip, and focus stays where it is.
 window.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || !bigChart || document.querySelector('.drawer.open, .modal:not([hidden]), dialog[open], .set-wrap:not([hidden]), .banners:focus-within .banner-more[aria-expanded=true]')) return;
-  setBigChart(false); $('bigBtn').focus();
+  if (e.key !== 'Escape' || document.querySelector('.drawer.open, .modal:not([hidden]), dialog[open], .set-wrap:not([hidden]), .banners:focus-within .banner-more[aria-expanded=true]')) return;
+  if (bigChart) { setBigChart(false); $('bigBtn').focus(); } else if (viewer && viewer.transition) viewer.skipTransition();
 }, true);
 
 // ------------------------------------------------------------------ pull ETA convergence
@@ -521,6 +531,8 @@ function render(full) {
   const st = V.state;
   if (!st) return;
   $('nocook').hidden = !!st.cook_id;
+  document.querySelector('.app').inert = !st.cook_id;   // keep Tab out of the page behind the no-cook screen
+  if (!st.cook_id) setDrawer(false);   // the screen covers the drawer, so close it too
   if (st.cook_id || !look) setLook(lookFor(st.profile?.visual));   // no cook: keep the current look
   if (!st.cook_id) return;
   const d = derive();
@@ -598,6 +610,8 @@ function syncDrawer(d) {
   document.querySelectorAll('.phb').forEach(b => b.classList.toggle('cur', b.dataset.ph === d.phase));
   document.querySelectorAll('[data-cmd="preheat"], [data-cmd="sear"]').forEach(b => { b.hidden = !hasSear(d.plan); });
   if (document.activeElement !== $('spIn') && !$('spIn').value && d.st.oven_setpoint_f != null) $('spIn').placeholder = f0(d.st.oven_setpoint_f) + ' °F';
+  $('svRow').hidden = !(d.st.profile?.can_serve_temp && ['setup', 'low_roast'].includes(d.phase));
+  $('svIn').placeholder = d.plan.serve_temp_f != null ? f0(d.plan.serve_temp_f) + ' °F' : '°F';
   if (document.activeElement !== $('ptIn') && !$('ptIn').value) $('ptIn').placeholder = f0(d.plan.pull_temp_f) + ' °F';
 }
 // Right after Start, say which dinner time the plan got, so a time the setup page missed is caught
@@ -613,7 +627,7 @@ function checkDinner() {
     if (ok == null || ok === (dinner != null)) return;
     const t = new Date(dinner ?? V.now());
     $('dinIn').value = dinner != null ? p2(t.getHours()) + ':' + p2(t.getMinutes()) : '';
-    $('drawer').classList.add('open'); $('dinIn').focus();
+    setDrawer(true); $('dinIn').focus();
   });
 }
 const PH_Q = { in: 'Roast is IN the oven and the oven is ON?', pull: 'PULL the roast now? Starts the rest.', preheat: 'Start the SEAR PRE-HEAT (oven to sear temp)?', sear: 'Roast back IN for the SEAR?', done: 'Mark the cook DONE (served)?' };
@@ -634,15 +648,21 @@ $('dinBtn').onclick = () => {
   const t = nextClock(v, V.now()), day = dayWord(t, V.now()), when = (day ? day + ' ' : '') + ampm(t);
   run('dinner', { time: isoLocal(t) }, 'Dinner ' + when, `Change the dinner target to ${when}?`);
 };
-$('ptBtn').onclick = () => { const v = parseFloat($('ptIn').value); if (isNaN(v)) return toast('Enter a pull temp'); run('pulltemp', { temp_f: v }, 'Pull temp ' + v + '°F', `Change the pull temperature to ${v}°F?`).then(() => { $('ptIn').value = ''; }); };
+$('ptBtn').onclick = () => { const v = parseFloat($('ptIn').value); if (isNaN(v)) return toast('Enter a pull temp'); run('pulltemp', { temp_f: v }, 'Pull temp ' + v + '°F', `Change the pull temperature to ${v}°F?` + (V.state?.plan?.serve_temp_f != null ? ' It then stays there: the cook is no longer planned from the serving temperature.' : '')).then(() => { $('ptIn').value = ''; }); };
+$('svBtn').onclick = () => { const v = parseFloat($('svIn').value); if (isNaN(v)) return toast('Enter a serving temp'); run('servetemp', { temp_f: v }, 'Serving temp ' + v + '°F', `Plan to serve at ${v}°F${hasSear(V.state?.plan) ? ', after the sear' : ''}? The app then works out the pull temperature, and updates it during the cook.`).then(() => { $('svIn').value = ''; }); };
 $('undoBtn').onclick = () => run('undo', {}, 'Undo', 'Undo the most recent phase, oven, door or manual-reading entry?');
-$('ctlBtn').onclick = () => { $('drawer').classList.add('open'); };
-$('drawerX').onclick = () => { $('drawer').classList.remove('open'); };
+// the closed drawer is only slid off screen, so inert keeps its buttons out of the Tab order
+function setDrawer(open) {
+  if (!open && $('drawer').contains(document.activeElement)) $('ctlBtn').focus();   // closing would drop focus to the page start
+  $('drawer').classList.toggle('open', open); $('drawer').inert = !open;
+}
+$('ctlBtn').onclick = () => setDrawer(true);
+$('drawerX').onclick = () => setDrawer(false);
 // Escape closes the box if one is open, and only that, so focus goes back to a button that is still on screen
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (!$('modal').hidden && modalEsc) { modalEsc(); return; }
-  $('drawer').classList.remove('open');
+  setDrawer(false);
 });
 $('rec').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
