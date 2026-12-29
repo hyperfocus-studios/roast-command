@@ -647,13 +647,15 @@ def test_speaker_key_says_when_only_the_alarm_sounds(browser, site):
 
 
 def test_sound_switch_agrees_with_the_key_before_the_first_tap(browser, site):
+    """The key asks for a tap; Settings shows the saved choice (on) and says sound still needs a tap."""
     page = _locked(browser, site, "index.html", 1512, 860, "header.top .snd.snd-ask")
     _fake_fullscreen(page)
     page.wait_for_selector(".cog", state="attached")   # the menu can arrive after the speaker key
     assert "not enabled" in page.get_attribute("header.top .snd", "aria-label")
     page.evaluate("document.querySelector('.cog').click()")   # opened without a tap: a real one would unlock the audio
     page.wait_for_selector("input[aria-label='Sound on']")
-    assert not page.locator("input[aria-label='Sound on']").is_checked()
+    assert page.locator("input[aria-label='Sound on']").is_checked()
+    assert page.locator(".set-tap").is_visible()
     page.close()
 
 
@@ -2605,14 +2607,25 @@ def test_escape_first_does_not_use_up_the_unlock(browser, site):
     page.close()
 
 
-def test_sound_switch_on_the_settings_page_is_ticked_by_the_first_tap(browser, site):
+def test_sound_switch_on_the_settings_page_shows_the_saved_choice_and_the_first_tap_clears_the_note(browser, site):
     page = _locked(browser, site, "settings.html", 1280, 900, "#settings .set-row")
-    if page.locator("input[aria-label='Sound on']").is_checked():
-        page.close()
-        pytest.skip("this browser started audio without a tap")
-    page.mouse.click(900, 700)                                # the first tap anywhere unlocks sound, and the box follows
-    page.wait_for_function("document.querySelector(\"input[aria-label='Sound on']\").checked", timeout=3000)
+    assert page.locator("input[aria-label='Sound on']").is_checked()   # the saved choice, before any tap
+    assert page.locator(".set-tap").is_visible()                       # ... with the note that sound needs a tap
+    page.mouse.click(900, 700)                                         # the first tap anywhere unlocks sound
+    page.wait_for_selector(".set-tap", state="hidden", timeout=3000)
+    assert page.locator("input[aria-label='Sound on']").is_checked()
     page.close()
+
+
+def test_settings_shows_sound_off_when_it_is_saved_off(browser, site):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    ctx.add_init_script("localStorage.setItem('rc-sound', 'off')")
+    page = ctx.new_page()
+    page.goto(f"{site}/settings.html?fixture=1")
+    page.wait_for_selector("input[aria-label='Sound on']")
+    assert not page.locator("input[aria-label='Sound on']").is_checked()
+    assert not page.locator(".set-tap").is_visible()
+    ctx.close()
 
 
 def test_the_phone_page_asks_for_the_tap_that_unlocks_sound(browser, site):
@@ -2624,19 +2637,65 @@ def test_the_phone_page_asks_for_the_tap_that_unlocks_sound(browser, site):
 
 
 def test_home_sound_switch_matches_what_the_page_can_play(browser, site):
-    """#193 review: Home never unlocked audio, so Settings showed 'Sound on' switched off after the user had tapped."""
-    page = browser.new_page(viewport={"width": 1280, "height": 900})
-    page.goto(f"{site}/cooks.html?fixture=1")
-    page.wait_for_selector("nav.rail .cog")
+    """#193 review: Settings must agree with what the page can play. It is a page now (#292), so the tap that unlocks
+    sound is on Settings itself: the box stays ticked and the note about the tap goes."""
+    page = _locked(browser, site, "cooks.html", 1280, 900, "nav.rail .cog")
     page.mouse.click(700, 500)                                # a tap anywhere on Home unlocks sound
-    page.wait_for_timeout(500)
+    page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
     page.click("nav.rail .cog")
+    page.wait_for_url("**/settings.html*")
     page.wait_for_selector("input[aria-label='Sound on']")
     box = page.locator("input[aria-label='Sound on']")
-    if not box.is_checked():
-        page.close()
-        pytest.skip("this browser would not start audio")
+    assert box.is_checked()                                   # a new page: the choice is saved, nothing plays until a tap
+    page.mouse.click(900, 700)
+    page.wait_for_selector(".set-tap", state="hidden", timeout=3000)
+    assert box.is_checked()
     page.close()
+
+
+def _two_tabs(browser, site, first, saved_sound=None):
+    """Two pages of one browser (they share storage): `first` waits for the tap that unlocks sound, Settings is the other."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    ctx.route("**/*.glb", lambda route: route.abort())
+    ctx.add_init_script(f"({_STRICT_AUDIO})()")
+    if saved_sound:
+        ctx.add_init_script(f"if (!sessionStorage.getItem('seeded')) {{ localStorage.setItem('rc-sound', '{saved_sound}'); sessionStorage.setItem('seeded', '1'); }}")
+    a = ctx.new_page()
+    a.goto(f"{site}/{first}?fixture=1")
+    _fake_fullscreen(a)
+    b = ctx.new_page()
+    b.goto(f"{site}/settings.html?fixture=1")
+    b.wait_for_selector("input[aria-label='Sound on']")
+    return ctx, a, b
+
+
+def test_turning_sound_on_in_settings_makes_an_open_page_ask_for_the_tap(browser, site):
+    """The Back button restores the dashboard as it was, with sound read once at load (Playwright turns that cache off),
+    so a second tab stands in: the storage event is what both cases rely on."""
+    ctx, a, b = _two_tabs(browser, site, "index.html", saved_sound="off")
+    assert a.locator("header.top .snd.snd-ask").count() == 0           # sound is off: no key asking for a tap
+    b.locator("input[aria-label='Sound on']").check()
+    a.wait_for_selector("header.top .snd.snd-ask", timeout=3000)
+    ctx.close()
+
+
+def test_turning_sound_off_in_settings_silences_an_open_page(browser, site):
+    ctx, a, b = _two_tabs(browser, site, "index.html")
+    a.wait_for_selector("header.top .snd.snd-ask")
+    b.locator("input[aria-label='Sound on']").uncheck()
+    a.wait_for_selector("header.top .snd.snd-ask", state="detached", timeout=3000)
+    ctx.close()
+
+
+def test_the_speaker_key_follows_a_volume_change_made_in_another_tab(browser, site):
+    ctx, a, b = _two_tabs(browser, site, "index.html")
+    a.click("header.top .snd")                                # first tap: the page may now play sound
+    a.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
+    a.wait_for_timeout(300)
+    assert "only the alarm sounds" not in (a.evaluate("document.querySelector('header.top .snd')?.getAttribute('aria-label')") or "")
+    b.locator("input[aria-label='Volume']").fill("0")
+    a.wait_for_function("(document.querySelector('header.top .snd')?.getAttribute('aria-label') || '').includes('volume is 0')", timeout=3000)
+    ctx.close()
 
 
 def test_a_view_only_link_does_not_leave_start_a_cook_in_the_menu(browser, site):

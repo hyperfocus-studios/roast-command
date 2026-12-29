@@ -1,8 +1,6 @@
 /* the Settings page (#60, #292, web/js/settings.js) and the cog in the menu */
 .cog{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;cursor:pointer}
 .cog svg{width:20px;height:20px}
-.bar .cog{width:36px;min-height:36px;padding:0;color:var(--ink2);background:var(--panel2);border:1px solid var(--line);border-radius:99px}
-header.top .cog{width:max(34px,calc(var(--u)*2.2));padding:0}
 .set-note{margin:6px 0;color:var(--ink3);font-size:13px}
 .set-row{cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
 .set-l{display:flex;flex-direction:column;flex:1 1 auto;min-width:0}
@@ -13,7 +11,7 @@ header.top .cog{width:max(34px,calc(var(--u)*2.2));padding:0}
 .set-vol output{min-width:3.2em;text-align:right;color:var(--ink2)}
 .setpage button:focus-visible,.cog:focus-visible{outline:2px solid var(--p1);outline-offset:2px}
 /* the header keys keep their size; the cook name and the status chips give way when the screen is narrow */
-header.top .tbtn,header.top .cog,header.top .snd{flex-shrink:0}
+header.top .tbtn,header.top .snd{flex-shrink:0}
 .set-test{min-width:72px}
 /* on a 1280 px screen the all-is-well chips go: the keys matter more. Warning and alarm chips (stale probe, radio stop) stay. */
 @media (max-width:1360px){header.top .ann span:not(.w):not(.a){display:none}}

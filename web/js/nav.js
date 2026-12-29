@@ -10,6 +10,7 @@
 import { getOverview } from './state.js';
 import { armUnlock } from './alerts.js';
 import { withKey, esc, cookLabel } from './util.js';
+import './theme.js';   // the saved look applies on every page that has the menu (it used to arrive with settings.js)
 import { icon as svg } from './icons.js';   // the page also needs css/icons.css
 
 const POLL_MS = 10000;      // the menu follows cooks starting and closing, like the cooks page does

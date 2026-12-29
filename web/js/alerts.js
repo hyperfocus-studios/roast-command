@@ -98,6 +98,19 @@ function render() {
   keyEl.title = label;
 }
 
+// Another page of this browser (Settings, or this page restored by the Back button, which does not run it again)
+// changed the choice: follow it, so the key asks for a tap or goes quiet without a reload.
+window.addEventListener('storage', e => {
+  if (e.key !== PREF && e.key !== null) return;
+  let v = true;
+  try { v = localStorage.getItem(PREF) !== 'off'; } catch (err) { /* storage blocked */ }
+  if (v === want) return;
+  want = v;
+  if (!want) stopAll(ctx);
+  render();
+  window.dispatchEvent(new Event('rc-audio'));   // the Settings switch follows
+});
+
 function setWant(v) {
   want = v;
   try { localStorage.setItem(PREF, v ? 'on' : 'off'); } catch (e) { /* storage blocked */ }
@@ -122,6 +135,7 @@ function startAlarm(n) {
 
 // What the settings panel needs from here: the on/off state, and a way to hear a level.
 export const soundApi = {
+  isWanted: () => want,   // the saved choice, which Settings shows
   isOn: () => want && ready(),   // what the key shows: before the first tap it asks to be enabled, so the switch is off too
   set: v => { if (!v) { setWant(false); render(); return; } setWant(true); audio(); setTimeout(() => { if (ready()) chime(); render(); }, 60); },
   preview: (level, set) => { const a = audio(); if (a && ready()) play(a, level, set); else if (a) setTimeout(() => { if (ready()) play(a, level, set); }, 80); },

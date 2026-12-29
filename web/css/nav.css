@@ -19,8 +19,8 @@ nav.rail a,nav.rail .item,nav.rail .fold,nav.rail button{display:flex;align-item
 nav.rail svg{width:24px;height:24px}   /* also the cog, which settings.css draws smaller elsewhere */
 nav.rail .t{overflow:hidden;text-overflow:ellipsis;min-width:0}
 html.rail-icons nav.rail .t,html.rail-icons nav.rail .grp{opacity:0;pointer-events:none}
-nav.rail a:hover,nav.rail .fold:hover,nav.rail button.item:hover{color:var(--ink);background:var(--panel2)}
-nav.rail a[aria-current="page"],nav.rail button[aria-current="page"]{color:var(--ink);background:var(--panel2);box-shadow:inset 3px 0 0 var(--p1)}
+nav.rail a:hover,nav.rail .fold:hover{color:var(--ink);background:var(--panel2)}
+nav.rail a[aria-current="page"]{color:var(--ink);background:var(--panel2);box-shadow:inset 3px 0 0 var(--p1)}
 nav.rail a:focus-visible,nav.rail .fold:focus-visible,nav.rail button:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
 nav.rail .fold{color:var(--ink3);justify-content:flex-start}
 nav.rail .gap{flex:1}
@@ -45,10 +45,10 @@ nav.rail .dot.late{background:var(--warn)}
   html.has-rail,html.has-rail.rail-icons{--rail-w:0px}
   html.has-rail body{padding-bottom:68px}
   nav.rail{top:auto;width:auto;right:0;height:62px;flex-direction:row;justify-content:space-around;gap:0;padding:4px;border-right:0;border-top:1px solid var(--line);overflow:hidden}
-  nav.rail a{flex:1;flex-direction:column;justify-content:center;gap:2px;height:auto;min-height:52px;padding:4px 2px;font-size:11px}
+  nav.rail a,nav.rail .tools .cog{flex:1;flex-direction:column;justify-content:center;gap:2px;height:auto;min-height:52px;padding:4px 2px;font-size:11px}
   nav.rail .t{opacity:1!important}
   nav.rail .fold,nav.rail hr,nav.rail .grp,nav.rail .item.off,nav.rail .gap,nav.rail a[data-section^="cook:"]{display:none}   /* the running cooks are cards on Home */
-  nav.rail a[aria-current="page"],nav.rail button[aria-current="page"]{box-shadow:inset 0 3px 0 var(--p1)}
+  nav.rail a[aria-current="page"]{box-shadow:inset 0 3px 0 var(--p1)}
   nav.rail .badge{left:auto;right:calc(50% - 22px);top:2px}
 }
 #pastLink{display:inline-flex;align-items:center;min-height:40px;padding:0 6px}
@@ -84,7 +84,7 @@ nav.rail .cog-t{display:none}   /* the cog says it without a word; the phone bar
    (cooks.html) to Cookers and FAQ, and the setup page to FAQ too */
 @media (max-width:600px){nav.rail a,nav.rail .tools,nav.rail .tools .cog{flex:1 1 auto}nav.rail a[data-section="probes"],nav.rail a[data-section="cookers"],nav.rail a[data-section="faq"]{display:none}}
 @media (max-width:380px){
-  nav.rail a{font-size:10px;line-height:1.1;padding:3px 1px;gap:1px;text-align:center}
+  nav.rail a,nav.rail .tools .cog{font-size:10px;line-height:1.1;padding:3px 1px;gap:1px;text-align:center}
   nav.rail a .t{white-space:normal;width:min-content}
   nav.rail .cog .t{white-space:nowrap;width:auto}
   nav.rail a[data-section="start"] .t{width:7ch}   /* "Start a" / "cook", not three lines */

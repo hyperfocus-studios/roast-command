@@ -61,7 +61,7 @@ async function unlockedLooks() {
 export function fillSettings(box, { sound } = {}) {
   const H = 'h2';
   soundOn = null;
-  if (sound) window.addEventListener('rc-audio', () => { if (soundOn) soundOn.checked = sound.isOn(); });   // the first tap unlocks sound: tick the box
+  if (sound) window.addEventListener('rc-audio', () => { if (soundOn) soundOn.sync(); });   // the first tap unlocks sound, or another page changed the choice
   box.append(el(H, { textContent: 'Look' }));
   const nowT = getTheme();
   for (const [k, name, hint] of THEMES) {
@@ -101,9 +101,15 @@ export function fillSettings(box, { sound } = {}) {
 
   box.append(el(H, { textContent: 'Sound' }));
   if (sound) {
-    const on = check(sound.isOn(), v => { sound.set(v); setTimeout(() => { on.checked = sound.isOn(); }, 150); }, 'Sound on');   // in place: a re-render would drop keyboard focus
+    // The box shows the saved choice. Before the first tap on this page nothing can play yet, and the note says so.
+    const on = check(sound.isWanted(), v => { sound.set(v); setTimeout(() => on.sync(), 150); }, 'Sound on');   // in place: a re-render would drop keyboard focus
+    const tap = el('small', { className: 'set-tap', textContent: 'Sound is on, but this page needs one tap before it can play.' });
+    on.sync = () => { on.checked = sound.isWanted(); tap.hidden = !(sound.isWanted() && !sound.isOn()); };
+    on.sync();
     soundOn = on;
-    box.append(row('Sound on', 'Turning it on plays a test chime. Browsers need one tap before they allow sound.', on, on));
+    const r = row('Sound on', 'Turning it on plays a test chime. Browsers need one tap before they allow sound.', on, on);
+    r.querySelector('.set-l').append(tap);
+    box.append(r);
   }
   const vol = el('input', { type: 'range', min: 0, max: 100, step: 5, value: prefs.volume });
   vol.setAttribute('aria-label', 'Volume');
