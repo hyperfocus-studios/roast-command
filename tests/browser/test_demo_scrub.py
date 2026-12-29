@@ -179,3 +179,25 @@ def test_the_slider_waits_until_the_cook_has_loaded(browser, site):
     page.wait_for_function("!document.getElementById('scrub-r').disabled", timeout=5000)
     assert not errors
     page.close()
+
+
+def _probe_chip(page):
+    return page.evaluate("[...document.querySelectorAll('#ann span')].map(s => s.textContent).find(t => t.startsWith('PROBE')) || ''")
+
+
+@pytest.mark.parametrize("minute", [40, 90, 168, 200, 250, 300])
+def test_healthy_probes_do_not_read_weak_while_scrubbing(browser, site, minute):
+    # #449: the fixture has a reading only every few minutes, so the replay clock outran every probe's last reading
+    page = _open(browser, site)
+    _go(page, minute)
+    assert _probe_chip(page) == "PROBES", minute   # 168 is 4:03 PM
+    page.close()
+
+
+def test_the_dropout_still_reads_lost_while_scrubbing(browser, site):
+    page = _open(browser, site)
+    _go(page, 112)   # 3:07 PM, in the 3:05 PM dropout
+    assert _probe_chip(page).startswith("PROBE LOST")
+    _go(page, 168)
+    assert _probe_chip(page) == "PROBES"
+    page.close()

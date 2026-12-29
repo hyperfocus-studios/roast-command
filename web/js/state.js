@@ -232,6 +232,9 @@ function scrubber(msgs) {
         view.state = null; view.series = {}; view.roles = {}; view.notices = []; view.over = new Set(); view.lastReadingAt = 0;
         for (let i = 0; i < msgs.length && at[i] <= p.pos; i++) handle(JSON.parse(JSON.stringify(msgs[i].msg)));
       } finally { muted = false; }
+      // the recording has a reading only every few minutes: a probe the server did not call lost was heard as of now (#449)
+      const heard = new Date(p.pos).toISOString();
+      for (const q of (view.state && view.state.probes) || []) if (!q.stale && q.source !== 'manual') q.last_seen = heard;
       // a notice is as old as the replay clock says, not as the page's own
       for (const n of view.notices) n.rx = Date.now() - Math.max(0, p.pos - T(n.t));
       view.lastReadingRx = Infinity;   // the replay is not waiting for a reading
