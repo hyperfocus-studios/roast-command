@@ -91,6 +91,34 @@ CASES = [
 ]
 
 
+# What each page does on its first draw, once the fixture has loaded: a placeholder gives way to the real value, or the
+# page fills an empty box. Each is a signal the page already sets, so the tests wait for it instead of a fixed pause.
+_FIRST_DRAW = {
+    "index.html": "document.querySelector('#count').textContent !== '-:--:--'",
+    "phone.html": "document.querySelector('#count').textContent !== '-:--:--'",
+    "setup.html": "!document.querySelector('#profile').disabled",
+    "cooks.html": "document.querySelector('#hdr').textContent.startsWith('Home')",
+    "debrief.html": "!document.querySelector('#list').hidden",
+    "record.html": "!document.querySelector('#rankSec').hidden",
+    "notifications.html": "!document.querySelector('#infoWrap').hidden",
+    "probes.html": "document.querySelector('#ours').childElementCount > 0",
+    "cookers.html": "document.querySelector('#wait').hidden",
+    "settings.html": "document.querySelector('#settings').childElementCount > 0",
+    "styleguide.html": "document.querySelector('#cutList').childElementCount > 0",
+    "sounds.html": "document.querySelector('#sets').childElementCount > 0",
+    "faq.html": "document.readyState === 'complete'",   # static text: the page script has run once it has loaded
+}
+
+
+def _ready(page, settle=True):
+    """Wait for the page that is open to make its first draw. `settle` then waits for the network to go quiet, so a
+    script error or a failed file that follows the first draw still lands in the page's error list."""
+    name = page.url.split("?")[0].split("#")[0].rsplit("/", 1)[-1] or "index.html"
+    page.wait_for_function(_FIRST_DRAW[name], timeout=15000)
+    if settle:
+        page.wait_for_load_state("networkidle")
+
+
 def _open(browser, site, page_name, w, h):
     page = browser.new_page(viewport={"width": w, "height": h})
     problems: list[str] = []
@@ -98,13 +126,18 @@ def _open(browser, site, page_name, w, h):
     page.on("console", lambda m: problems.append(f"console error: {m.text}") if m.type == "error" else None)
     page.on("response", lambda r: problems.append(f"{r.status} {r.url}") if r.status >= 400 else None)
     page.goto(f"{site}/{page_name}?fixture=1")
-    page.wait_for_timeout(2500)   # the fixture loads, then the first render runs
+    _ready(page)
     return page, problems
 
 
 @pytest.mark.parametrize("page_name,w,h", CASES)
 def test_page_loads_without_errors(browser, site, page_name, w, h):
     page, problems = _open(browser, site, page_name, w, h)
+    if page_name == "index.html":   # the 3D view loads after the first draw, and can still fail then
+        try:
+            page.wait_for_function("(t => !t.hidden && !t.textContent.includes('LOADING'))(document.querySelector('#tag3d'))", timeout=8000)
+        except PWTimeout:
+            pass   # a slow machine: what arrived so far is checked
     shots = os.environ.get("BROWSER_SHOTS")
     if shots:
         Path(shots).mkdir(parents=True, exist_ok=True)
@@ -491,7 +524,7 @@ def test_settings_panel_opens_saves_and_closes(browser, site, page_name, w, h):
     saved = page.evaluate("JSON.parse(localStorage.getItem('rc-settings'))")
     assert saved["levels"]["info"] is True and saved["volume"] == 40
     page.reload()
-    page.wait_for_timeout(1500)
+    _ready(page, settle=False)
     page.click(".cog")
     assert page.locator("input[aria-label='Info makes a sound']").is_checked()
     # the keys in the header still fit on a phone
@@ -507,7 +540,7 @@ def test_settings_ignore_a_hand_edited_value(browser, site):
     page.on("pageerror", lambda e: problems.append(str(e)))
     page.add_init_script("localStorage.setItem('rc-settings', '{\"volume\":\"loud\",\"levels\":5,\"vibrate\":\"yes\"}')")
     page.goto(f"{site}/index.html?fixture=1")
-    page.wait_for_timeout(1500)
+    _ready(page, settle=False)
     page.click(".cog")
     assert page.locator("input[aria-label='Volume']").input_value() == "80"   # the default
     page.close()
@@ -542,7 +575,7 @@ def test_complete_banner_facts_come_only_from_the_cook(browser, site):
     ctx = browser.new_context(viewport={"width": 1512, "height": 860}, timezone_id="America/Los_Angeles")
     page = ctx.new_page()
     page.goto(f"{site}/index.html?fixture=1")
-    page.wait_for_timeout(1500)
+    _ready(page, settle=False)
     facts = page.evaluate("""async () => {
       const { completeFacts } = await import('/js/banners.js');
       const t = (h, m) => `2026-12-24T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00-08:00`;
@@ -563,7 +596,7 @@ def test_header_keys_stay_on_screen_with_a_wider_font(browser, site):
     page = browser.new_page(viewport={"width": 1512, "height": 860})
     page.goto(f"{site}/index.html?fixture=1")
     page.add_style_tag(content="*{font-family:'DejaVu Sans',Verdana,sans-serif !important}")
-    page.wait_for_timeout(1500)
+    _ready(page, settle=False)
     box = page.locator(".cog").bounding_box()
     assert box["x"] + box["width"] <= 1512
     assert page.evaluate("document.querySelector('header.top').scrollWidth <= document.querySelector('header.top').clientWidth")
@@ -574,7 +607,7 @@ def _with_settings(browser, site, raw, w=1512, h=860):
     page = browser.new_page(viewport={"width": w, "height": h})
     page.add_init_script(f"localStorage.setItem('rc-settings', {json.dumps(raw)})")
     page.goto(f"{site}/index.html?fixture=1")
-    page.wait_for_timeout(1500)
+    _ready(page, settle=False)
     return page
 
 
@@ -736,7 +769,7 @@ def test_a_repeated_pull_alarm_comes_back_until_it_is_silenced(browser, site):  
     page.evaluate(PUSH_PULL_ALARM, ["n3", "pull-now-1", "Now 173 F"])
     assert alarm.count() == 0
     page.reload()                                                      # silenced for a reload and the other pages too
-    page.wait_for_timeout(1000)
+    _ready(page, settle=False)
     page.evaluate(PUSH_PULL_ALARM, ["n4", "pull-now-1", "Now 178 F"])
     assert alarm.count() == 0
     page.evaluate(PUSH_PULL_ALARM, ["n5", "pull-now-2", "Now 126 F"])   # another alarm is not
@@ -968,7 +1001,7 @@ def test_a_warning_banner_lasts_fifteen_minutes(browser, site):
     page = browser.new_page(viewport={"width": 1512, "height": 860})
     page.clock.install()   # fast_forward jumps the clock; run_for would fire every animation frame of the 3D view and take minutes
     page.goto(f"{site}/index.html?fixture=1")
-    page.wait_for_timeout(1500)
+    _ready(page, settle=False)
     page.evaluate("""async () => {
       const b = await import('/js/banners.js');
       b.showBanner({ id: 'w', level: 'warn', text: 'tp08s-1 lost signal' });
@@ -3750,7 +3783,7 @@ def test_a_malformed_faq_address_does_not_throw_and_opens_nothing(browser, site)
     errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(f"{site}/faq.html?fixture=1#%E0%A4%A")
-    page.wait_for_timeout(800)
+    _ready(page)
     assert not errors and page.locator("details.q[open]").count() == 0
     page.close()
 
@@ -3790,7 +3823,7 @@ def test_faq_text_and_links_are_readable_in_every_theme(browser, site, theme):
     ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
     page = ctx.new_page()
     page.goto(f"{site}/faq.html?fixture=1#weight")           # one answer open and marked (.hit)
-    page.wait_for_timeout(1000)
+    _ready(page, settle=False)
     found = page.evaluate(CONTRAST_JS, "main")
     ctx.close()
     assert len(found) >= 5, found
@@ -3819,7 +3852,7 @@ def _heard_variant(browser, site, page_name, change):
     page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
     page.route("**/fixtures/heard.json", lambda r: r.fulfill(json=fx))
     page.goto(f"{site}/{page_name}?fixture=1")
-    page.wait_for_timeout(2500)
+    _ready(page)
     return page, problems
 
 
@@ -3922,7 +3955,7 @@ def test_alarm_and_status_text_is_readable_in_every_theme(browser, site, page_na
     ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
     page = ctx.new_page()
     page.goto(f"{site}/{page_name}?fixture=1")
-    page.wait_for_timeout(1500)
+    _ready(page, settle=False)
     page.evaluate("html => { const d = document.createElement('div'); d.id = 'rc-probe'; d.innerHTML = html; document.body.append(d); }", CONTRAST_CASES[page_name])
     found = page.evaluate(CONTRAST_JS, "#rc-probe")
     if page_name in ("index.html", "phone.html"):   # the status chip the page draws itself, Behind / On track / Ahead / Learning
@@ -4116,7 +4149,7 @@ def test_the_probes_page_is_not_rebuilt_every_second(browser, site):
 def test_the_ages_on_the_probes_page_still_move_each_second(browser, site):
     page, problems = _open(browser, site, "probes.html", 1280, 900)
     before = page.locator("#ours .tx .age").first.inner_text()
-    page.wait_for_timeout(2600)
+    page.wait_for_function("b => document.querySelector('#ours .tx .age').textContent !== b", arg=before, timeout=10000)
     assert page.locator("#ours .tx .age").first.inner_text() != before
     page.close()
     assert not problems, "\n".join(problems)
@@ -4140,7 +4173,7 @@ def test_high_contrast_is_a_choice_in_settings_and_survives_a_reload(browser, si
     assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(0, 0, 0)"
     assert page.evaluate("localStorage.getItem('rc-theme')") == "contrast"
     page.reload()
-    page.wait_for_timeout(1000)
+    _ready(page, settle=False)
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"   # set before first paint, no flash
     page.click(".cog")
     assert page.locator("input[aria-label='High contrast']").is_checked()
@@ -4152,7 +4185,7 @@ def test_match_this_device_follows_a_request_for_more_contrast(browser, site):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}, contrast="more")
     page = ctx.new_page()
     page.goto(f"{site}/cooks.html?fixture=1")
-    page.wait_for_timeout(800)
+    _ready(page, settle=False)
     assert page.evaluate("localStorage.getItem('rc-theme')") is None   # nothing was chosen: Match this device
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
     ctx.close()
@@ -4170,7 +4203,7 @@ def test_reduce_motion_in_settings_stops_every_animation_and_is_remembered(brows
     assert page.evaluate("getComputedStyle(document.getElementById('mo')).animationName") == "none"
     assert page.evaluate("getComputedStyle(document.getElementById('mo')).transitionDuration") == "0s"
     page.reload()
-    page.wait_for_timeout(1000)
+    _ready(page, settle=False)
     assert page.evaluate("document.documentElement.getAttribute('data-motion')") == "reduce"
     page.click(".cog")
     page.locator("input[aria-label='Reduce motion']").uncheck()
@@ -4302,7 +4335,7 @@ def test_settings_page_has_the_same_choices_as_the_dialog_and_they_share_one_sav
     page.click("nav.rail .cog")   # on the page itself the cog does not open the dialog
     assert page.is_hidden(".set-wrap")
     page.goto(f"{site}/cooks.html?fixture=1")   # another page, same browser: the dialog shows what the page saved
-    page.wait_for_timeout(1500)
+    _ready(page, settle=False)
     page.click(".cog")
     assert page.locator("input[aria-label='High contrast']").is_checked() and page.locator("input[aria-label='Reduce motion']").is_checked()
     page.close()
@@ -4366,7 +4399,7 @@ def test_settings_page_text_and_theme_samples_are_readable_and_fit(browser, site
     ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
     page = ctx.new_page()
     page.goto(f"{site}/settings.html?fixture=1")
-    page.wait_for_timeout(1200)
+    _ready(page, settle=False)
     found = page.evaluate(CONTRAST_JS, "main")
     found += page.evaluate(CONTRAST_JS, ".set-sw-one")   # the samples show other themes' colors, each against its own page color
     assert len(found) >= 10, found
@@ -4405,7 +4438,7 @@ def test_the_device_reduced_motion_setting_stops_every_animation_with_the_settin
     problems: list[str] = []
     page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
     page.goto(f"{site}/index.html?fixture=1")
-    page.wait_for_timeout(2000)
+    _ready(page)
     assert page.evaluate("document.documentElement.getAttribute('data-motion')") is None     # the setting is Off: only the device asks
     page.evaluate("m => document.body.insertAdjacentHTML('beforeend', m)", markup)
     assert _animating(page) == [], "still moving with the device set to reduced motion"
@@ -4419,7 +4452,7 @@ def test_the_same_elements_do_animate_when_the_device_has_no_preference(browser,
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="no-preference")
     page = ctx.new_page()
     page.goto(f"{site}/index.html?fixture=1")
-    page.wait_for_timeout(2000)
+    _ready(page)
     page.evaluate("m => document.body.insertAdjacentHTML('beforeend', m)", markup)
     moving = _animating(page)
     missing = [what for what, (cls, _) in ANIMATED.items() if not any(cls in m for m in moving)]
@@ -4482,7 +4515,8 @@ def test_a_locked_look_is_listed_with_how_to_earn_it_and_cannot_be_picked(browse
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     _unlock_mission(page, False)
     page.goto(f"{site}/settings.html?fixture=1")
-    page.wait_for_timeout(2500)
+    _ready(page, settle=False)
+    page.get_by_label("Mission Ops", exact=True).wait_for()
     fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))["themes"][0]
     radio = page.get_by_label("Mission Ops", exact=True)
     assert radio.is_disabled() and not radio.is_checked()
@@ -4847,7 +4881,7 @@ def test_menu_stays_clickable_with_no_cook(browser, site, w, h):   # #351
     page.route("**/fixtures/state.json", serve)
     page.goto(f"{site}/index.html?fixture=1")
     page.wait_for_selector("nav.rail a[data-section]", timeout=10000)
-    page.wait_for_timeout(1500)
+    page.wait_for_selector("#nocook", state="visible")
     assert page.is_visible("#nocook"), "the no-cook screen did not show"
     links = page.evaluate("""() => [...document.querySelectorAll('nav.rail a[data-section]')].filter(a => a.offsetParent).map(a => {
       const r = a.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
