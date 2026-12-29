@@ -1,6 +1,0 @@
-  making 25 simulated past cooks...
-Roast Command server (demo, 60x)  cooks in /var/folders/qc/vfdd48sx7d94bf6pzckcvcrr0000gn/T/roastcmd-7p5873ow/cooks
-  view:    http://127.0.0.1:8471/
-  control: http://127.0.0.1:8471/?key=audit
-  cook:    20261228-1230-demo
-  Ctrl+C to stop.
