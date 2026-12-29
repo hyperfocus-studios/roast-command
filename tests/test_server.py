@@ -286,6 +286,61 @@ def test_resume_reports_a_cook_whose_file_is_not_json(live):
     assert r.status_code == 400 and "could not be loaded" in r.json()["message"] and hub.session is None
 
 
+def _damage(hub, cid, name, fn):
+    f = hub.store.path(cid) / name
+    f.write_text(fn(f.read_text(encoding="utf-8")), encoding="utf-8")
+
+
+def _event_line(note):
+    return json.dumps({"t": "2030-01-01T10:00:00-08:00", "phase": "low_roast", "oven_setpoint_f": 200, "note": note}) + "\n"
+
+
+def _reading_line(pid):
+    return json.dumps({"t": "2030-01-01T10:00:00-08:00", "probe_id": pid, "role": "meat", "temp_f": 40.0,
+                       "source": "manual"}) + "\n"
+
+
+def test_resume_reads_a_number_note_as_text(live):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
+    hub.set_session(None)
+    _damage(hub, cid, "events.jsonl", lambda t: t + _event_line(4))
+    assert c.post("/api/cook/resume", json={}, headers=h).json()["ok"]
+    assert c.get("/api/state", headers=h).status_code == 200
+
+
+def test_resume_reports_a_null_cut(live):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
+    hub.set_session(None)
+    _damage(hub, cid, "roast.json", lambda t: t.replace('"prime_rib"', "null"))
+    r = c.post("/api/cook/resume", json={}, headers=h)
+    assert r.status_code == 400 and "could not be loaded" in r.json()["message"] and hub.session is None
+
+
+def test_resume_reads_a_number_probe_id_as_text(live):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
+    hub.set_session(None)
+    _damage(hub, cid, "readings.jsonl", lambda t: t + _reading_line(5))
+    assert c.post("/api/cook/resume", json={}, headers=h).json()["ok"]
+    assert c.get("/api/state", headers=h).status_code == 200
+    assert c.get("/api/overview", headers=h).status_code == 200
+
+
+def test_resume_reports_a_null_probe_id(live):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
+    hub.set_session(None)
+    _damage(hub, cid, "readings.jsonl", lambda t: t + _reading_line(None))
+    r = c.post("/api/cook/resume", json={}, headers=h)
+    assert r.status_code == 400 and hub.session is None
+
+
 def test_plan_preview(live):
     c, _ = live
     q = dict(weight_lb=9, length_in=9, girth_in=19, ribs=4, start_temp_f=38, low_oven_f=250,
