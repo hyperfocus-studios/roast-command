@@ -1,5 +1,6 @@
 """Post-cook debrief: the numbers from a saved cook, checked by hand, and the past-cooks endpoints."""
 import json
+import re
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from statistics import median
@@ -337,7 +338,7 @@ def test_probe_that_may_have_moved_still_needs_a_hand_check_that_agrees(store):
     slipped = [*radio(60, 64, 140, "tp08s-2"), *radio(65, 84, 170, "tp08s-2")]
     # the only hand check is from before the slip: nothing has checked the probe since
     t = chicken_temps(store, [*good, *slipped, typed(62, 141)])
-    assert t["reached_safe"] is None and "tp08s-2 jumped" in t["safe_why"]
+    assert t["reached_safe"] is None and "tp08s-2 jumped" in t["safe_why"] and re.search(r" F at \d{1,2}:\d\d [AP]M and may", t["safe_why"])
     # one after the slip, still before the pull, disagreed with it: go by the check
     assert chicken_temps(store, [*good, *slipped, typed(68, 145)])["reached_safe"] is False
 
@@ -674,13 +675,17 @@ def test_damaged_cook_is_an_error_message_not_a_crash(client, store):
 
 # ------------------------------------------------------------------ the live page and the debrief agree (#235)
 
+def reached_note(n):
+    return n.startswith(("Reached", "One spot reached"))
+
+
 def both_say(store, readings):
     """(live safety note at 84.5 min, the debrief's reached_safe) for the cook chicken_temps builds."""
     events = [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(85, Phase.DONE)]
     cid = save(store, events=events, plan=plan_for("roast-chicken"), readings=sorted(readings, key=lambda r: r.t),
                roast=Roast(4.5, 8, 17, bone_in=False, cut="chicken"))
     notes = store.load_engine(cid).predict(at(84.5)).notes
-    return next(n for n in notes if "SAFE YET" in n or n.startswith("Reached")), db.debrief(store, cid)["temps"]["reached_safe"]
+    return next(n for n in notes if "SAFE YET" in n or reached_note(n)), db.debrief(store, cid)["temps"]["reached_safe"]
 
 
 @pytest.mark.parametrize("readings", [
@@ -698,12 +703,12 @@ def both_say(store, readings):
 ])
 def test_the_live_page_and_the_debrief_say_the_same(store, readings):
     note, reached = both_say(store, readings)
-    assert note.startswith("Reached") is bool(reached), (note, reached)
+    assert reached_note(note) is bool(reached), (note, reached)
 
 
 def test_a_low_check_before_the_pull_asks_for_that_spot_again(store):
     note, reached = both_say(store, [*radio(60, 84, 158), typed(68, 140)])
-    assert (reached, note) == (False, "NOT SAFE YET: your hand check read 140 F at 13:08, needs 165 F. "
+    assert (reached, note) == (False, "NOT SAFE YET: your hand check read 140 F at 1:08 PM, needs 165 F. "
                                       "Check the thickest breast and thigh again and enter it as Meat 1."), note
 
 
@@ -713,27 +718,27 @@ def live_notes(store, readings, minutes, events=None):
     cid = save(store, events=events, plan=plan_for("roast-chicken"), readings=sorted(readings, key=lambda r: r.t),
                roast=Roast(4.5, 8, 17, bone_in=False, cut="chicken"))
     eng = store.load_engine(cid)
-    return [next(n for n in eng.predict(at(m)).notes if "SAFE YET" in n or n.startswith("Reached")) for m in minutes], db.debrief(store, cid)["temps"]["reached_safe"]
+    return [next(n for n in eng.predict(at(m)).notes if "SAFE YET" in n or reached_note(n)) for m in minutes], db.debrief(store, cid)["temps"]["reached_safe"]
 
 
 def test_an_early_safe_check_does_not_hide_a_low_one_in_the_rest(store):
     """#247 review: m 166 two minutes before the pull, then m 141 in the rest. The last reading of that spot decides."""
     notes, reached = live_notes(store, [typed(68, 166), typed(75, 141)], [70.5, 74, 76, 80, 84.5])
-    assert [n.startswith("Reached") for n in notes] == [True, True, False, False, False], notes   # at the pull the early one counts
+    assert [reached_note(n) for n in notes] == [True, True, False, False, False], notes   # at the pull the early one counts
     assert reached is False
-    assert "your hand check read 141 F at 13:15" in notes[-1] and notes[-1].endswith("enter it as Meat 1.")
+    assert "your hand check read 141 F at 1:15 PM" in notes[-1] and notes[-1].endswith("enter it as Meat 1.")
 
 
 def test_a_safe_check_in_the_rest_clears_a_low_one_before_the_pull_and_stays_clear(store):
     notes, reached = live_notes(store, [typed(68, 160), typed(75, 166)], [70.5, 74, 76, 80, 84.5])
-    assert [n.startswith("Reached") for n in notes] == [False, False, True, True, True], notes
+    assert [reached_note(n) for n in notes] == [False, False, True, True, True], notes
     assert reached is True
 
 
 def test_marked_done_without_a_pull_does_not_flip_back_after_ten_minutes(store):
     events = [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE)]   # no rest event: nothing says when it was pulled
     notes, _ = live_notes(store, [typed(80, 166)], [85.5, 90, 100, 120], events)
-    assert [n.startswith("Reached") for n in notes] == [True, True, True, True], notes
+    assert [reached_note(n) for n in notes] == [True, True, True, True], notes
 
 
 def test_a_retaken_sear_ends_the_rest_at_the_real_sear():
@@ -777,3 +782,65 @@ def test_the_debrief_keeps_the_sear_when_the_rest_is_marked_after_it(store):
     assert d["rest"]["minutes"] == 30.0
     (p,) = d["temps"]["probes"]
     assert (p["at_pull_f"], p["peak_f"], p["carryover_f"]) == (118.5, 126, 7.5)
+
+
+def test_a_higher_hand_check_that_rose_too_fast_says_what_clears_it_live_and_in_the_debrief(store):
+    """#346: 140 F, then 150 F four minutes later (meat does not warm that fast): the note names the low spot."""
+    cid = save(store, events=[ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(95, Phase.DONE)], plan=plan_for("roast-chicken"),
+               readings=[typed(72, 140), typed(76, 150)], roast=Roast(4.5, 8, 17, bone_in=False, cut="chicken"))
+    eng = store.load_engine(cid)
+    note = next(n for n in eng.predict(at(77)).notes if "SAFE YET" in n)
+    assert note.startswith("NOT SAFE YET: your hand check read 140 F at 1:12 PM, needs 165 F.")
+    assert "Your 150 F at 1:16 PM did not count" in note and "again after 1:22 PM and enter it as Meat 1." in note
+    temps = db.debrief(store, cid)["temps"]
+    assert temps["reached_safe"] is False
+    assert temps["safe_why"].startswith("Meat 1 read 140 F at 1:12 PM, below 165 F.") and "150 F at 1:16 PM" in temps["safe_why"]
+
+
+def test_checking_a_spot_every_four_minutes_clears_it(store):
+    notes, reached = live_notes(store, [typed(71 + 4 * i, 150 + 4 * i) for i in range(5)], [72, 80, 88],
+                                [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(95, Phase.DONE)])
+    assert [reached_note(n) for n in notes] == [False, False, True], notes
+    assert reached is True
+
+
+def test_a_reading_after_done_does_not_undo_reached(store):
+    notes, reached = live_notes(store, [typed(72, 166), typed(100, 140)], [90, 101])
+    assert [reached_note(n) for n in notes] == [True, True], notes
+    assert reached is True
+
+
+def test_a_hand_check_after_done_clears_the_note(store):
+    notes, _ = live_notes(store, [typed(80, 150), typed(98, 167)], [90, 99])
+    assert [reached_note(n) for n in notes] == [False, True], notes
+
+
+def test_a_hand_check_after_done_clears_the_note_with_no_pull_logged(store):
+    notes, _ = live_notes(store, [typed(87, 167)], [86, 88], [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE)])
+    assert [reached_note(n) for n in notes] == [False, True], notes
+
+
+def test_a_low_reading_after_done_does_not_undo_reached_when_a_radio_probe_jumped_earlier(store):
+    """Chicken: the radio probe jumps to 185 F, a hand check of 168 F gives Reached, then done; 140 F as Meat 2 ten
+    minutes after done must not bring NOT SAFE YET back, and the debrief says Yes."""
+    rs = [*radio(60, 77, 150), *[meat(m, 185 + m - 78) for m in range(78, 100)], typed(79, 168), meat(90, 140, "manual-meat-2", "manual")]
+    notes, reached = live_notes(store, rs, [80, 91], [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(81, Phase.DONE)])
+    assert [reached_note(n) for n in notes] == [True, True], notes
+    assert reached is True
+
+
+def test_a_low_reading_after_done_undoes_reached_with_no_pull_logged(store):
+    """No pull: done stands in for it, so a check 2 minutes later on the same line is a rest check (as on master)."""
+    notes, _ = live_notes(store, [typed(80, 166), typed(87, 140)], [86, 88], [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE)])
+    assert [reached_note(n) for n in notes] == [True, False], notes
+
+
+def test_a_low_rest_check_undoes_reached_when_the_pull_is_logged_after_done(store):
+    """Done is tapped first and the pull at minute 86: the rest check at minute 88 is after the pull, so it counts."""
+    notes, _ = live_notes(store, [typed(84, 166), typed(88, 140)], [86, 89], [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE), ev(86, Phase.REST)])
+    assert [reached_note(n) for n in notes] == [True, False], notes
+
+
+def test_a_radio_probe_passing_the_safe_temperature_after_done_clears_the_note(store):
+    notes, _ = live_notes(store, [*radio(60, 100, 148)], [90, 99], [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(85, Phase.DONE)])
+    assert [reached_note(n) for n in notes] == [False, True], notes

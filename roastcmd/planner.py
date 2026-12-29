@@ -103,14 +103,8 @@ def round5(x: float) -> float:
     return float(5 * round(x / 5))
 
 
-def gray_band_note(gb_now_in: float, gb_new_in: float, sp_now: float, sp_new: float) -> str:
-    if sp_new <= sp_now:
-        return (f"Lower oven = gentler gradient: est. gray band ~{gb_new_in:.2f} in "
-                f"(vs ~{gb_now_in:.2f} in at {sp_now:.0f} F).")
-    extra = gb_new_in - gb_now_in
-    tone = "small cost" if extra < 0.1 else "noticeable cost" if extra < 0.25 else "big cost"
-    return (f"Hotter oven widens the overcooked (gray, >{GRAY_BAND_THRESHOLD_F:.0f} F) band: est. "
-            f"~{gb_new_in:.2f} in at {sp_new:.0f} F vs ~{gb_now_in:.2f} in at {sp_now:.0f} F ({tone}).")
+def gray_band_note(sp_now: float, sp_new: float) -> str:
+    return f"Expect a {'thinner' if sp_new < sp_now else 'thicker'} overcooked edge."
 
 
 @dataclass
@@ -140,30 +134,26 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     hold = Recommendation(oven_setpoint_f=current_sp, action=f"Keep oven at {current_sp:.0f} F",
                           reason=_diff_text(diff) + ".")
     sear = has_sear(plan)
-    catch_up = ("start the sear preheat as soon as you pull and shorten the rest" if sear
-                else "dinner will be a little late; the pull is about due, so go by the thermometer" if pull_due
-                else "dinner will be a little late; don't pull early")
+    catch_up = ("When you pull, start the sear preheat and shorten the rest." if sear
+                else "Dinner will be a little late. The pull is about due, so go by the thermometer." if pull_due
+                else "Dinner will be a little late. Don't pull early.")
     ahead_tol = tol + AHEAD_SLACK_MIN
     if -tol <= diff <= ahead_tol:
         return hold
     if remaining_min < MIN_REMAINING_FOR_CHANGE_MIN:
         if diff > 0:
-            hold.reason = (_diff_text(diff) + ". Too late for an oven change to matter; pull on temp "
-                           + ("and extend the rest (up to ~60-90 min is fine)." if sear
-                              else "and rest a little longer (up to ~30 min)."))
+            hold.reason = f"Rest roast longer after the pull, up to {90 if sear else 30} min. Roast is {diff:.0f} min early."
         else:
-            hold.reason = (_diff_text(diff) + ". Too late for an oven change to help much; "
-                           + catch_up + (" a little." if sear else "."))
+            hold.reason = f"{catch_up} Too late for an oven change to help."
         return hold
     lo, hi = plan.oven_min_f, plan.oven_max_f
     if diff < 0 and current_sp >= hi:
-        hold.reason = _diff_text(diff) + ". The oven is already as hot as the plan allows: " + catch_up + "."
+        hold.reason = _diff_text(diff) + f". The oven is already as hot as the plan allows. {catch_up}"
         return hold
     # The oven can be set outside the plan's limits, so the limits alone could lower it for a late cook
     # or raise it for an early one.
     cands = [float(s) for s in np.arange(round5(lo), round5(hi) + 0.1, 5.0)
              if lo <= s <= hi and (s >= current_sp if diff < 0 else s <= current_sp)]
-    now_out = outcome_for(current_sp)
     best, best_err = None, None
     for s in cands:
         o = outcome_for(s)
@@ -188,12 +178,12 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     if new_diff is not None:
         reason += f"; at {sp:.0f} F: {_diff_text(new_diff).lower().replace('projected ', '')}"
     if sp >= hi and diff < 0 and (new_diff or 0) < -tol:
-        reason += ". Even max oven can't fully catch up: " + catch_up
+        reason += ". " + catch_up.rstrip(".")
     if sp <= lo and diff > 0 and (new_diff or 0) > tol:
         reason += ". Still early at the minimum: plan a longer rest"
     return Recommendation(oven_setpoint_f=sp, action=f"{verb} oven to {sp:.0f} F now",
                           reason=reason + ".",
-                          gray_band_note=gray_band_note(now_out.gray_band_in, best.gray_band_in, current_sp, sp)
+                          gray_band_note=gray_band_note(current_sp, sp)
                           if shows_gray_band(plan, cut) else "")
 
 

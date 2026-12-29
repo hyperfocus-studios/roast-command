@@ -150,7 +150,7 @@ def test_beef_pulled_at_the_alarm_is_served_at_the_serving_temperature():
     else:
         pytest.fail("no PULL NOW")
     assert plan.pull_temp_f < pull_before - 4
-    assert f"(target {plan.pull_temp_f:.0f} F)" in pull_note(p)
+    assert pull_note(p) == "PULL NOW: pull temperature reached."
     rise = carved_rise(default_params(BEEF), fld[m], 0.0, plan)
     assert float(c2f(fld[m, 0])) + rise == pytest.approx(130, abs=1.5)
     assert p.fitted_params["carryover_f"] == pytest.approx(130 - plan.pull_temp_f, abs=0.1)

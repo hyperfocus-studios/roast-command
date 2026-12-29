@@ -17,6 +17,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `roastcmd/models.py` | lead | Shared dataclasses. Do not change without telling the lead. |
 | `roastcmd/profiles.py` | lead | Cook profiles: the only place a method's defaults are written down |
 | `roastcmd/physics.py`, `oven.py`, `fit.py`, `planner.py`, `engine.py`, `spikes.py`, `safecheck.py`, `store.py`, `sim.py`, `backtest.py`, `profile_check.py`, `cli.py` | engine agent | Core engine + manual-entry CLI |
+| `roastcmd/presim.py`, `presim_stories.py`, `server/simulation_routes.py` | engine agent, server agent | Simulations on the setup page: simulated cooks of a plan, what each story in `scenarios/stories/` does to one, and who may run them (`docs/SERVER.md` "Simulations"). They save nothing |
 | `roastcmd/ingest/` | ingest agent | `rtl_433` reader → `Reading` objects |
 | `assets/` | blender agent | 3D models, their build scripts and the spec (`ROAST_MODEL.md`) |
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
@@ -25,7 +26,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `roastcmd/notices.py`, `roastcmd/server/notices_routes.py` | server agent | Kept alerts: `notices.jsonl` per cook, `app-notices.jsonl`, `GET /api/notices` (`docs/VIEW_STATE.md` "Alerts") |
 | `roastcmd/awards.py`, `roastcmd/server/awards_routes.py` | server agent | Rank and trophies (`GET /api/awards`), computed from finished cooks; rules in `docs/VIEW_STATE.md` "Awards" |
 | `roastcmd/mcp/` | server agent | Read-only tools for an AI agent (`python -m roastcmd.mcp`, `docs/MCP.md`): a client of the server's GET routes. `sdk.py` is the only module that may import the MCP SDK (`requirements-mcp.txt`) |
-| `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone and past cooks pages (`debrief.html`, `js/debrief.js`, `css/debrief.css`), Home (`cooks.html`, `js/cooks.js`, `js/home.js`, `css/cooks.css`), Probes (`probes.html`, `js/probes.js`, `css/probes.css`), the side menu (`js/nav.js`, `css/nav.css`), Record (`record.html`, `js/record.js`, `css/record.css`), Notifications (`notifications.html`, `js/notifications.js`, `css/notifications.css`), FAQ (`faq.html`, `js/faq.js`, `css/faq.css`), Settings (`settings.html`, `js/settingspage.js`, and `js/settings.js`, `js/theme.js`, `css/settings.css` for the popup and the page), the design tokens (`web/tokens/`, built into `css/tokens.css`) and style guide (`styleguide.html`) |
+| `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone and past cooks pages (simulations on setup: `js/simulations.js`, `css/simulations.css`; `debrief.html`, `js/debrief.js`, `css/debrief.css`), Home (`cooks.html`, `js/cooks.js`, `js/home.js`, `css/cooks.css`), Probes (`probes.html`, `js/probes.js`, `css/probes.css`), the side menu (`js/nav.js`, `css/nav.css`), Record (`record.html`, `js/record.js`, `css/record.css`), Notifications (`notifications.html`, `js/notifications.js`, `css/notifications.css`), FAQ (`faq.html`, `js/faq.js`, `css/faq.css`), Settings (`settings.html`, `js/settingspage.js`, and `js/settings.js`, `js/theme.js`, `css/settings.css` for the popup and the page), the design tokens (`web/tokens/`, built into `css/tokens.css`) and style guide (`styleguide.html`) |
 | `site/` | dashboard agent | The public landing page, built into `_site/` by `site/build.py` with the viewer, models and screenshots from elsewhere in the repo |
 | `web/roast3d/`, `web/vendor/` | 3D agent | three.js roast viewer, animation, vendored three.js |
 | `scenarios/` | scenario agent | Cooking stories, and simulated cooks made from them. Only `run_app.py` may import `roastcmd`. To write a story, follow [WRITING.md](scenarios/WRITING.md); to test the app with one, [PROCESS.md](scenarios/PROCESS.md) |
@@ -45,11 +46,12 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   temp clears it (`CookSession.set_pull_temp`); `CookSession.set_serve_temp` sets it until the pull. `limits.check_cook` refuses one below the cut's safe temperature.
 - Cookers: `Cooker` is an oven, smoker or grill. A cook can use several: `CookPlan.cookers` pairs each phase spent
   in a cooker with a cooker id, saved in `plan.json` as `{"low_roast": "smoker", "sear": "kitchen-oven"}` and
-  left out when empty (one unnamed oven). `cookers.CookerStore` saves the user's ovens in `data/cookers/<id>/cooker.json`
+  left out when empty (one unnamed oven). `cookers.CookerStore` saves the user's cookers in `data/cookers/<id>/cooker.json`
   (gitignored). `limits.check_cook` takes only saved ids, on `low_roast`, `sear_preheat` and `sear`; when `sear_preheat`
-  names none, it is in the sear's cooker. So far this only records which oven a cook used (for #135): the engine ignores
+  names none, it is in the sear's cooker. So far this only records which cooker a cook used (for #135): the engine ignores
   `cookers`, and cooks do not share a cooker's set point or readings. #22 builds the rest. An id means something only on
-  the computer that saved it: do not match an imported cook's to a local oven.
+  the computer that saved it: do not match an imported cook's to a local oven. A deleted cooker keeps its data and can be moved
+  to a saved one: `CookerStore.homes()` says which cooker an id means now.
 - Engine entry point (engine agent defines it, everyone else consumes it):
   `CookEngine(roast, plan)`, `.add_reading(r)`, `.add_event(e)`, `.predict(now) -> Prediction`.
 - Ingest sources yield `Reading`s; any source must be pluggable into `CookEngine.add_reading`.

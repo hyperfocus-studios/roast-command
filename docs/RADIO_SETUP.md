@@ -324,10 +324,9 @@ python -m roastcmd.cli new --radio        # or: python -m roastcmd.cli resume --
   also blocks following a battery change of another transmitter of the same model, and
   changing batteries before starting the tool always needs `discover`.
 
-  **The question** is an alarm, for example: "tp08s-1 and tp08s-2 have been silent 12 min, and a
-  new transmitter, id 118, is on the air: tp08s-1 was 118 F, new id 118 reads 131 F; tp08s-2 was
-  120 F, new id 118 reads 133 F. Is it yours? (It would replace
-  Thermopro-TP12 id 53.) Answer relink yes or relink no." Check the new readings against the
+  **The question** is an alarm, for example: "If transmitter 118 is yours, accept it as tp08s-1 and
+  tp08s-2. Its tp08s-1 reads 131 F. tp08s-1 last read 118 F. Its tp08s-2 reads 133 F. tp08s-2 last
+  read 120 F." Check the new readings against the
   roast (or do the hot-water test on that probe), then answer:
   * in the CLI, type `relink yes` or `relink no` (add the new id if more than one question is
     open: `relink yes 118`);

@@ -31,6 +31,7 @@ from .oven import door_recovery
 from .session import HISTORY_EVERY, STALE_AFTER
 from .safecheck import RECENT, around_pull, safe_result
 from .store import CookStore, _dt, event_from_dict, plan_from_dict, plan_to_dict, roast_from_dict
+from .words import clock
 
 CHECKPOINTS = (0.0, 0.25, 0.5, 0.75, 1.0)   # fractions of the time from roast in to pull
 OPEN_COOK_TAIL = timedelta(minutes=30)      # a cook without a pull ends this long after its last entry
@@ -231,15 +232,24 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
         out["why"] = "No meat readings."
     if safe_f is not None:
         # the same rule as the live page (safecheck.py, #224, #235)
+        held: dict[str, tuple[Reading, list[Reading]]] = {}
         highest, doubt, skipped = safe_result(eng.readings, eng.meat_probe_ids(), trusted, moves, eng.first_jumps(end),
-                                              pull, end, safe_f)
+                                              pull, end, safe_f, held)
         if doubt is not None:
-            out["safe_why"] = (f"{doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {doubt.t:%H:%M} and may have "
+            out["safe_why"] = (f"{doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)} and may have "
                                "moved. No other thermometer reading was entered to check it.")
         elif highest:
             out["reached_safe"] = min(highest.values()) >= safe_f
             if out["reached_safe"]:
                 out["safe_skipped_f"] = [c.temp_f for c in skipped]
+            elif min(highest, key=highest.__getitem__) in held:   # name the spot that read low, so the page does not say "never read that high" of a 147 F peak
+                lowest = min(highest, key=highest.__getitem__)
+                spot, ignored = held[lowest]
+                name = f"Meat {lowest.rsplit('-', 1)[1]}" if lowest.startswith("manual-meat-") else lowest
+                out["safe_why"] = (f"{name} {'read' if spot.source == 'manual' else 'peaked at'} {spot.temp_f:.0f} F at "
+                                   f"{clock(spot.t)}, below {safe_f:.0f} F."
+                                   + (f" A higher reading, {ignored[-1].temp_f:.0f} F at {clock(ignored[-1].t)}, did not count: "
+                                      "meat does not warm that fast." if ignored else ""))
     return out
 
 

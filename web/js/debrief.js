@@ -1,5 +1,6 @@
 // Past cooks: the list (GET /api/cooks) and one cook's debrief (?cook=<id>, GET /api/cooks/<id>/debrief).
 // Labels, notes and file contents are untrusted: everything goes in as text nodes, never as HTML.
+import { loadFailed } from './words.js';
 import { KEY, FIXTURE } from './state.js';   // also moves ?key= into sessionStorage
 import { MIN, T, $, hm, ampm, f0, durHM, PHASE_NAME, roastName, hasSear, withKey } from './util.js';
 
@@ -30,7 +31,7 @@ async function get(path, fixture) {
   if (FIXTURE) return fixture(await (await fetch('fixtures/debrief.json')).json());
   const r = await fetch(path, { headers: KEY ? { 'X-Roast-Key': KEY } : {} });
   const j = await r.json().catch(() => null);
-  if (!r.ok || !j) throw new Error((j && j.message) || `the server answered ${r.status}`);
+  if (!r.ok || !j) throw Object.assign(new Error((j && j.message) || `the server answered ${r.status}`), { said: !!(j && j.message) });
   return j;
 }
 function status(text, err) { $('status').textContent = text; $('status').className = 'status' + (err ? ' err' : ''); }
@@ -115,10 +116,10 @@ function renderDebrief(d) {
   if (t.forecast_peak_f != null) $('temps').append(row('Forecast peak', deg(t.forecast_peak_f), 'The last forecast before the pull, for the coolest probe'));
   if (t.safe_temp_f != null) $('temps').append(row(`Reached ${f0(t.safe_temp_f)}°F`, t.reached_safe == null ? null : t.reached_safe ? 'Yes' : 'No',
     t.safe_why || (t.reached_safe == null ? 'No meat readings around the pull or in the rest' : t.reached_safe ? 'At every meat probe, at the pull or in the rest' + skippedChecks(t.safe_skipped_f) : 'At least one meat probe never read that high at the pull or in the rest')));
-  $('tempNote').textContent = t.why || (hasSear(plan) ? 'Readings during the sear are left out: a hot oven is not carryover.' : '');
+  $('tempNote').textContent = t.why || (hasSear(plan) ? 'Sear readings are left out.' : '');
 
   const o = d.oven;
-  if (o.offset_f != null) $('oven').append(row('Against the dial', Math.round(o.offset_f) ? `${f0(Math.abs(o.offset_f))}°F ${o.offset_f > 0 ? 'hotter' : 'cooler'}` : 'Same', 'Middle reading once the oven had settled'));
+  if (o.offset_f != null) $('oven').append(row('Against the set point', Math.round(o.offset_f) ? `${f0(Math.abs(o.offset_f))}°F ${o.offset_f > 0 ? 'hotter' : 'cooler'}` : 'Same', 'Median once settled'));
   $('oven').append(...o.periods.map(x => row(`Set to ${f0(x.setpoint_f)}°F`, x.read_f == null ? null : `read ${deg(x.read_f)}`, `${ampm(T(x.start))} – ${ampm(T(x.end))}` + (x.why ? `. ${x.why}` : ''))));
   if (o.heatup_min != null || o.heatup_why) $('oven').append(row('Cold oven to temperature', o.heatup_min == null ? null : mins(o.heatup_min), o.heatup_why || `To within 10°F of the ${f0(o.heatup_setpoint_f)}°F set point`));
   if (o.sear_setpoint_f != null) $('oven').append(row('Hottest for the sear', deg(o.sear_highest_f), `Set to ${f0(o.sear_setpoint_f)}°F`));
@@ -252,6 +253,7 @@ const id = new URLSearchParams(location.search).get('cook');
     renderDebrief(d);
   } catch (e) {
     console.warn(e);
-    status(`Could not load ${id ? 'this cook' : 'the past cooks'}: ${e.message}`, true);
+    const what = id ? 'this cook' : 'the past cooks';
+    status(e.said ? `Could not load ${what}: ${e.message}` : loadFailed(what), true);
   }
 })();

@@ -15,6 +15,8 @@ RUN grep -viE '^(pytest|pytest-xdist|httpx)==' requirements.txt > /tmp/runtime.t
 COPY roastcmd ./roastcmd
 COPY web ./web
 COPY assets ./assets
+# The simulations on the setup page read the stories.
+COPY scenarios/stories ./scenarios/stories
 COPY LICENSE ./LICENSE
 
 # Cooks live in /data/cooks (the radio log and probe map sit next to it in /data). Mount a volume there.

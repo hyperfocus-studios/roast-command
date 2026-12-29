@@ -112,8 +112,8 @@ def test_the_alarm_sounds_and_says_what_to_check(tmp_path):
     s.predict(T0 + timedelta(minutes=91))
     s.predict(T0 + timedelta(minutes=91.5))
     alarm, = [t for lv, t in said if lv == "alarm"]
-    assert "may have moved" in alarm and "before you pull" in alarm and "Pull the roast now" not in alarm
-    assert len([t for lv, t in said if lv == "warn" and "faster than meat heats" in t]) == 1
+    assert alarm == "Check center with another thermometer before you pull. Probe move suspected."
+    assert len([t for lv, t in said if lv == "warn" and "Probe move suspected: " in t]) == 1
 
 
 @pytest.mark.scenario(168)
@@ -266,3 +266,32 @@ def test_a_low_check_before_the_pull_and_a_slip_in_the_rest_is_not_safe(tmp_path
     note = next(n for n in s.predict(T0 + timedelta(minutes=end)).notes if "NOT SAFE" in n or n.startswith("Reached"))
     assert note.startswith("NOT SAFE YET"), note
     assert db.debrief(store, cid)["temps"]["reached_safe"] is not True
+
+
+@pytest.mark.parametrize("temps", [(138, 147), (147, 138)])
+def test_a_hand_check_that_rose_too_fast_does_not_replace_the_low_one(temps):
+    from roastcmd.spikes import safe_peaks
+    trusted, mv = moved_probes([typed(i, f) for i, f in enumerate(temps)])
+    assert safe_peaks(trusted, mv, 145.0)[0] == {"manual-meat-1": 138.0}
+
+
+def test_a_hand_check_that_is_old_enough_replaces_the_low_one():
+    from roastcmd.spikes import safe_peaks
+    trusted, mv = moved_probes([typed(0, 138), typed(11, 147)])
+    assert safe_peaks(trusted, mv, 145.0)[0] == {"manual-meat-1": 147.0}
+    trusted, mv = moved_probes([typed(0, 138), typed(8, 147)])
+    assert safe_peaks(trusted, mv, 145.0)[0] == {"manual-meat-1": 138.0}
+
+
+def test_checking_again_every_few_minutes_clears_when_the_meat_warms_that_slowly():
+    from roastcmd.spikes import safe_peaks
+    trusted, mv = moved_probes([typed(4 * i, 138 + 4 * i) for i in range(7)])   # 138 F up to 162 F, 1 F a minute
+    assert safe_peaks(trusted, mv, 145.0)[0] == {"manual-meat-1": 162.0}
+
+
+def test_a_cooling_roast_counts_the_lower_reading():
+    from roastcmd.spikes import safe_peaks
+    trusted, mv = moved_probes([typed(0, 147), typed(5, 141), typed(8, 146)])
+    held = {}
+    assert safe_peaks(trusted, mv, 145.0, held)[0] == {"manual-meat-1": 141.0}
+    assert [r.temp_f for r in held["manual-meat-1"][1]] == [146.0]

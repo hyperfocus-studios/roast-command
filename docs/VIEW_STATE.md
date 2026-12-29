@@ -194,6 +194,7 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
     "cut": "prime_rib", "cut_name": "prime rib",
     "safe_temp_f": null,             // e.g. 165 for chicken, 145 for pork: must be reached before serving
     "safe_spot": "the thickest part", // what must reach it, for use in a sentence
+    "safe_two_spots": false,         // true when safe_spot names two spots that must both reach it (chicken)
     "can_serve_temp": true,          // this cut can be planned from a serving temperature (`servetemp`)
     "visual": "rib_roast"            // 3D look, see web/js/looks.js; unknown = standard roast
   },
@@ -264,8 +265,8 @@ Notes for page builders:
   `schedule` has no `sear_preheat` / `sear` rows, and those commands are refused. Use `hasSear(plan)`. `schedule` and `prediction.dinner_ready_time` use the same calculation.
 * `rest_oven` is the engine's answer (`CookEngine.rest_oven`) to what the cook should do about the sear oven. It is null
   outside the `rest` and `sear_preheat` phases and for a cook with no sear, and it is null in the preheat if no pull was logged (the pages then keep
-  their older text). The oven note in `prediction.notes` (the rest note, or in the preheat "Preheating for the sear." and its relatives) agrees with it, and it goes by
-  the same check as the "Roast in for the sear now" alarm, so don't judge the oven probe again in a page
+  their older text). The oven note in `prediction.notes` (the rest note, or in the preheat "Preheating for the sear." and its relatives) agrees with it. There is no such note while an alarm gives the
+  step (`in` or `check` with the rest over). It goes by the same check as the alarm to start the sear, so don't judge the oven probe again in a page
   (`web/js/rest-oven.js` has the words). It is worked out for each State, so it can be up to one forecast (30 s) newer than the note.
   `rest_over`: the planned rest has ended. `marked`: the preheat was marked (always true in `sear_preheat`). `target_f`: the sear
   temperature, the one logged with the preheat if there is one. `oven_f`: the last oven reading, null with no recent one.
@@ -283,23 +284,23 @@ Notes for page builders:
   uncertainty yet, so draw the cone from `pull_time_lo` and `pull_time_hi` only, and
   label it as the pull-time range.
 * `prediction.notes` are plain strings. A note starting with "PULL NOW" (a meat reading is at the pull
-  temperature) or "CHECK NOW" (only the model says so, and there is no fresh meat reading) is an alarm. Notes
-  starting with "NOT SAFE" (poultry or pork below its safe temperature) and ones that mention "off-center",
-  "hot" or "cold" are warnings. Pages must always show a "NOT SAFE" note, whatever else they cap.
+  temperature) or "CHECK NOW" (only the model says so with no fresh meat reading, or the reading is from a probe that may have
+  moved) is an alarm. To tell these apart, use `pull_due` below, not the words. Notes starting with "NOT SAFE" (poultry or pork below
+  its safe temperature), "Check " or "Oven runs ", and ones that mention "hot" or "cold", are warnings (`noteLevel` in `web/js/util.js`). Pages must always show a "NOT SAFE" note, whatever else they cap.
 * The coolest meat probe decides "PULL NOW", but only among probes heard within 3 minutes of the newest
   meat reading, the same limit as `probes[].stale`, or within 10 minutes
-  for a typed-in reading. A note (a warning, with "colder" in it) names a probe left out.
+  for a typed-in reading. A note (a warning: "Check the meat at ...") names a probe left out.
 * `prediction.fitted_params.pull_due` is null until the pull is due in the low roast, then
-  `{"reading": bool, "estimated": bool, "doubt": bool, "past_f": n, "estimate_f": n, "read_f": n|null, "read_min": n|null,
+  `{"reading": bool, "estimated": bool, "doubt": bool, "past_f": n, "estimate_f": n, "read_f": n|null, "read_min": n|null, "unread_min": n,
   "read_at": iso|null, "since": iso|null, "well_past": bool}`.
-  `reading`: a meat reading says so ("PULL NOW"); false: only the model does ("CHECK NOW"), and `since` is
+  `reading`: a meat reading says so ("PULL NOW", or "CHECK NOW" with `doubt`); false: only the model does ("CHECK NOW"), and `since` is
   when the model passed the pull temperature. `past_f` is how far past it the meat is, by the model's
-  estimate when `estimated` is true (the last reading, `read_f`, is `read_min` minutes old). Never show an estimate as a
+  estimate when `estimated` is true (the last reading, `read_f`, is `read_min` minutes old). `unread_min` is the same, counted from when the roast went in when there is no reading yet. Never show an estimate as a
   reading. `doubt`: the reading is from a probe that may have moved. `past_f` then goes by the model only and can be
   negative, and must not be shown as a fact. `well_past`: say how far past the pull it is, in place of the status (see `status` below).
   `pull_time` is then `computed_at`, so it moves with the clock: show that the pull is due, not a countdown.
 * A meat probe that rises faster than meat heats may have moved (`spikes.moved_probes`, #194). A `warn` notice
-  says so once. "PULL NOW" still appears, with what to check. After the pull the note stays "NOT SAFE YET"
+  says so once. The pull alarm still sounds, with what to check, and its note is "CHECK NOW". After the pull the note stays "NOT SAFE YET"
   until a typed-in reading from another thermometer: if it agrees with the probe (within 2 F), the probe counts
   again; if not, the typed-in readings and the other probes decide. Putting the probe back does not clear it by
   itself. A probe that had already reached the safe temperature after the pull keeps that. A slip in small steps is
@@ -308,15 +309,24 @@ Notes for page builders:
   before the pull that was not repeated in the rest counts as that probe line's reading, so a low one keeps the note at
   "NOT SAFE YET" until that spot is checked again. It is left out only when it was in line with a probe that reached the
   safe temperature in the rest. Once a typed-in line has a reading in the rest, only the rest counts for it (the spot was
-  checked again), so an early safe check cannot hide a later low one. When the lowest number is a hand check, the note
-  names it and says where to enter the next one ("Your hand check read 140 F at 13:08 ... enter it as Meat 1"). A cook
-  marked done with no pull logged uses the time it was marked done as the pull. A reading in the sear still counts on
-  the live page; the debrief stops at the sear.
+  checked again), so an early safe check cannot hide a later low one. A typed-in line can hold different spots, so
+  the lowest reading on it counts (#346): a higher one replaces it only if it rose 1 F a minute or less since then
+  (resting pork rises at most 0.7), or the low one is more than 10 minutes old. A lower one always replaces it. When the
+  lowest number is a hand check, the note names it and says where to enter the next one ("Your hand check read 140 F
+  at 13:08 ... enter it as Meat 1"). If a higher reading did not count, the note says when to check again and adds which
+  one ("... again after 13:26 and enter it as Meat 2. Your 168 F at 13:18 did not count: meat does not warm that
+  fast."; a sooner check can still count), and the debrief's `safe_why` names the spot ("Meat 1 read 140 F at 13:12, below 165 F. ..."). A cook
+  marked done with no pull logged uses the time it was marked done as the pull, so a low reading typed after that still
+  undoes "Reached" (it is a rest check). With a pull logged before done, a reading typed after the cook was marked done can't undo
+  "Reached" (the note as of done is kept if it says Reached), but can still clear "NOT SAFE YET": if the note as of done
+  does not say Reached, every reading counts. The debrief leaves such readings out. A reading in the sear still counts on the live page; the
+  debrief stops at the sear. A low reading just before the pull with a higher one just after still reads as reached
+  (#424).
 * `peak_temp_f` is a prediction for one probe, the coolest meat probe (after the pull: the coolest at the
   pull; the others don't change it), in every phase: label it "expected", not "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
   never below what that probe has read in the rest; sear readings do not count. Once the probe has
   rested 5 min and risen 2 F since the pull, it follows the probe: the model's rest curve is scaled to
-  the rise read so far, and a note says "Expected peak ~X F around HH:MM". If that probe goes silent, the value holds at its last
+  the rise read so far, and a note says "Expected peak: X F at H:MM PM.". If that probe goes silent, the value holds at its last
   forecast, with no age limit (`probes[]` shows that it is stale). If it reads less than 2 F above the pull again,
   as when it is taken out of the meat, it is no longer followed: pork goes back to null, and other cuts to the
   model's own peak. How well the followed peak matches a real one is not yet checked (provisional, #128).
@@ -392,10 +402,21 @@ Other endpoints:
   `length_hint` and `girth_hint` (null, or how to measure this cut), `example: [weight_lb, length_in, girth_in]`,
   `pull_options: [[temp_f, text], ...]`, `serve_rise_share` (null = no serving temperature for this cut) and the default for each `CookPlan` field it sets. No key needed.
   Fixture mode reads the same object from `web/fixtures/profiles.json`.
-* Cookers: `GET /api/cookers` returns the user's saved ovens, `{cookers: [{id, name, kind, temp_min_f, temp_max_f,
-  convection}]}`, by name. No key needed. `POST /api/cookers` (control key) with `{"name": str}` saves an oven and
-  returns `{ok, message, cooker}`; 400 for a missing or bad name (1 to 40 characters), 409 for one already used.
-  `plan.cookers` of `POST /api/cook`, e.g. `{"low_roast": "top-oven", "sear": "top-oven"}`, records which one a cook
+* Cookers: `GET /api/cookers` returns the user's saved cookers, `{cookers: [{id, name, kind, temp_min_f, temp_max_f,
+  convection}], last_used}`, by name. `last_used` is the id the newest cook that names one roasted in, or null; setup starts with
+  it. No key needed. The rest need the control key and return `{ok, message, cooker}`:
+  * `POST /api/cookers` with `{"name": str, "kind"?: "oven"|"smoker"|"grill"}` saves a new one (an oven when `kind` is left out).
+    400 for a missing or bad name (1 to 40 characters) or kind, 409 for a name already used.
+  * `POST /api/cookers/{id}` with `{"name"?: str, "kind"?: str}` changes it. The id never changes, even when the name does.
+    400 and 409 as above, 404 for an id that is not saved.
+  * `POST /api/cookers/{id}/delete` with `{"move_to"?: id}` deletes it and keeps its cooks and runs: they go to `move_to`, or
+    stay without a cooker. 400 when `move_to` is not another saved cooker, 404 as above.
+  * `POST /api/cookers/{id}/move` with `{"to": id or null}` gives a deleted cooker's cooks and runs to a saved one; null takes
+    them out again. 404 when `id` is not a deleted cooker. Cooks keep the old id in `plan.cookers`; `cookers` in the
+    state then has the name and kind of the cooker they were moved to. So a move, here or with a delete, changes the cooker
+    shown for past and active cooks, in the header for example. This is display only: `plan.json` and the predictions
+    stay the same, and taking the data out again brings the old name and kind back.
+* `plan.cookers` of `POST /api/cook`, e.g. `{"low_roast": "top-oven", "sear": "top-oven"}`, records which one a cook
   uses; an id that is not saved is a 400. No estimate depends on it yet.
 * `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook alongside any active cooks (a cook
   that is already active is left as it is); the default is the most recent one recorded on this
@@ -445,7 +466,7 @@ missing or can't be read is a 400 (and listed with a `problem`).
 | `forecast` | `points`, at most one per 5 min for the chart, and `checkpoints` at 0, 25, 50, 75 and 100% of the way to the pull. Each has `computed_at`, `pull_time`, `pull_time_lo`, `pull_time_hi`, `error_min` |
 | `pull`, `dinner` | `t` (actual), `target`, `late_min`. The pull also has `reached`: when the coolest meat probe first read the pull temperature |
 | `phases`, `rest` | Time in each phase. `rest.minutes` is the whole time from the pull to the sear, or to done without one |
-| `temps` | For each meat probe `at_pull_f`, the highest reading in the rest `peak_f`, and `carryover_f` between them. `still_rising`: the rest ended before it peaked. `forecast_peak_f` is a prediction, not a reading. `reached_safe`: every probe that counts reached `safe_temp_f`; null when that is not known. `safe_why`: set when a probe that may have moved, with no hand check, is the reason. `safe_skipped_f`: the last hand check before the pull on each line, if it was below `safe_temp_f` and was left out of a `reached_safe` true. That takes every check on that line in the 10 min before the pull to read no more than 2 F below a probe that went on to reach it in the rest without a jump first. Each is compared with the probe's readings on both sides of it, the nearest within 10 min, and its warmest in the 30 min before |
+| `temps` | For each meat probe `at_pull_f`, the highest reading in the rest `peak_f`, and `carryover_f` between them. `still_rising`: the rest ended before it peaked. `forecast_peak_f` is a prediction, not a reading. `reached_safe`: every probe that counts reached `safe_temp_f`; null when that is not known. `safe_why`: set when a probe that may have moved, with no hand check, is the reason, or when `reached_safe` is false: the probe that read lowest, what it read and when. `safe_skipped_f`: the last hand check before the pull on each line, if it was below `safe_temp_f` and was left out of a `reached_safe` true. That takes every check on that line in the 10 min before the pull to read no more than 2 F below a probe that went on to reach it in the rest without a jump first. Each is compared with the probe's readings on both sides of it, the nearest within 10 min, and its warmest in the 30 min before |
 | `oven` | Set point against the middle (median) probe reading for each `periods` entry, once settled and without the readings from the recovery after each logged door opening (the model's recovery time, about 4.5 min at 250 F, 11 min at 500 F); `offset_f` over all of them; `heatup_min` for a cold start; the hottest reading for the sear. A period with only recovery readings has the `why` "Every settled oven reading was just after a door opening." |
 | `gaps` | Radio probes silent for longer than the stale limit, until the sear (meat) or done (oven); a cook never marked done ends at its last reading or button press |
 | `alerts` | The notices the server raised during the cook, oldest first: `[{id, level, text, t, cook_id, cook_name, pull_alarm?}]` (see "Alerts"). A cook from before alerts were kept has `[]` |

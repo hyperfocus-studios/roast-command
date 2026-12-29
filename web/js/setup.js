@@ -1,8 +1,10 @@
 // Setup page: new-cook form, live plan preview (GET /api/plan_preview), start / resume.
+import { loadFailed as couldNotLoad } from './words.js';
 import { store, KEY, FIXTURE, getOverview } from './state.js';
-import { startCook, resumeCook, planPreview, getProfiles, getCookers, addCooker, getPastCooks } from './commands.js';
+import { startCook, resumeCook, planPreview, getProfiles, getCookers, addCooker, cookerError, getPastCooks } from './commands.js';
 import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel } from './util.js';
 import { prefs, save } from './prefs.js';
+import { mountSimulations } from './simulations.js';
 
 // Example measurements, replaced by the chosen cut's until the cook enters their own. The method fields (METHOD) are filled in from the chosen cook profile.
 const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38 };
@@ -129,7 +131,7 @@ function pullWords(pv) {
   if (custom && st.pull != null && st.pull >= st.oven) warn.push(`The oven is set to ${st.oven}°F, so the center can't reach ${st.pull}°F.`);
   let hint = doneness();
   if (custom && st.pull == null) hint = bad ? '' : `Enter ${PULL_RANGE}.`;
-  else if (custom && !hint) hint = 'Custom temperature: no doneness note.' + (safe ? ` It must reach ${safe}°F before carving.` : '')
+  else if (custom && !hint) hint = 'Custom temperature: no doneness note.' + (safe ? ` Check for ${safe}°F before carving.` : '')
     + (checking() ? ' Checking this pull…' : safe && (offline || gaveUp) && !checked ? ' The planner did not answer, so this pull has not been checked against that.' : '');
   el.setAttribute('aria-invalid', bad);
   $('pullHint').textContent = hint;
@@ -169,7 +171,7 @@ function useProfile(p) {
   $('girthHint').textContent = p.girth_hint ? `Measure ${p.girth_hint}. ` : '';
   $('profile').value = p.id; $('profileHint').textContent = p.description;
   $('oven').min = p.oven_min_f; $('oven').max = p.oven_max_f;
-  $('ovenHint').textContent = `Planner may move it within ${p.oven_min_f}–${p.oven_max_f} °F`;
+  $('ovenHint').textContent = `Planner range: ${p.oven_min_f}–${p.oven_max_f}°F`;
   document.querySelectorAll('[data-ribs]').forEach(el => el.toggleAttribute('hidden', !p.has_ribs));
   document.querySelectorAll('[data-noribs]').forEach(el => el.toggleAttribute('hidden', p.has_ribs));
   showCopy();
@@ -215,7 +217,7 @@ function copyWanted() {
 }
 async function loadPast() {
   try { past = await getPastCooks(wanted ? CHECK_WAIT_MS : 0); }   // Start is waiting only when a cook was asked for
-  catch (e) { console.warn(e); past = []; wanted = null; copyNote = 'Settings not copied: your past cooks could not be loaded. These are the cook profile\'s settings. Reload the page to try again.'; }
+  catch (e) { console.warn(e); past = []; copyNote = couldNotLoad('your past cooks') + (wanted ? ' No settings were copied.' : ''); wanted = null; }
   if (wanted) copyWanted(); else showCopy($('copyFrom').value);
   gate();
 }
@@ -233,7 +235,7 @@ async function loadProfiles() {
   } catch (e) {
     console.error(e); prof = null; loadFailed = true;
     $('profile').innerHTML = '<option>Not available</option>';
-    msg('Could not load the cook profiles, so a cook can\'t be started yet. Check that the server is running, then reload this page.', true);
+    msg(couldNotLoad('the cook profiles'), true);
   }
   loading = false;
   gate();
@@ -257,6 +259,7 @@ function localPreview(din) {
 
 let timer = 0, seq = 0;
 function changed() {
+  simulations.reset();
   clearTimeout(timer);
   if (pullOk() && weightOk()) timer = setTimeout(fetchPreview, 350); else { seq++; lastPreview = null; }   // drop a preview on its way too
   waitForCheck();
@@ -292,10 +295,10 @@ function checkGirth() {
   const off = g != null && typed.has('girth') && Math.abs(st.girth / g - 1) > GIRTH_TOL;
   el.hidden = !off;
   if (!off) { el.textContent = ''; return; }
-  const usual = `A ${prof.cut_name} of ${weightText()} and ${st.length} in is usually about ${g.toFixed(1)} in around.`;
+  const usual = `Estimated girth: ${g.toFixed(1)} in.`;
   el.textContent = st.girth > g && prof.bone_in
-    ? `${usual} If the tape went over bone ends, measure around the meat only. Also check the weight and length.`
-    : `${usual} Check the girth, the weight and the length.`;
+    ? `Measure around the meat only, not over bone ends. Check the weight and length. ${usual}`
+    : `Check the girth, weight, and length. ${usual}`;
 }
 
 function render(pv, stale) {
@@ -316,10 +319,10 @@ function render(pv, stale) {
   const put = T(pv.put_in_by);
   const latest = din != null ? din - postPullMin(body().plan) * MIN : null;
   const seared = st.sear > 0, roast = seared ? 'low roast' : 'roast';
-  const verb = st.cold ? 'Into the cold oven, turn it on to' : 'Into the preheated oven at';
+  const how = st.cold ? 'Put the roast in the cold oven, then turn it on.' : 'Put the roast in the preheated oven.'
   if (put != null) {
     $('ans').innerHTML = `${ampm(put)} <span>at ${st.oven}°F</span>`;
-    $('ansP').innerHTML = `${verb} <b>${st.oven}°F</b> by <b>${ampm(put)}</b>. Expected ${roast} <b>${durHM(p50)}</b> to ${pullText(pv)}; planned on the slow side so the pull lands by <b>${ampm(latest - st.buffer * MIN)}</b>, ${st.buffer ? `${st.buffer} min ahead of the latest pull` : 'the latest pull for dinner on time'}.`;
+    $('ansP').textContent = how;
   } else {
     $('ans').innerHTML = `${durHM(p50)} <span>at ${st.oven}°F</span>`;
     $('ansP').innerHTML = `Expected ${roast} <b>${durHM(p50)}</b> to ${pullText(pv)}. Set a dinner time to get a put-in time.`;
@@ -336,14 +339,14 @@ function render(pv, stale) {
     : 'The 80% range assumes the oven stays at one temperature. Set a dinner time to include oven advice.';
   if (put != null) {
     const pull = put + p50 * MIN;
-    const rows = [['key', put, seared ? 'Roast goes in' : 'Into the oven', st.cold ? `Probes in, roast into the cold oven, turn it on to ${st.oven}°F` : `Oven at ${st.oven}°F, ambient probe clipped at roast height, meat probe ${esc(prof.probe_hint)}${prof.probe2_hint ? `; second probe ${esc(prof.probe2_hint)}` : ''}`],
+    const rows = [['key', put, seared ? 'Roast goes in' : 'Into the oven', st.cold ? `Probes in, roast into the cold oven, turn it on to ${st.oven}°F` : `Oven at ${st.oven}°F, oven probe clipped at roast height, meat probe ${esc(prof.probe_hint)}${prof.probe2_hint ? `; second probe ${esc(prof.probe2_hint)}` : ''}`],
       ['key', pull, 'Planned pull', `Core reaches ${pullText(pv)}${!serving && doneness() ? ` · ${esc(doneness())}` : ''}`],
-      ['', pull, `Rest, ${restStyle()}`, `${st.rest} min in a warm spot, probe left in: its peak is the final temp`]];
-    if (seared) rows.push(['', pull, 'Sear preheat', `Oven to ${st.searF}°F during the rest · about ${st.pre} min`],
+      ['', pull, `Rest, ${restStyle()}`, `${st.rest} min in a warm spot. Leave meat probe in.`]];
+    if (seared) rows.push(['', pull, 'Sear preheat', `Oven to ${st.searF}°F · planned ${st.pre} min`],
       ['', pull + Math.max(st.rest, st.pre) * MIN, 'Sear', `${st.sear} min at ${st.searF}°F for the crust`]);
     if (!seared || prof.safe_temp_f) rows.push(['', pull + postPullMin(body().plan) * MIN, 'Carve', prof.safe_temp_f ? `Only once ${esc(prof.safe_spot || 'the thickest part')} reached ${prof.safe_temp_f}°F` : 'After the rest']);
     if (!st.cold) rows.push(['', put - 30 * MIN, 'Preheat the oven', `Set ${st.oven}°F so the air is stable`]);
-    if (latest != null) rows.push(['dl', latest, 'Latest pull for on-time dinner', 'Past this, the planner will suggest raising the oven']);
+    if (latest != null) rows.push(['dl', latest, 'Latest pull for on-time dinner', '']);
     if (din != null) rows.push(['din', din, 'Dinner', 'Carve and serve']);
     rows.sort((p, q) => p[1] - q[1]);
     $('sched').innerHTML = rows.map(([c, t, n, d]) => `<div class="row ${c}"><time>${ampm(t)}</time><i class="dot"></i><div><b>${n}</b><span>${d}</span></div></div>`).join('');
@@ -387,33 +390,45 @@ function chickenPic(L, H) {
   <text x="${80 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${weightText()}</text>`;
 }
 
-// ---------------------------------------------------------------- which oven (#22)
-// Saved with the cook, so an oven's learned profile (#135) knows which readings are its own. It changes no estimate.
-// Only a label for now, so it is under Advanced and never holds up Start. It starts at "Not recorded", even with one
-// saved oven: a missing label can be filled in later, a wrong one would teach the wrong oven.
+// ---------------------------------------------------------------- the cooker (#22, #432)
+// The cooker the cook will be in: a saved one, or a new one saved from here. Managing them is on the Cookers page.
+// Only a label for now, so it never holds up Start. It starts with the last one used, and the hint says so.
 let cookers = null, cooker = 'none', cookersFailed = false;   // cookers: null until asked, [] when there are none; cooker: an id, 'none' or 'add'
+let cookerPicked = false;                                     // chosen on this page, so it is not replaced by the last one used
+function cookerHint() {
+  if (cookersFailed && cooker === 'none') return 'Could not load your saved cookers. Your entries are kept, and you can start without one.';
+  if (cooker === 'add') return 'A name you will recognize, such as "Top oven"';
+  const kind = cookers.find(c => c.id === cooker)?.kind, as = kind && kind !== 'oven' ? ' The forecast treats it as an oven.' : '';   // no estimate depends on the cooker yet
+  if (kind && !cookerPicked) return 'The last one used. Change it if this cook is in another.' + as;
+  if (as) return 'Saved with the cook.' + as;
+  return cookers.length ? 'Saved with the cook' : 'Add your cooker to save it with each cook';
+}
 function showCookers() {
   const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
-  $('cooker').innerHTML = opt('none', 'Not recorded') + cookers.map(c => opt(c.id, c.name)).join('') + opt('add', 'Add an oven…');
+  $('cooker').innerHTML = opt('none', 'Not recorded') + cookers.map(c => opt(c.id, c.name)).join('') + opt('add', 'Add a cooker\u2026');
   $('cooker').value = cooker;
   $('cookerAdd').hidden = cooker !== 'add';
-  $('cookerHint').textContent = cookersFailed && cooker === 'none' ? 'Your saved ovens could not be loaded, so this cook will not record one. Reload the page to try again.' : cooker === 'add' ? 'A name you will recognize, such as "Top oven"' : cookers.length ? 'Saved with the cook' : 'Add your oven to save it with each cook';
+  $('cookerHint').textContent = cookerHint();
 }
 async function loadCookers() {
-  try { cookers = await getCookers(); cookersFailed = false; } catch (e) { console.warn(e); cookers = []; cookersFailed = true; }   // the page says so, and the cook can start without one
+  try {
+    const got = await getCookers();
+    cookers = got.cookers; cookersFailed = false;
+    if (!cookerPicked && cookers.some(c => c.id === got.last_used)) cooker = got.last_used;
+  } catch (e) { console.warn(e); cookers = []; cookersFailed = true; }   // the page says so, and the cook can start without one
   $('cookerFld').hidden = false;
   showCookers();
 }
 $('cooker').addEventListener('change', () => {
-  cooker = $('cooker').value; showCookers();
+  cooker = $('cooker').value; cookerPicked = true; showCookers();
   if (cooker === 'add') $('cookerName').focus();
 });
 async function saveCooker() {
   if ($('cookerSave').disabled) return;
   $('cookerSave').disabled = true;
-  const r = await addCooker($('cookerName').value);
+  const r = await addCooker($('cookerName').value, $('cookerKind').value);
   $('cookerSave').disabled = false;
-  if (!r.ok || !r.cooker) { $('cookerHint').textContent = r.status === 403 ? 'Not saved: this page has no control key.' : `Not saved: ${r.message}.`; return; }
+  if (!r.ok || !r.cooker) { $('cookerHint').textContent = `Not saved: ${cookerError(r)}`; return; }
   cookers = [...cookers, r.cooker].sort((a, b) => a.name.localeCompare(b.name));
   if (cooker === 'add') { cooker = r.cooker.id; $('cooker').focus(); }   // unless another was chosen meanwhile
   $('cookerName').value = '';
@@ -421,7 +436,8 @@ async function saveCooker() {
 }
 $('cookerSave').addEventListener('click', saveCooker);
 $('cookerName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); saveCooker(); } });
-// the same oven for the roast and the sear, as plan.json has it
+
+// the same cooker for the roast and the sear, as plan.json has it
 const cookerPlan = () => (cookers?.some(c => c.id === cooker) ? { cookers: { low_roast: cooker, ...(st.sear > 0 ? { sear: cooker } : {}) } } : {});
 
 // ---------------------------------------------------------------- probes (#100)
@@ -563,7 +579,7 @@ $('startBtn').addEventListener('click', async () => {
   await loadOverview();
   if (JSON.stringify(probeBody()) !== before) {
     $('startBtn').textContent = 'Start cook'; gate();
-    if (!$('msg').textContent) msg('The probes changed since this page last looked (another cook started or moved one). Check which probes are selected, then press Start again.', true);
+    if (!$('msg').textContent) msg('The probes changed. Check your selection, then tap Start cook.', true);
     return;
   }
   if (!weightOk() || !pullOk() || checking()) { $('startBtn').textContent = 'Start cook'; gate(); return; }   // edited while the probes were checked
@@ -596,9 +612,12 @@ function gate() {
   if (now !== need && (NEEDS.includes(now) || / temperature first\.$/.test(now) || (can && need && !now))) msg(can ? need : '', !!need);
 }
 function header() {
+  simulations.allow(store.view.canControl || !!ov?.can_control, running().length > 0);
   const v = store.view, s = v.state, n = ov ? running().length : 0;
   $('hdr').textContent = 'Pre-cook setup · ' + new Date(v.now()).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + (n > 1 ? ` · ${n} cooks running` : s && s.cook_id ? ` · active cook ${s.cook_id} (${s.phase})` : n ? ' · 1 cook running' : '');
 }
+// Simulations run on the server, so not from fixtures. They take what Start would send; null: the form is not ready.
+const simulations = mountSimulations($('simulations'), { off: FIXTURE, plan: () => (prof && weightOk() && pullOk() ? body() : null) });
 store.subscribe((v, why) => {
   gate(); header();
   if (why === 'conn' && v.conn === 'live') { loadProfiles(); if (cookersFailed && cooker === 'none') loadCookers(); }  // retry once the server is back

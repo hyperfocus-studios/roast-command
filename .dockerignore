@@ -6,7 +6,8 @@
 data
 tests
 scripts
-scenarios
+scenarios/*
+!scenarios/stories
 review
 mockups
 site

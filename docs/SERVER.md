@@ -98,13 +98,13 @@ an alert down on every page and stops its sound (`alerts.ended_steps`, `alarm_ov
 
 Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast,
 its notes and the pages' text in the rest and the preheat (State `rest_oven`) use too. With no oven probe reading, the
-"check the oven" step and the "Roast in for the sear now" alarm both wait for the end of the rest and the planned preheat.
+"check the oven" step and the alarm to start the sear both wait for the end of the rest and the planned preheat.
 
 | Alert | Level | When |
 |---|---|---|
 | Start the sear preheat | `warn` | It is time to (the rest's end less the planned preheat, at least 2 min after the pull), it is not marked, and the oven probe does not already read hot |
 | Preheat never marked | `alarm` | The rest is over, the preheat is still not marked, and the oven probe does not read hot |
-| Roast in for the sear | `alarm` | The rest is over and the oven probe has reached the sear temperature in the last 10 min and is not now more than 75 F below it. With no recent probe reading: the rest and the planned preheat are both over |
+| Start the sear | `alarm` | The rest is over and the oven probe has reached the sear temperature in the last 10 min and is not now more than 75 F below it. With no recent probe reading: the rest and the planned preheat are both over |
 | Oven not at sear temperature | `alarm` | Rest and planned preheat have been over for 5 min and the probe still reads low |
 | Sear time is up | `alarm` | The planned sear time after the sear was marked |
 | Rest is over | `warn` | Only for a cook with no sear |
@@ -114,19 +114,21 @@ resume, alerts from before the stop are not replayed. One that came due in the l
 down is raised 20 s after the resume, when the pages have connected again. The CLI checks every 20 s while its radio runs,
 otherwise each time it shows the status.
 
-Saved ovens are in `data/cookers/` (gitignored). Like `data/radio/`, it sits next to the cooks folder: with
+Saved cookers are in `data/cookers/` (gitignored). Like `data/radio/`, it sits next to the cooks folder: with
 `--data /x/cooks` it is `/x/cookers/`. Back up the parent folder to keep both.
 
 ### Cooker profiles
 
-`GET /api/cookers/profiles` (no key) feeds the Cookers page (#135): `{cookers: [...]}`, each saved cooker as in
-`GET /api/cookers` plus `status`, `runs` and `forecast`. No prediction uses any of it. Fixture: `web/fixtures/cookers.json`,
+`GET /api/cookers/profiles` (no key) feeds the Cookers page (#135): `{cookers: [...], orphans: [...]}`. `cookers` is each saved cooker as in
+`GET /api/cookers` plus `cooks` (how many cooks recorded here name it, for any phase), `moved_in` (`[{id, name}]`, deleted cookers whose data was moved to it, counted in with its own), `status`, `runs` and `forecast`. No prediction uses any of it. Fixture: `web/fixtures/cookers.json`,
 made-up ovens from `web/fixtures/make_cookers.py`; run that again after changing the format.
 
 * **`runs`**, oldest first: every closed cook whose `plan.cookers.low_roast` is this cooker, measured from the radio
   air probe heard most
   (`roastcmd/cooker_runs.py`). Left out: imported cooks, cooks still running, and cooks with typed oven readings only. When the
   sear was in another cooker, the run ends at the pull.
+* **`orphans`**: deleted cookers whose data has not been moved, `{id, name, kind, cooks, runs}` with the two as counts. A deleted
+  cooker with cooks or runs keeps its folder; `cooker.json` has `"deleted": true`, and `"moved_to"` once its data is moved.
 * **`status`**: `{ready, runs, with_roast}`. `ready` is true once at least 3 runs have forecast scores and the profile's average
   error is below the app's own.
 * **`forecast`**: scores of forecasts made with the learned profile. Nothing in the app makes them yet.
@@ -382,3 +384,57 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
   the safe temperature next to the peak while a "NOT SAFE" note is out (`notYetSafe` in `web/js/util.js`).
 * Example of real demo output mid-cook: `docs/examples/state_demo.json` (from an older version: it lacks fields added since,
   such as `cook_name`, `profile`, `step_alerts` and `rest_oven`).
+
+## Simulations
+
+The setup page can cook the planned roast many times before it goes in (`roastcmd/presim.py`, #283), to show how far the
+finish can move and whether to put the roast in earlier. Nothing is saved: a run never touches the cooks folder, a real cook
+or the Record.
+
+**What the numbers are not.** The roasts come from the same kind of heat model the engine uses, so a real roast is harder to
+predict, and the counts are not the odds of a good dinner. The person is assumed to follow the app's advice right away in a
+third of the cooks, 15 min late in a third, and to miss it in a third: there is no data behind that split. The FAQ says all
+this (`faq.html#simulations`), and the panel links to it.
+
+On the page these are called "Simulations", and one is a "run".
+
+`POST /api/simulations` needs the control key. The body is `{roast, plan, n}`: `roast` and `plan` as in `POST /api/cook`,
+with the same limits, and `n` from 1 to 60 (default 42). Each cook borrows what goes wrong in one of the cooking stories, in
+turn. Refused with a 400 and a reason: a plan outside the limits, one without a dinner time or with a serving temperature,
+and one that does not reach its pull temperature in 16 hours.
+
+* **A real cook comes first.** With any cook active that is not done (a demo counts), the answer is a 409. A run stops as
+  soon as a cook starts.
+* **One run at a time,** in at most 4 processes at lower priority. A second waits up to 3 s, then gets an `{error}` line.
+* **Nothing is left running.** The processes end with the run, when the page goes away, and when the server stops, also if it
+  is killed. A stop ends the run first (`launch.make_server`), so it does not wait for the cooks that are left.
+
+It streams one JSON object a line: first `{n, can_start_earlier_min, t_in, starts_now, dinner, post_pull_min, pull_temp_f,
+temp_off_f, safe_temp_f, notes}`, then each cook as it finishes: `{run, seed, story, response, start_min, dinner, delay_min, oven_off_f,
+door_min, pull_min, pull_f, early_min, not_safe, off_plan, finished, sets: [[min, set point]], out: [from, power back, on again] | null, did:
+[[min, "oven" | "oven_found_off" | "turned_up" | "check" | "own_check" | "slip" | "dies" | "dinner", value]], curve: [[min, temp]]}`, with minutes
+from the roast going in. `notes` holds the NOT SAFE warning of a pull that is too low. `response` is what the person does
+with the app's advice, `now`, `late` or `missed`. In `did`, `check` is a check with a second thermometer that the app asked for and
+`own_check` one it did not; `dies` (the meat probe's battery) has no value.
+`start_min` is how late the roast goes in, `dinner` the time dinner ends up at, and `delay_min` how much later against
+dinner the story made this cook. `pull_f` is the simulated center temperature, whatever the probe says; `early_min` is how
+long before dinner it is finished, negative = late. `not_safe` is the rule of the NOT SAFE warning
+(`engine.unsafe_pull_note`) for `pull_f`. `off_plan` is `under` or `over` when `pull_f` is more than `temp_off_f` (5) from the
+planned pull temperature, else null. `finished` is false for a cook that is `not_safe` or `under`, or has no pull (a pull after
+the 16 hours simulated counts as none): it does not count as finished by dinner, in the finish range or toward an earlier start,
+and its `delay_min` is null. The page uses these fields and has no limits of its own.
+
+When fewer than 9 of 10 finish by dinner, an earlier start is worth 10 min or more and there is time for it, the same cooks
+run again with that start: `{trying, done}` at the start and after each (the minutes earlier, how many are done), then the result,
+`{earlier_min, on_time}`. `run` numbers the cooks from 1 in the order they are started.
+
+**Stopping early.** After 10 s the page estimates the time left. Its Stop button closes the stream, which ends the
+run here, and the page keeps the cooks it has. The slipped probe with the advice missed is the second cook to start, so a
+pork run that is stopped early still shows that NOT SAFE pull, unless it is stopped before that cook is done. A run that the server ends early has a
+last line `{error}`.
+
+`GET /api/stories` returns the stories in `scenarios/stories/` as `[{id, title, fields, story, good_outcome, behind, yours,
+trouble, not_cooked}]`: the text as paragraphs, `yours` = what the story does to the user's roast (`trouble`: in a few
+words), and `not_cooked` = why it can't be simulated. What each story does is in `roastcmd/presim_stories.py`: a new story
+needs an entry there. The Docker image has the stories; without the folder the runs still work, but have no titles or
+stories to read.
