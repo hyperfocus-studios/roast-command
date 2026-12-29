@@ -50,7 +50,8 @@ function render() {
   $('cookName').textContent = st.cook_name || ''; $('cookName').hidden = !st.cook_name;
   $('chip').textContent = phaseName(st) + (st.oven_setpoint_f != null ? ' · ' + f0(st.oven_setpoint_f) + '°F' : '');
   $('countL').textContent = target(d)[0];
-  $('pa').innerHTML = d.phase === 'low_roast' && pullDue(P)?.since ? `Due since ${ampm(T(pullDue(P).since))} <span>(estimated) at ${pullTemp(plan)}</span>` : d.phase === 'low_roast' || d.phase === 'setup' ? `Pull at ${ampm(d.pull)} <span>at ${pullTemp(plan)}</span>` : d.phase === 'done' ? 'Carve and enjoy' : `Pulled ${ampm(d.pt.actual.rest)}${st.peak_temp_f != null ? ` <span>· expected peak ${f1(st.peak_temp_f)}°F</span>` : ''}`;
+  const final = finalRest(st, d.pt), peak = final ? null : st.peak_temp_f;   // the peak of the first rest no longer applies after the sear
+  $('pa').innerHTML = d.phase === 'low_roast' && pullDue(P)?.since ? `Due since ${ampm(T(pullDue(P).since))} <span>(estimated) at ${pullTemp(plan)}</span>` : d.phase === 'low_roast' || d.phase === 'setup' ? `Pull at ${ampm(d.pull)} <span>at ${pullTemp(plan)}</span>` : d.phase === 'done' ? 'Carve and enjoy' : `Pulled ${ampm(d.pt.actual.rest)}${peak != null ? ` <span>· expected peak ${f1(peak)}°F</span>` : ''}`;
   if (d.lo != null && d.hi != null && ['low_roast', 'setup'].includes(d.phase)) {
     const a = Math.min(d.lo, d.latest ?? d.lo) - 20 * MIN, b = Math.max(d.hi, d.latest ?? d.hi) + 20 * MIN, x = v => ((v - a) / (b - a) * 100).toFixed(1) + '%';
     $('rng').hidden = false;
@@ -61,7 +62,7 @@ function render() {
   const el = $('st'); el.style.background = s[2]; el.style.borderColor = s[3];
   el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${s[4]}</svg><div><b style="color:${s[1]}">${pastPull(pullDue(P)) || s[0]}${m != null && (P.status === 'behind' || P.status === 'ahead') ? ' ' + m + ' min' : ''}</b><span>${dinnerLine(st, d.dinner)}</span></div>`;
   $('core').innerHTML = f1(d.core) + '<sup>°F</sup>';
-  $('coreS').textContent = d.core != null && d.phase === 'low_roast' ? (plan.pull_temp_f - d.core).toFixed(1) + '° to ' + pullTemp(plan) : notYetSafe(st) ? 'must reach ' + f0(st.profile.safe_temp_f) + '°F' + (st.peak_temp_f != null ? ' · expected ' + f1(st.peak_temp_f) + '°F' : '') : st.peak_temp_f != null ? 'expected peak ' + f1(st.peak_temp_f) + '°F' : st.profile?.safe_temp_f && ['rest', 'done'].includes(d.phase) ? 'must reach ' + f0(st.profile.safe_temp_f) + '°F' : 'pull at ' + pullTemp(plan);
+  $('coreS').textContent = d.core != null && d.phase === 'low_roast' ? (plan.pull_temp_f - d.core).toFixed(1) + '° to ' + pullTemp(plan) : notYetSafe(st) ? 'must reach ' + f0(st.profile.safe_temp_f) + '°F' + (peak != null ? ' · expected ' + f1(peak) + '°F' : '') : peak != null ? 'expected peak ' + f1(peak) + '°F' : st.profile?.safe_temp_f && ['rest', 'done'].includes(d.phase) ? 'must reach ' + f0(st.profile.safe_temp_f) + '°F' : final ? '' : 'pull at ' + pullTemp(plan);
   const s0 = roast.start_temp_f ?? 38;
   $('coreM').style.width = d.core != null ? Math.max(0, Math.min(100, (d.core - s0) / (plan.pull_temp_f - s0) * 100)).toFixed(1) + '%' : '0%';
   // slice
@@ -87,7 +88,7 @@ function render() {
   const notes = warnNotes(P.notes, 2);
   $('notes').innerHTML = notes.map(n => `<div class="note"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" style="stroke:var(--rc-status-warn)" stroke-width="2"/><path d="M12 7v6M12 16v.5" style="stroke:var(--rc-status-warn)" stroke-width="2.4" stroke-linecap="round"/></svg><span>${esc(n)}</span></div>`).join('');
   // steps
-  const t = d.pt.t, order = ['setup', 'low_roast', 'rest', 'sear_preheat', 'sear', 'done'], final = finalRest(st, d.pt), cur = final ? order.indexOf('sear') + .5 : order.indexOf(d.phase);
+  const t = d.pt.t, order = ['setup', 'low_roast', 'rest', 'sear_preheat', 'sear', 'done'], cur = final ? order.indexOf('sear') + .5 : order.indexOf(d.phase);
   const steps = [['setup', t.setup, 'Setup', esc(st.profile?.name || 'Measured and planned')], ['low_roast', t.low_roast ?? d.now, roastName(plan), `Oven ${f0(st.phase === 'low_roast' ? st.oven_setpoint_f : plan.low_oven_f)}°F · until ${pullTemp(plan)} core`], ['rest', t.rest, 'Pull and rest', `${f0(plan.rest_min)} min, ${restStyle(plan)}`], ['sear_preheat', t.sear_preheat, 'Sear preheat', `Oven to ${f0(plan.sear_oven_f)}°F`], ['sear', t.sear, 'Sear', `${f0(plan.sear_min)} min`], ['done', t.done, 'Serve', d.dinner != null ? 'Target ' + ampm(d.dinner) : 'Target not set']]
     .filter(([k]) => hasSear(plan) || !k.startsWith('sear'));
   $('steps').innerHTML = steps.map(([k, tt, n, ds]) => `<div class="step ${order.indexOf(k) < cur ? 'done' : k === d.phase && !final ? 'now' : ''}"><time>${hm(tt)}</time><i></i><div>${n}<span>${ds}</span></div></div>`).join('');

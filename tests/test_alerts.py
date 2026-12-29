@@ -903,3 +903,9 @@ def test_the_final_rest_never_hides_the_safe_temperature():
     eng.add_reading(Reading(at(41), "m", ProbeRole.MEAT, 147.0, "rtl_433"))
     notes = eng.predict(at(41)).notes
     assert notes[0].startswith("Reached 145 F") and f"Sear is done. {CARVE['pork_loin']}" in notes
+
+
+def test_a_sear_marked_in_a_plan_without_one_still_gives_a_forecast():
+    eng = cook(sear=0, cut="pork_loin")
+    mark(eng, Phase.SEAR, 5)
+    assert eng.predict(at(6)).notes[0].startswith("NOT SAFE YET")

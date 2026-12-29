@@ -593,3 +593,10 @@ def test_stdout_is_only_the_protocol_and_our_package_does_not_hide_the_sdk():
     assert lines and all(json.loads(ln)["jsonrpc"] == "2.0" for ln in lines) and KEY not in r.stdout + r.stderr
     import mcp
     assert "roastcmd" not in Path(mcp.__file__).parts[-2:]
+
+
+@pytest.mark.parametrize("estimated", [True, False])
+def test_the_final_rest_has_no_expected_peak(estimated):   # #361: the sear is behind it
+    st = dict(now="2026-12-24T19:00:00-08:00", phase="rest", peak_temp_f=130.2,
+              schedule=[{"phase": "sear", "start": "2026-12-24T18:43:00-08:00", "estimated": estimated}])
+    assert ("expected_peak_in_rest_f" in tools.get_cook(Fake(**st))["forecast"]) is estimated

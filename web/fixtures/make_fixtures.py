@@ -111,8 +111,10 @@ def phase_at(t: datetime) -> Phase:
         return Phase.REST
     if t < SEAR_T:
         return Phase.SEAR_PREHEAT
-    if t < DONE_T:
+    if t < OUT_T:
         return Phase.SEAR
+    if t < DONE_T:
+        return Phase.REST
     return Phase.DONE
 
 

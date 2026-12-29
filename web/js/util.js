@@ -165,7 +165,7 @@ export function restEnd(st, pt) {
   return pt.t.sear != null ? Math.min(e, pt.t.sear) : e;
 }
 // Meat probes are pulled before the sear: silence then is expected, not a fault.
-export const probeOutExpected = (st, p) => p.role === 'meat' && ['sear', 'done'].includes(st.phase);
+export const probeOutExpected = (st, p) => p.role === 'meat' && (['sear', 'done'].includes(st.phase) || finalRest(st, phaseTimes(st)));
 // Link status of one probe: 'ok', 'weak', 'lost', 'none' (never heard), 'typed' (manual), 'old' (manual, past
 // manualOldS) or 'out' (silence expected).
 // Measured on the 2026-12-19 cook (rtl_433, about 1,370 readings per probe): the normal gap is 12 s, the longest gap

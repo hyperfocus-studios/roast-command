@@ -368,7 +368,8 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
   least every 60 s.
 * `schedule` is derived: rest starts at the (predicted) pull. The oven heats to sear
   temperature during the rest, so the sear starts at max(pull + rest, pull + sear preheat), and
-  done is the sear start + sear minutes. An oven probe that reads sear temperature after the pull removes the preheat:
+  done is the sear start + sear minutes, or now if the sear has run over. On the final rest after the sear, done is when
+  that rest was marked. An oven probe that reads sear temperature after the pull removes the preheat:
   the sear then starts at the end of the rest, or now if that has passed. Phases that have already happened carry their actual
   time and `estimated: false`.
 * `peak_temp_f` comes from the engine (`fitted_params.peak_temp_f`). Before the pull it is the

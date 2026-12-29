@@ -5371,7 +5371,7 @@ def test_the_pages_in_a_sear_that_runs_over_and_on_the_final_rest(browser, site,
     marks = """
         const now = new Date(st.now).getTime(), at = m => new Date(now + m * 60000).toISOString(), sear = st.plan.sear_min;
         const put = (phase, m, estimated) => st.schedule.push({phase, start: at(m), estimated});
-        st.phase = 'sear'; st.rest_oven = null; st.can_control = true;
+        st.phase = 'sear'; st.rest_oven = null; st.can_control = true; st.peak_temp_f = 130.2;
         st.events = st.events.filter(e => !['rest', 'sear_preheat', 'sear', 'done'].includes(e.phase));
         for (const [phase, m] of [['rest', -60], ['sear_preheat', -50], ['sear', -sear - 5]]) st.events.push({t: at(m), phase, oven_setpoint_f: null, note: ''});
         st.schedule = st.schedule.filter(s => !['rest', 'sear_preheat', 'sear', 'done'].includes(s.phase));
@@ -5384,6 +5384,9 @@ def test_the_pages_in_a_sear_that_runs_over_and_on_the_final_rest(browser, site,
     _change(page, marks + "st.phase = 'rest'; st.events.push({t: at(-5), phase: 'rest', oven_setpoint_f: null, note: ''}); put('done', -5, true);")
     assert page.inner_text("#countL").lower() == "sear is done"
     shown = page.inner_text(sel)
+    assert "expected peak" not in page.inner_text("body").lower()
+    out = page.evaluate("import('/js/util.js').then(u => import('/js/state.js').then(s => u.probeOutExpected(s.store.view.state, {role: 'meat'})))")
+    assert out is True   # taken out for the sear, so not "lost"
     assert "Carve when you are ready" in shown and "reheat" not in shown and "Oven on for the sear" not in shown, shown
     # an earlier rest: the server says the sear is still to come
     _change(page, marks + "st.phase = 'rest'; st.schedule.pop(); put('sear', 5, true); put('done', 5 + sear, true); "

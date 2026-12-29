@@ -128,6 +128,13 @@ def test_banners_and_alarms_follow_the_position_both_ways(browser, site):
     page.close()
 
 
+def test_the_demo_cook_shows_the_final_rest(browser, site):   # #361
+    page = _open(browser, site)
+    _go(page, 344)                   # 6:59 PM: out of the sear since 6:55, not served yet
+    assert _look(page)["phase"] == "rest" and page.inner_text("#countL").lower() == "sear is done"
+    page.close()
+
+
 def test_arrow_keys_move_one_cook_minute(browser, site):
     page = _open(browser, site)
     page.focus("#scrub-r")

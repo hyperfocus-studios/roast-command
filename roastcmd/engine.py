@@ -981,9 +981,10 @@ class CookEngine:
             elif oven == "hot" and sear > now:
                 notes.append(f"Sear at {clock(sear)}.")
         elif phase == Phase.SEAR:
-            over = (now - sear).total_seconds() / 60 - plan.sear_min
+            # no planned sear (an edited or imported plan): there is no time to run over
+            over = 0.0 if sear is None else (now - sear).total_seconds() / 60 - plan.sear_min
             notes.append(f"Searing: {max(1, int(over))} min over the planned time." if over > 0 else
-                         f"Searing: out at {clock(sear + timedelta(minutes=plan.sear_min))}.")
+                         f"Searing: out at {clock(ready if sear is None else sear + timedelta(minutes=plan.sear_min))}.")
         else:
             notes.append("Done. Enjoy!")
         mvt = None
