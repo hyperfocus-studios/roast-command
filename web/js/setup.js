@@ -164,7 +164,7 @@ function useProfile(p) {
   useMethod(p);   // a custom pull belongs to the cut it was typed for: this clears it
   SIZE.forEach((k, i) => { if (!typed.has(k)) { st[k] = p.example[i]; if (k === 'weight') { entered = { lb: String(st.weight), oz: '', unit: 'lb' }; showWeight(); } else $(k).value = st[k]; } });
   if (p.has_ribs && !typed.has('weight')) { st.ribs = 4; press('ribs'); }
-  $('probeHint').textContent = `Probe it before it goes in, ${p.probe_hint}`;
+  $('probeHint').textContent = `Insert it ${p.probe_hint}.`;
   $('ovenLabel').textContent = hasSear(p) ? 'Low oven set point' : 'Oven set point';
   document.querySelectorAll('[data-sear]').forEach(el => el.toggleAttribute('hidden', !hasSear(p)));
   $('lengthHint').textContent = p.length_hint ? `: ${p.length_hint}` : '';
