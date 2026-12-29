@@ -10,6 +10,7 @@ Event conventions (all expressible with models.PhaseEvent):
 * A set-point change without a phase change: PhaseEvent(t, <current phase>, oven_setpoint_f=X,
   note="setpoint").
 * A door opening: PhaseEvent(t, <current phase>, note="door").
+* A confirmed probe position (#455): PhaseEvent(t, <current phase>, note="probe_confirmed <probe id>").
 
 Pull time / core_forecast refer to the temperature at the fitted position of the coolest
 meat probe (what the cook will actually see hit the pull temp); with one well-placed probe
@@ -33,7 +34,7 @@ from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, two_spots
 from .words import SEAR, STALLED, after, carve_check, clock, preheat
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in, roast_geometry, simulate, temp_at)
 from .safecheck import safe_result
-from .spikes import HAND_OLD, ProbeMove, moved_probes
+from .spikes import CONFIRMED, HAND_OLD, ProbeMove, confirmations, moved_probes, still_settling
 
 DT = 60.0
 HORIZON_MIN = 14 * 60
@@ -62,6 +63,9 @@ LIVE_PEAK_MIN = 5.0
 LIVE_PEAK_RISE_F = 2.0
 LIVE_PEAK_SCALE = (0.3, 2.0)
 PULL_READING_S = 120   # a probe reading this close to the pull is its temperature at the pull
+
+
+MARKERS = ("door", "setpoint", CONFIRMED)   # kinds of note logged during a phase that do not start one
 
 
 def _note_kind(e: PhaseEvent) -> str:
@@ -140,8 +144,30 @@ class CookEngine:
     # ------------------------------------------------------------------ state
     def probe_moves(self, now: datetime | None = None) -> tuple[list[Reading], dict[str, ProbeMove]]:
         """`spikes.moved_probes` for this cook since the roast went in. Worked out from the readings each
-        time, so it is the same after a resume or an undo."""
+        time, so it is the same after a resume or an undo. A probe whose position the cook confirmed is trusted
+        again (#455). That is enough for the pull, never for the safe temperature: see `unchecked_moves`."""
+        return moved_probes(self._readings_in_cook(now), self._confirmations(now))
+
+    def _confirmations(self, now: datetime | None) -> list[tuple[datetime, str]]:
+        t_in = self.t_in
+        return [(t, pid) for t, pid in confirmations(self.events) if t_in is not None and t >= t_in and (now is None or t <= now)]
+
+    def _pull_in_doubt(self, probe_id: str, now: datetime) -> bool:
+        """Is this probe's newest reading no proof for the pull? It may have moved, or its position was confirmed and it
+        has not yet read what the meat is there."""
+        if probe_id in self.probe_moves(now)[1]:
+            return True
+        # a hand check that agreed needs no wait
+        return (probe_id in self.unchecked_moves(now)[1]
+                and still_settling(self._readings_in_cook(now), probe_id, self._confirmations(now)))
+
+    def unchecked_moves(self, now: datetime | None = None) -> tuple[list[Reading], dict[str, ProbeMove]]:
+        """The same for the safe temperature: only another thermometer clears a probe, a confirmed position does not."""
         return moved_probes(self._readings_in_cook(now))
+
+    def confirmed_only(self, move: ProbeMove, now: datetime | None = None) -> bool:
+        """Is this move, from `unchecked_moves`, of a probe whose position was confirmed and that has not jumped since?"""
+        return move.probe_id not in self.probe_moves(now)[1]
 
     def first_jumps(self, now: datetime | None = None) -> dict[str, datetime]:
         """The last reading before each meat probe's first jump, as `probe_moves` finds it, also if a hand check has
@@ -160,12 +186,12 @@ class CookEngine:
     def phase_at(self, t: datetime) -> Phase:
         ph = Phase.SETUP
         for e in self.events:
-            if e.t <= t and _note_kind(e) not in ("door", "setpoint"):
+            if e.t <= t and _note_kind(e) not in MARKERS:
                 ph = e.phase
         return ph
 
     def _marks(self) -> list[PhaseEvent]:
-        return [e for e in self.events if _note_kind(e) not in ("door", "setpoint")]
+        return [e for e in self.events if _note_kind(e) not in MARKERS]
 
     def phase_start(self, phase: Phase) -> datetime | None:
         """When the phase began: its first mark. The low roast, the pull and the first preheat keep their first
@@ -459,8 +485,7 @@ class CookEngine:
                 pull_now = True
                 p10 = p50 = p90 = 0.0
                 # the alarm still sounds for a probe that may have moved: a missed real one is bad too
-                move = self.probe_moves(now)[1].get(coolest.probe_id)
-                in_doubt = move is not None
+                in_doubt = self._pull_in_doubt(coolest.probe_id, now)
                 # numbers stay out: the page shows the reading and the pull temperature beside this
                 notes.append("CHECK NOW: pull temperature reached, but probe move suspected." if in_doubt else
                              "PULL NOW: pull temperature reached.")
@@ -771,10 +796,14 @@ class CookEngine:
         # unlike the debrief, a reading in the sear counts: the probe comes out for it, so the first safe reading can
         # come from a hand check then
         look = end or now   # a jump after `end` must not change what the note said as of then
-        trusted, moves = self.probe_moves(look)
+        trusted, moves = self.unchecked_moves(look)
         held: dict[str, tuple[Reading, list[Reading]]] = {}
         peaks, doubt, _ = safe_result([r for r in self.readings if r.t <= now], self.meat_probe_ids(), trusted, moves,
                                       self.first_jumps(look), pull, end, safe, held)
+        if doubt is not None and self.confirmed_only(doubt, look):
+            return (f"NOT SAFE YET: {doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)}, so it does "
+                    f"not count, even with its position confirmed. Check {safe_spot(self.roast.cut)} with another "
+                    f"thermometer and enter it as {_check_as(doubt)}: it needs {safe:.0f} F.", False)
         if doubt is not None:
             return (f"NOT SAFE YET: {doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)} and may "
                     f"have moved, so it does not count. Check {safe_spot(self.roast.cut)} with another thermometer and "
@@ -866,7 +895,7 @@ class CookEngine:
         """When the roast last came out of the oven to rest: a stalled one may have gone back in since the first pull."""
         out, before = None, None
         for e in self.events:
-            if e.t > now or _note_kind(e) in ("door", "setpoint"):
+            if e.t > now or _note_kind(e) in MARKERS:
                 continue
             if e.phase == Phase.REST and before != Phase.REST:
                 out = e.t
@@ -916,9 +945,10 @@ class CookEngine:
         pull = logged_pull or now
         notes: list[str] = []
         _, sear, ready = self.post_pull_times(pull, now)
-        trusted, _ = self.probe_moves(now)
-        meat = [r for r in trusted if r.t >= pull]
         safe = safe_temp_f(self.roast.cut)
+        # for a cut with a safe temperature a confirmed position is not enough: another thermometer has to agree
+        trusted, _ = self.probe_moves(now) if safe is None else self.unchecked_moves(now)
+        meat = [r for r in trusted if r.t >= pull]
         safe_ok = True
         if safe is not None:
             # marked done with no pull logged: the pull is when it was marked, not now (now moves, and the note flipped

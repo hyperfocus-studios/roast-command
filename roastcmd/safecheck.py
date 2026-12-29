@@ -5,6 +5,8 @@ probe that reached the safe temperature in the rest. One that read lower may hav
 check that was in line does not undo that, so then the last one counts. A probe that jumped before it got there
 may be in another spot than it was at the check, even if a hand check agreed with it since. Once a typed-in line has
 a reading in the rest, only the rest counts for it: the spot was checked again.
+
+A probe position the cook confirmed (#455) does not count as a check: both callers pass `CookEngine.unchecked_moves`.
 """
 from __future__ import annotations
 

@@ -295,3 +295,249 @@ def test_a_cooling_roast_counts_the_lower_reading():
     held = {}
     assert safe_peaks(trusted, mv, 145.0, held)[0] == {"manual-meat-1": 141.0}
     assert [r.temp_f for r in held["manual-meat-1"][1]] == [146.0]
+
+
+# ------------------------------------------------------------------ the cook confirms the position (#455)
+
+P1 = "tp08s-1"
+
+
+def at(m):
+    return T0 + timedelta(minutes=m)
+
+
+class Clock:
+    speed = 1.0
+
+    def __init__(self, m=0.0):
+        self.m = m
+
+    def now(self):
+        return at(self.m)
+
+
+def test_a_confirmed_probe_is_trusted_from_then_on_only():
+    rs = [rd(0, 125), rd(1, 148), rd(2, 147), rd(3, 146), rd(4, 146)]
+    trusted, m = moved_probes(rs, [(at(2.5), P1)])
+    assert m == {} and [r.temp_f for r in trusted] == [125, 146, 146]      # 148 and 147 stay out
+    assert moved_probes(rs, [(at(0.5), P1)])[1] and moved_probes(rs, [(at(2.5), "tp08s-2")])[1]   # before the jump; another probe
+    trusted, m = moved_probes(rs[:2], [(at(1), P1)])                       # no reading since
+    assert m == {} and [r.temp_f for r in trusted] == [125]
+
+
+def test_a_jump_after_the_confirmation_is_a_new_one_from_the_confirmed_level():
+    ok = [(at(2.5), P1)]
+    assert moved_probes([rd(0, 125), rd(1, 148), rd(2, 148), rd(3, 150)], ok)[1] == {}      # not compared with 125
+    m = moved_probes([rd(0, 125), rd(1, 148), rd(2, 148), rd(3, 149), rd(4, 165)], ok)[1][P1]
+    assert (m.from_f, m.to_f, m.t) == (149, 165, at(4))
+    # back at 127 and confirmed, also when the falling readings come only after it: a slip up to the old jump counts
+    for back in ([148, 127, 127], [148, 148, 140, 131, 127, 127]):
+        rs = [rd(0, 125), *[rd(1 + i / 2, f) for i, f in enumerate(back)], rd(6, 128), rd(7, 147)]
+        m = moved_probes(rs, [(at(1.7), P1)])[1][P1]
+        assert (m.from_f, m.to_f) == (128, 147)
+    # and it can be confirmed again
+    assert moved_probes(rs, [(at(1.7), P1), (at(7.5), P1)])[1] == {}
+
+
+def test_a_slip_in_small_steps_can_be_confirmed_and_found_again():
+    steps, start = [160, 165, 168, 176], 5
+    rs = [*[rd(i, 160) for i in range(start)], *[rd(start + i, f) for i, f in enumerate(steps)], rd(10, 176)]
+    trusted, m = moved_probes(rs, [(at(9), P1)])
+    assert m == {} and [r.temp_f for r in trusted if r.t > at(start)] == [176]    # 165 and 168 were partway: still out
+    more = [rd(11, 176), rd(12, 181), rd(13, 185), rd(14, 193)]
+    m = moved_probes([*rs, *more], [(at(9), P1)])[1][P1]
+    assert m.began == at(11)
+
+
+def test_only_the_named_probe_is_confirmed_and_typed_in_lines_too():
+    rs = [rd(0, 125), rd(0, 125, "tp08s-2"), rd(1, 148), rd(1, 160, "tp08s-2")]
+    assert set(moved_probes(rs, [(at(2), P1)])[1]) == {"tp08s-2"}
+    typed_in = [typed(0, 118), typed(10, 149)]
+    assert moved_probes(typed_in, [(at(11), "manual-meat-1")])[1] == {}
+    assert moved_probes([*typed_in, typed(20, 190)], [(at(11), "manual-meat-1")])[1]
+
+
+def test_reading_lower_after_a_second_jump_still_clears_nothing():
+    rs = [rd(0, 125), rd(1, 148), rd(3, 149), rd(4, 175), rd(5, 149), rd(6, 149)]
+    assert set(moved_probes(rs, [(at(2), P1)])[1]) == {P1}
+
+
+def confirmed(tmp_path, pull=None):
+    store, cid, s, said = slipped(tmp_path)
+    s.clock = Clock(91)
+    if pull:
+        s.add_event(Phase.REST, at(pull))
+        s.clock.m = pull + 1
+    s.confirm_probe(P1)
+    return store, cid, s, said
+
+
+def test_after_the_confirmation_the_pull_alarm_is_the_normal_one(tmp_path):
+    store, cid, s, said = slipped(tmp_path)
+    s.clock = Clock(91)
+    s.predict(at(91))
+    s.silence_alarm(next(a.id for a in s.pull_alarms.values()))    # silencing "Time to pull?" must not silence the real one
+    said.clear()
+    assert s.confirm_probe(P1) == "Correct probe position confirmed: tp08s-1 at 5:31 PM."
+    assert said == [("info", "Correct probe position confirmed: tp08s-1 at 5:31 PM.")]
+    s.clock.m = 92
+    s.ingest_reading(rd(92, 148))
+    p = s.predict(at(92))
+    alarm, = [t for lv, t in said if lv == "alarm"]
+    assert alarm.startswith("Pull roast now") and "move" not in alarm
+    assert p.fitted_params["pull_due"]["doubt"] is False and any(n.startswith("PULL NOW") for n in p.notes)
+    assert store.load(cid)[3][-1].note == "probe_confirmed tp08s-1" and s.eng.phase_at(at(92)) == Phase.LOW_ROAST
+    # a new jump warns again
+    for m in (93, 94):
+        s.ingest_reading(rd(m, 165))
+    s.predict(at(94))
+    assert len([t for lv, t in said if lv == "warn" and "Probe move suspected" in t]) == 1
+
+
+def pull_doubt(s, m):
+    s.clock.m = m
+    due = s.predict(at(m)).fitted_params.get("pull_due")
+    return due and due["doubt"]
+
+
+@pytest.mark.parametrize("after", [
+    [127, 127, 128],                     # put back: the spike filter holds the first low reading
+    [147, 145, 143, 141, 138, 134],      # the tip cools slowly, and is over the 140 F pull temperature for a while
+])
+def test_a_reading_from_the_wrong_spot_never_says_pull_after_a_confirmation(tmp_path, after):
+    _, _, s, said = slipped(tmp_path)
+    s.clock = Clock(91)
+    s.predict(at(91))
+    said.clear()
+    s.clock.m = 91.1
+    s.confirm_probe(P1)
+    assert pull_doubt(s, 91.1) is True      # no reading since
+    for i, f in enumerate(after):
+        s.ingest_reading(rd(91.2 + i / 5, f))
+        assert pull_doubt(s, 91.2 + i / 5) is not False, f
+    assert pull_doubt(s, 93) is None and not [t for lv, t in said if t.startswith("Pull roast now")]
+
+
+def test_a_confirmed_probe_that_reads_steady_or_is_checked_by_hand_says_pull(tmp_path):
+    _, _, s, _ = slipped(tmp_path)
+    s.clock = Clock(91.1)
+    s.confirm_probe(P1)
+    assert pull_doubt(s, 91.1) is True
+    s.add_reading("m", 148, at(91.15))
+    assert pull_doubt(s, 91.15) is False
+    s.undo()
+    s.ingest_reading(rd(91.3, 147.6))
+    assert pull_doubt(s, 91.3) is False
+
+
+def test_the_real_alarm_sounds_when_a_cooler_probe_in_doubt_has_gone_silent(tmp_path):
+    _, _, s, said = pork(tmp_path)
+    for m in range(90):
+        s.ingest_reading(rd(m, 40 + m * 85 / 89))
+        s.ingest_reading(rd(m, 40 + m * 85 / 89, "tp08s-2"))
+    for m in (90, 91):
+        s.ingest_reading(rd(m, 148))
+        s.ingest_reading(rd(m, 146, "tp08s-2"))
+    for m in range(92, 115):
+        s.ingest_reading(rd(m, 148 + (m - 91) / 2))
+    s.clock = Clock(114)
+    s.predict(at(114))
+    assert s.prediction.fitted_params["pull_due"]["doubt"]
+    for a in list(s.pull_alarms.values()):
+        s.silence_alarm(a.id)
+    said.clear()
+    s.confirm_probe(P1)
+    s.ingest_reading(rd(115, 160))
+    assert pull_doubt(s, 115) is False
+    assert [t for lv, t in said if lv == "alarm" and t.startswith("Pull roast now")]
+
+
+def test_a_confirmed_probe_never_says_carve_now_for_pork(tmp_path):
+    _, _, s, _ = pork(tmp_path)
+    s.eng.plan.serve_temp_f, s.eng.plan.sear_min = 146.0, 0.0      # "carve now" is only for a cook with no sear
+    for m in range(102):
+        s.ingest_reading(rd(m, 40 + m))
+    s.add_event(Phase.REST, at(102))
+    for m in range(102, 109):       # safe before the jump, so the safe note does not hold it back
+        s.ingest_reading(rd(m, 141 + m - 102))
+    assert s.predict(at(108)).fitted_params["at_serve_temp"] is False     # not at it for long enough yet
+    for m in range(109, 125):
+        s.ingest_reading(rd(m, 170))
+        if m == 110:
+            s.clock = Clock(110)
+            s.confirm_probe(P1)
+    p = s.predict(at(124))
+    assert any(n.startswith("Reached 145 F") for n in p.notes)
+    assert not p.fitted_params["at_serve_temp"] and not any("carve now" in n for n in p.notes)
+
+
+def test_undo_takes_the_confirmation_back_and_a_resume_keeps_it(tmp_path):
+    store, cid, s, _ = confirmed(tmp_path)
+    assert store.load_engine(cid).probe_moves()[1] == {}
+    assert "confirmed position of tp08s-1" in s.undo()
+    assert set(s.eng.probe_moves()[1]) == set(store.load_engine(cid).probe_moves()[1]) == {P1}
+    s.confirm_probe(P1)
+    with pytest.raises(ValueError, match="not in doubt"):
+        s.confirm_probe(P1)
+    with pytest.raises(ValueError, match="not in doubt"):
+        s.confirm_probe("tp08s-2")
+
+
+def test_it_survives_an_export_and_import(tmp_path):
+    from roastcmd.archive import export_cook, import_cook
+    store, cid, _, _ = confirmed(tmp_path)
+    other = CookStore(tmp_path / "other")
+    new = import_cook(other, export_cook(store, cid)).cook_id
+    assert other.load_engine(new).probe_moves()[1] == {} and other.load_engine(new).unchecked_moves()[1]
+
+
+@pytest.mark.parametrize("pull", [None, 92])      # confirmed in the oven, and in the rest
+def test_a_confirmation_never_makes_it_safe(tmp_path, pull):
+    store, cid, s, _ = confirmed(tmp_path, pull)
+    if not pull:
+        s.add_event(Phase.REST, at(92))
+    for m in range(94, 110):
+        s.ingest_reading(rd(m, 150))
+    note = safety(s, 110)
+    assert note.startswith("NOT SAFE YET: tp08s-1 jumped") and "position confirmed" in note and "Meat 1" in note
+    assert "may have moved" not in note
+    t = db.debrief(store, cid)["temps"]
+    assert t["reached_safe"] is None and "position was confirmed" in t["safe_why"]
+    # another thermometer that disagrees decides; one that agrees makes the probe count
+    s.add_reading("m", 128, at(111))
+    assert "your hand check read 128 F" in safety(s, 112) and db.debrief(store, cid)["temps"]["reached_safe"] is False
+    s.undo()
+    s.add_reading("m", 149, at(110.5))
+    s.ingest_reading(rd(111, 150))
+    assert safety(s, 112).startswith("Reached 145 F") and db.debrief(store, cid)["temps"]["reached_safe"] is True
+
+
+def test_safe_before_the_jump_stays_safe_with_a_confirmation(tmp_path):
+    store, cid, s, _ = pork(tmp_path)
+    for m in range(102):
+        s.ingest_reading(rd(m, 40 + m))
+    s.add_event(Phase.REST, at(102))
+    for m, f in [(102 + i, 141 + i) for i in range(7)] + [(112, 190), (113, 190)]:
+        s.ingest_reading(rd(m, f))
+    s.clock = Clock(113)
+    s.confirm_probe(P1)
+    assert safety(s, 114).startswith("Reached 145 F") and db.debrief(store, cid)["temps"]["reached_safe"] is True
+
+
+def test_a_confirmation_starts_no_phase_and_changes_no_forecast(tmp_path):
+    store, cid, s, _ = slipped(tmp_path)
+    before = s.eng.predict(at(91))
+    s.clock = Clock(91)
+    s.confirm_probe(P1)
+    after = s.eng.predict(at(91))
+    assert before.fitted_params["chi2_red"] == after.fitted_params["chi2_red"] and before.pull_time == after.pull_time
+    s.add_event(Phase.REST, at(92))
+    s.ingest_reading(rd(93, 149))
+    s.ingest_reading(rd(94, 175))
+    s.ingest_reading(rd(94.2, 175))
+    s.clock.m = 95
+    s.confirm_probe(P1)
+    assert s.eng.phase_start(Phase.REST) == at(92) and s.eng.phase_start(Phase.LOW_ROAST) == T0
+    s.add_event(Phase.DONE, at(120))
+    s.clock.m = 121
+    assert s.probes_in_doubt() == {}

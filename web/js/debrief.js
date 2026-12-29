@@ -130,9 +130,8 @@ function renderDebrief(d) {
     ...d.gaps.map(g => row(probeName(g.probe_id), mins(g.minutes), `${ampm(T(g.start))} – ${ampm(T(g.end))}`)),
     row('Typed-in readings', String(d.manual_readings)), row('Door openings logged', String(d.door_openings)));
   $('probeNote').textContent = '';
-  const WORD = { alarm: 'Alarm', warn: 'Warning', info: 'Info' };
+  log(d);
   const alerts = d.alerts || [];
-  $('alerts').append(...alerts.map(a => row(`${WORD[a.level] || a.level}: ${a.text}`, ampm(T(a.t)))));
   $('alertLink').href = withKey('notifications.html?cook=' + encodeURIComponent(d.id));
   $('alertLink').hidden = !alerts.length;
   $('alertNote').textContent = alerts.length ? 'Only that each alert was raised is kept, not whether it was silenced.'
@@ -141,6 +140,58 @@ function renderDebrief(d) {
   notes(d);
   status('');
   $('debrief').hidden = false;
+}
+
+// ---------------------------------------------------------------- log
+// The filter each kind of entry is under, and what the page says when a filter leaves nothing.
+const LOG_FILTER = { alert: 'alerts', phase: 'phases', reading: 'readings', gap: 'readings', setpoint: 'oven', door: 'oven' };
+const LOG_NONE = { all: 'Nothing was logged.', alerts: 'No warnings or alarms.', phases: 'No phases.', readings: 'No typed-in readings or silent probes.', oven: 'No set points or door openings.' };
+const LOG_LEVEL = { alarm: 'Alarm', warn: 'Warning' };
+const typedName = id => /^manual-ambient/.test(id) ? 'Oven' : id.replace(/^manual-meat-/, 'Meat ');
+
+function phaseText(x, plan) {
+  if (x.phase === 'done') return x.from === 'done' ? 'Served marked again' : 'Served';
+  const name = x.phase === 'low_roast' ? roastName(plan) : PHASE_NAME[x.phase] || x.phase;
+  if (x.from === x.phase) return `${name} marked again`;
+  return x.from === 'low_roast' && (x.phase === 'rest' || x.phase === 'sear_preheat') ? `Roast pulled, ${name.toLowerCase()} started` : `${name} started`;
+}
+// [label, text, a line under it]
+function logText(x, plan) {
+  switch (x.kind) {
+    case 'phase': return ['Phase', phaseText(x, plan)];
+    case 'setpoint': return ['Oven', `Set to ${deg(x.setpoint_f)}`];
+    case 'door': return ['Oven', 'Door opened'];
+    case 'reading': return ['Reading', `${typedName(x.probe_id)}: ${deg(x.temp_f)}`];
+    case 'gap': return ['Probe', `No reading from ${typedName(x.probe_id)} for ${mins(x.minutes)}`, `Until ${ampm(T(x.end))}`];
+    default: return [LOG_LEVEL[x.level] || x.level, x.text, x.count > 1 ? `Sounded ${x.count} times${x.last_t ? `, last at ${ampm(T(x.last_t))}` : ''}` : null];
+  }
+}
+
+function log(d) {
+  const all = d.log, dayOf = x => x.t ? day(x.t) : 'Time unknown', days = new Set(all.map(dayOf)).size > 1;
+  const draw = f => {
+    const shown = all.filter(x => f === 'all' || LOG_FILTER[x.kind] === f), out = [];
+    let last = null, list = null;
+    for (const x of shown) {
+      if (!list || dayOf(x) !== last) {   // a cook past midnight gets a heading for each day
+        last = dayOf(x);
+        if (days) out.push(h('h3', {}, last));
+        out.push(list = h('ol', {}));
+      }
+      const [label, text, more] = logText(x, d.plan);
+      list.append(h('li', {}, h('span', { class: 't' }, ampm(T(x.t))), h('span', { class: 'k' + (x.kind === 'alert' ? ' ' + x.level : '') }, label),
+        h('span', { class: 'w' }, text, more ? h('small', {}, more) : null)));
+    }
+    $('log').replaceChildren(...out);
+    const n = shown.length;
+    $('logCount').textContent = !n ? LOG_NONE[f] : f === 'all' ? `${n} ${n === 1 ? 'entry' : 'entries'}` : `${n} of ${all.length} ${all.length === 1 ? 'entry' : 'entries'}`;
+  };
+  const keys = [...$('logFilter').children];
+  keys.forEach(b => b.addEventListener('click', () => {
+    keys.forEach(k => k.setAttribute('aria-pressed', String(k === b)));
+    draw(b.dataset.f);
+  }));
+  draw('all');
 }
 
 function notes(d) {

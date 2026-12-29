@@ -10,8 +10,9 @@
 //   import { initBanners, showBanner, removeBanner } from './banners.js';
 //   initBanners(store, { mount: element });   // the banners go at the top of `mount` (or `after: element`)
 //   initBanners(store, { overlay: true });    // or float over the top of the page, so they never move the page's content
-import { esc, hm, ampm, T } from './util.js';
+import { esc, hm, ampm, T, isMarker } from './util.js';
 import { noticeHtml, noticeText, alertKey } from './state.js';
+import { confirmProbe } from './commands.js';
 
 const MAX_SHOWN = 2;
 const EXPIRE_MS = { info: 15000, warn: 15 * 60000 };
@@ -129,7 +130,7 @@ function node(b) {
 // event is missing.
 export function completeFacts(st) {
   const ev = st.events || [];
-  const first = f => ev.find(e => f(e) && !/^(door|setpoint)\b/.test((e.note || '').trim().toLowerCase()));
+  const first = f => ev.find(e => f(e) && !isMarker(e));
   const inE = first(e => e.phase === 'low_roast'), pull = first(e => e.phase === 'rest' || e.phase === 'sear_preheat'), done = first(e => e.phase === 'done');
   const out = [];
   if (inE) out.push('In the oven at ' + ampm(T(inE.t)));
@@ -145,6 +146,18 @@ export function completeFacts(st) {
   }
   return out;
 }
+
+// A server notice as a banner. The warning that a probe may have moved also has the button that confirms its position (#455).
+function noticeBanner(n, canControl) {
+  const b = { id: 'notice-' + n.id + '|' + n.t, level: n.level, text: noticeText(n), html: noticeHtml(n), ends: alertKey(n) };
+  if (n.moved_probe) {
+    b.moved = { cook: n.cook_id, probe: n.moved_probe, at: T(n.moved_at) };
+    if (canControl) b.actions = [{ label: 'Confirm probe position', run: () => confirmProbe(n.cook_id, n.moved_probe) }, { label: 'Dismiss' }];
+  }
+  showBanner(b);
+}
+// Take down the warnings about moved probes for which settled(moved) is true.
+function endMoved(settled) { for (const b of [...items.values()]) if (b.moved && settled(b.moved)) removeBanner(b.id); }
 
 const SEEN = 'rc-complete-seen';
 const RECENT_MS = 6 * 3600000;   // an old finished cook opened later is not news
@@ -173,7 +186,7 @@ export function initBanners(store, { mount, after, overlay } = {}) {
       try { sessionStorage.removeItem(SEEN); } catch (e) { /* storage blocked */ }
       const at = view.now();
       for (const n of view.notices) {
-        if (n.level === 'warn' && !n.relink && at - T(n.t) < EXPIRE_MS.warn) showBanner({ id: 'notice-' + n.id + '|' + n.t, level: n.level, text: noticeText(n), html: noticeHtml(n), ends: alertKey(n) });
+        if (n.level === 'warn' && !n.relink && at - T(n.t) < EXPIRE_MS.warn) noticeBanner(n, view.canControl);
       }
       render();
       return;
@@ -182,13 +195,16 @@ export function initBanners(store, { mount, after, overlay } = {}) {
       const n = view.notices[view.notices.length - 1];
       // alarms are raised by alerts.js with their sound; command results already show a toast
       if (n && (n.level === 'info' || n.level === 'warn') && !n.relink && !String(n.id).startsWith('local-')) {
-        showBanner({ id: 'notice-' + n.id + '|' + n.t, level: n.level, text: noticeText(n), html: noticeHtml(n), ends: alertKey(n) });
+        noticeBanner(n, view.canControl);
       }
+      if (n && n.confirmed_probe) endMoved(m => m.cook === n.cook_id && m.probe === n.confirmed_probe);
     }
     // the next step is marked: its warnings go (alerts.js takes down an alarm, with its sound)
     if (why === 'over') for (const b of [...items.values()]) if (b.ends && view.over.has(b.ends)) removeBanner(b.id);
     const st = view.state;
     if (!st || (why !== 'state' && why !== 'snapshot')) return;
+    // settled another way: a hand check agreed, or the sear began
+    if (st.moved_probes) endMoved(m => m.cook === st.cook_id && !st.moved_probes.some(x => x.probe_id === m.probe && T(x.t) === m.at));
     if (st.phase === 'done' && st.cook_id) {
       const done = (st.events || []).find(e => e.phase === 'done');
       const recent = done && (T(st.now) ?? Date.now()) - T(done.t) < RECENT_MS;

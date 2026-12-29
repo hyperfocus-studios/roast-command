@@ -82,6 +82,31 @@ export function bindRelinkButtons(el) {
 // SILENCE on a pull alarm: the server stops repeating it, on every screen. It may be another cook's than this page's.
 export const silenceAlarm = (cookId, pullAlarm) =>
   post(`/api/cooks/${encodeURIComponent(cookId)}/command`, { cmd: 'silence', args: { pull_alarm: pullAlarm }, t: null });
+// The cook checked a probe that may have moved: its position is right. It may be another cook's than this page's.
+export const confirmProbe = (cookId, probeId) =>
+  post(`/api/cooks/${encodeURIComponent(cookId)}/command`, { cmd: 'confirm_probe', args: { probe_id: probeId }, t: null });
+// The probes in doubt, from State (`moved_probes`), each with its button: they stay after the warning's banner is gone.
+// Drawn again only when they change, so the button keeps its focus and a press is not lost.
+const WARN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="var(--rc-status-warn)" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="var(--rc-status-warn)" stroke-width="2.4" stroke-linecap="round"/></svg>';
+export function drawMoved(el, st) {
+  const html = (st.moved_probes || []).map(m => {
+    const label = (st.probes || []).find(p => p.probe_id === m.probe_id)?.label;
+    const name = esc(label && label !== m.probe_id ? `${label} (${m.probe_id})` : m.probe_id);   // the warning names it by its id
+    return `<div class="note warn moved">${WARN_ICON}<span>Check that the tip of ${name} is in the center. Probe move suspected.</span>`
+      + (st.can_control ? `<button type="button" data-probe="${esc(m.probe_id)}" aria-label="Confirm probe position: ${name}">Confirm probe position</button>` : '') + '</div>';
+  }).join('');
+  if (el.__html === html) return;
+  el.__html = html; el.innerHTML = html;
+}
+export function bindMoved(el) {
+  el.addEventListener('click', async e => {
+    const btn = e.target.closest('button[data-probe]');
+    if (!btn) return;
+    btn.disabled = true;
+    await confirmProbe(store.view.state.cook_id, btn.dataset.probe);   // refused or not sent: the notice says why
+    btn.disabled = false;
+  });
+}
 export const resumeCook = cookId => post('/api/cook/resume', cookId ? { cook_id: cookId } : {});
 export const closeCook = cookId => post(`/api/cooks/${encodeURIComponent(cookId)}/close`, {});
 // action: 'move' | 'share' | 'remove' (cook_id null with remove: from every cook)
