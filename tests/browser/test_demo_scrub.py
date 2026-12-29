@@ -1,0 +1,157 @@
+"""The landing-page demo is scrubbed, not played (#430): ``index.html?fixture=1&play=1`` opens on a frame of the
+recorded cook, with a slider that moves one replay clock. Same setup as test_pages.py (Playwright, fixture mode)."""
+from __future__ import annotations
+
+import http.server
+import os
+import threading
+from functools import partial
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("playwright.sync_api")
+from playwright.sync_api import sync_playwright  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+URL = "/index.html?fixture=1&play=1"
+OPEN_MIN = 112   # 3:07 PM: low roast under way, the radio-dropout warning (3:05 PM) is up
+
+
+class _Handler(http.server.SimpleHTTPRequestHandler):
+    def translate_path(self, path: str) -> str:
+        p = super().translate_path(path)
+        rel = Path(p).relative_to(Path(self.directory).resolve())
+        return str(ROOT / rel) if rel.parts[:1] == ("assets",) else p
+
+    def log_message(self, *args) -> None:
+        pass
+
+
+class _Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 128
+
+
+@pytest.fixture(scope="module")
+def site():
+    srv = _Server(("127.0.0.1", 0), partial(_Handler, directory=str(ROOT / "web")))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(channel=os.environ.get("PW_CHANNEL") or None, headless=True)
+        yield b
+        b.close()
+
+
+def _open(browser, site, w=1440, h=900):
+    page = browser.new_page(viewport={"width": w, "height": h})
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(site + URL)
+    page.wait_for_selector("#scrub-r", timeout=5000)
+    page.wait_for_timeout(500)
+    page.errors = errors
+    return page
+
+
+def _go(page, minute):
+    page.fill("#scrub-r", str(minute))
+    page.wait_for_timeout(250)
+
+
+def _look(page):
+    """What the page shows at this moment: the clock, the phase, what the charts hold and the banners up."""
+    return page.evaluate("""async () => {
+      const { store } = await import('./js/state.js');
+      const v = store.view;
+      return { pos: v.now(), phase: v.state && v.state.phase, cook: !!(v.state && v.state.cook_id),
+               readings: Object.values(v.series).map(s => s.length), notices: v.notices.map(n => n.id),
+               banners: [...document.querySelectorAll('.banner')].map(b => b.className.split(' ').pop().replace('banner-', '') + ':' + b.querySelector('.banner-text').textContent),
+               overlay: !document.getElementById('nocook').hidden, wall: document.getElementById('wall').textContent };
+    }""")
+
+
+def test_it_opens_populated_at_the_chosen_frame_without_the_no_cook_overlay(browser, site):
+    page = _open(browser, site)
+    look = _look(page)
+    assert look["cook"] and look["phase"] == "low_roast" and not look["overlay"]
+    assert page.get_attribute("#scrub-r", "role") in (None, "slider")   # a range input is a slider already
+    assert page.get_attribute("#scrub-r", "aria-valuetext") == "3:07 PM · 1h 52m in"
+    assert page.input_value("#scrub-r") == str(OPEN_MIN)
+    assert page.inner_text(".scrub-l") == "Demo only: drag to move through a simulated cook"
+    assert look["banners"] == ["warn:tp08s-2 silent for 3 min (radio dropout?)"]
+    assert not page.errors
+    page.close()
+
+
+def test_a_place_in_the_cook_looks_the_same_reached_forward_or_backward(browser, site):
+    page = _open(browser, site)
+    start = _look(page)
+    _go(page, 300)
+    late = _look(page)
+    assert late["phase"] == "rest" and late["readings"] != start["readings"]
+    _go(page, OPEN_MIN)
+    assert _look(page) == start   # back from later
+    _go(page, 20)
+    _go(page, OPEN_MIN)
+    assert _look(page) == start   # forward from earlier
+    _go(page, 300)
+    assert _look(page) == late
+    page.close()
+
+
+def test_banners_and_alarms_follow_the_position_both_ways(browser, site):
+    page = _open(browser, site)
+    _go(page, 20)                    # 1:35 PM, before the warning
+    assert _look(page)["banners"] == []
+    _go(page, 111)                   # 3:06 PM: the 3:05 warning is up
+    assert len(_look(page)["banners"]) == 1
+    _go(page, 130)                   # 3:25 PM: its 15 minutes are over
+    assert _look(page)["banners"] == []
+    _go(page, OPEN_MIN)              # back: it returns
+    assert len(_look(page)["banners"]) == 1
+    page.click(".banner button")     # dismissed ...
+    assert _look(page)["banners"] == []
+    _go(page, 113)                   # ... and back after a seek
+    assert len(_look(page)["banners"]) == 1
+    _go(page, 341)                   # the end: the radio alarm, and no warning
+    end = _look(page)["banners"]
+    assert any(b.startswith("alarm:") and "Radio stopped" in b for b in end) and not any(b.startswith("warn:tp08") for b in end)
+    _go(page, OPEN_MIN)              # the alarm goes when scrubbed back before it
+    assert not any(b.startswith("alarm:") for b in _look(page)["banners"])
+    assert not page.errors
+    page.close()
+
+
+def test_arrow_keys_move_one_cook_minute(browser, site):
+    page = _open(browser, site)
+    page.focus("#scrub-r")
+    before = _look(page)["pos"]
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(250)
+    assert page.input_value("#scrub-r") == str(OPEN_MIN + 1)
+    assert _look(page)["pos"] - before == 60000
+    assert page.get_attribute("#scrub-r", "aria-valuetext") == "3:08 PM · 1h 53m in"
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("ArrowLeft")
+    page.wait_for_timeout(250)
+    assert _look(page)["pos"] - before == -60000
+    page.close()
+
+
+def test_the_bar_fits_a_phone_and_nothing_else_loads_it(browser, site):
+    page = _open(browser, site, 390, 844)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    box = page.locator(".scrub").bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 390
+    page.close()
+    plain = browser.new_page()
+    plain.goto(site + "/index.html?fixture=1")
+    plain.wait_for_timeout(1500)
+    assert plain.locator(".scrub").count() == 0 and plain.evaluate("!document.documentElement.classList.contains('has-scrub')")
+    plain.close()
