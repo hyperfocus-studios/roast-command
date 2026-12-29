@@ -20,7 +20,7 @@ import json
 import os
 import re
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
 
@@ -5305,6 +5305,314 @@ def test_setup_says_when_past_cooks_do_not_load(browser, live_one_oven, slow):
     page.wait_for_selector("#startBtn:not([disabled])")
     assert page.is_visible("#copyHint") and "could not be loaded" in page.inner_text("#copyHint")
     assert "Wait" not in page.inner_text("#msg")
+    page.close()
+
+
+# ---------------------------------------------------------------- simulations on the setup page (#283)
+def _simulations(browser, base, key=LIVE_KEY, dinner=True, w=1280, h=900):
+    page = browser.new_page(viewport={"width": w, "height": h})
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.on("console", lambda m: problems.append(f"console error: {m.text}") if m.type == "error" else None)
+    page.goto(f"{base}/setup.html" + (f"?key={key}" if key else ""))
+    page.wait_for_selector("#profile:not([disabled])")
+    page.wait_for_selector("#simulations [data-stories] .st", state="attached")
+    if dinner:   # nine hours ahead on the page's clock
+        page.fill("#dinner", page.evaluate("new Date(Date.now() + 9 * 36e5).toTimeString().slice(0, 5)"))
+    return page, problems
+
+
+def _wait_for_run(page, problems, seconds=30):
+    """Until the run is over. If it does not end well, or not at all, say what the panel and the page's console said."""
+    msg, late = "[...document.querySelectorAll('#simulations [data-run], #simulations [data-msg]')].map(x => x.textContent).join(': ')", ""
+    try:
+        page.wait_for_function("document.querySelector('#simulations [data-stop]').disabled", timeout=seconds * 1000)
+    except PWTimeout:
+        late = f" after {seconds} s"
+    said = page.evaluate(msg)
+    assert "Change the plan" in said, f"The run did not finish{late}. The panel says {said!r}. Page errors: {problems}"
+
+
+def _sim_run(seed, story, pull_f, early, did=(), **kw):
+    return {"seed": seed, "run": seed + 1, "story": story, "response": "missed", "start_min": 0, "dinner": None, "delay_min": None, "oven_off_f": 0,
+            "door_min": None, "pull_min": 200, "pull_f": pull_f, "early_min": early, "not_safe": False, "off_plan": None, "finished": True,
+            "sets": [[0, 225]], "out": None, "did": list(did), "curve": [[0, 38], [200, pull_f]], **kw}
+
+
+def _canned(page, runs, **head):
+    """Answer with these runs. A real one is minutes of work on a busy computer, because the workers give way to everything."""
+    t_in = datetime(2026, 12, 25, 17, tzinfo=timezone.utc)
+    first = {"n": len(runs), "can_start_earlier_min": 0, "t_in": t_in.isoformat(), "starts_now": False, "dinner": (t_in + timedelta(hours=6)).isoformat(),
+             "post_pull_min": 60, "pull_temp_f": 118, "temp_off_f": 5, "safe_temp_f": None, "notes": [], **head}
+    body = "".join(json.dumps(x) + "\n" for x in (first, *runs))
+    page.route("**/api/simulations", lambda r: r.fulfill(body=body))
+
+
+def _canned_42():
+    """As many runs as the page asks for: every story with every response."""
+    from roastcmd.presim import RESPONSES, TWISTS
+    runs = []
+    for seed in range(42):
+        story, how, kw = list(TWISTS)[seed % 14], RESPONSES[(seed % 14 + seed // 14) % 3], {}
+        pull_f, did = 118, []
+        if story.startswith("168"):
+            did = [[180, "slip", 31]] if how == "missed" else [[180, "slip", 31], [181, "check", 97]]
+            if how == "missed":
+                pull_f, kw = 97, {"off_plan": "under", "finished": False}
+        elif story.startswith("176"):
+            kw = {"out": [84, 129, 154]}
+        elif story.startswith("171") and how != "missed":
+            did, kw = [[90, "oven", 250]], {"sets": [[0, 225], [90, 250]]}
+        runs.append(_sim_run(seed, story, pull_f, 40 - seed, did, response=how, **kw))
+    return runs
+
+
+def _shows_limits(page) -> bool:
+    text = page.inner_text("#simulations .sim-limits")
+    assert page.locator("#simulations .sim-limits a").get_attribute("href").endswith("#simulations")
+    return all(x in text for x in ("Simulated roasts, not a forecast", "Not a food-safety check. Before serving, confirm the final temperature in the thickest part with a thermometer you trust."))
+
+
+def test_simulations_run_with_stories_and_one_can_be_followed(browser, live_one_oven):
+    base, hub, _ = live_one_oven
+    page, problems = _simulations(browser, base)
+    assert _shows_limits(page)                  # before a run too
+    _canned(page, _canned_42())
+    page.click("#simulations [data-run]")
+    _wait_for_run(page, problems)
+    said = page.inner_text("#simulations [data-answer]")
+    assert re.search(r"\d+ of 42 (was|were) undercooked", said) and re.search(r"8 of 10 of the other runs finish between .+ dinner", said) and re.search(r"\d+ of 42 finish by dinner", said)
+    assert page.locator("#simulations [data-svg=ready] .d").count() == 42
+    assert page.is_hidden("#simulations .st >> nth=0")     # compact: the rest is one tap away
+    page.click("#simulations [data-more] summary")
+    n = page.locator("#simulations [data-rows] tr").count()
+    assert n == 42 and page.locator("#simulations .sts").evaluate("x => x.clientHeight") < 300
+    assert _shows_limits(page) and page.locator("#simulations svg[data-svg=meat] polyline").count() == n
+    # a story: its own words, what it does to this roast, and its cooks
+    page.click("#simulations .st[data-story='168-suspicious-reading']")
+    dlg = page.locator("#simulations dialog[open]")
+    assert "A good outcome" in dlg.inner_text() and "reads 31°F too high" in dlg.inner_text()
+    assert dlg.locator("section").count() == 3
+    missed = dlg.locator("section", has_text="undercooked").inner_text()      # the advice is missed: what went wrong is still there
+    assert "The meat probe slips and reads 31°F too high" in missed and "as the app says" not in missed and "finished" not in missed
+    dlg.locator("section", has_text="as the app says").locator("[data-show]").first.click()    # follow one of them
+    assert page.locator("#simulations dialog[open]").count() == 0
+    one = page.inner_text("#simulations [data-one]")
+    assert "The meat probe slips" in one and "check with another thermometer" in one and "You follow the app's advice" in one
+    assert page.locator("#simulations svg[data-svg=meat] polyline.on").count() == 1
+    page.click("#simulations [data-step='1']")
+    assert page.inner_text("#simulations [data-one]") != one
+    # another plan: these cooks were for the old one
+    page.fill("#length", "10")
+    assert page.is_hidden("#simulations [data-out]") and page.is_enabled("#simulations [data-run]")
+    assert not hub.sessions and not problems, problems
+    page.close()
+
+
+def test_simulations_need_a_dinner_time_and_fit_a_phone(browser, live_one_oven):
+    page, problems = _simulations(browser, live_one_oven[0], dinner=False, w=390, h=844)
+    page.click("#simulations [data-run]")
+    assert page.inner_text("#simulations [data-msg]") == "Set a dinner time first."
+    page.fill("#dinner", page.evaluate("new Date(Date.now() + 9 * 36e5).toTimeString().slice(0, 5)"))
+    _canned(page, _canned_42())
+    page.click("#simulations [data-run]")
+    _wait_for_run(page, problems)
+    page.click("#simulations [data-more] summary")
+    line = "getComputedStyle(document.querySelector('#simulations svg[data-svg=meat] polyline%s')).opacity"
+    before = float(page.evaluate(line % ""))
+    page.click("#simulations [data-step='1']")     # the one that is followed stands out from the rest
+    assert float(page.evaluate(line % ".on")) == 1 and float(page.evaluate(line % ":not(.on)")) < before
+    assert _shows_limits(page) and page.evaluate("document.documentElement.scrollWidth") <= 390 and not problems, problems
+    page.close()
+
+
+def test_simulations_never_count_a_not_safe_pull_as_good(browser, live_one_oven, monkeypatch):
+    """Real runs, from the page to the worker processes and back. Only three, because the workers give way to everything on
+    a busy computer: one story for each response, and the slipped probe with the advice missed is out over 20°F early."""
+    from roastcmd import presim
+    monkeypatch.setattr(presim, "TWISTS", {k: presim.TWISTS[k] for k in ("169-ordinary-sunday", "177-the-handoff", "168-suspicious-reading")})
+    sent = []
+
+    def fewer(route):
+        sent.append(route.request.post_data_json)
+        route.continue_(post_data=json.dumps({**sent[-1], "n": 3}))
+    page, problems = _simulations(browser, live_one_oven[0])
+    page.route("**/api/simulations", fewer)
+    page.select_option("#profile", "pork-loin")
+    page.click("#simulations [data-run]")
+    _wait_for_run(page, problems, 180)
+    assert sent[0]["n"] == 42
+    said = page.inner_text("#simulations [data-answer]")
+    assert re.search(r"NOT SAFE: 1 of 3 were pulled too early and may never reach 145°F\. Before you pull, check", said)
+    assert "of 10" not in said and "Too few finished runs" in said      # three runs say nothing about the finish
+    page.click("#simulations [data-more] summary")
+    cells = [x for x in page.locator("#simulations [data-rows] td").all_inner_texts() if "NOT SAFE" in x]
+    assert cells and all("it may never reach 145°F" in x and "finished" not in x for x in cells)
+    # a plan that is itself too low
+    page.click("#pull [data-v=custom]")
+    page.fill("#pullIn", "125")
+    page.click("#simulations [data-run]")
+    _wait_for_run(page, problems, 180)
+    assert page.inner_text("#simulations [data-notes]").startswith("NOT SAFE")
+    said = page.inner_text("#simulations [data-answer]")
+    assert said.startswith("NOT SAFE: 3 of 3 were") and "finish" not in said
+    assert not problems, problems
+    page.close()
+
+
+def test_simulations_say_undercooked_and_not_finished(browser, live_one_oven):
+    """What counts is the server's: 5 F is not repeated in the page, so these fields, not pull_f, decide."""
+    page, problems = _simulations(browser, live_one_oven[0])
+    under = {"off_plan": "under", "finished": False}
+    runs = [_sim_run(0, "168-suspicious-reading", 97, 89, [[199, "slip", 31]], **under),
+            _sim_run(1, "177-the-handoff", 110, 35, [[160, "dies", None]], **under),
+            _sim_run(2, "180-the-first-turkey", 118, 10, [[180, "slip", 19], [180, "own_check", 102]]),
+            _sim_run(3, "173-the-beep-nobody-heard", 126, 5, off_plan="over"), _sim_run(4, "169-ordinary-sunday", 118, 20),
+            *(_sim_run(i, "169-ordinary-sunday", 118, 7 + i) for i in range(5, 12))]
+    _canned(page, runs)
+    page.click("#simulations [data-run]")
+    _wait_for_run(page, problems)
+    said = page.locator("#simulations [data-answer] p").all_inner_texts()
+    assert said[0] == "2 of 12 were undercooked: pulled more than 5°F below the pull temperature. Most often: meat probe slips, meat probe dies."
+    assert said[1] == "8 of 10 of the other runs finish between 18 min and 10 min before dinner."
+    assert said[2].startswith("10 of 12 finish by dinner")
+    assert said[3:] == ["1 of 12 was overcooked: pulled more than 5°F above the pull temperature. Most often: alarm nobody hears."]
+    page.click("#simulations [data-more] summary")
+    rows = page.locator("#simulations [data-rows] tr").all_text_contents()
+    tips = page.locator("#simulations [data-svg=ready] title").all_text_contents()
+    for texts in (rows, tips):
+        for x in texts:
+            assert ("undercooked" in x) == ("pulled at 97°F" in x or "pulled at 110°F" in x) == ("finished" not in x), x
+    seen = []
+    for _ in range(3):
+        page.click("#simulations [data-step='1']")
+        seen.append(page.inner_text("#simulations [data-one]"))
+    assert "The meat probe slips and reads 31°F too high" in seen[0] and "Pulled at 97°F (undercooked)" in seen[0]
+    assert "The meat probe's battery dies" in seen[1] and "finished" not in seen[0] + seen[1]
+    assert "You check with another thermometer: 102°F" in seen[2] and "as the app says" not in seen[2]
+    assert not problems, problems
+    page.close()
+
+
+@pytest.mark.parametrize("width", [1280, 360])
+def test_simulations_on_a_slow_computer_say_how_long_and_can_be_stopped(browser, live_one_oven, monkeypatch, width):
+    import time
+    from concurrent.futures import Future
+
+    from roastcmd import presim
+    running, post = [], live_one_oven[2]
+
+    def start(self):
+        self.futures = [Future() for _ in self.cooks]
+        running.append(self)
+    monkeypatch.setattr(presim.Run, "start", start)
+    page, problems = _simulations(browser, live_one_oven[0])
+    said, count = (f"document.querySelector('#simulations [data-{x}]').textContent" for x in ("msg", "run"))
+    top = "JSON.stringify(['run', 'stop', 'msg'].map(x => { const at = s => document.querySelector(s).getBoundingClientRect(), r = at(`#simulations [data-${x}]`); return [r.x, r.y - at('#simulations').y, r.width, r.height]; }))"
+    assert page.is_disabled("#simulations [data-stop]") and page.evaluate(count) == "Run 42 simulations"
+    page.set_viewport_size({"width": width, "height": 844})
+    page.locator("#simulations [data-run]").scroll_into_view_if_needed()
+    before = page.evaluate(top)
+    page.clock.install()
+    page.click("#simulations [data-run]")
+    assert page.evaluate(count) == "Running 0 of 42" and page.is_enabled("#simulations [data-stop]") and page.evaluate(top) == before
+    page.clock.fast_forward(11000)
+    page.wait_for_function(f"{said} === 'Still starting. The computer that runs the app is slow or busy.'")
+    assert page.evaluate(top) == before
+    end = time.monotonic() + 20
+    while not running:
+        assert time.monotonic() < end, "the server did not start a run"
+        time.sleep(0.05)
+    under = {"off_plan": "under", "finished": False}
+    running[0].futures[0].set_result(_sim_run(0, "169-ordinary-sunday", 118, 20))
+    page.wait_for_function(f"{count} === 'Running 1 of 42' && /^Estimated \\d+ min left$/.test({said})")
+    assert page.evaluate(top) == before         # nothing moves, also not when the first result is drawn
+    running[0].futures[1].set_result(_sim_run(1, "168-suspicious-reading", 97, 89, **under))
+    page.wait_for_function(f"{count} === 'Running 2 of 42'")
+    page.click("#simulations [data-stop]")      # what is done stays, and the server ends the rest
+    assert page.evaluate(said) == "Stopped after 2 of 42 runs." and page.evaluate(count) == "Run 42 simulations"
+    assert page.evaluate(top) == before
+    answer = page.inner_text("#simulations [data-answer]")
+    assert "1 of 2 was undercooked" in answer and "Too few finished runs to show a finish range." in answer
+    assert "of 10" not in answer and "by dinner" not in answer and _shows_limits(page)
+    assert page.locator("#simulations [data-svg=ready] .d").count() == 2
+    end = time.monotonic() + 20
+    while not running[0]._closed:
+        assert time.monotonic() < end, "the server did not end the run"
+        time.sleep(0.05)
+    # again, and stopped before anything is done
+    assert page.is_disabled("#simulations [data-stop]") and page.is_enabled("#simulations [data-run]")
+    page.click("#simulations [data-run]")
+    page.clock.fast_forward(11000)
+    page.click("#simulations [data-stop]")
+    assert page.evaluate(said) == "Stopped before any run finished." and page.is_hidden("#simulations [data-out]")
+    # and in the second pass: all the runs are kept
+    monkeypatch.setattr(presim.Run, "again", lambda self, earlier: [Future() for _ in self.cooks])
+    page.click("#simulations [data-run]")
+    page.clock.fast_forward(11000)
+    end = time.monotonic() + 20
+    while page.evaluate(said) != "Trying an earlier start.":
+        assert time.monotonic() < end, f"no second pass: {page.evaluate(count)!r}, {page.evaluate(said)!r}"
+        for i, f in enumerate(running[-1].futures):     # maybe still the stopped run, or that one never got to start
+            if not f.done():
+                f.set_result(_sim_run(i, "169-ordinary-sunday", 118, -30))
+        time.sleep(0.05)
+    page.click("#simulations [data-stop]")
+    assert page.evaluate(said) == "Stopped before an earlier start was tried."
+    assert "0 of 42 finish by dinner" in page.inner_text("#simulations [data-answer]")
+    # one run done early, and then nothing for long: the estimate does not wait for the next one
+    started = len(running)
+    page.click("#simulations [data-run]")
+    end = time.monotonic() + 20
+    while len(running) == started:
+        assert time.monotonic() < end, "the server did not start a run"
+        time.sleep(0.05)
+    running[-1].futures[0].set_result(_sim_run(0, "169-ordinary-sunday", 118, 20))
+    page.wait_for_function(f"{count} === 'Running 1 of 42'")
+    page.clock.fast_forward(11000)
+    page.wait_for_function(f"/^Estimated \\d+ min left$/.test({said})")
+    page.click("#simulations [data-stop]")
+    post("/api/cook", RIB)          # Run is off now, and the panel says why
+    page.clock.fast_forward(11000)
+    page.wait_for_function(f"{said}.startsWith('Finish or close the current cook first')")
+    assert not problems, problems
+    page.close()
+
+
+def test_simulations_are_view_only_without_the_key(browser, live_one_oven):
+    page, problems = _simulations(browser, live_one_oven[0], key="")
+    page.wait_for_function("document.querySelector('#simulations [data-msg]').textContent.includes('view only')")
+    assert page.is_disabled("#simulations [data-run]") and _shows_limits(page)
+    page.click("#simulations [data-more] summary")
+    page.click("#simulations .st[data-story='the-wrong-oven']")    # the stories can still be read
+    assert "Not simulated" in page.inner_text("#simulations dialog[open]") and not problems, problems
+    page.close()
+
+
+def test_simulations_are_off_during_a_cook_and_stop_when_one_starts(browser, live_one_oven, monkeypatch):
+    """The server's own stream, with one run done and the rest never ending. Stopping real ones: test_simulation_routes.py."""
+    from concurrent.futures import Future
+
+    from roastcmd import presim
+
+    def start(self):
+        self.futures = [Future() for _ in self.cooks]
+        self.futures[0].set_result(_sim_run(0, "169-ordinary-sunday", 118, 20))
+    monkeypatch.setattr(presim.Run, "start", start)
+    base, hub, post = live_one_oven
+    page, _ = _simulations(browser, base)
+    page.click("#simulations [data-run]")
+    page.wait_for_function("document.querySelector('#simulations [data-run]').textContent === 'Running 1 of 42'", timeout=30000)
+    assert page.is_disabled("#simulations [data-run]")     # a second press does nothing
+    post("/api/cook", RIB)
+    page.wait_for_function("document.querySelector('#simulations [data-msg]').textContent.includes('Finish or close the current cook first')", timeout=20000)
+    assert page.is_disabled("#simulations [data-run]")
+    page.close()
+
+
+def test_simulations_need_a_server(browser, site):
+    page, _ = _open(browser, site, "setup.html", 1280, 900)
+    assert page.is_hidden("#simulations")
     page.close()
 
 

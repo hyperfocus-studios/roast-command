@@ -103,6 +103,31 @@ export async function planPreview(params) {
   return r.json();
 }
 
+// The cooking stories the simulations can borrow from (roastcmd/presim_stories.py).
+export async function getStories() {
+  const r = await fetch('/api/stories');
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
+// Simulations (POST /api/simulations): calls onLine for the plan they share, then for each cook as it finishes.
+export async function runSimulations(body, onLine, signal) {
+  const r = await fetch('/api/simulations', { method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'X-Roast-Key': KEY }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || 'HTTP ' + r.status);
+  const rd = r.body.pipeThrough(new TextDecoderStream()).getReader();
+  for (let buf = ''; ;) {
+    const { done, value } = await rd.read();
+    if (done) return;
+    const parts = (buf + value).split('\n');
+    buf = parts.pop();
+    for (const p of parts) {
+      const x = JSON.parse(p);
+      if (x.error) throw new Error(x.error);
+      onLine(x);
+    }
+  }
+}
+
 // Show/enable elements marked [data-control] only when the server grants control.
 export function bindControlVisibility(root = document) {
   const apply = v => {

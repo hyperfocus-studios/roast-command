@@ -37,6 +37,7 @@ from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
 from .guard import BodyTooLarge, Guard, read_json
 from .notices_routes import add_notices_routes
+from .simulation_routes import add_simulation_routes
 from .archive_routes import add_archive_routes
 from .launch import unfinished_cooks
 
@@ -1120,6 +1121,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
             hub.driver.start()
         yield
         task.cancel()
+        await asyncio.to_thread(simulations.stop)
         await asyncio.to_thread(hub.shutdown)
 
     app = FastAPI(title="Roast Command", lifespan=lifespan)
@@ -1356,6 +1358,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     add_notices_routes(app, hub, j)
     add_awards_routes(app, hub, j)
     add_archive_routes(app, hub, lambda request: has_key(key_of(request)), j)
+    simulations = app.state.simulations = add_simulation_routes(app, hub, lambda request: has_key(key_of(request)), j, plan_from_body)
 
     assets_dir.mkdir(exist_ok=True)
     app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")

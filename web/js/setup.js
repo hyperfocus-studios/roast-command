@@ -3,6 +3,7 @@ import { store, KEY, FIXTURE, getOverview } from './state.js';
 import { startCook, resumeCook, planPreview, getProfiles, getCookers, addCooker, getPastCooks } from './commands.js';
 import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel } from './util.js';
 import { prefs, save } from './prefs.js';
+import { mountSimulations } from './simulations.js';
 
 // Example measurements, replaced by the chosen cut's until the cook enters their own. The method fields (METHOD) are filled in from the chosen cook profile.
 const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38 };
@@ -257,6 +258,7 @@ function localPreview(din) {
 
 let timer = 0, seq = 0;
 function changed() {
+  simulations.reset();
   clearTimeout(timer);
   if (pullOk() && weightOk()) timer = setTimeout(fetchPreview, 350); else { seq++; lastPreview = null; }   // drop a preview on its way too
   waitForCheck();
@@ -596,9 +598,12 @@ function gate() {
   if (now !== need && (NEEDS.includes(now) || / temperature first\.$/.test(now) || (can && need && !now))) msg(can ? need : '', !!need);
 }
 function header() {
+  simulations.allow(store.view.canControl || !!ov?.can_control, running().length > 0);
   const v = store.view, s = v.state, n = ov ? running().length : 0;
   $('hdr').textContent = 'Pre-cook setup · ' + new Date(v.now()).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + (n > 1 ? ` · ${n} cooks running` : s && s.cook_id ? ` · active cook ${s.cook_id} (${s.phase})` : n ? ' · 1 cook running' : '');
 }
+// Simulations run on the server, so not from fixtures. They take what Start would send; null: the form is not ready.
+const simulations = mountSimulations($('simulations'), { off: FIXTURE, plan: () => (prof && weightOk() && pullOk() ? body() : null) });
 store.subscribe((v, why) => {
   gate(); header();
   if (why === 'conn' && v.conn === 'live') { loadProfiles(); if (cookersFailed && cooker === 'none') loadCookers(); }  // retry once the server is back
