@@ -26,8 +26,7 @@ Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones ca
 | `/assets/*` | The repository's `assets/` folder (glb and cross-section JSON). |
 
 Every page also works with `?fixture=1`, which loads `web/fixtures/state.json` instead of
-connecting, and with `?fixture=1&play=1`, which steps through `web/fixtures/cook_timeline.json`
-when that file exists. The overview (and the cook count on the other pages) reads
+connecting, and with `?fixture=1&play=1`, which reads `web/fixtures/cook_timeline.json` when that file exists: the dashboard opens on one frame of it and a demo slider moves through it (`web/js/scrub.js`), and the phone page steps through it. The overview (and the cook count on the other pages) reads
 `web/fixtures/overview.json` in fixture mode.
 
 The dashboard and phone pages take `?cook=<cook_id>`: they open `WS /ws?cook=` and send commands to

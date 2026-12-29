@@ -16,7 +16,7 @@ from ..ingest.rtl433 import setup_logging
 from ..store import CookStore
 from .app import Hub, create_app
 from .guard import allowed_from_env, parse_allowed
-from .launch import base_url, in_container, keep_awake, open_when_ready, port_in_use, unfinished_cooks
+from .launch import base_url, in_container, keep_awake, open_when_ready, port_in_use, serve, unfinished_cooks
 from .sim_rtl433 import SCENARIOS as SIM_SCENARIOS
 from .sim_rtl433 import main as sim_main
 
@@ -115,7 +115,6 @@ def main(argv: list[str] | None = None) -> int:
               "\n    Use that one, or close it first.")
         return 1
 
-    import uvicorn
     if a.demo or a.replay:
         from .demo import demo_driver, multi_demo_driver, replay_driver
         tmp = tempfile.mkdtemp(prefix="roastcmd-")
@@ -176,12 +175,12 @@ def main(argv: list[str] | None = None) -> int:
         local = "localhost" if a.host in ("0.0.0.0", "::") else a.host
         open_when_ready(f"http://{local}:{a.port}/?key={hub.key}", a.port)
     if hub.mode != "live" or a.allow_sleep:
-        uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
+        serve(app, a.host, a.port)
         return 0
     with keep_awake() as awake:
         print("  This PC will stay awake while this window is open." if awake else
               "  ! Couldn't keep the PC awake: turn off sleep in Windows settings for the cook.", flush=True)
-        uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
+        serve(app, a.host, a.port)
     return 0
 
 

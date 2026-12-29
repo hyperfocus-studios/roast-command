@@ -69,7 +69,10 @@ def reading_to_dict(r: Reading) -> dict[str, Any]:
 
 
 def reading_from_dict(d: dict[str, Any]) -> Reading:
-    return Reading(t=datetime.fromisoformat(d["t"]), probe_id=d["probe_id"], role=ProbeRole(d["role"]),
+    pid = d["probe_id"]
+    if isinstance(pid, bool) or not isinstance(pid, (str, int)):
+        raise ValueError(f"probe_id must be text, not {pid!r}")  # a number is read as its text
+    return Reading(t=datetime.fromisoformat(d["t"]), probe_id=str(pid), role=ProbeRole(d["role"]),
                    temp_f=float(d["temp_f"]), source=d.get("source", "manual"),
                    signal=signal_from_dict(d.get("signal")))
 
@@ -80,7 +83,7 @@ def event_to_dict(e: PhaseEvent) -> dict[str, Any]:
 
 def event_from_dict(d: dict[str, Any]) -> PhaseEvent:
     return PhaseEvent(t=datetime.fromisoformat(d["t"]), phase=Phase(d["phase"]),
-                      oven_setpoint_f=d.get("oven_setpoint_f"), note=d.get("note", ""))
+                      oven_setpoint_f=d.get("oven_setpoint_f"), note="" if d.get("note") is None else str(d["note"]))
 
 
 def _slug(s: str) -> str:
@@ -188,7 +191,10 @@ class CookStore:
         d = self.path(cid)
         if not d.exists():
             raise FileNotFoundError(f"No cook {cid!r} in {self.root}")
-        roast = roast_from_dict(json.loads((d / "roast.json").read_text(encoding="utf-8")))
+        raw = json.loads((d / "roast.json").read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and not isinstance(raw.get("cut", ""), str):
+            raise ValueError(f"roast.json: cut must be text, not {raw['cut']!r}")
+        roast = roast_from_dict(raw)
         plan = plan_from_dict(json.loads((d / "plan.json").read_text(encoding="utf-8")))
         # cooks logged before the live filter existed can hold spikes
         readings = drop_spikes(reading_from_dict(x) for x in self._read_jsonl(d / "readings.jsonl"))

@@ -277,6 +277,47 @@ def test_a_probe_that_goes_quiet_is_warned_about_once(cook):
     assert not any("tp08s-2" in e["text"] for e in got)
 
 
+def test_no_lost_probe_warning_once_the_cook_is_done(cook):
+    """#369: probes are switched off after Done, so a quiet one is not worth a warning."""
+    from roastcmd.models import PhaseEvent
+    store, cid, clock = cook
+    eng = CookEngine(ROAST, plan_for(None))
+    s = CookSession(store, cid, eng, clock=clock)
+    eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    s.expect_probes({"tp08s-1": "meat", "tp08s-2": "meat"}, {}, at(0))
+    s.ingest_reading(Reading(at(5), "tp08s-1", ProbeRole.MEAT, 120.0, "rtl_433"))
+    eng.add_event(PhaseEvent(at(10), Phase.DONE))
+    got = []
+    s.listeners.append(lambda ev: got.append(ev) if ev["type"] == "notice" else None)
+    s.check_probes(at(60))
+    assert got == []
+
+
+@pytest.mark.parametrize("cut,profile,pull_f", [("chicken", "roast-chicken", 160.0), ("pork_loin", "pork-loin", 135.0)])
+def test_a_quiet_meat_probe_is_still_warned_about_after_done_until_it_is_safe(tmp_path, cut, profile, pull_f):
+    """#369: after Done, a quiet meat probe is worth a warning only while the rest may still rise and NOT SAFE is up."""
+    from roastcmd.models import PhaseEvent
+    roast = Roast(4.0, 9.0, 14.0, bone_in=False, start_temp_f=38, cut=cut)
+    safe = {"chicken": 165.0, "pork_loin": 145.0}[cut]
+    for peak, warned in ((safe - 8, 1), (safe + 2, 0)):
+        store = CookStore(tmp_path / f"{cut}-{peak}")
+        cid = store.create(roast, plan_for(profile), T0)
+        eng = CookEngine(roast, plan_for(profile))
+        s = CookSession(store, cid, eng, clock=Clock())
+        eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 425.0))
+        s.expect_probes({"tp08s-1": "meat", "tp08s-2": "ambient"}, {}, at(0))
+        eng.add_event(PhaseEvent(at(100), Phase.REST))
+        s.ingest_reading(Reading(at(100), "tp08s-1", ProbeRole.MEAT, pull_f, "rtl_433"))
+        s.ingest_reading(Reading(at(105), "tp08s-1", ProbeRole.MEAT, peak, "rtl_433"))
+        eng.add_event(PhaseEvent(at(106), Phase.DONE))
+        s.predict(at(106))
+        assert eng.rest_rising(at(115))
+        got = []
+        s.listeners.append(lambda ev: got.append(ev) if ev["type"] == "notice" else None)
+        s.check_probes(at(115))
+        assert [e["text"].split()[2] for e in got] == ["tp08s-1"] * warned   # the air probe is never warned about
+
+
 def _seared(cook):
     """A cook seared at minute 100 for 8 min, its app stopped at minute 100: (store, cook id, clock)."""
     store, cid, clock = cook

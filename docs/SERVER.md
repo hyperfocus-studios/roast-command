@@ -71,7 +71,7 @@ probe (unchanged); the server says which cook holds each probe:
   server started (a flat battery at the start looks like this), which `worst` ranks first, then lost, weak and connected;
   among equals `worst` is one with a hint. "Connected" means the transmitter is heard, not that a probe is plugged in
   (an unplugged jack still counts). When rtl_433 itself prints nothing, every transmitter turns "lost", so the card should
-  check `radio_silent` first and say the radio is silent, as the pages do. `receiver_error` is what rtl_433 said when it keeps ending at once without printing (the `usb_open` or `usb_claim_interface` line when another program holds the USB receiver, "No supported devices found" when none is plugged in, otherwise its exit code; #274), otherwise null, and it clears when a run stays alive for 30 s or the radio is started again. `receiver_message` is what is wrong with the receiver in plain words, the same as the notice, and null while `receiver_error` is null; the Probes page and the home card show it with `receiver_error` in place of the advice to check the dongle and the antenna, also for a transmitter that was heard earlier in the cook (#312); the cook gets a notice too, and while it is set the silence notice, the Probes page and the home card leave out the advice to switch each transmitter off and on (the receiver message is the only advice), and every `not_heard` row's hint says what is wrong with the receiver, not that the battery is flat. A device that is not ours is named with "or a
+  check `radio_silent` first and say the radio is silent, as the pages do. `receiver_error` is what rtl_433 said when it keeps ending at once without printing (the `usb_open` or `usb_claim_interface` line when another program holds the USB receiver, "No supported devices found" when none is plugged in, otherwise its exit code; #274), otherwise null, and it clears when a run stays alive for 30 s or the radio is started again. `receiver_message` is what is wrong with the receiver in plain words, the same as the notice, and null while `receiver_error` is null; the Probes page and the home card show it with `receiver_error` in place of the advice to check the dongle and the antenna, also for a transmitter that was heard earlier in the cook (#312); the cook gets a notice too, and while `receiver_message` is set the Probes page and the home card say "the radio can't hear anything" in place of the counts, the silence notice, the Probes page and the home card leave out the advice to switch each transmitter off and on (the receiver message is the only advice), and every `not_heard` row's hint says what is wrong with the receiver, not that the battery is flat. A device that is not ours is named with "or a
   similar model", because the TP12 decoder also covers other ThermoPro models. `unheard` lists those never-heard
   transmitters in the shape of a device (with `probes`, `hint` and status `not_heard`, but no signal, first or last heard, or packet fields; `seconds_since` is a placeholder), so a page can show them.
   The 10 dB hint is a guess. In 4,795 packets from our logs (Dec 20 to 23) nothing was weaker than -12.1 dB, which looks like
@@ -384,3 +384,57 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
   the safe temperature next to the peak while a "NOT SAFE" note is out (`notYetSafe` in `web/js/util.js`).
 * Example of real demo output mid-cook: `docs/examples/state_demo.json` (from an older version: it lacks fields added since,
   such as `cook_name`, `profile`, `step_alerts` and `rest_oven`).
+
+## Simulations
+
+The setup page can cook the planned roast many times before it goes in (`roastcmd/presim.py`, #283), to show how far the
+finish can move and whether to put the roast in earlier. Nothing is saved: a run never touches the cooks folder, a real cook
+or the Record.
+
+**What the numbers are not.** The roasts come from the same kind of heat model the engine uses, so a real roast is harder to
+predict, and the counts are not the odds of a good dinner. The person is assumed to follow the app's advice right away in a
+third of the cooks, 15 min late in a third, and to miss it in a third: there is no data behind that split. The FAQ says all
+this (`faq.html#simulations`), and the panel links to it.
+
+On the page these are called "Simulations", and one is a "run".
+
+`POST /api/simulations` needs the control key. The body is `{roast, plan, n}`: `roast` and `plan` as in `POST /api/cook`,
+with the same limits, and `n` from 1 to 60 (default 42). Each cook borrows what goes wrong in one of the cooking stories, in
+turn. Refused with a 400 and a reason: a plan outside the limits, one without a dinner time or with a serving temperature,
+and one that does not reach its pull temperature in 16 hours.
+
+* **A real cook comes first.** With any cook active that is not done (a demo counts), the answer is a 409. A run stops as
+  soon as a cook starts.
+* **One run at a time,** in at most 4 processes at lower priority. A second waits up to 3 s, then gets an `{error}` line.
+* **Nothing is left running.** The processes end with the run, when the page goes away, and when the server stops, also if it
+  is killed. A stop ends the run first (`launch.make_server`), so it does not wait for the cooks that are left.
+
+It streams one JSON object a line: first `{n, can_start_earlier_min, t_in, starts_now, dinner, post_pull_min, pull_temp_f,
+temp_off_f, safe_temp_f, notes}`, then each cook as it finishes: `{run, seed, story, response, start_min, dinner, delay_min, oven_off_f,
+door_min, pull_min, pull_f, early_min, not_safe, off_plan, finished, sets: [[min, set point]], out: [from, power back, on again] | null, did:
+[[min, "oven" | "oven_found_off" | "turned_up" | "check" | "own_check" | "slip" | "dies" | "dinner", value]], curve: [[min, temp]]}`, with minutes
+from the roast going in. `notes` holds the NOT SAFE warning of a pull that is too low. `response` is what the person does
+with the app's advice, `now`, `late` or `missed`. In `did`, `check` is a check with a second thermometer that the app asked for and
+`own_check` one it did not; `dies` (the meat probe's battery) has no value.
+`start_min` is how late the roast goes in, `dinner` the time dinner ends up at, and `delay_min` how much later against
+dinner the story made this cook. `pull_f` is the simulated center temperature, whatever the probe says; `early_min` is how
+long before dinner it is finished, negative = late. `not_safe` is the rule of the NOT SAFE warning
+(`engine.unsafe_pull_note`) for `pull_f`. `off_plan` is `under` or `over` when `pull_f` is more than `temp_off_f` (5) from the
+planned pull temperature, else null. `finished` is false for a cook that is `not_safe` or `under`, or has no pull (a pull after
+the 16 hours simulated counts as none): it does not count as finished by dinner, in the finish range or toward an earlier start,
+and its `delay_min` is null. The page uses these fields and has no limits of its own.
+
+When fewer than 9 of 10 finish by dinner, an earlier start is worth 10 min or more and there is time for it, the same cooks
+run again with that start: `{trying, done}` at the start and after each (the minutes earlier, how many are done), then the result,
+`{earlier_min, on_time}`. `run` numbers the cooks from 1 in the order they are started.
+
+**Stopping early.** After 10 s the page estimates the time left. Its Stop button closes the stream, which ends the
+run here, and the page keeps the cooks it has. The slipped probe with the advice missed is the second cook to start, so a
+pork run that is stopped early still shows that NOT SAFE pull, unless it is stopped before that cook is done. A run that the server ends early has a
+last line `{error}`.
+
+`GET /api/stories` returns the stories in `scenarios/stories/` as `[{id, title, fields, story, good_outcome, behind, yours,
+trouble, not_cooked}]`: the text as paragraphs, `yours` = what the story does to the user's roast (`trouble`: in a few
+words), and `not_cooked` = why it can't be simulated. What each story does is in `roastcmd/presim_stories.py`: a new story
+needs an entry there. The Docker image has the stories; without the folder the runs still work, but have no titles or
+stories to read.

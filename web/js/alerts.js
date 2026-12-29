@@ -98,17 +98,31 @@ function render() {
   keyEl.title = label;
 }
 
+// Another page of this browser (Settings, or this page restored by the Back button, which does not run it again)
+// changed the choice: follow it, so the key asks for a tap or goes quiet without a reload.
+window.addEventListener('storage', e => {
+  if (e.key !== PREF && e.key !== null) return;
+  let v = true;
+  try { v = localStorage.getItem(PREF) !== 'off'; } catch (err) { /* storage blocked */ }
+  if (v === want) return;
+  want = v;
+  if (!want) stopAll(ctx);
+  render();
+  window.dispatchEvent(new Event('rc-audio'));   // the Settings switch follows
+});
+
 function setWant(v) {
   want = v;
   try { localStorage.setItem(PREF, v ? 'on' : 'off'); } catch (e) { /* storage blocked */ }
   if (!v) stopAll(ctx);   // the key mutes sound only; the alarm banner stays until SILENCE or its 3 minutes (#131)
 }
 
-function startAlarm(n) {
+function startAlarm(n, quiet = false) {
   if (n.pull_alarm && readSilenced().includes(pullAlarmKey(n))) return;
   const id = 'alarm' + (n.cook_id ? '-' + n.cook_id : '');
   alarmIds.set(id, alertKey(n));
   showBanner({ id, level: 'alarm', text: noticeText(n), actions: [{ label: 'SILENCE', run: () => { silence(id); hushed.add(nid(n)); if (n.pull_alarm) silencePull(n); } }] });   // another cook's alarm starts with its name
+  if (quiet) return;   // put back by a seek: the banner only, the sound is for an alarm that just came
   alarmUntil = Date.now() + ALARM_FOR_MS;
   if (prefs.vibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
   if (want && ready()) alarmBurst();
@@ -122,6 +136,7 @@ function startAlarm(n) {
 
 // What the settings panel needs from here: the on/off state, and a way to hear a level.
 export const soundApi = {
+  isWanted: () => want,   // the saved choice, which Settings shows
   isOn: () => want && ready(),   // what the key shows: before the first tap it asks to be enabled, so the switch is off too
   set: v => { if (!v) { setWant(false); render(); return; } setWant(true); audio(); setTimeout(() => { if (ready()) chime(); render(); }, 60); },
   preview: (level, set) => { const a = audio(); if (a && ready()) play(a, level, set); else if (a) setTimeout(() => { if (ready()) play(a, level, set); }, 80); },
@@ -175,6 +190,7 @@ export function armUnlock() {
   armed = true;
   const unlock = (e) => {
     if (keyEl && keyEl.contains(e.target)) return;
+    if (e.type === 'keydown' && e.key === ' ' && e.target.matches?.('input[type=checkbox]')) return;   // Space on a switch: its click brings sound back
     if (want && !ready()) { audio(); setTimeout(render, 60); }
   };
   document.addEventListener('click', unlock, true);
@@ -195,6 +211,15 @@ export function initAlerts(store, { mount, askMount = null, keyClass = '', group
   store.subscribe((view, why) => {
     if (why === 'notice') onNotice(view);
     else if (why === 'over') { for (const [id, key] of [...alarmIds]) if (key && view.over.has(key)) { silence(id); bringBack(view, id); } }
+    else if (why === 'seek') {
+      // the demo's scrub bar moved the clock: the alarms up are those raised by then, dismissed ones included, without sound
+      silence();
+      hushed.clear();
+      view.notices.forEach(n => heard.add(nid(n)));
+      const last = new Map();
+      for (const n of view.notices) if (n.level === 'alarm') last.set(n.cook_id || '', n);
+      last.forEach(n => startAlarm(n, true));
+    }
     else if (why === 'snapshot') view.notices.forEach(n => heard.add(nid(n)));
   });
   render();

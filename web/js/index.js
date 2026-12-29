@@ -1,5 +1,5 @@
 // Command center (mock-up A) wired to live data.
-import { store, FIXTURE, PLAY, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
+import { store, FIXTURE, PLAY, SCRUB, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
 import { pullTemp, atServe, MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, allOvens, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName, PHASE_NAME } from './util.js';
 import { lookFor } from './looks.js';
@@ -410,7 +410,7 @@ $('bigBtn').onclick = () => setBigChart(!bigChart);
 // Escape closes what is on top first. On window, to look before the other Escape handlers close theirs.
 // With nothing open it skips a phase-change clip, and focus stays where it is.
 window.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || document.querySelector('.drawer.open, .modal:not([hidden]), dialog[open], .set-wrap:not([hidden]), .banners:focus-within .banner-more[aria-expanded=true]')) return;
+  if (e.key !== 'Escape' || document.querySelector('.drawer.open, .modal:not([hidden]), dialog[open], .banners:focus-within .banner-more[aria-expanded=true]')) return;
   if (bigChart) { setBigChart(false); $('bigBtn').focus(); } else if (viewer && viewer.transition) viewer.skipTransition();
 }, true);
 
@@ -532,6 +532,7 @@ function render(full) {
   if (!st) return;
   $('nocook').hidden = !!st.cook_id;
   document.querySelector('.app').inert = !st.cook_id;   // keep Tab out of the page behind the no-cook screen
+  if (!st.cook_id) setDrawer(false);   // the screen covers the drawer, so close it too
   if (st.cook_id || !look) setLook(lookFor(st.profile?.visual));   // no cook: keep the current look
   if (!st.cook_id) return;
   const d = derive();
@@ -651,7 +652,10 @@ $('ptBtn').onclick = () => { const v = parseFloat($('ptIn').value); if (isNaN(v)
 $('svBtn').onclick = () => { const v = parseFloat($('svIn').value); if (isNaN(v)) return toast('Enter a serving temp'); run('servetemp', { temp_f: v }, 'Serving temp ' + v + '°F', `Plan to serve at ${v}°F${hasSear(V.state?.plan) ? ', after the sear' : ''}? The app then works out the pull temperature, and updates it during the cook.`).then(() => { $('svIn').value = ''; }); };
 $('undoBtn').onclick = () => run('undo', {}, 'Undo', 'Undo the most recent phase, oven, door or manual-reading entry?');
 // the closed drawer is only slid off screen, so inert keeps its buttons out of the Tab order
-function setDrawer(open) { $('drawer').classList.toggle('open', open); $('drawer').inert = !open; }
+function setDrawer(open) {
+  if (!open && $('drawer').contains(document.activeElement)) $('ctlBtn').focus();   // closing would drop focus to the page start
+  $('drawer').classList.toggle('open', open); $('drawer').inert = !open;
+}
 $('ctlBtn').onclick = () => setDrawer(true);
 $('drawerX').onclick = () => setDrawer(false);
 // Escape closes the box if one is open, and only that, so focus goes back to a button that is still on screen
@@ -676,7 +680,7 @@ document.addEventListener('visibilitychange', wake); wake();
 
 renderLegend();
 mountNav('cook:' + COOK);
-initAlerts(store, { keyClass: 'tbtn', askMount: document.querySelector('header.top') });   // sound is switched in the Settings popup; the key shows in full screen, and until the first tap while sound is locked
+initAlerts(store, { keyClass: 'tbtn', askMount: document.querySelector('header.top') });   // sound is switched on the Settings page; the key shows in full screen, and until the first tap while sound is locked
 // the menu and its Settings are out of reach in full screen (the TV), so the sound key shows in the header there
 document.addEventListener('fullscreenchange', () => {
   const k = soundKey();
@@ -684,6 +688,7 @@ document.addEventListener('fullscreenchange', () => {
   if (document.fullscreenElement) document.querySelector('header.top').append(k); else { k.remove(); placeKey(); }
 });
 store.subscribe(v => { if (v.state?.cook_id) setHere('cook:' + v.state.cook_id); });   // the menu marks this cook
+if (SCRUB) import('./scrub.js');   // the demo's scrub bar, only for ?fixture=1&play=1
 initBanners(store, { overlay: true });   // over the page top: banners must not push the alarm or the NOT SAFE notes out of the countdown panel
 bindRelinkButtons($('alarm'));
 watchCooks();
