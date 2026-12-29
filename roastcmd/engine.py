@@ -778,25 +778,29 @@ class CookEngine:
         hand check from just before the pull counts too, until the rest shows that spot is safe (#235).
 
         A reading typed after the cook was marked done can't undo "Reached" (as in the debrief), but can still clear
-        "NOT SAFE YET": the note as of done is kept if it says Reached, else every reading counts."""
+        "NOT SAFE YET": the note as of done is kept if it says Reached, else every reading counts. With no pull logged,
+        done stands in for the pull, so a later low reading is a rest check and can undo "Reached", as before."""
         done = self.phase_start(Phase.DONE)
-        if done is not None and done < now:
-            note = self._safe_note_to(pull, now, safe, done)
-            if note.startswith("Reached"):
+        pull_logged = (self.phase_start(Phase.REST) or self.phase_start(Phase.SEAR_PREHEAT)) is not None
+        if done is not None and done < now and pull_logged:
+            note, reached = self._safe_note_to(pull, now, safe, done)
+            if reached:
                 return note
-        return self._safe_note_to(pull, now, safe, None)
+        return self._safe_note_to(pull, now, safe, None)[0]
 
-    def _safe_note_to(self, pull: datetime, now: datetime, safe: float, end: datetime | None) -> str:
+    def _safe_note_to(self, pull: datetime, now: datetime, safe: float, end: datetime | None) -> tuple[str, bool]:
+        """(the note, whether it says the safe temperature was reached), counting readings up to `end` (None: all)."""
         # unlike the debrief, a reading in the sear counts: the probe comes out for it, so the first safe reading can
         # come from a hand check then
-        trusted, moves = self.probe_moves(now)
+        look = end or now   # a jump after `end` must not change what the note said as of then
+        trusted, moves = self.probe_moves(look)
         held: dict[str, tuple[Reading, list[Reading]]] = {}
         peaks, doubt, _ = safe_result([r for r in self.readings if r.t <= now], self.meat_probe_ids(), trusted, moves,
-                                      self.first_jumps(now), pull, end, safe, held)
+                                      self.first_jumps(look), pull, end, safe, held)
         if doubt is not None:
             return (f"NOT SAFE YET: {doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {doubt.t:%H:%M} and may "
                     f"have moved, so it does not count. Check {safe_spot(self.roast.cut)} with another thermometer and "
-                    f"enter it as {_check_as(doubt)}: it needs {safe:.0f} F.")
+                    f"enter it as {_check_as(doubt)}: it needs {safe:.0f} F.", False)
         low = min(peaks.values(), default=None)
         if low is not None and low < safe:
             lowest = min(peaks, key=peaks.__getitem__)
@@ -807,14 +811,14 @@ class CookEngine:
                         f"Meat {lowest.rsplit('-', 1)[1]}.")
                 if ignored:   # a higher reading on that line did not count: say why, and what does
                     note += (f" Your {ignored[-1].temp_f:.0f} F at {ignored[-1].t:%H:%M} did not count: meat does not warm that fast.")
-                return note
+                return note, False
         if low is None or low < safe:
             seen = "no reading since the pull" if low is None else f"peak so far {low:.0f} F"
             return (f"NOT SAFE YET: {seen}, needs {safe:.0f} F. Check {safe_spot(self.roast.cut)} before "
-                    "carving; if it stalls, put it back in the oven.")
+                    "carving; if it stalls, put it back in the oven.", False)
         if len(peaks) > 1:
-            return f"Reached {safe:.0f} F at all {len(peaks)} meat probes."
-        return f"Reached {safe:.0f} F at the probe." + (" Check the thigh too before carving." if two_spots(self.roast.cut) else "")
+            return f"Reached {safe:.0f} F at all {len(peaks)} meat probes.", True
+        return f"Reached {safe:.0f} F at the probe." + (" Check the thigh too before carving." if two_spots(self.roast.cut) else ""), True
 
     # scripts/post_roast.py also calls this: if you rename it or change what it returns, change it there too
     def _rest_model(self, pull: datetime) -> tuple[str, float, np.ndarray] | None:
