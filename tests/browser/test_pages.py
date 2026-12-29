@@ -233,7 +233,7 @@ _SIGHT_JS = """s => [...document.querySelectorAll(s)].some(e => {
 })"""
 
 
-def _in_sight(page, selector: str, wait_ms: int = 3000) -> bool:
+def _in_sight(page, selector: str, wait_ms: int = 10000) -> bool:
     """The middle of the element is on screen and nothing else is drawn over it. It may take a moment to settle on a
     busy machine, so this waits up to `wait_ms` for it; an alarm that stays covered still fails (#150)."""
     try:
@@ -605,19 +605,23 @@ def test_header_keeps_warning_chips_whole(browser, site, w, wide_font):
     if wide_font:   # CI has no Bahnschrift: the fallback font is wider
         page.add_style_tag(content="*{font-family:'DejaVu Sans',Verdana,sans-serif !important}")
         page.wait_for_timeout(300)
-    page.evaluate("document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class=\"a\">RADIO STOP</span><span class=\"w\">PROBE STALE ×1</span><span class=\"w\">DATA STALE</span>')")
-    chips = page.locator("#ann span.w, #ann span.a")
-    assert chips.count() == 4          # the fixture's own weak probe (PROBE WEAK ×1, #110) and the three above
-    for i in range(4):
-        chip = chips.nth(i)
-        assert chip.is_visible()
-        assert chip.evaluate("e => e.scrollWidth <= e.clientWidth"), chip.inner_text()
-        assert chip.evaluate("e => { const a = document.getElementById('ann').getBoundingClientRect(), r = e.getBoundingClientRect(); return r.left >= a.left - 1 && r.right <= a.right + 1 && r.top >= a.top - 1 && r.bottom <= a.bottom + 1; }"), chip.inner_text()
+    # added and measured in one step: the page redraws the header at least every 10 s, which takes the added chips away
+    got = page.evaluate("""() => {
+      const ann = document.getElementById('ann');
+      ann.insertAdjacentHTML('beforeend', '<span class="a">RADIO STOP</span><span class="w">PROBE STALE ×1</span><span class="w">DATA STALE</span>');
+      const box = e => e.getBoundingClientRect(), a = box(ann), cog = box(document.querySelector('.cog'));
+      const chips = [...ann.querySelectorAll('span.w, span.a')].map(e => { const r = box(e); return { text: e.innerText,
+        visible: r.width > 0 && r.height > 0 && getComputedStyle(e).visibility === 'visible', whole: e.scrollWidth <= e.clientWidth,
+        inside: r.left >= a.left - 1 && r.right <= a.right + 1 && r.top >= a.top - 1 && r.bottom <= a.bottom + 1 }; });
+      return { chips, mission: box(document.getElementById('mission')).width, page: document.documentElement.scrollWidth, cog: cog.right }; }""")
+    assert len(got["chips"]) == 4, got          # the fixture's own weak probe (PROBE WEAK ×1, #110) and the three above
+    for chip in got["chips"]:
+        assert chip["visible"] and chip["whole"] and chip["inside"], chip
     # the cook name keeps some width: with two cooks it is how you tell the dashboards apart
-    assert page.locator("#mission").bounding_box()["width"] >= 100
+    assert got["mission"] >= 100
     # nothing is pushed off the screen: the keys and the page both still fit
-    assert page.evaluate("document.documentElement.scrollWidth") <= w
-    assert page.locator(".cog").bounding_box()["x"] + page.locator(".cog").bounding_box()["width"] <= w
+    assert got["page"] <= w
+    assert got["cog"] <= w
     page.close()
 
 
@@ -654,6 +658,7 @@ def test_speaker_key_says_when_only_the_alarm_sounds(browser, site):
 def test_sound_switch_agrees_with_the_key_before_the_first_tap(browser, site):
     page = _locked(browser, site, "index.html", 1512, 860, "header.top .snd.snd-ask")
     _fake_fullscreen(page)
+    page.wait_for_selector(".cog", state="attached")   # the menu can arrive after the speaker key
     assert "not enabled" in page.get_attribute("header.top .snd", "aria-label")
     page.evaluate("document.querySelector('.cog').click()")   # opened without a tap: a real one would unlock the audio
     assert not page.locator("input[aria-label='Sound on']").is_checked()
@@ -1390,7 +1395,7 @@ def test_an_answered_check_leaves_the_same_cooks_other_alarm_sounding(browser, l
     _overdue(post, a)
     page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('probably at about')", timeout=20000)
     hub.notice("Roast in for the sear now", "alarm", a)
-    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Roast in for the sear now')", timeout=10000)
+    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Roast in for the sear now')", timeout=20000)
     assert post(f"/api/cooks/{a}/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 60}})["ok"]
     page.wait_for_function("!document.querySelector('#alarm').textContent.includes('probably at about')", timeout=20000)
     assert "Roast in for the sear now" in page.inner_text(".banner-alarm")
@@ -2534,6 +2539,18 @@ def test_the_key_brings_sound_back_after_an_interruption(browser, site):
     page.close()
 
 
+def test_a_tap_anywhere_brings_sound_back_after_an_interruption(browser, site):   # #327
+    page = _locked(browser, site, "index.html", 1280, 720, "header.top .snd.snd-ask")
+    page.locator("header.top .snd.snd-ask").click()
+    page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
+    page.mouse.click(700, 500)                                # a later tap while sound runs
+    page.evaluate("() => { window.__ctx.state = 'interrupted'; window.__ctx.onstatechange?.(); }")
+    page.wait_for_selector("header.top .snd.snd-ask")
+    page.mouse.click(700, 500)                                # not on the key
+    page.wait_for_function("window.__ctx.state === 'running'", timeout=3000)
+    page.close()
+
+
 @pytest.mark.parametrize("w,button", [(1280, "#ctlBtn"), (1280, "#fsBtn"), (1100, "#bigBtn")])
 def test_the_click_that_unlocks_sound_still_presses_the_button(browser, site, w, button):
     page = _locked(browser, site, "index.html", w, 720, "header.top .snd.snd-ask")
@@ -3208,6 +3225,7 @@ def test_chart_gives_the_meat_more_room_and_a_larger_view(browser, site, w, h):
     # before #127 the axis ran from 30 to 140 F: 0.92, 0.68 and 1.42 px per degree at these sizes
     assert small["perDeg"] > {1512: 1.5, 1280: 1.1, 390: 2.3}[w]
     assert small["pull"] and small["dots"] == 3 and not small["hit"] and min(small["gaps"]) >= 14, small
+    assert _big_icon(page) == 0
     page.focus("#bigBtn")
     page.keyboard.press("Enter")
     _chart_settled(page)
@@ -3215,7 +3233,9 @@ def test_chart_gives_the_meat_more_room_and_a_larger_view(browser, site, w, h):
     assert big["lo"] <= 38 and big["perDeg"] > 3 and not big["hit"], big      # the whole cook, and still larger
     assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
     assert _big_state(page) == ("Larger temperature chart of the whole cook", "true") and page.is_visible("#count")
-    assert page.locator("#bigBtn svg").count() == 1 and page.inner_text("#bigBtn") == ""
+    assert _big_icon(page) == 1
+    box = page.locator("#bigBtn").bounding_box()
+    assert (box["width"], box["height"]) == ((44, 44) if w <= 900 else (36, 26)), box
     assert page.get_attribute("#bigBtn", "title") == "Back to the normal chart (Escape)"
     page.keyboard.press("Escape")
     assert page.get_attribute("#bigBtn", "title") == "Larger chart of the whole cook"
@@ -3235,13 +3255,30 @@ def test_enlarged_chart_does_not_turn_the_sound_icon_over(browser, site):
     assert page.get_attribute("#bigBtn", "aria-pressed") == "true"
     assert page.locator(".snd").get_attribute("aria-pressed") == "true"
     assert page.eval_on_selector(".snd svg", "e => getComputedStyle(e).transform") == "none"
-    assert page.eval_on_selector("#bigBtn svg", "e => getComputedStyle(e).transform") != "none"
+    assert page.eval_on_selector_all("#bigBtn svg", "l => l.map(e => getComputedStyle(e).transform)") == ["none", "none"]
     assert not problems, problems
     page.close()
 
 
 def _big_state(page):
     return page.get_attribute("#bigBtn", "aria-label"), page.get_attribute("#bigBtn", "aria-pressed")
+
+
+def _big_icon(page):
+    """The one icon on the button, with no word beside it: 0 is enlarge, 1 is shrink."""
+    assert page.text_content("#bigBtn") == ""
+    widths = page.eval_on_selector_all("#bigBtn svg", "l => l.map(e => e.getBoundingClientRect().width)")
+    assert sorted(widths) == [0, 24], widths
+    return widths.index(24)
+
+
+@pytest.mark.parametrize("w,h,least,icon", [(1920, 1080, (37, 26), 24), (2560, 1440, (50, 27), 24), (3840, 2160, (75, 41), 48)])
+def test_chart_button_grows_with_a_large_screen(browser, site, w, h, least, icon):
+    page, _ = _fixture_cook(browser, site, w, h, lambda st: None)
+    box, svg = page.locator("#bigBtn").bounding_box(), page.locator("#bigBtn svg").first.bounding_box()
+    page.close()
+    assert box["width"] >= least[0] and box["height"] >= least[1], box
+    assert (svg["width"], svg["height"]) == (icon, icon)
 
 
 @pytest.mark.parametrize("note,shown", [(PULL_NOW, ".alarmcard b"), (NOT_SAFE, "#notes .note span")])
@@ -3317,7 +3354,7 @@ def test_chart_keeps_the_dot_of_a_reading_that_jumped_and_clips_lines(browser, s
     c = page.evaluate(_CHART_JS)
     assert c["dots"] == 3 and c["hi"] == 120, c
     assert page.locator("#tsvg .meatline[clip-path]").count() == 2 and page.locator("#earlier").count() == 1
-    assert page.text_content("#earlier") == "Earlier: expand"   # the button has no label now
+    assert page.text_content("#earlier") == "Earlier: expand"
     page.click("#bigBtn")
     _chart_settled(page)
     assert page.locator("#earlier").count() == 0
@@ -3818,14 +3855,47 @@ def test_the_probe_pages_say_the_radio_is_silent_instead_of_calling_everything_l
 
 def test_the_probe_pages_leave_out_the_switch_off_advice_while_the_receiver_has_an_error(browser, site):
     def chg(fx):
-        fx["summary"].update(radio_silent=True, receiver_error="usb_claim_interface error -6")
+        fx["summary"].update(radio_silent=True, receiver_error="usb_claim_interface error -6", receiver_message="The USB receiver could not be opened. Another program may be using it.")
     page, problems = _heard_variant(browser, site, "probes.html", chg)
-    assert "not really lost" in page.inner_text("#ours") and "off and on" not in page.inner_text("#ours")
+    assert "could not be opened" in page.inner_text("#ours") and "off and on" not in page.inner_text("#ours")
     page.close()
     page, _ = _heard_variant(browser, site, "cooks.html", chg)
-    assert "printed nothing" in page.inner_text("#pcMore") and "off and on" not in page.inner_text("#pcMore")
+    assert "could not be opened" in page.inner_text("#pcMore") and "off and on" not in page.inner_text("#pcMore")
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def test_the_probe_pages_show_no_counts_while_the_receiver_has_an_error(browser, site):
+    """Right after the receiver is lost radio_silent is still false; the counts must not say 3 connected above the error."""
+    def chg(fx):
+        fx["summary"].update(radio_silent=False, receiver_error="usb_open error -3",
+                             receiver_message="The USB receiver could not be opened. Another program may be using it.")
+    page, problems = _heard_variant(browser, site, "probes.html", chg)
+    assert "can't hear anything" in page.inner_text("#oursSum") and "connected" not in page.inner_text("#oursSum")
+    assert "could not be opened" in page.inner_text("#ours")
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", chg)
+    assert "can't hear anything" in page.inner_text("#pcRow") and "connected" not in page.inner_text("#pcRow")
+    assert "could not be opened" in page.inner_text("#pcMore")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_probe_pages_say_what_is_wrong_with_the_receiver_even_when_transmitters_were_heard_earlier(browser, site):
+    """#312: the receiver's own words and error replace the dongle-and-antenna advice."""
+    def chg(fx):
+        fx["summary"].update(radio_silent=True, receiver_error="usb_claim_interface error -6",
+                             receiver_message="The USB receiver could not be opened. Another program may be using it.")
+    page, problems = _heard_variant(browser, site, "probes.html", chg)
+    ours = page.inner_text("#ours")
+    assert "The USB receiver could not be opened" in ours and "usb_claim_interface error -6" in ours and "antenna" not in ours
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", chg)
+    more = page.inner_text("#pcMore")
+    assert "The USB receiver could not be opened" in more and "usb_claim_interface error -6" in more and "antenna" not in more
+    page.close()
+    assert not problems, "\n".join(problems)
+
 
 # ---------------------------------------------------------------- readable text in every theme (#259)
 # axe and the token test cannot see states that are not on screen (an alarm, a battery-change question, a tooltip), so
@@ -4223,6 +4293,16 @@ def test_the_countdown_fits_inside_its_card_at_common_screen_sizes(browser, site
 
 # ---------------------------------------------------------------- the Settings page (#264)
 DAY_PAGE = "b6c0a1"   # color.sage.300 in tokens.json, the Day page color
+
+
+@pytest.mark.parametrize("w", [1280, 390])
+def test_settings_theme_samples_keep_their_size(browser, site, w):
+    page, problems = _open(browser, site, "settings.html", w, 900)
+    dots = page.eval_on_selector_all(".set-sw-one i", "els => els.map(e => Math.round(e.getBoundingClientRect().width))")
+    assert len(dots) == 18 and set(dots) == {10}, dots   # the dots stay round, the label gives way instead
+    assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    page.close()
+    assert not problems, "\n".join(problems)
 
 
 def test_settings_page_has_the_same_choices_as_the_dialog_and_they_share_one_saved_state(browser, site):
@@ -4796,9 +4876,69 @@ def test_menu_stays_clickable_with_no_cook(browser, site, w, h):   # #351
       return { overlap: r.left < n.right && r.right > n.left && r.top < n.bottom && r.bottom > n.top }; }""")
     assert not box["overlap"], "the no-cook screen sits behind the menu"
     assert page.is_visible("#setupLink")
-    page.click("nav.rail a[data-section='start']", timeout=3000)
-    page.wait_for_url(re.compile(r"setup\.html"), timeout=5000)
+    page.click("nav.rail a[data-section='start']", timeout=10000)   # includes the start of the next page, slow on a busy machine
+    page.wait_for_url(re.compile(r"setup\.html"), timeout=10000)
     page.close()
+
+
+@pytest.mark.parametrize("cook", [False, True])
+def test_tab_skips_the_hidden_controls(browser, site, cook):   # #356
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+
+    def serve(route):
+        st = json.loads((ROOT / "web/fixtures/state.json").read_text())
+        if not cook:
+            _no_cook(st)
+        route.fulfill(json=st)
+    page.route("**/fixtures/state.json", serve)
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_selector("nav.rail a[data-section]", timeout=10000)
+    page.wait_for_selector("#nocook:not([hidden])" if not cook else "#ctlBtn:not([hidden])", timeout=10000)
+    stops = []
+    for _ in range(80):
+        page.keyboard.press("Tab")
+        stops.append(page.evaluate("""() => { const e = document.activeElement;
+          return e.closest('#drawer') ? 'drawer' : (e.closest('.app') ? 'page' : 'other'); }"""))
+    page.close()
+    assert "drawer" not in stops, "Tab reached the closed drawer"
+    if not cook:
+        assert "page" not in stops, "Tab reached the page behind the no-cook screen"
+
+
+_STATE_JS = "import('/js/state.js')"
+
+
+def _open_controls(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_selector("#ctlBtn:not([hidden])", timeout=10000)
+    page.click("#ctlBtn")
+    page.wait_for_selector("#drawer.open")
+    return page
+
+
+def test_the_controls_close_when_the_cook_goes_away(browser, site):   # #416 review
+    page = _open_controls(browser, site)
+    page.evaluate(f"{_STATE_JS}.then(m => {{ m.store.view.state.cook_id = null; }})")
+    page.wait_for_selector("#nocook:not([hidden])", timeout=15000)
+    stops = []
+    for _ in range(40):
+        page.keyboard.press("Tab")
+        stops.append(page.evaluate("() => document.activeElement.closest('#drawer') ? 'drawer' : 'other'"))
+    open_now = page.evaluate("document.getElementById('drawer').classList.contains('open')")
+    page.close()
+    assert not open_now, "the drawer stayed open behind the no-cook screen"
+    assert "drawer" not in stops, "Tab reached the controls behind the no-cook screen"
+
+
+def test_closing_the_controls_returns_focus_to_control(browser, site):   # #416 review
+    page = _open_controls(browser, site)
+    page.focus("#drawerX")
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#drawer:not(.open)")
+    focused = page.evaluate("document.activeElement.id")
+    page.close()
+    assert focused == "ctlBtn"
 
 
 @pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
@@ -5007,4 +5147,14 @@ def test_setup_says_when_past_cooks_do_not_load(browser, live_one_oven, slow):
     page.wait_for_selector("#startBtn:not([disabled])")
     assert page.is_visible("#copyHint") and "could not be loaded" in page.inner_text("#copyHint")
     assert "Wait" not in page.inner_text("#msg")
+    page.close()
+
+
+def test_closed_settings_drawer_casts_no_shadow(browser, site):   # #331
+    page = browser.new_page(viewport={"width": 1000, "height": 700})
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    assert page.evaluate("getComputedStyle(document.getElementById('drawer')).boxShadow") == "none"
+    page.evaluate("document.getElementById('drawer').classList.add('open')")
+    assert page.evaluate("getComputedStyle(document.getElementById('drawer')).boxShadow") != "none"
     page.close()

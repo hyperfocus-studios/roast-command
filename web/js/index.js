@@ -7,6 +7,7 @@ import { restOvenText } from './rest-oven.js';
 import { initAlerts, soundKey, placeKey } from './alerts.js';
 import { mountNav, setHere } from './nav.js';
 import { initBanners } from './banners.js';
+import { icon } from './icons.js';
 import { steady, axisTemps, meatAxis, gridStep } from './axis.js';
 
 const C = cssVar;
@@ -393,12 +394,13 @@ function drawT() {
   };
   svg.onpointerleave = () => { $('xh').setAttribute('visibility', 'hidden'); tip.style.display = 'none'; };
 }
+$('bigBtn').innerHTML = icon('enlarge') + icon('shrink');   // CSS shows one of them, on aria-pressed
 // The larger chart takes the place of the roast and the forecast history. The countdown card, with its alarms, stays as
 // it is, and nothing opens on top of the page, so focus never leaves the button.
 function setBigChart(on) {
   bigChart = on;
   document.querySelector('.app').classList.toggle('bigchart', on);
-  const b = $('bigBtn');   // the chevron points down to expand and flips up to shrink (CSS, on aria-pressed)
+  const b = $('bigBtn');
   b.setAttribute('aria-pressed', on);
   b.title = on ? 'Back to the normal chart (Escape)' : 'Larger chart of the whole cook';
   $('tip').style.display = 'none';
@@ -529,6 +531,8 @@ function render(full) {
   const st = V.state;
   if (!st) return;
   $('nocook').hidden = !!st.cook_id;
+  document.querySelector('.app').inert = !st.cook_id;   // keep Tab out of the page behind the no-cook screen
+  if (!st.cook_id) setDrawer(false);   // the screen covers the drawer, so close it too
   if (st.cook_id || !look) setLook(lookFor(st.profile?.visual));   // no cook: keep the current look
   if (!st.cook_id) return;
   const d = derive();
@@ -623,7 +627,7 @@ function checkDinner() {
     if (ok == null || ok === (dinner != null)) return;
     const t = new Date(dinner ?? V.now());
     $('dinIn').value = dinner != null ? p2(t.getHours()) + ':' + p2(t.getMinutes()) : '';
-    $('drawer').classList.add('open'); $('dinIn').focus();
+    setDrawer(true); $('dinIn').focus();
   });
 }
 const PH_Q = { in: 'Roast is IN the oven and the oven is ON?', pull: 'PULL the roast now? Starts the rest.', preheat: 'Start the SEAR PRE-HEAT (oven to sear temp)?', sear: 'Roast back IN for the SEAR?', done: 'Mark the cook DONE (served)?' };
@@ -647,13 +651,18 @@ $('dinBtn').onclick = () => {
 $('ptBtn').onclick = () => { const v = parseFloat($('ptIn').value); if (isNaN(v)) return toast('Enter a pull temp'); run('pulltemp', { temp_f: v }, 'Pull temp ' + v + '°F', `Change the pull temperature to ${v}°F?` + (V.state?.plan?.serve_temp_f != null ? ' It then stays there: the cook is no longer planned from the serving temperature.' : '')).then(() => { $('ptIn').value = ''; }); };
 $('svBtn').onclick = () => { const v = parseFloat($('svIn').value); if (isNaN(v)) return toast('Enter a serving temp'); run('servetemp', { temp_f: v }, 'Serving temp ' + v + '°F', `Plan to serve at ${v}°F${hasSear(V.state?.plan) ? ', after the sear' : ''}? The app then works out the pull temperature, and updates it during the cook.`).then(() => { $('svIn').value = ''; }); };
 $('undoBtn').onclick = () => run('undo', {}, 'Undo', 'Undo the most recent phase, oven, door or manual-reading entry?');
-$('ctlBtn').onclick = () => { $('drawer').classList.add('open'); };
-$('drawerX').onclick = () => { $('drawer').classList.remove('open'); };
+// the closed drawer is only slid off screen, so inert keeps its buttons out of the Tab order
+function setDrawer(open) {
+  if (!open && $('drawer').contains(document.activeElement)) $('ctlBtn').focus();   // closing would drop focus to the page start
+  $('drawer').classList.toggle('open', open); $('drawer').inert = !open;
+}
+$('ctlBtn').onclick = () => setDrawer(true);
+$('drawerX').onclick = () => setDrawer(false);
 // Escape closes the box if one is open, and only that, so focus goes back to a button that is still on screen
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (!$('modal').hidden && modalEsc) { modalEsc(); return; }
-  $('drawer').classList.remove('open');
+  setDrawer(false);
 });
 $('rec').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;

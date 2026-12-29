@@ -90,9 +90,12 @@ style guide shows all of them. The cuts are named by the cut ids in `roastcmd/pr
 * Icons are hidden from screen readers. Put the word next to an icon, or an `aria-label` on a button that has only an icon.
 
 To add an icon, add its paths to `ICONS`; there is no build step. The PNG and ICO files in `web/icons/` are pictures of the SVG
-files beside them, so make them again if an SVG changes.
+files beside them.
 The SVG files there cannot read the tokens, so their colors are typed in. When a color token they use changes, `tests/test_icons.py`
-fails: put the new value in the SVG files, then make the PNG and ICO files again. No test checks the PNG and ICO files.
+fails. Run `python scripts/build_icons.py`: it puts the token values in the SVG files, then redraws the PNG and ICO files from them.
+It draws with Chromium through Playwright, so it needs `requirements-browser.txt` and `python -m playwright install chromium`, not
+`requirements.txt`. Run it only when a token changes; it is not part of any build. `python scripts/build_icons.py --check` exits 1
+when an SVG color is not its token's. `tests/test_build_icons.py` checks that the SVG, PNG and ICO colors match the tokens.
 Every cut except the tri-tip is traced from a FLUX.2 klein 4B drawing (Apache 2.0 weights); the prime rib is also in the app
 icon. The rest is drawn by hand.
 The icon for the selfh.st listing is separate, in [`docs/brand/selfhst/`](brand/selfhst/README.md); the app does not use it.
@@ -128,7 +131,8 @@ in `tests/browser/test_pages.py`, which are typed in.
 
 ## Not covered yet
 
-* Alerts, probe states and page headers still draw their own icons; only the menu and the style guide use `icons.js`.
+* Alerts, probe states and page headers still draw their own icons; only the menu, the button that enlarges
+  the temperature chart and the style guide use `icons.js`.
 * Some drawing code in `web/js` (charts, the 3D roast) still has its own colors.
 * The Figma, Penpot and Tokens Studio import has not been tried with the real tools; the steps are in `web/tokens/README.md`.
 * The charts on the Cookers page give single values only to a mouse or a finger; the keyboard cannot reach them. The table at the
