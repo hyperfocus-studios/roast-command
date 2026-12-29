@@ -124,8 +124,8 @@ export function phaseTimes(st) {
   }
   const sched = {};
   for (const s of st.schedule || []) sched[s.phase] = T(s.start);
-  // The sear began at the first sear mark after the latest preheat or rest mark (#299): marking one of those again takes
-  // the roast back out. The server worked that out, so the schedule's sear wins over the first sear event, and with it
+  // Marking the preheat or the rest again takes the roast back out of the sear (#299), except for the final rest (#361).
+  // The server worked that out, so the schedule's sear wins over the first sear event, and with it
   // an estimate (estimated: true) means no sear yet.
   const sc = (st.schedule || []).find(s => s.phase === 'sear');
   if (sc) { if (sc.estimated) delete actual.sear; else actual.sear = T(sc.start); }
@@ -141,6 +141,11 @@ export function phaseTimes(st) {
   if (t.done == null && t.sear != null) t.done = t.sear + (plan.sear_min ?? 10) * MIN;
   return { t, actual };
 }
+// The roast is on its final rest: it is resting and the server says the sear stands (CookEngine.final_rest).
+export const finalRest = (st, pt) => st.phase === 'rest' && hasSear(st.plan || {}) && pt.actual.sear != null
+  && pt.actual.sear <= T(st.now);   // not a sear marked a few minutes ahead
+// The planned end of the sear. The schedule's done entry moves with the clock once the sear runs over (#387).
+export const searEnd = (st, pt) => (pt.t.sear == null ? null : pt.t.sear + ((st.plan || {}).sear_min ?? 10) * MIN);
 // When dinner is ready: the schedule's done entry (the actual time once served), else
 // prediction.dinner_ready_time. The server computes both the same way.
 export function readyTime(st) {

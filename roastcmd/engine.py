@@ -51,6 +51,9 @@ NOWCAST_GAP_F = 25.0
 STALE_AFTER = timedelta(minutes=3)   # a probe silent for longer is stale: shown as such, and the pull stops waiting for it
 MANUAL_STALE_AFTER = timedelta(minutes=10)   # a hand check is made once, so the pull waits for it longer
 WELL_PAST_F = 5.0   # this far past the pull temp, "on track" or "ahead" of dinner is no longer true of the roast (#196)
+# A rest marked once this share of the planned sear time is over is the final rest. An earlier one is a return to the rest,
+# with the sear still to come (#361). A share, not minutes, because planned sears run from 3 to 10 min.
+SEAR_DONE_SHARE = 0.75
 PAST_CLEAR_F = 2.0  # the status keeps saying "due" or "well past" until the meat reads this far below the line, so it does not flip
 # The expected peak in the rest follows the probe once it has this much to go on: the model's rest curve
 # is scaled to the rise read since the pull. On the 2026-12-20 pork rib roast (local log) the model's rise
@@ -170,20 +173,42 @@ class CookEngine:
     def phase_start(self, phase: Phase) -> datetime | None:
         """When the phase began: its first mark. The low roast, the pull and the first preheat keep their first
         mark: it is the real one, and callers use the preheat as the pull time when no pull was logged. The
-        exception is the sear: marking the preheat or the rest again takes the roast back out, so the sear began
-        at the first sear mark after the latest of those (#299). Marks are compared by their place in the log,
-        not their time, so a sear and a preheat marked for the same minute keep the order they were marked in."""
-        marks = self._marks()
-        start = 0
+        exception is the sear, which can be taken back and marked again (`_sear`)."""
         if phase == Phase.SEAR:
-            # Once Done is marked the last sear stands: the rest marked after the sear is the real rest and must not
-            # void it, so only the marks before the last sear count. Until then any later preheat or rest mark does
-            # (the roast is back in the oven or on the rack).
-            upto = len(marks)
-            if any(e.phase == Phase.DONE for e in marks):
-                upto = max((i for i, e in enumerate(marks) if e.phase == Phase.SEAR), default=upto)
-            start = max((i + 1 for i, e in enumerate(marks[:upto]) if e.phase in (Phase.SEAR_PREHEAT, Phase.REST)), default=0)
-        return next((e.t for e in marks[start:] if e.phase == phase), None)
+            return self._sear()[0]
+        return next((e.t for e in self._marks() if e.phase == phase), None)
+
+    def _sear(self) -> tuple[datetime | None, datetime | None]:
+        """(when the sear began, when the roast came out of it for its final rest), None for what has not happened.
+
+        The one rule for a preheat or rest mark after the sear, behind the forecast, the alerts and the debrief:
+        * a preheat, or a rest marked early in the sear, takes the roast back out: the sear is still to come (#299);
+        * a rest marked once SEAR_DONE_SHARE of the planned sear time is over is the final rest: the sear stands (#361).
+        Once Done is marked the last sear stands, whatever was marked after it. A sear marked after a final rest is a
+        new sear. Marks are compared by their place in the log, not their time, so a sear and a preheat marked for the
+        same minute keep the order they were marked in."""
+        marks = self._marks()
+        done = any(e.phase == Phase.DONE for e in marks)
+        last = max((i for i, e in enumerate(marks) if e.phase == Phase.SEAR), default=-1)
+        enough = timedelta(minutes=SEAR_DONE_SHARE * self.plan.sear_min)
+        sear = out = None
+        for i, e in enumerate(marks):
+            stands = done and i > last
+            if e.phase == Phase.SEAR and (sear is None or out is not None):
+                sear, out = e.t, None
+            elif e.phase == Phase.SEAR_PREHEAT and not stands:
+                sear = out = None
+            elif e.phase == Phase.REST and sear is not None and out is None:
+                if stands or e.t >= sear + enough:
+                    out = e.t
+                else:
+                    sear = None
+        return sear, out
+
+    def final_rest(self, now: datetime) -> bool:
+        """True while the roast is on its final rest, after the sear: no step is left but to carve."""
+        out = self._sear()[1]
+        return out is not None and out <= now and self.phase_at(now) == Phase.REST and planner.has_sear(self.plan)
 
     def latest_preheat(self) -> datetime | None:
         """The latest sear preheat mark, for the preheat timers: marking the preheat again restarts them (#299).
@@ -695,7 +720,8 @@ class CookEngine:
         return *sear_oven_state(self.readings, since, target, now), target
 
     def rest_oven(self, now: datetime) -> dict[str, str | bool | float | None] | None:
-        """What to do about the sear oven in the rest and the preheat, or None in any other phase and for a cook with no sear.
+        """What to do about the sear oven in the rest and the preheat, or None in any other phase, in the final rest
+        after the sear, and for a cook with no sear.
 
         The one answer behind the rest note and the pages (state `rest_oven`), from `sear_oven`. `step`:
         "in" (at sear temperature: roast in when the rest ends, or now if `rest_over`), "check" (the rest is over and so
@@ -704,6 +730,8 @@ class CookEngine:
         """
         pull = self.phase_start(Phase.REST)
         if self.phase_at(now) not in (Phase.REST, Phase.SEAR_PREHEAT) or pull is None or not planner.has_sear(self.plan):
+            return None
+        if self.final_rest(now):
             return None
         over = now >= pull + timedelta(minutes=self.plan.rest_min)
         pre = self.latest_preheat()
@@ -736,6 +764,8 @@ class CookEngine:
         The single source for "dinner ready" (predictions and the server's schedule). The oven
         preheats during the rest; a preheat that hasn't been logged can't start before `now`, but
         an oven probe that reads sear temperature means none is needed.
+        Dinner is never ready before `now` while the roast is in the sear (#387). On the final rest it was ready when
+        the roast came out of the sear.
         Without a sear, preheat and sear are None and dinner is ready when the rest ends.
         """
         plan = self.plan
@@ -748,7 +778,7 @@ class CookEngine:
         if sear is None:
             hot_at = now if self.sear_oven(now)[0] == "hot" else max(now, pre + timedelta(minutes=plan.sear_preheat_min))
             sear = max(pull + timedelta(minutes=plan.rest_min), hot_at)
-        done = self.phase_start(Phase.DONE) or sear + timedelta(minutes=plan.sear_min)
+        done = self.phase_start(Phase.DONE) or self._sear()[1] or max(sear + timedelta(minutes=plan.sear_min), now)
         return pre, sear, done
 
     def _safe_note(self, pull: datetime, now: datetime, safe: float) -> str:
@@ -932,6 +962,10 @@ class CookEngine:
             rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
             if not at_serve:   # "carve now" is said already
                 notes.append(f"Resting: {max(0, rest_left):.0f} min left, probe left in. Then carve and serve.")
+        elif self.final_rest(now):
+            check = carve_check(self.roast.cut)
+            if safe_ok and not any(check and check in n for n in notes):   # else the safe note says what to do
+                notes.append(f"Sear is done. {check}" if check else "Carve when you are ready. Sear is done.")
         elif phase == Phase.REST:
             if plan.rest_uncovered:
                 notes.append("Rest roast uncovered in a warm spot. Leave meat probe in until the sear.")
@@ -947,7 +981,9 @@ class CookEngine:
             elif oven == "hot" and sear > now:
                 notes.append(f"Sear at {clock(sear)}.")
         elif phase == Phase.SEAR:
-            notes.append(f"Searing: out at {clock(ready)}.")
+            over = (now - sear).total_seconds() / 60 - plan.sear_min
+            notes.append(f"Searing: {max(1, int(over))} min over the planned time." if over > 0 else
+                         f"Searing: out at {clock(sear + timedelta(minutes=plan.sear_min))}.")
         else:
             notes.append("Done. Enjoy!")
         mvt = None

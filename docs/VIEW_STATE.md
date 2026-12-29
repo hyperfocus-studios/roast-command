@@ -151,7 +151,7 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     (a reading answered it, the roast was marked pulled, or another alarm took its place). Pages take down its notices and
     banner and stop its sound, and leave every other alarm alone. State has the one that still holds in `pull_alarm`.
     With `"step_alert": str` in place of `pull_alarm`, it ends that cook's alerts of that kind in the same way: a later
-    step was marked (the pull, the preheat, the sear, done), or a changed time made it due later. `sear-in` stays up when only
+    step was marked (the pull, the preheat, the sear, the final rest, done), or a changed time made it due later. `sear-in` stays up when only
     the preheat is marked, unless it went by the planned preheat time and that is now later. An undo of the pull ends all alerts
     for the steps after it; any other undo ends nothing. If the mark that ended an alert is undone, the alert
     is raised again. State has the kinds that still hold in `step_alerts`; for the **other** active cooks, a socket
@@ -265,8 +265,15 @@ Notes for page builders:
   sear_min` after the pull. An oven probe that reads sear temperature after the pull removes the preheat: the sear can
   start when the rest ends, or now if it has. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
   `schedule` has no `sear_preheat` / `sear` rows, and those commands are refused. Use `hasSear(plan)`. `schedule` and `prediction.dinner_ready_time` use the same calculation.
+* While the roast is in the sear, dinner is never ready before now: a sear that runs over its time moves
+  `dinner_ready_time` and `schedule`'s `done` with the clock, and `status` with them (#387). The planned end of the sear is the
+  `sear` start plus `sear_min`.
+* A `rest` marked in the sear is one of two things (`CookEngine._sear`). Once 75% of `sear_min` is over
+  (`SEAR_DONE_SHARE`) it is the final rest: the sear stands (`estimated: false` in `schedule`), dinner was ready at that mark, `rest_oven` is
+  null and no step alert is up. Earlier, it is a return to the rest: the sear is still to come (`estimated: true`). `phase` is `rest` in both; pages use
+  `finalRest` in `web/js/util.js` (#361).
 * `rest_oven` is the engine's answer (`CookEngine.rest_oven`) to what the cook should do about the sear oven. It is null
-  outside the `rest` and `sear_preheat` phases and for a cook with no sear, and it is null in the preheat if no pull was logged (the pages then keep
+  outside the `rest` and `sear_preheat` phases, in the final rest after the sear and for a cook with no sear, and it is null in the preheat if no pull was logged (the pages then keep
   their older text). The oven note in `prediction.notes` (the rest note, or in the preheat "Preheating for the sear." and its relatives) agrees with it. There is no such note while an alarm gives the
   step (`in` or `check` with the rest over). It goes by the same check as the alarm to start the sear, so don't judge the oven probe again in a page
   (`web/js/rest-oven.js` has the words). It is worked out for each State, so it can be up to one forecast (30 s) newer than the note.
