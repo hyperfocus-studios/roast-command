@@ -48,7 +48,15 @@ def test_engine_change_is_a_note_not_a_failure():
 
 
 def test_an_ordinary_change_has_no_findings():
-    assert check.rules({"web/js/index.js", "tests/browser/test_pages.py"}) == []
+    assert check.rules({"roastcmd/server.py", "tests/browser/test_pages.py"}) == []
+
+
+def test_a_visible_change_is_a_screenshot_note_not_a_failure():
+    found = check.rules({"web/js/index.js", "tests/browser/test_pages.py"})
+    assert [f.level for f in found] == ["note"] and "screenshots" in found[0].text
+    assert [f.level for f in check.rules({"site/index.html"})] == ["note"]
+    assert check.rules({"web/vendor/three.module.js"}) == [check.Finding(
+        "error", "web/vendor/ is vendored three.js and is not edited: web/vendor/three.module.js")]
 
 
 def test_long_commit_subjects_are_errors():
