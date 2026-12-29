@@ -245,7 +245,7 @@ class RadioService:
             return self.probe_map
         try:
             pm = ProbeMap.load(self.probes_path)
-        except (OSError, ValueError, KeyError, TypeError) as e:
+        except (OSError, ValueError, KeyError, TypeError, OverflowError) as e:
             raise RadioError(f"can't load probe map {self.probes_path}: {e}\n"
                              "    run: python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe") from e
         if not len(pm):

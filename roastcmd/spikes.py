@@ -40,6 +40,8 @@ SAME_SPOT_F = 5.0         # a probe taken out and put back may read this much mo
 SAME_SPOT_FOR = timedelta(minutes=30)   # how long the earlier level stays a fair comparison
 AGREE_F = 2.0             # a hand check this close to the probe agrees with it (about a thermometer's accuracy)
 CHECK_FOR = timedelta(minutes=10)       # and the two readings must be this close in time
+HAND_RISE_F_PER_MIN = 1.0                # a higher typed-in reading is the same spot only if it rose this slowly (pork rests at most 0.7)
+HAND_OLD = timedelta(minutes=10)         # the lowest typed-in reading older than this is replaced by any later one (#346)
 
 
 def _limit(a: Reading, b: Reading) -> float:
@@ -164,19 +166,39 @@ def _began(old: list[Reading], x: Reading) -> datetime:
     return x.t
 
 
-def safe_peaks(trusted: Iterable[Reading], moves: dict[str, ProbeMove], safe_f: float) -> tuple[dict[str, float], ProbeMove | None]:
+def safe_peaks(trusted: Iterable[Reading], moves: dict[str, ProbeMove], safe_f: float,
+               held: dict[str, tuple[Reading, list[Reading]]] | None = None) -> tuple[dict[str, float], ProbeMove | None]:
     """(highest temperature per probe that counts, the move that still needs a hand check, if any).
 
     `trusted`: the trusted readings since the pull. A probe that had already reached `safe_f` before it moved
     keeps that. One that had not is left out, and a hand check that disagreed with it counts instead, even
     one from before the pull.
+
+    A typed-in line can hold readings from different spots, so the lowest one counts. A higher one replaces it only
+    if it rose by `HAND_RISE_F_PER_MIN` or less since then, or the lowest is older than `HAND_OLD`; a lower one
+    always replaces it (#346).
+
+    `held`, if given, is filled in with each probe's counted reading and the higher typed-in readings that did not count.
     """
-    peaks: dict[str, float] = {}
+    lines: dict[str, tuple[Reading, list[Reading]]] = {}   # per probe: the reading that counts, the ones that did not
     for r in trusted:
         m = moves.get(r.probe_id)
         if m is not None and m.began is not None and r.t > m.began:
             continue   # partway through the slip: the probe was already on its way out
-        peaks[r.probe_id] = max(r.temp_f, peaks.get(r.probe_id, r.temp_f))
+        low, ignored = lines.get(r.probe_id, (None, []))
+        if low is None:
+            lines[r.probe_id] = r, []
+        elif r.source != "manual":
+            if r.temp_f >= low.temp_f:
+                lines[r.probe_id] = r, []
+        elif (r.temp_f <= low.temp_f or r.t - low.t > HAND_OLD
+              or r.temp_f - low.temp_f <= HAND_RISE_F_PER_MIN * (r.t - low.t).total_seconds() / 60.0):
+            lines[r.probe_id] = r, []
+        else:
+            ignored.append(r)
+    peaks = {pid: low.temp_f for pid, (low, _) in lines.items()}
+    if held is not None:
+        held.update(lines)
     doubt = None
     for m in moves.values():
         if peaks.get(m.probe_id, safe_f - 1) >= safe_f:

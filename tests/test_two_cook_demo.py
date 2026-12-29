@@ -199,8 +199,7 @@ def test_replay_check_catches_a_reading_leaking_into_the_companion(tmp_path, mon
 
 @pytest.fixture
 def no_serve(monkeypatch):
-    """Run server main() up to uvicorn and hand back the hub."""
-    import uvicorn
+    """Run server main() up to serving and hand back the hub."""
     seen = {}
     real = server_main.create_app
 
@@ -209,7 +208,7 @@ def no_serve(monkeypatch):
         return real(hub, *a, **kw)
 
     monkeypatch.setattr(server_main, "create_app", capture)
-    monkeypatch.setattr(uvicorn, "run", lambda *a, **kw: None)
+    monkeypatch.setattr(server_main, "serve", lambda *a: None)
     return seen
 
 

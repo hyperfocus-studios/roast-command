@@ -175,7 +175,7 @@ setInterval(tick, 500);
 new ResizeObserver(() => { if (V.state && V.state.cook_id) draw(derive()); }).observe($('chart'));
 window.addEventListener('rc-theme', () => { if (V.state && V.state.cook_id) { draw(derive()); render(); } });   // the chart takes the new theme's colors at once
 initWake(store, { mount: document.querySelectorAll('.ph .bar')[1] });
-initAlerts(store, { askMount: document.querySelectorAll('.ph .bar')[1] });   // sound is switched in Settings (the menu's cog); the key shows only until the first tap, while sound is locked
+initAlerts(store, { askMount: document.querySelectorAll('.ph .bar')[1] });   // sound is switched on the Settings page (the menu's cog); the key shows only until the first tap, while sound is locked
 mountNav('cook:' + COOK);
 store.subscribe(v => { if (v.state?.cook_id) setHere('cook:' + v.state.cook_id); });
 initBanners(store, { after: document.querySelectorAll('.ph .bar')[1] });

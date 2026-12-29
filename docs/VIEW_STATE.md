@@ -26,8 +26,7 @@ Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones ca
 | `/assets/*` | The repository's `assets/` folder (glb and cross-section JSON). |
 
 Every page also works with `?fixture=1`, which loads `web/fixtures/state.json` instead of
-connecting, and with `?fixture=1&play=1`, which steps through `web/fixtures/cook_timeline.json`
-when that file exists. The overview (and the cook count on the other pages) reads
+connecting, and with `?fixture=1&play=1`, which reads `web/fixtures/cook_timeline.json` when that file exists: the dashboard opens on one frame of it and a demo slider moves through it (`web/js/scrub.js`), and the phone page steps through it. The overview (and the cook count on the other pages) reads
 `web/fixtures/overview.json` in fixture mode.
 
 The dashboard and phone pages take `?cook=<cook_id>`: they open `WS /ws?cook=` and send commands to
@@ -310,10 +309,19 @@ Notes for page builders:
   before the pull that was not repeated in the rest counts as that probe line's reading, so a low one keeps the note at
   "NOT SAFE YET" until that spot is checked again. It is left out only when it was in line with a probe that reached the
   safe temperature in the rest. Once a typed-in line has a reading in the rest, only the rest counts for it (the spot was
-  checked again), so an early safe check cannot hide a later low one. When the lowest number is a hand check, the note
-  names it and says where to enter the next one ("Your hand check read 140 F at 13:08 ... enter it as Meat 1"). A cook
-  marked done with no pull logged uses the time it was marked done as the pull. A reading in the sear still counts on
-  the live page; the debrief stops at the sear.
+  checked again), so an early safe check cannot hide a later low one. A typed-in line can hold different spots, so
+  the lowest reading on it counts (#346): a higher one replaces it only if it rose 1 F a minute or less since then
+  (resting pork rises at most 0.7), or the low one is more than 10 minutes old. A lower one always replaces it. When the
+  lowest number is a hand check, the note names it and says where to enter the next one ("Your hand check read 140 F
+  at 13:08 ... enter it as Meat 1"). If a higher reading did not count, the note says when to check again and adds which
+  one ("... again after 13:26 and enter it as Meat 2. Your 168 F at 13:18 did not count: meat does not warm that
+  fast."; a sooner check can still count), and the debrief's `safe_why` names the spot ("Meat 1 read 140 F at 13:12, below 165 F. ..."). A cook
+  marked done with no pull logged uses the time it was marked done as the pull, so a low reading typed after that still
+  undoes "Reached" (it is a rest check). With a pull logged before done, a reading typed after the cook was marked done can't undo
+  "Reached" (the note as of done is kept if it says Reached), but can still clear "NOT SAFE YET": if the note as of done
+  does not say Reached, every reading counts. The debrief leaves such readings out. A reading in the sear still counts on the live page; the
+  debrief stops at the sear. A low reading just before the pull with a higher one just after still reads as reached
+  (#424).
 * `peak_temp_f` is a prediction for one probe, the coolest meat probe (after the pull: the coolest at the
   pull; the others don't change it), in every phase: label it "expected", not "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
   never below what that probe has read in the rest; sear readings do not count. Once the probe has
@@ -394,10 +402,21 @@ Other endpoints:
   `length_hint` and `girth_hint` (null, or how to measure this cut), `example: [weight_lb, length_in, girth_in]`,
   `pull_options: [[temp_f, text], ...]`, `serve_rise_share` (null = no serving temperature for this cut) and the default for each `CookPlan` field it sets. No key needed.
   Fixture mode reads the same object from `web/fixtures/profiles.json`.
-* Cookers: `GET /api/cookers` returns the user's saved ovens, `{cookers: [{id, name, kind, temp_min_f, temp_max_f,
-  convection}]}`, by name. No key needed. `POST /api/cookers` (control key) with `{"name": str}` saves an oven and
-  returns `{ok, message, cooker}`; 400 for a missing or bad name (1 to 40 characters), 409 for one already used.
-  `plan.cookers` of `POST /api/cook`, e.g. `{"low_roast": "top-oven", "sear": "top-oven"}`, records which one a cook
+* Cookers: `GET /api/cookers` returns the user's saved cookers, `{cookers: [{id, name, kind, temp_min_f, temp_max_f,
+  convection}], last_used}`, by name. `last_used` is the id the newest cook that names one roasted in, or null; setup starts with
+  it. No key needed. The rest need the control key and return `{ok, message, cooker}`:
+  * `POST /api/cookers` with `{"name": str, "kind"?: "oven"|"smoker"|"grill"}` saves a new one (an oven when `kind` is left out).
+    400 for a missing or bad name (1 to 40 characters) or kind, 409 for a name already used.
+  * `POST /api/cookers/{id}` with `{"name"?: str, "kind"?: str}` changes it. The id never changes, even when the name does.
+    400 and 409 as above, 404 for an id that is not saved.
+  * `POST /api/cookers/{id}/delete` with `{"move_to"?: id}` deletes it and keeps its cooks and runs: they go to `move_to`, or
+    stay without a cooker. 400 when `move_to` is not another saved cooker, 404 as above.
+  * `POST /api/cookers/{id}/move` with `{"to": id or null}` gives a deleted cooker's cooks and runs to a saved one; null takes
+    them out again. 404 when `id` is not a deleted cooker. Cooks keep the old id in `plan.cookers`; `cookers` in the
+    state then has the name and kind of the cooker they were moved to. So a move, here or with a delete, changes the cooker
+    shown for past and active cooks, in the header for example. This is display only: `plan.json` and the predictions
+    stay the same, and taking the data out again brings the old name and kind back.
+* `plan.cookers` of `POST /api/cook`, e.g. `{"low_roast": "top-oven", "sear": "top-oven"}`, records which one a cook
   uses; an id that is not saved is a 400. No estimate depends on it yet.
 * `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook alongside any active cooks (a cook
   that is already active is left as it is); the default is the most recent one recorded on this
@@ -447,7 +466,7 @@ missing or can't be read is a 400 (and listed with a `problem`).
 | `forecast` | `points`, at most one per 5 min for the chart, and `checkpoints` at 0, 25, 50, 75 and 100% of the way to the pull. Each has `computed_at`, `pull_time`, `pull_time_lo`, `pull_time_hi`, `error_min` |
 | `pull`, `dinner` | `t` (actual), `target`, `late_min`. The pull also has `reached`: when the coolest meat probe first read the pull temperature |
 | `phases`, `rest` | Time in each phase. `rest.minutes` is the whole time from the pull to the sear, or to done without one |
-| `temps` | For each meat probe `at_pull_f`, the highest reading in the rest `peak_f`, and `carryover_f` between them. `still_rising`: the rest ended before it peaked. `forecast_peak_f` is a prediction, not a reading. `reached_safe`: every probe that counts reached `safe_temp_f`; null when that is not known. `safe_why`: set when a probe that may have moved, with no hand check, is the reason. `safe_skipped_f`: the last hand check before the pull on each line, if it was below `safe_temp_f` and was left out of a `reached_safe` true. That takes every check on that line in the 10 min before the pull to read no more than 2 F below a probe that went on to reach it in the rest without a jump first. Each is compared with the probe's readings on both sides of it, the nearest within 10 min, and its warmest in the 30 min before |
+| `temps` | For each meat probe `at_pull_f`, the highest reading in the rest `peak_f`, and `carryover_f` between them. `still_rising`: the rest ended before it peaked. `forecast_peak_f` is a prediction, not a reading. `reached_safe`: every probe that counts reached `safe_temp_f`; null when that is not known. `safe_why`: set when a probe that may have moved, with no hand check, is the reason, or when `reached_safe` is false: the probe that read lowest, what it read and when. `safe_skipped_f`: the last hand check before the pull on each line, if it was below `safe_temp_f` and was left out of a `reached_safe` true. That takes every check on that line in the 10 min before the pull to read no more than 2 F below a probe that went on to reach it in the rest without a jump first. Each is compared with the probe's readings on both sides of it, the nearest within 10 min, and its warmest in the 30 min before |
 | `oven` | Set point against the middle (median) probe reading for each `periods` entry, once settled and without the readings from the recovery after each logged door opening (the model's recovery time, about 4.5 min at 250 F, 11 min at 500 F); `offset_f` over all of them; `heatup_min` for a cold start; the hottest reading for the sear. A period with only recovery readings has the `why` "Every settled oven reading was just after a door opening." |
 | `gaps` | Radio probes silent for longer than the stale limit, until the sear (meat) or done (oven); a cook never marked done ends at its last reading or button press |
 | `alerts` | The notices the server raised during the cook, oldest first: `[{id, level, text, t, cook_id, cook_name, pull_alarm?}]` (see "Alerts"). A cook from before alerts were kept has `[]` |

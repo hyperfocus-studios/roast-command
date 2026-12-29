@@ -480,12 +480,22 @@ class CookSession:
             self.radio_dropped &= set(expected)
         self.changed("probe")
 
+    def _probes_worth_watching(self, now: datetime) -> list[str]:
+        """The radio probes a quiet spell is worth a warning for. After Done, only a meat probe while the roast
+        may still be rising and its note says NOT SAFE: that probe could clear it (#369)."""
+        if self.eng.phase_at(now) != Phase.DONE:
+            return list(self.radio_expected)
+        p = self.prediction
+        if not (self.eng.rest_rising(now) and p and any(n.startswith("NOT SAFE") for n in p.notes)):
+            return []
+        return [pid for pid, role in self.radio_expected.items() if role == "meat"]
+
     def check_probes(self, now: datetime | None = None) -> None:
         """Warn once about each of this cook's radio probes that has gone quiet."""
         now = now or self.now()
         with self.lock:
             quiet = []
-            for pid in self.radio_expected:
+            for pid in self._probes_worth_watching(now):
                 last = self.probe_last.get(pid)
                 since = last.t if last else self.radio_started
                 if since and (now - since) > STALE_AFTER and pid not in self.radio_dropped:

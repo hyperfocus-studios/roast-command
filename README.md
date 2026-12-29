@@ -82,7 +82,7 @@ and a TP-07S (oven air). Both have been used in real cooks, the TP-07S has the w
 | **Expected to work**, not tried | RTL-SDR Blog V3 and V4 dongles (the radio guide marks the V4 steps "not tried"). The server without a radio (demo, typed readings) on Linux. | |
 | **Untested** (not "unsupported") | Live radio on Linux and macOS. Docker with a radio (Docker cannot pass USB through on Windows or macOS). Docker on Windows. | |
 | **Experimental cuts** | | Top loin (checked against one real cook), bone-in pork rib roast (one), boneless pork loin (one), tri-tip (two), roast chicken (none). Go by the probe for timing. Before serving, check with a separate thermometer that pork has reached 145 F and chicken 165 F, in more than one place. |
-| **Not supported** | ThermoPro TP-829B, TP828B and any other model with no decoder in the app. Bluetooth probes (there is a [survey tool](docs/BLE_SURVEY.md) only). Smokers and grills: the code has the kinds, but nothing plans for them. Any cooker other than an oven. | |
+| **Not supported** | ThermoPro TP-829B, TP828B and any other model with no decoder in the app. Bluetooth probes (there is a [survey tool](docs/BLE_SURVEY.md) only). Smokers and grills: you can save one and name it in a cook, but the forecast treats it as an oven. Any cooker other than an oven. | |
 
 The models the app reads are also listed on the probes page (`/probes.html`).
 

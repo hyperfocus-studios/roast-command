@@ -906,7 +906,8 @@ def test_a_transmitter_nothing_was_heard_from_is_not_blamed_on_its_battery_while
 
 
 @pytest.mark.parametrize("raw", [b"[]", b'["probes"]', b'{"probes": {}}', b'{"probes": [1]}', b'{"probes": [[]]}',
-                                 b"null", b'{"probes": [', b"", b"\xff\xfe\x00bad"])
+                                 b"null", b'{"probes": [', b"", b"\xff\xfe\x00bad",
+                                 b'{"probes": [{"model": "m", "probe": Infinity, "probe_id": "a", "role": "meat"}]}'])
 def test_a_damaged_probe_map_is_a_notice_and_the_server_starts(tmp_path, raw):
     """A probes.json that is the wrong shape fails like a broken one: a notice naming the file (#326)."""
     hub = radio_hub(tmp_path)
