@@ -46,8 +46,13 @@ python -m roastcmd.server --radio --exe python --probes probes.json \
 ```
 
 Bluetooth only is the safe choice until the combined run has been tried on real hardware. In `probes.json` a Bluetooth
-probe is an ordinary entry: `{"model": "TP930", "id": "1", "probe": 1, "probe_id": "tp930-1", "role": "meat"}`. There is
-no `transport` field.
+probe is an ordinary entry in the `probes` list, as for the radio (the file is a JSON object, not a bare list):
+
+```
+{"probes": [{"model": "TP930", "id": "1", "probe": 1, "probe_id": "tp930-1", "role": "meat"}]}
+```
+
+There is no `transport` field. `probe` is the socket number, 1 to 4.
 
 If the link drops, or no frame arrives for 10 s, the bridge reconnects with a growing wait and prints nothing meanwhile,
 so a lost probe shows as lost, never as a stale number. An empty socket reads as unplugged.
