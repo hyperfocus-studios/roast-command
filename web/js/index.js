@@ -410,7 +410,7 @@ $('bigBtn').onclick = () => setBigChart(!bigChart);
 // Escape closes what is on top first. On window, to look before the other Escape handlers close theirs.
 // With nothing open it skips a phase-change clip, and focus stays where it is.
 window.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || document.querySelector('.drawer.open, .modal:not([hidden]), dialog[open], .set-wrap:not([hidden]), .banners:focus-within .banner-more[aria-expanded=true]')) return;
+  if (e.key !== 'Escape' || document.querySelector('.drawer.open, .modal:not([hidden]), dialog[open], .banners:focus-within .banner-more[aria-expanded=true]')) return;
   if (bigChart) { setBigChart(false); $('bigBtn').focus(); } else if (viewer && viewer.transition) viewer.skipTransition();
 }, true);
 
@@ -680,7 +680,7 @@ document.addEventListener('visibilitychange', wake); wake();
 
 renderLegend();
 mountNav('cook:' + COOK);
-initAlerts(store, { keyClass: 'tbtn', askMount: document.querySelector('header.top') });   // sound is switched in the Settings popup; the key shows in full screen, and until the first tap while sound is locked
+initAlerts(store, { keyClass: 'tbtn', askMount: document.querySelector('header.top') });   // sound is switched on the Settings page; the key shows in full screen, and until the first tap while sound is locked
 // the menu and its Settings are out of reach in full screen (the TV), so the sound key shows in the header there
 document.addEventListener('fullscreenchange', () => {
   const k = soundKey();
