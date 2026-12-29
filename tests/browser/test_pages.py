@@ -2010,14 +2010,14 @@ def test_setup_takes_the_weight_in_pounds_and_ounces(browser, live_one_oven, lb,
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.goto(f"{base}/setup.html?key={LIVE_KEY}")
     page.wait_for_selector("#profile:not([disabled])")
-    page.click(f"#weightUnit [data-u={'lb' if oz is None else 'lb_oz'}]")
+    page.click(f"#weightUnit [data-v={'lb' if oz is None else 'lb_oz'}]")
     assert page.is_visible("#weightOz") == (oz is not None)
     with page.expect_request(lambda r: "/api/plan_preview" in r.url and f"weight_lb={sent}&" in r.url):
         _weight(page, lb, oz)
     assert f">{shown}</text>" in page.inner_html("#pic")
     assert page.inner_text("#weightHint") == hint
     page.wait_for_function("document.querySelector('.big').style.opacity === '1'")
-    page.click(f"#weightUnit [data-u={'lb_oz' if oz is None else 'lb'}]")    # the plan is the same: not dimmed as out of date
+    page.click(f"#weightUnit [data-v={'lb_oz' if oz is None else 'lb'}]")    # the plan is the same: not dimmed as out of date
     assert page.evaluate("document.querySelector('.big').style.opacity") == "1"
     page.close()
 
@@ -2082,16 +2082,33 @@ def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
     page.close()
 
 
+def test_rc_choice_keyboard_change_event_and_roving_focus(browser, site):
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    page.evaluate("window.__n = 0; document.querySelector('#weightUnit').addEventListener('change', () => window.__n++)")
+    assert page.get_attribute("#weightUnit", "role") == "radiogroup"
+    assert page.get_attribute("#weightUnit [data-v=lb]", "tabindex") == "0" and page.get_attribute("#weightUnit [data-v=lb_oz]", "tabindex") == "-1"
+    page.focus("#weightUnit [data-v=lb]")
+    page.keyboard.press("ArrowRight")                  # moves and chooses, like a radio group
+    assert page.evaluate("document.querySelector('#weightUnit').value") == "lb_oz"
+    assert page.evaluate("document.activeElement.dataset.v") == "lb_oz" and page.evaluate("window.__n") == 1
+    page.keyboard.press("ArrowRight")                  # wraps
+    assert page.evaluate("document.querySelector('#weightUnit').value") == "lb"
+    page.evaluate("document.querySelector('#cold').value = 0")    # the value property drives aria-checked
+    assert page.get_attribute("#cold [data-v='0']", "aria-checked") == "true" and page.get_attribute("#cold [data-v='1']", "aria-checked") == "false"
+    assert not problems
+    page.close()
+
+
 def test_setup_weight_unit_converts_and_is_remembered(browser, site):
     page, problems = _open(browser, site, "setup.html", 1280, 900)
-    lb, lb_oz = "#weightUnit [data-u=lb]", "#weightUnit [data-u=lb_oz]"
+    lb, lb_oz = "#weightUnit [data-v=lb]", "#weightUnit [data-v=lb_oz]"
 
     def boxes():
         return page.input_value("#weight"), page.input_value("#weightOz")
 
-    assert boxes()[0] == "9.6" and page.is_hidden("#weightOz") and page.get_attribute(lb, "aria-pressed") == "true"
+    assert boxes()[0] == "9.6" and page.is_hidden("#weightOz") and page.get_attribute(lb, "aria-checked") == "true"
     page.click(lb_oz)                                 # the example converts, and stays an example
-    assert boxes() == ("9", "9.6") and page.get_attribute(lb_oz, "aria-pressed") == "true"
+    assert boxes() == ("9", "9.6") and page.get_attribute(lb_oz, "aria-checked") == "true"
     page.select_option("#profile", "pork-loin")
     assert boxes() != ("9", "9.6") and float(boxes()[0]) >= 1     # another cut's example, split too
     page.fill("#weight", "4")                         # the ounces were the example's: they are not added to the cook's 4 lb
@@ -2129,7 +2146,7 @@ def test_setup_does_not_plan_or_start_without_a_weight(browser, live_one_oven):
     page.wait_for_selector("#startBtn:not([disabled])")
     split = [("", ""), ("", "0"), ("", "7"), ("4", "-8"), ("-1", "76"), (str(high), "1")]
     for unit, bads in (("lb", [("", None), ("0", None), ("-8", None), ("0.4", None), (str(high + 1), None)]), ("lb_oz", split)):
-        page.click(f"#weightUnit [data-u={unit}]")
+        page.click(f"#weightUnit [data-v={unit}]")
         for bad in bads:
             _weight(page, str(high), None if unit == "lb" else "")     # the limit itself is fine
             page.wait_for_selector("#startBtn:not([disabled])")
@@ -2152,7 +2169,7 @@ def test_setup_does_not_plan_or_start_without_a_weight(browser, live_one_oven):
 @pytest.mark.parametrize("width", [320, 390, 521, 641, 701, 901, 1024, 1280, 1600])
 def test_setup_weight_boxes_show_the_whole_number(browser, site, width):
     page, _ = _open(browser, site, "setup.html", width, 900)
-    page.click("#weightUnit [data-u=lb_oz]")
+    page.click("#weightUnit [data-v=lb_oz]")
     _weight(page, "12.5", "12.5")
     for box in ("#weight", "#weightOz"):
         need, room = page.eval_on_selector(box, """el => {

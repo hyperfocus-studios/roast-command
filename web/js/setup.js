@@ -32,7 +32,7 @@ function showWeight() {
   const split = unit === 'lb_oz';
   [$('weight').value, $('weightOz').value] = unit === entered.unit ? [entered.lb, entered.oz] : split ? lbOz(st.weight) : [st.weight, ''];
   document.querySelectorAll('[data-oz]').forEach(el => { el.hidden = !split; });
-  $('weightUnit').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.u === unit));
+  $('weightUnit').value = unit;
 }
 function followUnit() {
   if (prefs.weightUnit === unit) return;
@@ -49,17 +49,17 @@ function weightWords() {
   if (!typed.has('weight')) $(other).value = '';   // the other box still holds the example's part: don't mix it with the cook's
   readWeight();
 }));
-$('weightUnit').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { prefs.weightUnit = b.dataset.u; save(); } });
+$('weightUnit').addEventListener('change', () => { prefs.weightUnit = $('weightUnit').value; save(); });
 window.addEventListener('rc-prefs', followUnit);   // the toggle, the settings, or another tab
 showWeight();
 $('dinner').addEventListener('input', changed);
 // button groups: the element id is also the st key
-const press = id => $(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', parseFloat(b.dataset.v) === st[id]));
+const press = id => { if ($(id).tagName === 'RC-CHOICE') $(id).value = st[id]; else $(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', parseFloat(b.dataset.v) === st[id])); };
 const fillSeg = (id, opts, unit = '') => { $(id).innerHTML = opts.map(v => `<button type="button" data-v="${esc(v)}">${esc(v)}${unit}</button>`).join(''); };
 fillSeg('ribs', [2, 3, 4, 5, 6, 7]); press('ribs');
-['ribs', 'bone', 'conv', 'cold', 'uncovered'].forEach(id => $(id).addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
-  st[id] = parseFloat(b.dataset.v); press(id);
+['ribs', 'bone', 'conv', 'cold', 'uncovered'].forEach(id => $(id).addEventListener($(id).tagName === 'RC-CHOICE' ? 'change' : 'click', e => {
+  const b = e.target.closest('button'); if (!b && $(id).tagName !== 'RC-CHOICE') return;
+  st[id] = parseFloat($(id).tagName === 'RC-CHOICE' ? $(id).value : b.dataset.v); press(id);
   if (id === 'ribs') { st.length = Math.round(st.ribs * 2.25 * 2 + 2) / 2; $('length').value = st.length; }
   changed();
 }));
