@@ -404,7 +404,9 @@ Other endpoints:
     stay without a cooker. 400 when `move_to` is not another saved cooker, 404 as above.
   * `POST /api/cookers/{id}/move` with `{"to": id or null}` gives a deleted cooker's cooks and runs to a saved one; null takes
     them out again. 404 when `id` is not a deleted cooker. Cooks keep the old id in `plan.cookers`; `cookers` in the
-    state then has the name and kind of the cooker they were moved to.
+    state then has the name and kind of the cooker they were moved to. So a move, here or with a delete, changes the cooker
+    shown for past and active cooks, in the header for example. This is display only: `plan.json` and the predictions
+    stay the same, and taking the data out again brings the old name and kind back.
 * `plan.cookers` of `POST /api/cook`, e.g. `{"low_roast": "top-oven", "sear": "top-oven"}`, records which one a cook
   uses; an id that is not saved is a 400. No estimate depends on it yet.
 * `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook alongside any active cooks (a cook
