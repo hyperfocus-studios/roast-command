@@ -7,6 +7,7 @@ import { MIN, T, ampm, durHM, esc, withKey } from './util.js';
 const COOKS = 42;                        // in a run, however many stories there are
 const L = 54, R = 14, HOUR = 60 * MIN;   // side margins of the charts (px)
 const SLOW = 10;                         // s; after this the panel says how long is left
+const ENOUGH = 10;                       // runs; with fewer, "8 of 10" and a count by dinner would say too much
 const LONG_DELAY = 10;                   // min; a trouble that costs less is not worth a line
 
 // Always on the panel, whatever the results (#283). What the numbers are not is in the FAQ. Never trim the last line.
@@ -38,7 +39,7 @@ export function mountSimulations(el, { plan, off }) {
     </details>
     <dialog class="story" aria-labelledby="storyTitle"></dialog>`;
   const q = s => el.querySelector(s), dlg = q('dialog');
-  let stories = [], head = null, cooks = [], better = null, stopped = false, sel = null, abort = null, W = 640, can = false, busy = false, finished = false;
+  let stories = [], head = null, cooks = [], better = null, trying = false, stopped = false, sel = null, abort = null, W = 640, can = false, busy = false, finished = false;
   let place = null;   // center temperature chart: (cook minute, temp) -> [x, y]
 
   const at = (c, min) => T(head.t_in) + (c.start_min + min) * MIN;
@@ -51,7 +52,7 @@ export function mountSimulations(el, { plan, off }) {
   function idle() {
     gate(); list();
   }
-  const say = t => { q('[data-msg]').textContent = t; };
+  const say = t => { const m = q('[data-msg]'); if (m.textContent !== t) m.textContent = t; };   // a screen reader reads each change
   const WHY = ['This screen is view only. Open the control link to run simulations.', 'Finish or close the current cook first. Simulations are off so they can\'t slow it.'];
   const why = () => (!can ? WHY[0] : busy ? WHY[1] : '');
   function gate() {   // who may press the buttons, and why not. They stay in place, so nothing moves when a run starts or ends
@@ -60,12 +61,12 @@ export function mountSimulations(el, { plan, off }) {
     run.disabled = !!abort || !!why() || (finished && !stopped); q('[data-stop]').disabled = !abort;
     run.classList.toggle('busy', !!abort);
     if (!abort) run.textContent = `Run ${COOKS} simulations`;
-    if (why() ? !abort && !finished : WHY.includes(now)) say(why());
+    if (why() ? !abort : WHY.includes(now)) say(why());
   }
   function allow(canRun, cooking) { if (canRun !== can || cooking !== busy) { can = canRun; busy = cooking; gate(); } }
   function reset() {   // the plan changed: these cooks were for another one
     if (abort) abort.abort();
-    abort = null; head = null; cooks = []; better = null; stopped = false; sel = null; finished = false;
+    abort = null; head = null; cooks = []; better = null; trying = stopped = false; sel = null; finished = false;
     for (const k of ['out', 'all', 'notes']) q(`[data-${k}]`).hidden = true;
     say(''); idle();
   }
@@ -80,23 +81,25 @@ export function mountSimulations(el, { plan, off }) {
     const running = (done, all) => { q('[data-run]').textContent = `Running ${done} of ${all}`; };
     gate(); running(0, COOKS);
     const began = Date.now();
-    const wait = setTimeout(() => {
-      if (mine === abort && !cooks.length) say('Still starting. The computer that runs the app is slow or busy.');
-    }, SLOW * 1000);
+    const estimate = () => {   // also between two runs, which can be long apart
+      if (mine !== abort) clearInterval(tick);
+      else if (Date.now() - began >= SLOW * 1000 && (!head || cooks.length < head.n)) say(left(cooks.length, head ? head.n : COOKS));
+    };
+    const tick = setInterval(estimate, 1000);
     const left = (done, all) => {   // from the pace so far
       const s = (Date.now() - began) / 1000, m = s / done * (all - done) / 60;
-      return s < SLOW ? '' : m < 1 ? 'Less than 1 min left' : `Estimated ${mins(m)} left`;
+      return !done ? 'Still starting. The computer that runs the app is slow or busy.' : m < 1 ? 'Less than 1 min left' : `Estimated ${mins(m)} left`;
     };
     try {
       await runSimulations({ roast: p.roast, plan: p.plan, n: COOKS }, x => {
         if (mine !== abort) return;
         if (!head) { head = x; q('[data-notes]').textContent = x.notes.join(' '); q('[data-notes]').hidden = !x.notes.length; return; }
         if (x.earlier_min) { better = x; return; }
-        if (x.trying) { running(x.done, head.n); return; }
+        if (x.trying) { trying = true; say('Trying an earlier start.'); running(x.done, head.n); return; }
         cooks.push(x);
         cooks.sort((a, b) => a.run - b.run);
-        if (cooks.length < head.n) { running(cooks.length, head.n); say(left(cooks.length, head.n)); }
-        else { running(0, head.n); say('Trying an earlier start.'); }
+        running(cooks.length, head.n);
+        if (cooks.length < head.n) estimate(); else say('');
         draw();
       }, mine.signal);
       if (mine !== abort) return;
@@ -107,16 +110,16 @@ export function mountSimulations(el, { plan, off }) {
       console.error(e); say(head ? `The simulations stopped: ${e.message}.`      // before the first line nothing has started: say only why
         : e instanceof TypeError ? 'Could not reach the server. Check that it is running, then try again.' : `${e.message}.`);
     }
-    clearTimeout(wait);
+    clearInterval(tick);
     if (mine === abort) { abort = null; gate(); }
   }
 
   function stop() {   // the server ends the rest when the stream closes; what is done stays
-    if (!abort) return;
+    if (!abort || better) return;       // better: that was the last line, so it is done
     const was = abort, done = cooks.length;
     abort = null; was.abort();
     if (done) { finished = stopped = true; draw(); gate(); } else reset();
-    say(!done ? 'Stopped before any run finished.' : done < head.n ? `Stopped after ${done} of ${head.n} runs.` : 'Stopped before an earlier start was tried.');
+    say(!done ? 'Stopped before any run finished.' : trying ? 'Stopped before an earlier start was tried.' : `Stopped after ${done} of ${head.n} runs.`);
     q('[data-run]').focus();
   }
 
@@ -128,6 +131,7 @@ export function mountSimulations(el, { plan, off }) {
     if (zero(a) && zero(b)) return 'at dinner time';
     if (zero(b)) return `between ${t(a)} before dinner and dinner time`;
     if (zero(a)) return `between dinner time and ${t(b)} after it`;
+    if (side(a) === side(b) && t(a) === t(b)) return `${t(a)} ${side(a)} dinner`;
     return side(a) === side(b) ? `between ${t(a)} and ${t(b)} ${side(a)} dinner` : `between ${t(a)} before and ${t(b)} after dinner`;
   }
   function answer() {
@@ -144,8 +148,8 @@ export function mountSimulations(el, { plan, off }) {
     if (under) lines.push(`<b>${were(under)} undercooked:</b> pulled more than ${head.temp_off_f}°F below the pull temperature.${often('under')}`);
     if (done.length) {
       const e = done.map(c => c.early_min).sort((a, b) => b - a), base = cooks.filter(onTime).length;
-      lines.push(`<b>${who} finish ${span(share(e, .1), share(e, .9))}.</b>`);
-      if (finished) {
+      lines.push(done.length < ENOUGH ? 'Too few finished runs to show a finish range.' : `<b>${who} finish ${span(share(e, .1), share(e, .9))}.</b>`);
+      if (finished && n >= ENOUGH) {
         lines.push(better && better.on_time > base
           ? `To allow for trouble, put the roast in at ${ampm(T(head.t_in) - better.earlier_min * MIN)}, ${mins(better.earlier_min)} earlier, and ${better.on_time} of ${n} finish by dinner instead of ${base}.`
           : `${base} of ${n} finish by dinner when the roast goes in ${head.starts_now ? 'now. The planned start has passed' : `at ${ampm(T(head.t_in))}`}.`);

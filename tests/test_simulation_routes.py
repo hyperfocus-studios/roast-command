@@ -102,7 +102,7 @@ def test_a_plan_that_runs_late_is_cooked_again_with_an_earlier_start(server, mon
     monkeypatch.setattr(presim, "Run", fake)
     _, (head, *cooks, last) = _run(c, _body(3))
     assert head["can_start_earlier_min"] > 60 and last == {"earlier_min": 20, "on_time": 3} and fake.asked == [20]
-    assert sorted(x["run"] for x in cooks[:3]) == [1, 2, 3] and cooks[3:] == [{"trying": 20, "done": i} for i in (1, 2, 3)]
+    assert sorted(x["run"] for x in cooks[:3]) == [1, 2, 3] and cooks[3:] == [{"trying": 20, "done": i} for i in (0, 1, 2, 3)]
 
 
 def test_no_earlier_start_when_the_plan_is_on_time_or_has_to_start_now(server, monkeypatch):

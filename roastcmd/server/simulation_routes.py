@@ -159,6 +159,7 @@ def add_simulation_routes(app: FastAPI, hub: Any, has_key: Callable[[Request], b
                     earlier = min(want or 0, head["can_start_earlier_min"] // 5 * 5)
                     if not earlier:
                         return
+                    yield json.dumps({"trying": earlier, "done": 0}) + "\n"
                     batch = run.again(earlier)
             except Exception:           # the status line has gone out already, so the page is told in the stream
                 log.exception("the simulations failed")

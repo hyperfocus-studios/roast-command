@@ -423,12 +423,12 @@ the 16 hours simulated counts as none): it does not count as finished by dinner,
 and its `delay_min` is null. The page uses these fields and has no limits of its own.
 
 When fewer than 9 of 10 finish by dinner, an earlier start is worth 10 min or more and there is time for it, the same cooks
-run again with that start: `{trying, done}` after each (the minutes earlier, how many are done), then the result,
+run again with that start: `{trying, done}` at the start and after each (the minutes earlier, how many are done), then the result,
 `{earlier_min, on_time}`. `run` numbers the cooks from 1 in the order they are started.
 
 **Stopping early.** After 10 s the page estimates the time left. Its Stop button closes the stream, which ends the
 run here, and the page keeps the cooks it has. The slipped probe with the advice missed is the second cook to start, so a
-pork run that is stopped early still shows that NOT SAFE pull, unless it is stopped before that cook is done. A run that stops early ends with a
+pork run that is stopped early still shows that NOT SAFE pull, unless it is stopped before that cook is done. A run that the server ends early has a
 last line `{error}`.
 
 `GET /api/stories` returns the stories in `scenarios/stories/` as `[{id, title, fields, story, good_outcome, behind, yours,
