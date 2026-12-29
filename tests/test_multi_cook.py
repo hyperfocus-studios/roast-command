@@ -298,12 +298,12 @@ def test_the_rest_note_and_the_state_change_with_the_step_alarm(live):   # #229
             assert cmd(c, a, name, t=(now - timedelta(minutes=ago)).isoformat()).json()["ok"]
         wait_for(ws, lambda m: m["type"] == "notice" and m.get("step_alert") == "preheat-missed")
         sl = hub.slots[a]
-        wait_for(ws, lambda m: m["type"] == "state" and any(n.startswith("Rest is over: check") for n in m["state"]["prediction"]["notes"])
+        wait_for(ws, lambda m: m["type"] == "state" and m["state"]["prediction"]["fitted_params"].get("phase") == "rest"
                  and m["state"]["rest_oven"]["step"] == "check")
         while sl.predict_now or sl.predicting:   # any forecast still to come from the marks
             time.sleep(0.05)
         last = sl.last_pred_real
-        hub.find(a).notice("Roast in for the sear now", "alarm", step_alert="sear-in")
+        hub.find(a).notice("Take meat probe out, put roast in oven, and mark the sear.", "alarm", step_alert="sear-in")
         t0 = time.monotonic()
         while sl.last_pred_real == last and time.monotonic() - t0 < 5:
             time.sleep(0.05)

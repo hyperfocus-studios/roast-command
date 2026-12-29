@@ -233,7 +233,7 @@ def test_the_probes_go_in_with_the_food():
 
 def test_a_probe_that_dies_is_reported_as_the_server_would():
     r = run_app.run("177-the-handoff", "does_nothing", "app", every=60)
-    assert [x["at"] for x in r["log"] if x["text"].startswith("nothing from probe")] == ["17:05"]
+    assert [x["at"] for x in r["log"] if "plug, distance, and batteries" in x["text"]] == ["17:05"]
 
 
 def test_the_middle_is_found_after_the_food_goes_in():
@@ -290,8 +290,9 @@ def test_runs_repeat():
 @pytest.mark.scenario(172, 173)
 @pytest.mark.parametrize("name, pull_f", [("172-too-late-to-fix", 140), ("173-the-beep-nobody-heard", 160)])
 def test_a_first_reading_is_asked_for_before_the_meat_passes_its_pull(name, pull_f):   # #231
+    ASK = "Check center with a thermometer and enter reading. No meat reading"
     log = run_app.run(name, "does_nothing", "own")["log"]
-    asks = [x for x in log if x["who"] == "app" and x["text"].startswith("No meat temperature has been entered")]
+    asks = [x for x in log if x["who"] == "app" and x["text"].startswith(ASK) and x["kind"] != "alarm"]
     assert 1 <= len(asks) <= 2 and all(x["true_f"] < pull_f - 10 for x in asks)
     log = run_app.run(name, "does_nothing", "app")["log"]     # a working probe: nothing extra
-    assert not any("No meat temperature has been entered" in x["text"] for x in log)
+    assert not any(x["text"].startswith(ASK) for x in log)

@@ -112,8 +112,8 @@ def test_the_alarm_sounds_and_says_what_to_check(tmp_path):
     s.predict(T0 + timedelta(minutes=91))
     s.predict(T0 + timedelta(minutes=91.5))
     alarm, = [t for lv, t in said if lv == "alarm"]
-    assert "may have moved" in alarm and "before you pull" in alarm and "Pull the roast now" not in alarm
-    assert len([t for lv, t in said if lv == "warn" and "faster than meat heats" in t]) == 1
+    assert alarm == "Check center with another thermometer before you pull. Probe move suspected."
+    assert len([t for lv, t in said if lv == "warn" and "Probe move suspected: " in t]) == 1
 
 
 @pytest.mark.scenario(168)
@@ -384,14 +384,14 @@ def test_after_the_confirmation_the_pull_alarm_is_the_normal_one(tmp_path):
     s.ingest_reading(rd(92, 148))
     p = s.predict(at(92))
     alarm, = [t for lv, t in said if lv == "alarm"]
-    assert alarm.startswith("Pull the roast now") and "moved" not in alarm
-    assert p.fitted_params["pull_due"]["doubt"] is False and not any("may have moved" in n for n in p.notes)
+    assert alarm.startswith("Pull roast now") and "move" not in alarm
+    assert p.fitted_params["pull_due"]["doubt"] is False and any(n.startswith("PULL NOW") for n in p.notes)
     assert store.load(cid)[3][-1].note == "probe_confirmed tp08s-1" and s.eng.phase_at(at(92)) == Phase.LOW_ROAST
     # a new jump warns again
     for m in (93, 94):
         s.ingest_reading(rd(m, 165))
     s.predict(at(94))
-    assert len([t for lv, t in said if lv == "warn" and "faster than meat heats" in t]) == 1
+    assert len([t for lv, t in said if lv == "warn" and "Probe move suspected" in t]) == 1
 
 
 def test_undo_takes_the_confirmation_back_and_a_resume_keeps_it(tmp_path):

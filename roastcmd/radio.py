@@ -31,6 +31,7 @@ from typing import Any, TextIO
 from .heard import HeardRegistry, Sighting
 from .models import Reading
 from .store import CookStore, _dt
+from .words import RADIO_STOPPED
 
 ASSIGNMENTS = "assignments.jsonl"
 UNASSIGNED = "unassigned.jsonl"
@@ -48,17 +49,15 @@ def _and(items: list[str]) -> str:
 
 def relink_question(model: str, old: str, new: str, detail: dict[str, Any]) -> str:
     """The question after a battery change, with each probe's last reading and the new id's."""
-    names = detail.get("probe_ids") or [f"{model} id {old}"]
-    silent = detail.get("silent_s")
+    names = detail.get("probe_ids") or []
     last_f, new_f = detail.get("last_f") or {}, detail.get("new_f") or {}
-    pairs = []
-    for pid in detail.get("probe_ids") or []:
-        was = f"{pid} was {last_f[pid]:.0f} F" if pid in last_f else f"{pid} had no reading"
-        pairs.append(f"{was}, new id {new} reads {new_f[pid]:.0f} F" if pid in new_f else was)
-    return (f"{_and(names)} {'has' if len(names) == 1 else 'have'} been silent "
-            f"{'since startup' if silent is None else f'{silent // 60} min'}, and a new transmitter, "
-            f"id {new}, is on the air: {'; '.join(pairs) or 'no readings yet'}. Is it yours? "
-            f"(It would replace {model} id {old}.) Answer relink yes or relink no.")
+    out = [f"If transmitter {new} is yours, accept it as {_and(names) or f'{model} id {old}'}."]
+    for pid in names:
+        if pid in new_f:
+            out.append(f"{'It' if len(names) == 1 else f'Its {pid}'} reads {new_f[pid]:.0f} F.")
+        if pid in last_f:
+            out.append(f"{pid} last read {last_f[pid]:.0f} F.")
+    return " ".join(out)
 
 
 class RadioError(RuntimeError):
@@ -231,7 +230,6 @@ class RadioService:
         self.last_packet: datetime | None = None
         self.last_heard: datetime | None = None   # any line rtl_433 printed, usable or not (new id, probe unplugged)
         self.silent_since: datetime | None = None   # last_packet when the radio went silent; None = not silent
-        self._wd_at_heard = 0   # source.watchdog_restarts when the last line came
         self.receiver_error: str | None = None   # set while rtl_433 keeps ending at once without a word (#274); what it said
         self.receiver_kind = ""                  # "busy", "missing" or "other" (see ingest.rtl433.receiver_error_of)
         self._stop = threading.Event()
@@ -389,7 +387,6 @@ class RadioService:
                 try:
                     for line, received in super().iter_lines():
                         service.last_heard = received
-                        service._wd_at_heard = getattr(service.source, "watchdog_restarts", 0)
                         if raw is not None:
                             raw.write(line, received)
                         service._heard(line, received, band)
@@ -456,14 +453,10 @@ class RadioService:
         age = (self.now() - since).total_seconds()
         if age > SILENT_AFTER_S:
             self.silent_since = since
-            restarted = getattr(self.source, "watchdog_restarts", 0) - self._wd_at_heard
-            self.notice(f"The radio has heard nothing for {max(1, round(age / 60))} min. "
-                        + (f"rtl_433 was restarted {restarted} time{'s' if restarted != 1 else ''} in case it had hung, "
-                           "and still hears nothing. " if restarted else "")
-                        + "Check the USB receiver, or that a probe is on."
-                        # a receiver that cannot be opened has its own notice (#274); switching probes would mislead
-                        + ("" if self.receiver_error is not None else
-                           " If that does not help, switch each transmitter off and on, a minute apart."), "warn")
+            # a receiver that cannot be opened has its own notice (#274); switching probes would mislead
+            fix = ("Check the USB receiver." if self.receiver_error is not None else
+                   "Check the USB receiver, then switch each transmitter off and on, 1 min apart.")
+            self.notice(f"{fix} Nothing heard for {max(1, round(age / 60))} min.", "warn")
 
     def check_receiver(self) -> None:
         """Say once when rtl_433 keeps ending at once without printing, which is what it does when another program holds
@@ -487,7 +480,7 @@ class RadioService:
         thread = getattr(self.source, "_thread", None)
         if self.running and thread is not None and not thread.is_alive():
             self.running = False
-            self.notice("radio stopped (rtl_433 missing or crashed?). Manual entry still works.", "alarm")
+            self.notice(f"{RADIO_STOPPED} Radio has stopped.", "alarm")
             return False
         return self.running
 
