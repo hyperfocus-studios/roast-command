@@ -5297,7 +5297,7 @@ def test_simulations_on_a_slow_computer_say_how_long_and_can_be_stopped(browser,
     monkeypatch.setattr(presim.Run, "start", start)
     page, problems = _simulations(browser, live_one_oven[0])
     said, count = (f"document.querySelector('#simulations [data-{x}]').textContent" for x in ("msg", "run"))
-    top = "JSON.stringify(['run', 'stop', 'msg'].map(x => { const r = document.querySelector(`#simulations [data-${x}]`).getBoundingClientRect(); return [r.x, r.y + scrollY, r.width, r.height]; }))"
+    top = "JSON.stringify(['run', 'stop', 'msg'].map(x => { const at = s => document.querySelector(s).getBoundingClientRect(), r = at(`#simulations [data-${x}]`); return [r.x, r.y - at('#simulations').y, r.width, r.height]; }))"
     assert page.is_disabled("#simulations [data-stop]") and page.evaluate(count) == "Run 42 simulations"
     page.set_viewport_size({"width": width, "height": 844})
     page.locator("#simulations [data-run]").scroll_into_view_if_needed()
@@ -5339,12 +5339,12 @@ def test_simulations_on_a_slow_computer_say_how_long_and_can_be_stopped(browser,
     page.click("#simulations [data-run]")
     page.clock.fast_forward(11000)
     end = time.monotonic() + 20
-    while len(running) < 3:
-        assert time.monotonic() < end, "the server did not start a run"
+    while page.evaluate(said) != "Trying an earlier start.":
+        assert time.monotonic() < end, f"no second pass: {page.evaluate(count)!r}, {page.evaluate(said)!r}"
+        for i, f in enumerate(running[-1].futures):     # maybe still the stopped run, or that one never got to start
+            if not f.done():
+                f.set_result(_sim_run(i, "169-ordinary-sunday", 118, -30))
         time.sleep(0.05)
-    for i, f in enumerate(running[2].futures):
-        f.set_result(_sim_run(i, "169-ordinary-sunday", 118, -30))
-    page.wait_for_function(f"{said} === 'Trying an earlier start.'")
     page.click("#simulations [data-stop]")
     assert page.evaluate(said) == "Stopped before an earlier start was tried."
     assert "0 of 42 finish by dinner" in page.inner_text("#simulations [data-answer]")
