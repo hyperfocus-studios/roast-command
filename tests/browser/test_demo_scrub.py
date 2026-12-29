@@ -119,7 +119,7 @@ def test_banners_and_alarms_follow_the_position_both_ways(browser, site):
     assert _look(page)["banners"] == []
     _go(page, 113)                   # ... and back after a seek
     assert len(_look(page)["banners"]) == 1
-    _go(page, 341)                   # the end: the radio alarm, and no warning
+    _go(page, 349)                   # the end: the radio alarm, and no warning
     end = _look(page)["banners"]
     assert any(b.startswith("alarm:") and "Radio stopped" in b for b in end) and not any(b.startswith("warn:tp08") for b in end)
     _go(page, OPEN_MIN)              # the alarm goes when scrubbed back before it
