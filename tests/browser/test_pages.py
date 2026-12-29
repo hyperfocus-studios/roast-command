@@ -2065,9 +2065,7 @@ def test_setup_saves_an_oven_and_records_it_with_the_cook(browser, live_one_oven
     def open_setup():
         page.goto(f"{base}/setup.html?key={LIVE_KEY}")
         page.wait_for_selector("#profile:not([disabled])")
-        assert page.is_hidden("#cookerFld")      # under Advanced
-        page.click("details > summary")
-        page.wait_for_selector("#cooker")
+        page.wait_for_selector("#cooker")        # in the main form, not under Advanced
 
     def start():
         page.wait_for_selector("#startBtn:not([disabled])")
@@ -2092,10 +2090,11 @@ def test_setup_saves_an_oven_and_records_it_with_the_cook(browser, live_one_oven
     assert bodies[-1]["plan"]["cookers"] == {"low_roast": "top-oven", "sear": "top-oven"}
     page.wait_for_function("document.querySelector('#planLine').textContent.includes(' in Top')")
 
-    # a saved oven is offered, never chosen for the cook
+    # the next cook starts with the last one used, and says so; "Not recorded" is still a choice
     open_setup()
-    assert page.locator("#cooker option").all_inner_texts() == ["Not recorded", "Top", "Add an oven…"]
-    assert page.input_value("#cooker") == "none"
+    assert page.locator("#cooker option").all_inner_texts() == ["Not recorded", "Top", "Add a cooker…"]
+    assert page.input_value("#cooker") == "top-oven" and "last one used" in page.inner_text("#cookerHint")
+    page.select_option("#cooker", "none")
     page.check("#pk-none")
     start()
     assert "cookers" not in bodies[-1]["plan"]
@@ -2105,12 +2104,11 @@ def test_setup_saves_an_oven_and_records_it_with_the_cook(browser, live_one_oven
 
 def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
     base, hub, post = live_one_oven
-    hub.cookers.add_oven("Top")
+    hub.cookers.add("Top")
     page, _ = _live_page(browser)
     page.route("**/api/cookers", lambda r: r.fulfill(status=500, body="{}"))
     page.goto(f"{base}/setup.html?key={LIVE_KEY}")
     page.wait_for_function("document.querySelector('#cookerHint').textContent.includes('could not be loaded')")
-    page.click("details > summary")
     page.wait_for_selector("#startBtn:not([disabled])")   # it can still start, without an oven
     assert page.is_visible("#cookerHint") and page.input_value("#cooker") == "none"
     page.close()
@@ -4933,10 +4931,147 @@ def test_one_cooker_has_nothing_to_choose_and_none_says_how_to_add_one(browser, 
     assert page.locator("#pick").is_hidden() and page.locator("#cmpL").is_hidden()
     page.close()
     page, more = _cookers(browser, site, lambda cs: cs.clear())
-    page.wait_for_selector("#addLink")
-    assert "No cookers yet" in page.inner_text("#none") and "fixture=1" in page.get_attribute("#addLink", "href")
+    page.wait_for_selector("#addBtn")
+    assert "No cookers yet" in page.inner_text("#none") and page.locator("#pick").is_hidden() and page.locator("#cmpL").is_hidden()
     page.close()
     assert not problems + more, "\n".join(problems + more)
+
+
+def test_cookers_are_added_edited_and_deleted_on_their_page(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    page, problems = _live_page(browser, 390, 844)
+    page.goto(f"{base}/cookers.html?key={LIVE_KEY}")
+    page.click("#addBtn")
+    assert page.evaluate("document.activeElement.id") == "fName" and page.is_hidden("#fDelete")
+    page.keyboard.press("Escape")
+    assert page.is_hidden("#form") and page.evaluate("document.activeElement.id") == "addBtn"
+    page.click("#addBtn")
+    page.fill("#fName", "Weber")
+    page.select_option("#fKind", "grill")
+    page.press("#fName", "Enter")
+    page.wait_for_selector("#noRuns")
+    assert page.inner_text("#name").lower() == "weber" and page.url.endswith("#weber-grill")
+    assert page.evaluate("document.activeElement.id") == "editBtn"
+
+    page.click("#addBtn")                                                # there is always a way to add another
+    page.fill("#fName", "<b>Top</b>")
+    page.click("#fSave")
+    page.wait_for_selector("#pick [role=tab]")
+    assert page.inner_text("#name").lower() == "<b>top</b>"
+
+    page.click("#editBtn")
+    page.fill("#fName", "Top")
+    page.click("#fSave")
+    page.wait_for_function("document.querySelector('#name').textContent === 'Top'")
+    page.click("#editBtn")
+    page.click("#t-weber-grill")                                         # the form was for the cooker left behind
+    assert page.is_hidden("#form")
+    page.click("#editBtn")
+    assert page.input_value("#fName") == "Weber" and page.input_value("#fKind") == "grill"
+    page.click("#fDelete")                                               # asks first, and Keep it changes nothing
+    assert page.inner_text("#fAskT").startswith("Delete Weber?") and page.evaluate("document.activeElement.id") == "fKeep"
+    page.click("#fKeep")
+    assert page.is_hidden("#fAsk") and len(hub.cookers.list()) == 2
+    page.click("#fDelete")
+    page.click("#fSure")
+    page.wait_for_function("document.querySelector('#name').textContent === 'Top'")
+    page.click("#editBtn")
+    page.click("#fDelete")
+    page.click("#fSure")
+    page.wait_for_selector("#none")
+    assert hub.cookers.list() == [] and page.is_visible("#addBtn") and page.is_hidden("#page")
+    assert page.evaluate("document.documentElement.scrollWidth") <= 391
+    assert not problems, problems
+    page.close()
+
+
+def test_a_cooker_name_that_is_taken_is_refused_on_the_page(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    hub.cookers.add("Top")
+    page, _ = _live_page(browser)                                        # the 409 is a console error on purpose
+    page.goto(f"{base}/cookers.html?key={LIVE_KEY}")
+    page.click("#addBtn")
+    page.fill("#fName", "top")
+    page.click("#fSave")
+    page.wait_for_function("document.querySelector('#formMsg').textContent.includes('already a cooker called top')")
+    assert page.input_value("#fName") == "top" and page.is_enabled("#fSave")
+    assert page.evaluate("document.activeElement.id") == "fSave"         # the keyboard stays in the form
+    page.route("**/api/cookers", lambda r: r.abort())
+    page.click("#fSave")
+    page.wait_for_function("document.querySelector('#formMsg').textContent.includes('server cannot be reached')")
+    page.close()
+    page, _ = _live_page(browser)                                        # no key: nothing to press
+    page.goto(f"{base}/cookers.html")
+    page.wait_for_selector("#noRuns")
+    page.wait_for_load_state("networkidle")
+    assert page.is_hidden("#addBtn") and page.is_hidden("#editBtn")
+    page.close()
+
+
+def test_the_cooker_buttons_come_back_after_a_failed_first_request(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    hub.cookers.add("Top")
+    page, _ = _live_page(browser)
+    page.route("**/api/overview", lambda r: r.abort(), times=1)
+    page.goto(f"{base}/cookers.html?key={LIVE_KEY}")
+    page.wait_for_selector("#noRuns")
+    assert page.is_hidden("#addBtn")
+    page.wait_for_selector("#addBtn", timeout=15000)
+    page.close()
+
+
+def test_setup_says_the_forecast_treats_a_grill_as_an_oven(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    hub.cookers.add("Top"), hub.cookers.add("Weber", "grill")
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#cooker")
+    page.select_option("#cooker", "weber-grill")
+    assert "treats it as an oven" in page.inner_text("#cookerHint")
+    page.select_option("#cooker", "top-oven")
+    assert page.inner_text("#cookerHint") == "Saved with the cook"
+    assert not problems, problems
+    page.close()
+
+
+def test_deleting_a_cooker_with_runs_keeps_them_and_moves_them(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    fx = json.loads((ROOT / "web" / "fixtures" / "cookers.json").read_text(encoding="utf-8"))["cookers"]
+    for name, c in (("Top", fx[0]), ("Bottom", fx[1])):
+        cid = hub.cookers.add(name).id
+        (hub.cookers.root / cid / "profile.json").write_text(json.dumps({"runs": c["runs"], "forecast": []}), encoding="utf-8")
+    top, bottom = len(fx[0]["runs"]), len(fx[1]["runs"])
+    page, problems = _live_page(browser, 390, 844)
+    page.goto(f"{base}/cookers.html?key={LIVE_KEY}#top-oven")
+    page.click("#editBtn")
+    page.click("#fDelete")
+    assert page.inner_text("#fAskT") == f"Delete Top? Its {top} runs are kept."
+    assert page.locator("#fTo option").all_inner_texts() == ["No cooker for now", "Bottom"]
+    page.click("#fSure")                                                 # left for later
+    page.wait_for_selector("#lostP")
+    assert f"Top (deleted): {top} runs" in page.inner_text("#lostL")
+    assert page.inner_text("#state").startswith("Still learning: " + str(bottom))
+    page.click("#lostL button")
+    page.wait_for_selector("#lostP", state="hidden")
+    assert page.inner_text("#state").startswith(f"Still learning: {top + bottom} runs")
+
+    page.click("#editBtn")                                               # and out again
+    assert "Includes the runs of Top (deleted)" in page.inner_text("#fMoved")
+    page.click("#fMoved button")
+    page.wait_for_selector("#lostP")
+    page.click("#editBtn")
+    page.click("#fDelete")
+    assert page.is_hidden("#fToL")                                       # no other cooker to move them to
+    page.click("#fSure")
+    page.wait_for_selector("#none")
+    assert page.locator("#lostL .ck-moves").count() == 2 and "Add a cooker first" in page.inner_text("#lostMsg")
+    assert page.evaluate("document.documentElement.scrollWidth") <= 391
+
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")                       # a deleted cooker is not offered
+    page.wait_for_selector("#cooker")
+    assert page.locator("#cooker option").all_inner_texts() == ["Not recorded", "Add a cooker\u2026"]
+    assert not problems, problems
+    page.close()
 
 
 def test_the_phone_reaches_cookers_from_home(browser, site):

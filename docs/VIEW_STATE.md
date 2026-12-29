@@ -401,10 +401,21 @@ Other endpoints:
   `length_hint` and `girth_hint` (null, or how to measure this cut), `example: [weight_lb, length_in, girth_in]`,
   `pull_options: [[temp_f, text], ...]`, `serve_rise_share` (null = no serving temperature for this cut) and the default for each `CookPlan` field it sets. No key needed.
   Fixture mode reads the same object from `web/fixtures/profiles.json`.
-* Cookers: `GET /api/cookers` returns the user's saved ovens, `{cookers: [{id, name, kind, temp_min_f, temp_max_f,
-  convection}]}`, by name. No key needed. `POST /api/cookers` (control key) with `{"name": str}` saves an oven and
-  returns `{ok, message, cooker}`; 400 for a missing or bad name (1 to 40 characters), 409 for one already used.
-  `plan.cookers` of `POST /api/cook`, e.g. `{"low_roast": "top-oven", "sear": "top-oven"}`, records which one a cook
+* Cookers: `GET /api/cookers` returns the user's saved cookers, `{cookers: [{id, name, kind, temp_min_f, temp_max_f,
+  convection}], last_used}`, by name. `last_used` is the id the newest cook that names one roasted in, or null; setup starts with
+  it. No key needed. The rest need the control key and return `{ok, message, cooker}`:
+  * `POST /api/cookers` with `{"name": str, "kind"?: "oven"|"smoker"|"grill"}` saves a new one (an oven when `kind` is left out).
+    400 for a missing or bad name (1 to 40 characters) or kind, 409 for a name already used.
+  * `POST /api/cookers/{id}` with `{"name"?: str, "kind"?: str}` changes it. The id never changes, even when the name does.
+    400 and 409 as above, 404 for an id that is not saved.
+  * `POST /api/cookers/{id}/delete` with `{"move_to"?: id}` deletes it and keeps its cooks and runs: they go to `move_to`, or
+    stay without a cooker. 400 when `move_to` is not another saved cooker, 404 as above.
+  * `POST /api/cookers/{id}/move` with `{"to": id or null}` gives a deleted cooker's cooks and runs to a saved one; null takes
+    them out again. 404 when `id` is not a deleted cooker. Cooks keep the old id in `plan.cookers`; `cookers` in the
+    state then has the name and kind of the cooker they were moved to. So a move, here or with a delete, changes the cooker
+    shown for past and active cooks, in the header for example. This is display only: `plan.json` and the predictions
+    stay the same, and taking the data out again brings the old name and kind back.
+* `plan.cookers` of `POST /api/cook`, e.g. `{"low_roast": "top-oven", "sear": "top-oven"}`, records which one a cook
   uses; an id that is not saved is a 400. No estimate depends on it yet.
 * `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook alongside any active cooks (a cook
   that is already active is left as it is); the default is the most recent one recorded on this
