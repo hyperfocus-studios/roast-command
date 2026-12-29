@@ -11,6 +11,7 @@ import os
 import secrets
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import asdict, fields, is_dataclass
 from datetime import datetime, timedelta
 from enum import Enum
@@ -118,6 +119,19 @@ class CookLookupError(LookupError):
 
 class CookLoadError(ValueError):
     """A saved cook exists but its files are damaged. The API answers 400, `--resume` prints it."""
+
+
+@contextmanager
+def _load_errors(cid: str):
+    """Damaged files raise all of these. One error for them, so they are not taken for "no such cook" (a 404 in the
+    API). A missing file is named without its path; for any other error the message is the exception's own text,
+    which can include one (a permission error does)."""
+    try:
+        yield
+    except (ValueError, TypeError, KeyError, AttributeError, OSError) as e:
+        what = f"{Path(e.filename).name} is missing" if isinstance(e, FileNotFoundError) and e.filename \
+            else f"{type(e).__name__}: {e}"
+        raise CookLoadError(f"cook {cid!r} could not be loaded: {what}") from e
 
 
 class CookBusy(ValueError):
@@ -1031,17 +1045,12 @@ class Hub:
             raise FileNotFoundError(f"No cook {cid!r} in {self.store.root}")
         if self.find(cid) is not None:
             return cid, []
-        try:
+        with _load_errors(cid):
             eng = self.store.load_engine(cid)
-        except (ValueError, TypeError, KeyError, AttributeError, OSError) as e:
-            # Damaged files raise all of these. One error for them, so they are not taken for "no such cook"
-            # (a 404 in the API). A missing file is named without its path; for any other error the message is
-            # the exception's own text, which can include one (a permission error does).
-            what = f"{Path(e.filename).name} is missing" if isinstance(e, FileNotFoundError) and e.filename \
-                else f"{type(e).__name__}: {e}"
-            raise CookLoadError(f"cook {cid!r} could not be loaded: {what}") from e
         notes: list[str] = []
         with self._mx:
+            with _load_errors(cid):   # before a probe is given: a cook that does not load must not hold any
+                eng.plan.cookers = self._saved_cookers(cid)   # set_cooks_of may have changed them since the load
             now = self.now()
             if self.radio is not None and not self.assignments.ever_assigned(cid) and not self._active_others(cid):
                 # a cook from before probes were assigned, resumed on its own: it gets every probe.
@@ -1060,7 +1069,6 @@ class Hub:
                     held = [c for c in self.assignments.holders(pid) if c in self.slots]
                     if held and not any(pid in n for n in notes):
                         notes.append(f"{pid} is in cook {held[0]} now, so this cook goes on without it.")
-            eng.plan.cookers = self._saved_cookers(cid)   # set_cooks_of may have changed them since the load
             s = CookSession(self.store, cid, eng, clock=self.clock)
             self._insert(s)
         self._settle_new(s)
