@@ -7,6 +7,7 @@ import { restOvenText } from './rest-oven.js';
 import { initAlerts, soundKey, placeKey } from './alerts.js';
 import { mountNav, setHere } from './nav.js';
 import { initBanners } from './banners.js';
+import { icon } from './icons.js';
 import { steady, axisTemps, meatAxis, gridStep } from './axis.js';
 
 const C = cssVar;
@@ -393,12 +394,13 @@ function drawT() {
   };
   svg.onpointerleave = () => { $('xh').setAttribute('visibility', 'hidden'); tip.style.display = 'none'; };
 }
+$('bigBtn').innerHTML = icon('enlarge') + icon('shrink');   // CSS shows one of them, on aria-pressed
 // The larger chart takes the place of the roast and the forecast history. The countdown card, with its alarms, stays as
 // it is, and nothing opens on top of the page, so focus never leaves the button.
 function setBigChart(on) {
   bigChart = on;
   document.querySelector('.app').classList.toggle('bigchart', on);
-  const b = $('bigBtn');   // the chevron points down to expand and flips up to shrink (CSS, on aria-pressed)
+  const b = $('bigBtn');
   b.setAttribute('aria-pressed', on);
   b.title = on ? 'Back to the normal chart (Escape)' : 'Larger chart of the whole cook';
   $('tip').style.display = 'none';
