@@ -8,3 +8,8 @@ if [ "${#subject}" -gt 80 ]; then
   echo "  $subject" >&2
   exit 1
 fi
+# A note (never a failure) if the address this commit will carry is new to the project.
+for py in python3 python py; do
+  if command -v "$py" >/dev/null 2>&1 && "$py" -c "" >/dev/null 2>&1; then "$py" scripts/check.py --identity || true; break; fi
+done
+exit 0

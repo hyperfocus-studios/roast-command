@@ -1,0 +1,3 @@
+# Optional: only `python scripts/check.py --coverage` needs this; requirements.txt does not.
+# Exact version, like the others, so the number does not move because of a tooling update.
+coverage==7.18.0
