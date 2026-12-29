@@ -28,8 +28,8 @@ Alerts, notes, and next steps use one form: **a command, then a short reason. Th
   rely on the cook's own page.
 - **Put a condition before the step it controls:** "When oven is at 500 F, take meat probe out, put roast in oven, and mark the sear."
   Never order a step that is wrong when the check fails.
-- **No "the" before roast, oven, center, probe, or reading.** Setup, the FAQ, and food-safety lines keep it, except in a
-  shared line. Lines shown before the roast goes in count as setup.
+- **No "the" before roast, oven, center, probe, or reading.** Setup, the FAQ, and food-safety lines keep it. Lines
+  shown before the roast goes in count as setup. Shared lines are exempt: use them word for word.
 
 Leave out:
 
@@ -145,8 +145,8 @@ to match these rules, and don't joke in one. A pull alert is not a food-safety l
   temperature in the thickest part with a thermometer you trust."
 - Naming the safe temperature is fine: "NOT SAFE YET. The center reads 141°F and must reach 145°F." Always give the next step too: "If the
   temperature stops rising before that, put the roast back in the oven."
-- When a reading reaches the safe temperature, report it and keep the check: "One spot reached 165°F. Before carving, check the thickest
-  breast and thigh with a thermometer you trust. Both must read 165°F or higher."
+- When a reading reaches the safe temperature, report it and keep the check: "One spot reached 165 F. Before carving, check the thickest
+  breast and thigh with a thermometer you trust. Both must read 165 F or higher."
 - At the serving temperature with no sear left, "Carve now" is fine with "check with a thermometer you trust" beside it. If a sear
   is still planned, give the sear step instead. "Safe to eat" is never fine.
 - Say in the PR when a change touches safety text.
