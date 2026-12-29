@@ -69,7 +69,7 @@ and the rest stays word for word. If a shared line is false in some state, that 
 | The rest, until it is over | Leave meat probe in. |
 | Check before carving (food safety) | Before carving, check the thickest part with a thermometer you trust. It must read N or higher. |
 | The same, for chicken | Before carving, check the thickest breast and thigh with a thermometer you trust. Both must read N or higher. |
-| It may not reach that temperature (food safety) | If the temperature stops rising before that, put the roast back in the oven. |
+| It may not reach that temperature (food safety; only after a line that names the temperature) | If the temperature stops rising before that, put the roast back in the oven. |
 | The same, in a label or an option | Check for N before carving |
 | The radio hears nothing | Check the USB receiver, then switch each transmitter off and on, 1 min apart. |
 | The radio has stopped | Check that rtl_433 is installed, then restart the server. |
@@ -108,7 +108,7 @@ If a line is false without its "usually", don't just delete the word. Show the m
 - When an estimate stands in for a missing reading, say that it is an estimate. Users must never take it for a reading:
   "CHECK NOW: pull temperature reached, by estimate only."
 - Label a planned value as planned: "Planned preheat: 15 min". In an instruction, give the clock time: "Turn the oven on at 3:40 PM."
-- For a cause the app can't confirm, write "suspected" or "may": "Probe move suspected." Give the evidence once, in the first warning:
+- For a cause the app can't confirm, write "suspected" or "may": "Probe move suspected." Give the evidence once, as the reason in the first warning:
   "Probe move suspected: Meat 1 jumped 22 F in 2 min."
 
 ### 3. Lead with the action
@@ -118,7 +118,7 @@ When users need to do something, the first words say what. The reason comes seco
 | Instead of | Write |
 |---|---|
 | About 15 min to the pull (forecast 4:10 PM). Get ready to take the roast out. | Pull roast in 15 min. |
-| The same, with no meat reading yet | Check center with a thermometer and enter reading. Estimated pull in 15 min. |
+| About 15 min to the pull (forecast 4:10 PM). No meat temperature has been entered. Check it with a thermometer now. | Check center with a thermometer and enter reading. Estimated pull in 15 min. |
 | Sear time is up: take the roast out now. | Take roast out now. Sear time is up. |
 | The rest and the planned preheat are over, but the oven probe reads only 430 F of 500 F. Check the oven. | Check oven. It reads 430 F and should be at 500 F. If it has stopped climbing, take meat probe out, put roast in oven, and mark the sear. |
 
@@ -140,7 +140,8 @@ A food-safety line is one about the safe temperature or the check before carving
 to match these rules, and don't joke in one. A pull alert is not a food-safety line, so it uses the short form.
 
 - Never say or hint that food is safe, or that the app is certified or approved. Report the reading and tell users to check.
-- Keep the check before carving, in the words of the shared line. The setup page has its own: "Before serving, confirm the final
+- Keep the check before carving, in the words of the shared line. For a cut with no safe temperature in the app, such as beef, write
+  "check with a thermometer you trust" instead, and never make up a number. The setup page has its own: "Before serving, confirm the final
   temperature in the thickest part with a thermometer you trust."
 - Naming the safe temperature is fine: "NOT SAFE YET. The center reads 141°F and must reach 145°F." Always give the next step too: "If the
   temperature stops rising before that, put the roast back in the oven."
@@ -184,7 +185,7 @@ to match these rules, and don't joke in one. A pull alert is not a food-safety l
 - A button names its action: "Save notes", not "OK". In a sentence, users "tap" it.
 - Temperatures on pages are "130°F", with no space. Messages written in Python use "130 F" today; match the lines around yours.
 - Clock times are "4:10 PM". Durations are "25 min". Never use 24-hour times. Ranges use "to" in sentences
-  ("155 to 165") and a dash in readouts and tables ("3:40–4:25").
+  ("155 to 165") and with signed numbers ("−21 to +20°F"), and a dash in other readouts and tables ("3:40–4:25").
 
 ## Words we use
 
