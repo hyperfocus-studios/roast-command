@@ -494,18 +494,28 @@ missing or can't be read is a 400 (and listed with a `problem`).
   | `reading` | A typed-in reading: `probe_id`, `temp_f` |
   | `gap` | An entry of `gaps`, at its start: `probe_id`, `end`, `minutes` |
   | `alert` | A warning or an alarm from `alerts`: `level`, `text`, `count`, `last_t`. The repeats of a pull alarm (one `pull_alarm`) are one entry with the first time and text, counted in `count`, the latest at `last_t` |
+  | `note` | A note someone wrote with a time (#463): `id`, `text`. Its text is untrusted, like a label |
 
   Entries with the same `t` keep the order of this table, and phases, set points and door openings the order they were logged in.
-  An alert without a time that can be read comes last, with `t` null. Radio readings, forecasts, info alerts and the note, which has no
+  An alert without a time that can be read comes last, with `t` null. Radio readings, forecasts, info alerts and the free-text note (`notes`), which has no
   time, are not in it. An undone entry is gone from the cook's files, so it is not in it either.
 
   `error_min` is forecast minus actual: + means the forecast was too late. `late_min` is actual minus
   target: + means it happened late. A null value has its reason in the `why` beside it.
   Only forecasts made during the low roast and before the logged pull count. The targets come from
-  the plan as it was last saved. Alerts are the one thing it does not work out: they are read as saved (`alerts`).
+  the plan as it was last saved. Alerts and notes are not worked out: they are read as saved.
 * `POST /api/cooks/{cook_id}/notes` (control key) takes `{"text": str}`, at most 10,000 characters, and
   replaces the note in the cook's `notes.txt`. It returns `{ok, message, notes}` with the text as saved.
   Too long is a 400, or a 413 when the request is over 64 KB.
+* Notes with a time are the `note` entries of `log`. They are kept in the cook's `timed-notes.jsonl`, one `{id, t, text}` per
+  line (`roastcmd/timed_notes.py`), and never reach the engine. A damaged line is skipped when reading and kept when saving. Both
+  requests need the control key and return `{ok, message, timed_notes}`, with every note as a `log` entry, oldest first:
+  * `POST /api/cooks/{cook_id}/timed_notes` with `{"note": {"id", "t", "text"}, "was": null | {"t", "text"}}` adds a note (`was` null) or
+    corrects the one that read `was`. The page makes the `id` (letters, digits, `-` and `_`, at most 64), so the same save sent twice
+    is one note. `t` needs a time zone and can't be in the future (5 min of slack); `text` is 1 to 1,000 characters. At most 500 notes in a cook.
+  * `POST /api/cooks/{cook_id}/timed_notes/delete` with `{"id", "was": {"t", "text"}}` deletes one. One that is already gone is not an error.
+  * 409 when the note no longer reads `was`, because it was changed or deleted on another device. Nothing is saved, and `timed_notes` has
+    the notes as they are now. 400 for a bad note, 404 for an unknown cook, 413 over 64 KB.
 
 ## Alerts
 

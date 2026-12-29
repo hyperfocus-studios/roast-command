@@ -3029,7 +3029,7 @@ def test_a_debrief_lists_the_alerts_that_were_kept_for_the_cook(browser, site):
     page.close()
 
 
-LOG_KINDS = {"Alerts": {"alert"}, "Phases": {"phase"}, "Readings": {"reading", "gap"}, "Oven": {"setpoint", "door"}}
+LOG_KINDS = {"Alerts": {"alert"}, "Phases": {"phase"}, "Readings": {"reading", "gap"}, "Oven": {"setpoint", "door"}, "Notes": {"note"}}
 
 
 def _debrief_with_log(browser, site, w, h, change=None):
@@ -3090,6 +3090,167 @@ def test_a_long_debrief_log_fits_a_phone(browser, site):
     assert page.locator("#log li").count() == len(entries)
     assert page.evaluate("document.documentElement.scrollWidth") <= 391
     assert page.evaluate("[...document.querySelectorAll('#logFilter button')].every(b => b.scrollWidth <= b.clientWidth && b.offsetHeight >= 44)")
+    assert page.evaluate("new Set([...document.querySelectorAll('#logFilter button')].map(b => b.offsetTop)).size") == 1    # one row
+    page.set_viewport_size({"width": 320, "height": 700})        # a narrower one wraps, and still shows every label
+    assert page.evaluate("document.documentElement.scrollWidth") <= 321
+    assert page.evaluate("""[...document.querySelectorAll('#logFilter button')].every(b => b.scrollWidth <= b.clientWidth
+        && b.getBoundingClientRect().right <= document.querySelector('#logFilter').getBoundingClientRect().right)""")
+    page.close()
+
+
+def _night_cook(hub):
+    """A finished cook from 10:30 PM on March 1 to 12:20 AM on March 2, in the browser's zone."""
+    from roastcmd.models import Phase, PhaseEvent, Roast
+    from roastcmd.profiles import plan_for
+    t = datetime(2026, 3, 1, 22, 30, tzinfo=timezone(timedelta(hours=-8)))
+    cid = hub.store.create(Roast(3.5, 9, 13, bone_in=False, cut="pork_loin"), plan_for("pork-loin"), t, "night")
+    for m, phase in ((0, Phase.LOW_ROAST), (90, Phase.REST), (110, Phase.DONE)):
+        hub.store.append_event(cid, PhaseEvent(t + timedelta(minutes=m), phase, None, ""))
+    return cid
+
+
+def _open_night(browser, base, cid, key=True, w=390, zone="America/Los_Angeles"):
+    page = browser.new_page(viewport={"width": w, "height": 844}, timezone_id=zone)
+    page.goto(f"{base}/debrief.html?cook={cid}" + (f"&key={LIVE_KEY}" if key else ""))
+    page.wait_for_selector("#debrief:not([hidden])")
+    return page
+
+
+def _add_note(page, time, text):
+    page.click("#noteAddBtn")
+    page.fill("#noteTime", time)
+    page.fill("#noteText", text)
+    page.click("#noteForm button[type=submit]")
+
+
+def test_a_note_with_a_time_is_added_corrected_and_deleted_in_the_log(browser, live_one_oven):   # #463
+    from roastcmd import debrief, timed_notes
+    base, hub, _ = live_one_oven
+    cid = _night_cook(hub)
+    page = _open_night(browser, base, cid)
+    focus = lambda: page.evaluate("[document.activeElement.id, document.activeElement.textContent]")   # noqa: E731
+    evil = "<img src=x onerror='window.hit=1'> water\nin the pan"
+    page.click("#logFilter button:text-is('Oven')")
+    page.click("#noteAddBtn")
+    assert focus()[0] == "noteTime" and page.input_value("#noteDay") == "2026-03-01" and page.is_hidden("#noteDelete")
+    page.fill("#noteTime", "00:05")                                  # after midnight: the cook's second day
+    assert page.input_value("#noteDay") == "2026-03-02"
+    page.fill("#noteText", evil)
+    page.click("#noteForm button[type=submit]")
+    page.wait_for_function("document.querySelector('#noteMsg').textContent === 'Note saved'")
+    assert focus()[1] == "Edit" and page.is_hidden("#noteForm")
+    assert page.locator("#logFilter [aria-pressed=true]").inner_text() == "All"                  # Oven would hide it
+    row = page.locator("#log li", has_text="in the pan")
+    assert evil in row.inner_text() and "12:05 AM" in row.inner_text() and page.locator("#log img").count() == 0
+    assert page.evaluate("window.hit") is None
+    folder = hub.store.path(cid)
+    assert timed_notes.read(folder)[0]["t"].isoformat() == "2026-03-02T00:05:00-08:00"
+    shown = page.locator("#log li").all_inner_texts()
+    page.reload()
+    page.wait_for_selector("#log li")
+    assert page.locator("#log li").all_inner_texts() == shown                                    # the page's order is the server's
+    page.keyboard.press("Tab")
+    page.focus("#log button")
+    page.keyboard.press("Enter")
+    assert page.input_value("#noteTime") == "00:05" and page.input_value("#noteText") == evil and focus()[0] == "noteText"
+    page.fill("#noteText", "water in the pan")
+    page.fill("#noteTime", "23:00")
+    page.fill("#noteDay", "2026-03-01")
+    page.click("#noteForm button[type=submit]")
+    page.wait_for_selector("#log li:has-text('11:00 PM') >> text=water in the pan")
+    assert page.evaluate("document.documentElement.scrollWidth") <= 391
+    page.click("#log button")
+    page.click("#noteDelete")
+    page.wait_for_function("document.querySelector('#noteMsg').textContent === 'Note deleted'")
+    assert focus()[0] == "noteAddBtn" and page.locator("#log button").count() == 0
+    assert timed_notes.read(folder) == [] and debrief.read_notes(folder) == ""
+    page.close()
+
+
+def test_a_failed_or_repeated_save_keeps_the_typed_note_and_makes_one(browser, live_one_oven):
+    from roastcmd import timed_notes
+    base, hub, _ = live_one_oven
+    cid = _night_cook(hub)
+    page = _open_night(browser, base, cid)
+
+    def lost(route):            # the server saves it, and the answer never arrives
+        route.fetch()
+        route.abort()
+    page.route("**/timed_notes", lost)
+    _add_note(page, "23:00", "typed once")
+    page.wait_for_function("document.querySelector('#noteMsg').textContent === 'Not saved: server unreachable'")
+    assert page.is_visible("#noteForm") and page.input_value("#noteText") == "typed once"
+    page.unroute("**/timed_notes")
+    page.evaluate("() => { const b = document.querySelector('#noteForm button[type=submit]'); b.click(); b.click(); }")
+    page.wait_for_function("document.querySelector('#noteMsg').textContent === 'Note saved'")
+    assert [n["text"] for n in timed_notes.read(hub.store.path(cid))] == ["typed once"]
+    page.click("#log button")                           # typed text is not dropped by opening another form
+    page.fill("#noteText", "half typed")
+    page.click("#log button")
+    assert page.inner_text("#noteMsg") == "Save or cancel this note first." and page.input_value("#noteText") == "half typed"
+    page.click("#noteCancel")
+    assert "typed once" in page.inner_text("#log") and page.inner_text("#noteMsg") == ""
+    page.click("#noteAddBtn")
+    page.fill("#noteTime", "23:00")
+    page.fill("#noteText", "   ")
+    page.click("#noteForm button[type=submit]")
+    assert page.inner_text("#noteMsg") == "Not saved: the note is empty"
+    page.close()
+
+
+def test_a_note_changed_or_deleted_on_another_device(browser, live_one_oven):
+    from roastcmd import timed_notes
+    base, hub, _ = live_one_oven
+    cid = _night_cook(hub)
+    a, b = _open_night(browser, base, cid), None
+    _add_note(a, "23:00", "first")
+    a.wait_for_selector("#log button")
+    b = _open_night(browser, base, cid)
+    for p, text in ((a, "from a"), (b, "from b")):
+        p.click("#log button")
+        p.fill("#noteText", text)
+    a.click("#noteForm button[type=submit]")
+    a.wait_for_selector("#log li:has-text('from a')")
+    b.click("#noteForm button[type=submit]")
+    b.wait_for_function("document.querySelector('#noteMsg').textContent.includes('changed on another device')")
+    assert "from a" in b.inner_text("#log") and b.input_value("#noteText") == "from b"
+    b.click("#noteForm button[type=submit]")                        # seen, and meant
+    b.wait_for_selector("#log li:has-text('from b')")
+    folder = hub.store.path(cid)
+    b.click("#log button")
+    b.fill("#noteText", "again")
+    (n,) = timed_notes.read(folder)
+    timed_notes.delete(folder, n["id"], {"t": n["t"].isoformat(), "text": n["text"]})
+    b.click("#noteForm button[type=submit]")
+    b.wait_for_function("document.querySelector('#noteMsg').textContent.includes('deleted on another device')")
+    assert b.is_hidden("#noteDelete") and b.locator("#log button").count() == 0
+    b.click("#noteForm button[type=submit]")
+    b.wait_for_selector("#log li:has-text('again')")
+    assert [x["text"] for x in timed_notes.read(folder)] == ["again"]
+    a.close()
+    b.close()
+
+
+def test_a_note_seen_from_another_time_zone_and_without_the_key(browser, live_one_oven):
+    from roastcmd import timed_notes
+    base, hub, _ = live_one_oven
+    cid = _night_cook(hub)
+    folder = hub.store.path(cid)
+    t = "2026-03-01T23:00:42-08:00"
+    timed_notes.save(folder, {"id": "n-1", "t": t, "text": "seen"}, None, datetime.now(timezone.utc))
+    page = _open_night(browser, base, cid, zone="America/New_York")
+    assert "2:00 AM" in page.locator("#log li", has_text="seen").inner_text()       # as every time on the page
+    page.click("#log button")
+    assert (page.input_value("#noteTime"), page.input_value("#noteDay")) == ("02:00", "2026-03-02")
+    page.fill("#noteText", "seen again")
+    page.click("#noteForm button[type=submit]")
+    page.wait_for_selector("#log li:has-text('seen again')")
+    assert timed_notes.read(folder)[0]["t"].isoformat() == t                         # its text changed, not its time or zone
+    page.close()
+    page = _open_night(browser, base, cid, key=False)
+    page.click("#logFilter button:text-is('Notes')")
+    assert "seen again" in page.inner_text("#log")
+    assert page.is_hidden("#noteAdd") and page.is_hidden("#noteForm") and page.locator("#log button").count() == 0
     page.close()
 
 

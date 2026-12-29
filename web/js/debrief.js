@@ -2,7 +2,7 @@
 // Labels, notes and file contents are untrusted: everything goes in as text nodes, never as HTML.
 import { loadFailed } from './words.js';
 import { KEY, FIXTURE } from './state.js';   // also moves ?key= into sessionStorage
-import { MIN, T, $, hm, ampm, f0, durHM, PHASE_NAME, roastName, hasSear, withKey } from './util.js';
+import { MIN, T, $, hm, ampm, isoLocal, f0, durHM, PHASE_NAME, roastName, hasSear, withKey } from './util.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 function add(el, attrs, kids) {
@@ -144,8 +144,8 @@ function renderDebrief(d) {
 
 // ---------------------------------------------------------------- log
 // The filter each kind of entry is under, and what the page says when a filter leaves nothing.
-const LOG_FILTER = { alert: 'alerts', phase: 'phases', reading: 'readings', gap: 'readings', setpoint: 'oven', door: 'oven' };
-const LOG_NONE = { all: 'Nothing was logged.', alerts: 'No warnings or alarms.', phases: 'No phases.', readings: 'No typed-in readings or silent probes.', oven: 'No set points or door openings.' };
+const LOG_FILTER = { alert: 'alerts', phase: 'phases', reading: 'readings', gap: 'readings', setpoint: 'oven', door: 'oven', note: 'notes' };
+const LOG_NONE = { all: 'Nothing was logged.', alerts: 'No warnings or alarms.', phases: 'No phases.', readings: 'No typed-in readings or silent probes.', oven: 'No set points or door openings.', notes: 'No notes in the log.' };
 const LOG_LEVEL = { alarm: 'Alarm', warn: 'Warning' };
 const typedName = id => /^manual-ambient/.test(id) ? 'Oven' : id.replace(/^manual-meat-/, 'Meat ');
 
@@ -162,14 +162,17 @@ function logText(x, plan) {
     case 'setpoint': return ['Oven', `Set to ${deg(x.setpoint_f)}`];
     case 'door': return ['Oven', 'Door opened'];
     case 'reading': return ['Reading', `${typedName(x.probe_id)}: ${deg(x.temp_f)}`];
+    case 'note': return ['Note', x.text];
     case 'gap': return ['Probe', `No reading from ${typedName(x.probe_id)} for ${mins(x.minutes)}`, `Until ${ampm(T(x.end))}`];
     default: return [LOG_LEVEL[x.level] || x.level, x.text, x.count > 1 ? `Sounded ${x.count} times${x.last_t ? `, last at ${ampm(T(x.last_t))}` : ''}` : null];
   }
 }
 
 function log(d) {
-  const all = d.log, dayOf = x => x.t ? day(x.t) : 'Time unknown', days = new Set(all.map(dayOf)).size > 1;
+  const dayOf = x => x.t ? day(x.t) : 'Time unknown';
+  let all = d.log, edit = null;   // edit(entry) opens a note, for a page that may change it
   const draw = f => {
+    const days = new Set(all.map(dayOf)).size > 1;
     const shown = all.filter(x => f === 'all' || LOG_FILTER[x.kind] === f), out = [];
     let last = null, list = null;
     for (const x of shown) {
@@ -179,19 +182,123 @@ function log(d) {
         out.push(list = h('ol', {}));
       }
       const [label, text, more] = logText(x, d.plan);
-      list.append(h('li', {}, h('span', { class: 't' }, ampm(T(x.t))), h('span', { class: 'k' + (x.kind === 'alert' ? ' ' + x.level : '') }, label),
-        h('span', { class: 'w' }, text, more ? h('small', {}, more) : null)));
+      const change = x.kind === 'note' && edit ? h('button', { type: 'button', 'data-note': x.id, 'aria-label': `Edit note, ${ampm(T(x.t))}: ${x.text.slice(0, 60)}` }, 'Edit') : null;
+      if (change) change.addEventListener('click', () => edit(x));
+      list.append(h('li', change ? { class: 'has-edit' } : {}, h('span', { class: 't' }, ampm(T(x.t))), h('span', { class: 'k' + (x.kind === 'alert' ? ' ' + x.level : '') }, label),
+        h('span', { class: x.kind === 'note' ? 'w n' : 'w' }, text, more ? h('small', {}, more) : null), change));
     }
     $('log').replaceChildren(...out);
     const n = shown.length;
     $('logCount').textContent = !n ? LOG_NONE[f] : f === 'all' ? `${n} ${n === 1 ? 'entry' : 'entries'}` : `${n} of ${all.length} ${all.length === 1 ? 'entry' : 'entries'}`;
   };
   const keys = [...$('logFilter').children];
-  keys.forEach(b => b.addEventListener('click', () => {
-    keys.forEach(k => k.setAttribute('aria-pressed', String(k === b)));
-    draw(b.dataset.f);
-  }));
+  let filter = 'all';
+  const show = f => {
+    filter = f;
+    keys.forEach(k => k.setAttribute('aria-pressed', String(k.dataset.f === f)));
+    draw(f);
+  };
+  keys.forEach(b => b.addEventListener('click', () => show(b.dataset.f)));
+  if (d.can_control) edit = timedNotes(d, () => all, fresh => {
+    // in the server's order (_log in roastcmd/debrief.py): by time, a note after what has the same time, no time last
+    all = all.filter(x => x.kind !== 'note').concat(fresh);
+    all.sort((a, b) => (T(a.t) ?? Infinity) === (T(b.t) ?? Infinity) ? 0 : (T(a.t) ?? Infinity) - (T(b.t) ?? Infinity));
+    draw(filter);
+  }, () => { if (filter !== 'all' && filter !== 'notes') show('all'); });
   draw('all');
+}
+
+// ---------------------------------------------------------------- notes with a time
+const dateOf = ms => isoLocal(ms).slice(0, 10), timeOf = ms => isoLocal(ms).slice(11, 16);
+// Not crypto.randomUUID: a phone opens this page over plain http, where browsers leave it out.
+const newId = () => 'n-' + [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+
+// The form that adds, corrects and deletes the log's notes. `entries()` is the log on screen, `replace(notes)` puts the server's
+// notes in it and `reveal()` leaves a filter that hides them. Returns what opens a note.
+function timedNotes(d, entries, replace, reveal) {
+  const form = $('noteForm'), fields = $('noteFields'), time = $('noteTime'), date = $('noteDay'), text = $('noteText'), msg = $('noteMsg');
+  let id = null, was = null, start = '', keepT = null, dayTouched = false, busy = false;
+  const say = (t, err) => { msg.textContent = t; msg.className = err ? 'why err' : 'why'; };
+  const typed = () => JSON.stringify([time.value, date.value, text.value.trim()]);
+  const dirty = () => !form.hidden && typed() !== start;
+  const same = x => ({ t: x.t, text: x.text });
+  const editBtn = nid => $('log').querySelector(`[data-note="${CSS.escape(nid)}"]`);
+
+  // The cook's own times, to tell which day a clock time belongs to when the cook ran past midnight. Not the alerts:
+  // an old cook opened again can raise one days later.
+  function span() {
+    const ts = entries().filter(x => x.kind !== 'note' && x.kind !== 'alert' && x.t).map(x => T(x.t));
+    if (ts.length) return [Math.min(...ts), Math.max(...ts)];
+    const t = d.created ? new Date(d.created.slice(0, 19)).getTime() : Date.now();   // `created` is a clock time sent as UTC
+    return [t, t];
+  }
+  function guessDay() {
+    if (dayTouched || !time.value) return;
+    const [lo, hi] = span(), end = new Date(hi); end.setDate(end.getDate() + 1);
+    let best = null, far = Infinity;
+    for (const c = new Date(lo), stop = (c.setDate(c.getDate() - 1), end.getTime()); c.getTime() <= stop; c.setDate(c.getDate() + 1)) {
+      const t = new Date(`${dateOf(c.getTime())}T${time.value}`).getTime(), off = t > Date.now() ? Infinity : Math.max(lo - t, t - hi, 0);
+      if (off < far) { far = off; best = t; }
+    }
+    if (best != null) date.value = dateOf(best);
+  }
+
+  function open(x) {
+    if (busy) return;
+    if (dirty()) { say('Save or cancel this note first.', true); text.focus(); return; }
+    id = x ? x.id : newId(); was = x ? same(x) : null; dayTouched = !!x;
+    time.value = x ? timeOf(T(x.t)) : ''; date.value = dateOf(x ? T(x.t) : span()[0]); text.value = x ? x.text : '';
+    keepT = x && { t: x.t, shown: time.value + date.value };
+    $('noteFormH').textContent = x ? 'Edit note' : 'Add a note';
+    $('noteDelete').hidden = !x;
+    $('noteAdd').hidden = true; form.hidden = false; say('');
+    start = typed();
+    (x ? text : time).focus();
+  }
+  function close(focusId) {
+    form.hidden = true; $('noteAdd').hidden = false;
+    ((focusId && editBtn(focusId)) || $('noteAddBtn')).focus();
+  }
+  // The time in the fields. An unchanged one goes back as it was saved: with its seconds, and its own zone.
+  const when = () => keepT && keepT.shown === time.value + date.value ? keepT.t : isoLocal(new Date(`${date.value}T${time.value}`).getTime());
+
+  async function send(path, body, done) {
+    if (busy) return;
+    if (FIXTURE) { say('Fixture mode: not saved'); return; }
+    const back = document.activeElement;
+    busy = fields.disabled = true; say(done.doing);
+    let j = {}, r = null;
+    try {
+      r = await fetch(`/api/cooks/${encodeURIComponent(d.id)}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Roast-Key': KEY }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
+      j = await r.json().catch(() => ({}));
+    } catch (err) { r = null; }
+    busy = fields.disabled = false;
+    if (j.timed_notes) replace(j.timed_notes);
+    if (r && r.ok && j.ok) { done.then(); say(done.said); return; }
+    if (r && r.status === 409 && j.timed_notes) {   // changed elsewhere: what is typed stays, and doing it again goes ahead
+      const now = j.timed_notes.find(x => x.id === id);
+      was = now ? same(now) : null;
+      $('noteDelete').hidden = !now;
+      say(now ? `Not ${done.verb}: this note was changed on another device and now reads as in the log. ${done.again}` : 'Not saved: this note was deleted on another device. Save it to add it again.', true);
+    } else say(`Not ${done.verb}: ${!r ? 'server unreachable' : j.message || `the server answered ${r.status}`}`, true);
+    (back && form.contains(back) && !back.hidden ? back : text).focus();
+  }
+
+  time.addEventListener('input', guessDay);
+  date.addEventListener('input', () => { dayTouched = true; });
+  form.addEventListener('input', () => say(''));
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    if (!text.value.trim()) { say('Not saved: the note is empty', true); text.focus(); return; }
+    const nid = id;
+    send('timed_notes', { note: { id, t: when(), text: text.value }, was }, { verb: 'saved', doing: 'Saving…', said: 'Note saved', again: 'Save it again to replace that.', then: () => { reveal(); close(nid); } });
+  });
+  $('noteDelete').addEventListener('click', () => send('timed_notes/delete', { id, was }, { verb: 'deleted', doing: 'Deleting…', said: 'Note deleted', again: 'Delete it again to go ahead.', then: () => close() }));
+  $('noteCancel').addEventListener('click', () => { const x = was && id; say(''); close(x); });
+  $('noteAddBtn').addEventListener('click', () => open(null));
+  window.addEventListener('beforeunload', e => { if (dirty()) e.preventDefault(); });
+  $('noteAdd').hidden = false;
+  return open;
 }
 
 function notes(d) {

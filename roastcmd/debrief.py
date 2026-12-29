@@ -24,7 +24,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-from . import notices, planner, profiles
+from . import notices, planner, profiles, timed_notes
 from .engine import CookEngine, _note_kind
 from .models import Phase, PhaseEvent, ProbeRole, Reading
 from .oven import door_recovery
@@ -376,9 +376,15 @@ def _log_alerts(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def _log(eng: CookEngine, gaps: list[dict[str, Any]], alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def log_notes(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The notes that have a time (timed_notes.py, #463), as entries of the log."""
+    return [{"t": n["t"], "kind": "note", "id": n["id"], "text": n["text"]} for n in notes]
+
+
+def _log(eng: CookEngine, gaps: list[dict[str, Any]], alerts: list[dict[str, Any]],
+         notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """What happened in the cook as one list, oldest first (#212): phase changes, set points, door openings, typed-in
-    readings, probe gaps (at their start), warnings and alarms. Entries with the same time stay in that order, and in the
+    readings, probe gaps (at their start), warnings and alarms, and the notes that have a time. Entries with the same time stay in that order, and in the
     order they were logged. An alert whose time can't be read goes last, with `t` None. The free-text note has no time,
     so it is not here."""
     out: list[dict[str, Any]] = []
@@ -396,7 +402,7 @@ def _log(eng: CookEngine, gaps: list[dict[str, Any]], alerts: list[dict[str, Any
     out += [{"t": r.t, "kind": "reading", "probe_id": r.probe_id, "temp_f": r.temp_f}
             for r in eng.readings if r.source == "manual"]
     out += [{"t": g["start"], "kind": "gap", "probe_id": g["probe_id"], "end": g["end"], "minutes": g["minutes"]} for g in gaps]
-    out += _log_alerts(alerts)
+    out += _log_alerts(alerts) + log_notes(notes)
     return sorted((x for x in out if x["t"] is not None), key=lambda x: x["t"]) + [x for x in out if x["t"] is None]
 
 
@@ -507,7 +513,7 @@ def debrief(store: CookStore, cid: str) -> dict[str, Any]:
         "door_openings": sum(_is_door(e) for e in eng.events),
         "notes": read_notes(store.path(cid)),
         "alerts": alerts,
-        "log": _log(eng, gaps, alerts),
+        "log": _log(eng, gaps, alerts, timed_notes.read(store.path(cid))),
         "problems": problems,
     }
 

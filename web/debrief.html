@@ -64,7 +64,17 @@
   </section>
   <section class="p logp" aria-labelledby="logH">
     <h2 id="logH">Log</h2>
-    <div class="seg" id="logFilter" role="group" aria-label="Show in the log"><button type="button" data-f="all" aria-pressed="true">All</button><button type="button" data-f="alerts" aria-pressed="false">Alerts</button><button type="button" data-f="phases" aria-pressed="false">Phases</button><button type="button" data-f="readings" aria-pressed="false">Readings</button><button type="button" data-f="oven" aria-pressed="false">Oven</button></div>
+    <div class="seg" id="logFilter" role="group" aria-label="Show in the log"><button type="button" data-f="all" aria-pressed="true">All</button><button type="button" data-f="alerts" aria-pressed="false">Alerts</button><button type="button" data-f="phases" aria-pressed="false">Phases</button><button type="button" data-f="readings" aria-pressed="false">Readings</button><button type="button" data-f="oven" aria-pressed="false">Oven</button><button type="button" data-f="notes" aria-pressed="false">Notes</button></div>
+    <div class="go" id="noteAdd" hidden><button type="button" class="plain" id="noteAddBtn">Add a note to the log</button></div>
+    <form id="noteForm" aria-labelledby="noteFormH" hidden>
+      <fieldset id="noteFields">
+        <h3 id="noteFormH">Add a note</h3>
+        <div class="when"><label>Time<input id="noteTime" type="time" required></label><label>Day<input id="noteDay" type="date" min="2020-01-01" max="2099-12-31" required></label></div>
+        <label>Note<textarea id="noteText" rows="2" maxlength="1000" required></textarea></label>
+        <div class="go"><button type="submit">Save note</button><button type="button" class="plain" id="noteCancel">Cancel</button><button type="button" class="plain" id="noteDelete">Delete note</button></div>
+      </fieldset>
+    </form>
+    <p class="why" id="noteMsg" role="status"></p>
     <p class="why" id="logCount" role="status"></p>
     <div id="log"></div>
     <p class="why" id="alertNote"></p><p class="why"><a id="alertLink" href="notifications.html">All alerts for this cook</a></p>
