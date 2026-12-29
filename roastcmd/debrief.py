@@ -231,8 +231,9 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
         out["why"] = "No meat readings."
     if safe_f is not None:
         # the same rule as the live page (safecheck.py, #224, #235)
+        held: dict[str, tuple[Reading, list[Reading]]] = {}
         highest, doubt, skipped = safe_result(eng.readings, eng.meat_probe_ids(), trusted, moves, eng.first_jumps(end),
-                                              pull, end, safe_f)
+                                              pull, end, safe_f, held)
         if doubt is not None:
             out["safe_why"] = (f"{doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {doubt.t:%H:%M} and may have "
                                "moved. No other thermometer reading was entered to check it.")
@@ -240,6 +241,14 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
             out["reached_safe"] = min(highest.values()) >= safe_f
             if out["reached_safe"]:
                 out["safe_skipped_f"] = [c.temp_f for c in skipped]
+            elif min(highest, key=highest.__getitem__) in held:   # name the spot that read low, so the page does not say "never read that high" of a 147 F peak
+                lowest = min(highest, key=highest.__getitem__)
+                spot, ignored = held[lowest]
+                name = f"Meat {lowest.rsplit('-', 1)[1]}" if lowest.startswith("manual-meat-") else lowest
+                out["safe_why"] = (f"{name} {'read' if spot.source == 'manual' else 'peaked at'} {spot.temp_f:.0f} F at "
+                                   f"{spot.t:%H:%M}, below {safe_f:.0f} F."
+                                   + (f" A higher reading, {ignored[-1].temp_f:.0f} F at {ignored[-1].t:%H:%M}, did not count: "
+                                      "meat does not warm that fast." if ignored else ""))
     return out
 
 
