@@ -235,6 +235,8 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "pull_alarm": null,                // id of the pull alarm whose reason still holds, silenced or not; see "Transport"
   "step_alerts": [],                 // kinds of step alert raised and still holding, e.g. ["sear-out"]; see "Transport". After a
                                      // server restart it may name one that was never raised
+  "moved_probes": [],                // meat probes that may have moved, from the low roast until the sear, e.g.
+                                     // [{"probe_id": "tp08s-1", "t": "...", "from_f": 125, "to_f": 148}]; t: when it jumped
   "peak_temp_f": null,               // predicted carryover peak; null without meat readings or a logged pull, for chicken,
                                      // and for pork until it has risen in the rest (see below)
   "rest_oven": null,                 // in the rest and the preheat of a cook with a sear: what to do about the sear oven, e.g.
@@ -307,6 +309,16 @@ Notes for page builders:
   again; if not, the typed-in readings and the other probes decide. Putting the probe back does not clear it by
   itself. A probe that had already reached the safe temperature after the pull keeps that. A slip in small steps is
   found too, and the readings from where the rise began do not count (`ProbeMove.began`, #239).
+* While a probe is in `moved_probes`, pages show **Confirm probe position** for it: on the warning's banner (that notice has
+  `moved_probe`, the probe id, and `moved_at`, the time of the jump) and in a line that stays after the banner is gone. It sends
+  `confirm_probe` (#455). The cook has looked and says that the probe is in the right place, so it is trusted again for the pull from then
+  on, and "PULL NOW" and its alarm are the normal ones. That starts with its first reading after the confirmation that is not still
+  falling from the wrong spot (more than 0.5 F lower than the one before): until then the pull stays "CHECK NOW". Every page gets an `info` notice, "Correct probe position confirmed: ...", with
+  `confirmed_probe`. The readings between the jump and the confirmation still do not count, and a new jump, from the level the probe had when
+  it was confirmed, warns again. It is saved as an event with the note `probe_confirmed <probe id>` in the current phase. Like `door` and `setpoint`, that
+  event does not start a phase (`isMarker` in `web/js/util.js`).
+  It never counts for the safe temperature: the note stays "NOT SAFE YET" after the pull, and the debrief agrees, until a typed-in reading
+  from another thermometer.
 * The safe-temperature note and the debrief use one rule (`roastcmd/safecheck.py`, #235). A hand check from the 10 minutes
   before the pull that was not repeated in the rest counts as that probe line's reading, so a low one keeps the note at
   "NOT SAFE YET" until that spot is checked again. It is left out only when it was in line with a probe that reached the
@@ -373,6 +385,7 @@ pushed `state` update. A command with a bad value or an unknown name is still a 
 | `setpoint` | `{"setpoint_f": n}` | `sp 225` |
 | `door` | `{}` | `door` |
 | `reading` | `{"probe": "m"\|"m2"\|"o", "temp_f": n}` | manual reading |
+| `confirm_probe` | `{"probe_id": str}`, one of `moved_probes`; refused for any other. Always from now: `t` is not used | none |
 | `dinner` | `{"time": "2030-01-01T18:30:00-08:00"}` | `dinner 18:30` (pages send ISO with the browser's offset; a bare `"18:30"` is read in the server's timezone) |
 | `pulltemp` | `{"temp_f": n}` | `pulltemp 120` |
 | `servetemp` | `{"temp_f": n}`, until the pull; refused below the cut's safe temperature and for a cut that can't have one | `servetemp 130` |

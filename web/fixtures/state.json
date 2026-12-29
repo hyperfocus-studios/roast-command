@@ -465,6 +465,7 @@
  "peak_temp_f": null,
  "pull_alarm": null,
  "step_alerts": [],
+ "moved_probes": [],
  "rest_oven": null,
  "cookers": {},
  "readings": [

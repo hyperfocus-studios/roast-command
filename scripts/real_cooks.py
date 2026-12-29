@@ -26,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from roastcmd.engine import _note_kind  # noqa: E402
+from roastcmd.engine import MARKERS, _note_kind  # noqa: E402
 from roastcmd.models import CookPlan, Phase, PhaseEvent, Reading, Roast  # noqa: E402
 from roastcmd.store import CookStore  # noqa: E402
 
@@ -106,8 +106,8 @@ def load_cook(data: Path, cook: RealCook) -> tuple[Roast, CookPlan, list[Reading
 
 
 def is_marker(e: PhaseEvent) -> bool:
-    """A door opening or set point change: logged under the phase it happened in, but not the start of one."""
-    return _note_kind(e) in ("door", "setpoint")
+    """A door opening, set point change or confirmed probe: logged under the phase it happened in, but not the start of one."""
+    return _note_kind(e) in MARKERS
 
 
 def pull_time(events: list[PhaseEvent]) -> datetime | None:
