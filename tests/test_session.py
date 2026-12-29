@@ -776,4 +776,4 @@ def test_the_final_rest_is_not_answered_as_a_pull_and_survives_a_resume(cook, m,
     for later in (m + 5, m + 10, m + 40):
         clock.t = at(later)
         r.check_steps()
-    assert (got == []) is final and (not r.steps_up) is final
+    assert got == [] and ("sear-in" in r.steps_up) is not final   # the sear step was due before the restart: still up, not sounded again
