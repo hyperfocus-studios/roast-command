@@ -55,10 +55,6 @@ BY_CLOCK = "sear-in by the clock"   # in ``fired`` with "sear-in" when that went
 _ORDER = {p: i for i, p in enumerate(Phase)}
 
 
-def _hm(t: datetime) -> str:
-    return t.strftime("%I:%M %p").lstrip("0")
-
-
 @dataclass
 class PullAlarm:
     """A pull alarm that has sounded, and repeats until the roast is logged as out or the cook silences it."""

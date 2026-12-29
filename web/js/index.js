@@ -497,7 +497,7 @@ function renderLog(d) {
     E.push([T(P.computed_at), 'ENGINE', `fit updated · status ${P.status}${f.chi2_red != null ? ' · chi2 ' + f.chi2_red : ''}${P.pull_time ? ' · pull p50 ' + hm(T(P.pull_time)) : ''}`]);
     if (P.pull_time_lo && P.pull_time_hi && d.phase === 'low_roast') E.push([T(P.computed_at) - 1000, 'ENGINE', `pull window ±${Math.round((T(P.pull_time_hi) - T(P.pull_time_lo)) / 2 / MIN)} min`]);
     if (P.recommendation) E.push([T(P.computed_at) - 2000, 'PLANNER', (/^keep/i.test(P.recommendation.action) ? '' : 'w:') + P.recommendation.action.toLowerCase()]);
-    (P.notes || []).forEach((n, i) => E.push([T(P.computed_at) - 3000 - i, 'PROBES', (noteLevel(n) === 'info' ? '' : 'w:') + n.slice(0, 90)]));
+    (P.notes || []).forEach((n, i) => E.push([T(P.computed_at) - 3000 - i, 'PROBES', (noteLevel(n) === 'info' ? '' : 'w:') + n]));
   }
   for (const p of d.probes) {
     const s = V.series[p.probe_id], e = s && s[s.length - 1];

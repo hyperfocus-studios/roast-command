@@ -55,7 +55,7 @@ export function profileAt(prof, d) {
 export const line = (pts, x, y) => pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join('');
 export const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
-// Note severity per docs/VIEW_STATE.md: "PULL NOW..." / "CHECK NOW..." = alarm; "NOT SAFE..." / off-center / hot / cold = warn.
+// Note severity per docs/VIEW_STATE.md: "PULL NOW..." / "CHECK NOW..." = alarm; "NOT SAFE..." / "Check ..." / "Oven runs ..." / hot / cold = warn.
 // ("cold oven" / "cold start" are method words, not a temperature warning.)
 export function noteLevel(n) {
   const s = String(n);

@@ -733,7 +733,7 @@ def test_the_silence_notice_is_the_same_after_the_watchdog_restarted_rtl_433():
     rs, clock = _silent_radio(told)
     t0 = clock["t"]
     rs.source = type("S", (), {"watchdog_restarts": 2})()
-    rs.last_heard, rs._wd_at_heard = t0, 0
+    rs.last_heard = t0
     clock["t"] = t0 + timedelta(seconds=200)
     rs.check_silence(t0)
     assert told[0][0] == SILENT

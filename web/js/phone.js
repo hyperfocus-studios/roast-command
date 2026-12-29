@@ -70,7 +70,7 @@ function render() {
   sv += `<path d="${FACE}" fill="none" stroke="#5a2f17" stroke-width="4"/>${roast.bone_in !== false ? '<ellipse cx="124" cy="96" rx="12" ry="7" fill="#efe4cc"/>' : ''}<circle cx="82" cy="64" r="4" fill="${C('--p1')}" stroke="var(--rc-bg-page)" stroke-width="2"/>`;
   $('slice').innerHTML = sv;
   // alarm
-  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(esc).concat(V.notices.filter(n => n.level === 'alarm' && !n.relink && Date.now() - n.rx < 15 * 60000).map(noticeHtml))
+  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(esc).concat(V.notices.filter(alarmUp).map(noticeHtml))
     .concat(relinkQuestions(st).map(q => esc(q.text) + relinkButtons(q, st.can_control)));
   $('alarm').innerHTML = alarms.map(a => `<div class="alarm">${a}</div>`).join('');
   renderNext(d);
@@ -92,6 +92,7 @@ function render() {
   draw(d);
   tick();
 }
+const alarmUp = n => n.level === 'alarm' && !n.relink && Date.now() - n.rx < 15 * 60000;   // an alarm this page shows
 let armed = '';
 function renderNext(d) {
   const { st, P, plan } = d, t = d.pt.t, r = P.recommendation;
@@ -108,9 +109,9 @@ function renderNext(d) {
     if (safe) why += ' ' + carveCheck(spot, safe);   // as in the rest
     info = false;
   }
-  // an alarm on screen already gives the step: the heading is enough
+  // this cook's own alarm on screen already gives the step: the heading is enough
   const same = w => w.replaceAll('°F', ' F');
-  if (why && [...document.querySelectorAll('#alarm .alarm')].some(x => same(x.textContent).includes(same(why)))) why = '';
+  if (why && V.notices.some(n => alarmUp(n) && !n.other && same(n.text).includes(same(why)))) why = '';
   if (d.phase === 'sear') { a = `Out at ${ampm(t.done)}`; why = `${f0(plan.sear_min)} min sear for the crust.`; }
   else if (d.phase === 'done') {
     a = notYetSafe(st) ? `Check for ${f0(safe)}°F before carving` : 'Carve and serve';

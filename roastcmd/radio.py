@@ -230,7 +230,6 @@ class RadioService:
         self.last_packet: datetime | None = None
         self.last_heard: datetime | None = None   # any line rtl_433 printed, usable or not (new id, probe unplugged)
         self.silent_since: datetime | None = None   # last_packet when the radio went silent; None = not silent
-        self._wd_at_heard = 0   # source.watchdog_restarts when the last line came
         self.receiver_error: str | None = None   # set while rtl_433 keeps ending at once without a word (#274); what it said
         self.receiver_kind = ""                  # "busy", "missing" or "other" (see ingest.rtl433.receiver_error_of)
         self._stop = threading.Event()
@@ -388,7 +387,6 @@ class RadioService:
                 try:
                     for line, received in super().iter_lines():
                         service.last_heard = received
-                        service._wd_at_heard = getattr(service.source, "watchdog_restarts", 0)
                         if raw is not None:
                             raw.write(line, received)
                         service._heard(line, received, band)

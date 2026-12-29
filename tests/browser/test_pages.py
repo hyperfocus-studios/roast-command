@@ -4591,6 +4591,19 @@ def test_the_rest_text_goes_by_the_engines_oven_answer(browser, site, page_name,
     page.close()
 
 
+def test_the_phone_hides_a_step_only_when_this_cooks_own_alarm_gives_it(browser, site):
+    page = _open_state(browser, site, "phone.html", 390, 844, _state(profile={"safe_temp_f": None}), "#rec")
+    step = "Take meat probe out, put roast in oven, and mark the sear."
+    _change(page, _resting(35, step="in", oven_f=495))
+    assert step in page.inner_text("#rec")
+    for other, shown in ((True, True), (False, False)):   # another cook's alarm says nothing about this roast
+        page.evaluate("""([text, other]) => import('/js/state.js').then(s => { s.store.view.notices.length = 0;
+          s.store.view.notices.push({ id: 'x', level: 'alarm', text, other, cook_id: 'c', cook_name: 'B', rx: Date.now(), t: new Date().toISOString() }); })""", [step, other])
+        _change(page, "st.status_note = '';")
+        assert step in page.inner_text("#alarm") and (step in page.inner_text("#rec")) is shown
+    page.close()
+
+
 def test_the_phone_preheat_advice_says_the_safe_temperature_like_the_rest(browser, site):   # #324
     page = _open_state(browser, site, "phone.html", 390, 844, _state(profile={"safe_temp_f": 145.0, "safe_spot": "the thickest part"}), "#rec")
     for ro in ("step: 'heating', marked: true, rest_over: false, target_f: 450, oven_f: 300", None):   # None: an older server

@@ -299,7 +299,7 @@ class CookEngine:
                             f"time{basis} still makes dinner if it goes in by {clock(o['latest_start'])}."
                             + (f" Going in now uses {used} min of your {plan.buffer_min:.0f} min buffer." if used else ""))
                     elif o:
-                        late = "" if o["feasible"] else ". Expect a late dinner"
+                        late = "" if o["feasible"] else ". Expect a late dinner."
                         action = (f"Put the roast in the cold oven now and turn it on to {o['oven_f']:.0f} F" if plan.cold_start else
                                   f"Put the roast in now at {o['oven_f']:.0f} F")
                         rec = planner.Recommendation(
@@ -547,7 +547,7 @@ class CookEngine:
         # carryover from the MAP state at pull
         i_pull = int(min(len(map_fld) - 1, round(fc.now_step + map_min * 60 / DT)))
         rest_min = plan.rest_min if serve is None else planner.rest_minutes(plan)
-        co, co_peak, co_t = planner.carryover_f(map_p, map_fld[i_pull], fc.rho_pull, rest_min,
+        co, co_peak, _ = planner.carryover_f(map_p, map_fld[i_pull], fc.rho_pull, rest_min,
                                                 uncovered=plan.rest_uncovered)
         fixed = fixed_carryover_f(self.roast.cut)
         if serve is not None:
@@ -565,8 +565,8 @@ class CookEngine:
                 text += " Go by the probe."
             notes.append(text + self._low_pull_text())
             co = counted
-        elif fixed is None:
-            notes.append(f"Expected rise in the rest: {co:.0f} F.")
+        elif fixed is None:   # the peak: by the end of a long rest a small roast can be cooler than at the pull
+            notes.append(f"Expected rise in the rest: {co_peak:.0f} F.")
         else:
             co = fixed
             notes.append(f"Expected rise in the rest: {co:.0f} F.")
@@ -772,8 +772,7 @@ class CookEngine:
                         f"{safe_spot(self.roast.cut)} again and enter it as Meat {lowest.rsplit('-', 1)[1]}.")
         if low is None or low < safe:
             seen = "no reading since the pull" if low is None else f"peak so far {low:.0f} F"
-            return (f"NOT SAFE YET: {seen}, needs {safe:.0f} F. Check {safe_spot(self.roast.cut)} before "
-                    f"carving. {STALLED}")
+            return (f"NOT SAFE YET: {seen}, needs {safe:.0f} F. {carve_check(self.roast.cut)} {STALLED}")
         if len(peaks) > 1:
             return f"Reached {safe:.0f} F at all {len(peaks)} meat probes."
         if two_spots(self.roast.cut):
