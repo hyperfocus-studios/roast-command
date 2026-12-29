@@ -830,6 +830,12 @@ def test_a_low_reading_after_done_undoes_reached_with_no_pull_logged(store):
     assert [n.startswith("Reached") for n in notes] == [True, False], notes
 
 
+def test_a_low_rest_check_undoes_reached_when_the_pull_is_logged_after_done(store):
+    """Done is tapped first and the pull at minute 86: the rest check at minute 88 is after the pull, so it counts."""
+    notes, _ = live_notes(store, [typed(84, 166), typed(88, 140)], [86, 89], [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE), ev(86, Phase.REST)])
+    assert [n.startswith("Reached") for n in notes] == [True, False], notes
+
+
 def test_a_radio_probe_passing_the_safe_temperature_after_done_clears_the_note(store):
     notes, _ = live_notes(store, [*radio(60, 100, 148)], [90, 99], [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(85, Phase.DONE)])
     assert [n.startswith("Reached") for n in notes] == [False, True], notes

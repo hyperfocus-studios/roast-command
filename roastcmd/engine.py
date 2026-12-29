@@ -782,7 +782,7 @@ class CookEngine:
         done stands in for the pull, so a later low reading is a rest check and can undo "Reached", as before."""
         done = self.phase_start(Phase.DONE)
         pull_logged = (self.phase_start(Phase.REST) or self.phase_start(Phase.SEAR_PREHEAT)) is not None
-        if done is not None and done < now and pull_logged:
+        if done is not None and pull < done < now and pull_logged:
             note, reached = self._safe_note_to(pull, now, safe, done)
             if reached:
                 return note

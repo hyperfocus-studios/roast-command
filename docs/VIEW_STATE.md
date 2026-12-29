@@ -307,7 +307,7 @@ Notes for page builders:
   one ("... again after 13:26 and enter it as Meat 2. Your 168 F at 13:18 did not count: meat does not warm that
   fast."; a sooner check can still count), and the debrief's `safe_why` names the spot ("Meat 1 read 140 F at 13:12, below 165 F. ..."). A cook
   marked done with no pull logged uses the time it was marked done as the pull, so a low reading typed after that still
-  undoes "Reached" (it is a rest check). With a pull logged, a reading typed after the cook was marked done can't undo
+  undoes "Reached" (it is a rest check). With a pull logged before done, a reading typed after the cook was marked done can't undo
   "Reached" (the note as of done is kept if it says Reached), but can still clear "NOT SAFE YET": if the note as of done
   does not say Reached, every reading counts. The debrief leaves such readings out. A reading in the sear still counts on the live page; the
   debrief stops at the sear. A low reading just before the pull with a higher one just after still reads as reached
