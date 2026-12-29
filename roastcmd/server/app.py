@@ -33,6 +33,7 @@ from ..models import Cooker, CookPlan, Phase, Reading, Roast
 from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_to_dict, reading_to_dict, roast_from_dict
+from ..words import skipped_readings
 from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
 from .guard import BodyTooLarge, Guard, read_json
@@ -1001,6 +1002,7 @@ class Hub:
             return cid, []
         try:
             eng = self.store.load_engine(cid)
+            bad = self.store.bad_readings(cid)
         except (ValueError, TypeError, KeyError, AttributeError, OSError) as e:
             # Damaged files raise all of these. One error for them, so they are not taken for "no such cook"
             # (a 404 in the API). A missing file is named without its path; for any other error the message is
@@ -1033,6 +1035,11 @@ class Hub:
         self._settle_new(s)
         for text in notes:
             s.notice(text, "warn")
+        if bad:
+            s.notice(skipped_readings([b.line for b in bad]), "warn")
+            logging.getLogger("roastcmd.server").warning(
+                "cook %s: skipped %d damaged line(s) of readings.jsonl: %s%s", cid, len(bad),
+                "; ".join(f"line {b.line}: {b.why}" for b in bad[:5]), "; ..." if len(bad) > 5 else "")
         return cid, notes
 
     def shutdown(self) -> None:
