@@ -2546,18 +2546,21 @@ def test_a_tap_anywhere_brings_sound_back_after_an_interruption(browser, site): 
     page.close()
 
 
-def test_space_on_the_sound_switch_after_an_interruption_keeps_sound_on(browser, site):   # #327, #414 review
-    page = _locked(browser, site, "cooks.html", 1280, 900, "nav.rail .cog")
-    page.click("nav.rail .cog")
+@pytest.mark.parametrize("key", ["Space", "Tab"])
+def test_a_key_on_the_sound_switch_after_an_interruption_keeps_sound_on(browser, site, key):   # #327, #414 review
+    page = _locked(browser, site, "settings.html", 1280, 900, "input[aria-label='Sound on']")
+    page.mouse.click(2, 2)                                    # an empty part of the page unlocks sound
     page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
     page.evaluate("() => { window.__ctx.state = 'interrupted'; window.__ctx.onstatechange?.(); }")   # a call comes in
     page.wait_for_function("!document.querySelector(\"input[aria-label='Sound on']\").checked", timeout=3000)   # shows the sound is gone
     page.focus("input[aria-label='Sound on']")
-    page.keyboard.down("Space")
+    page.keyboard.down(key)
     page.wait_for_timeout(150)                                # a real press lasts this long
-    page.keyboard.up("Space")                                 # the release must not untick the switch
+    page.keyboard.up(key)                                     # a Space release must not untick the switch
     page.wait_for_timeout(400)
     assert page.is_checked("input[aria-label='Sound on']")
+    page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
+    assert page.evaluate("localStorage.getItem('rc-sound')") != "off"
     page.close()
 
 

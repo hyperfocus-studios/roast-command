@@ -175,7 +175,7 @@ export function armUnlock() {
   armed = true;
   const unlock = (e) => {
     if (keyEl && keyEl.contains(e.target)) return;
-    if (e.type === 'keydown' && e.target.matches?.('input[type=checkbox]')) return;   // Space on a switch: its click brings sound back
+    if (e.type === 'keydown' && e.key === ' ' && e.target.matches?.('input[type=checkbox]')) return;   // Space on a switch: its click brings sound back
     if (want && !ready()) { audio(); setTimeout(render, 60); }
   };
   document.addEventListener('click', unlock, true);
