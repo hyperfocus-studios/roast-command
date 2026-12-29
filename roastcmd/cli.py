@@ -225,7 +225,8 @@ class Session:
     def start_radio(self, exe: str, probes_path: str, refresh_min: float, gain: float | None = None) -> bool:
         from .radio import RadioService, radio_dir
         radio = RadioService(exe, probes_path, gain, folder=radio_dir(self.store),
-                             notice=lambda text, level, **_: self.core.notice(text, level))
+                             notice=lambda text, level, relink=None, **_: self.core.notice(
+                                 text + (" Answer relink yes or relink no." if relink else ""), level))
         roles, labels = radio.roles(), radio.labels()   # the CLI's one cook holds every probe
         try:
             def watch() -> None:

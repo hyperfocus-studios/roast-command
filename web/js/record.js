@@ -1,5 +1,6 @@
 // Record (record.html): rank, latest, trophies and the monthly ribbons, from GET /api/awards (fixture: fixtures/awards.json).
 // Shape, text and bar counts carry the meaning, color is only decoration. docs/VIEW_STATE.md "Awards".
+import { loadFailed } from './words.js';
 import { KEY, FIXTURE } from './state.js';
 import { $, esc, withKey } from './util.js';
 import { prefs } from './prefs.js';
@@ -101,7 +102,7 @@ export function render(a) {
   $('rank').innerHTML = `<div class="rankcard">${insignia(r.insignia.kind, r.insignia.count)}<div><h3>${esc(r.name)}</h3>` +
     `<p>${a.counted_cooks} counted cook${a.counted_cooks === 1 ? '' : 's'}. ${r.insignia.count} ${r.insignia.kind === 'bars' ? 'bar' : 'diamond'}${r.insignia.count === 1 ? '' : 's'}.</p>` +
     (nxt ? `<p>${nxt.left} more counted cook${nxt.left === 1 ? '' : 's'} to ${esc(nxt.name)}.</p><div class="meter" role="img" aria-label="${pct}% of the way to ${esc(nxt.name)}"><i style="width:${pct}%"></i></div>` : '<p>Highest rank.</p>') +
-    '</div></div>' + (a.counted_cooks ? '' : '<p class="empty-note">No counted cooks yet. A cook counts when it is finished, real (not a simulation or an import), at least 30 minutes from roast in to pull, and, for chicken and pork, every meat probe read the safe temperature in the rest. See "How a cook counts" below.</p>');
+    '</div></div>' + (a.counted_cooks ? '' : '<p class="empty-note">See "How a cook counts" below.</p>');
   renderStats(a.stats);
   $('latest').innerHTML = a.latest.length ? a.latest.map(e =>
     `<li><b>${esc(e.name)}</b><em>${e.levels > 1 ? 'Level ' + e.level + ' of ' + e.levels : 'Earned'}${e.period ? ' · ' + esc(e.period) : ''}</em><span>${esc(day(e.earned_on))}</span></li>`).join('')
@@ -139,7 +140,7 @@ async function load() {
 let shown = null, asked = 0;        // the reveal setting the page on screen was fetched with, and which fetch is the latest
 function refresh() {
   const seq = ++asked;
-  load().then(a => { if (seq === asked) render(a); }, e => { if (seq === asked) $('msg').textContent = "The record could not be read (" + e.message + ")."; });
+  load().then(a => { if (seq === asked) render(a); }, e => { if (seq === asked) $('msg').textContent = loadFailed('the record'); });
 }
 if (document.getElementById('rank')) {
   shown = prefs.revealHidden;
