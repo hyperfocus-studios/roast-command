@@ -250,8 +250,10 @@ def test_a_few_packets_are_not_enough_for_a_drop():
 def test_the_models_table_says_what_each_is_and_how_well_it_has_been_tried():
     names = {m["model"]: m for m in device_models.catalog()}
     assert names["Thermopro-TP12"]["name"] == "ThermoPro TP-08S" and names["Thermopro-TP12"]["probes"] == 2
-    assert names["Thermopro-TP11"]["probes"] == 1 and not any(m["battery_reported"] for m in names.values())
-    assert {m["tested"] for m in names.values()} <= {device_models.REAL_COOKS, device_models.DECODER_ONLY, device_models.UNTESTED}
+    assert names["Thermopro-TP11"]["probes"] == 1 and not any(m["battery_reported"] for m in names.values() if m["transport"] == "rtl_433")
+    tp930 = names["TP930"]
+    assert (tp930["transport"], tp930["probes"], tp930["battery_reported"], tp930["tested"]) == ("ble", 4, True, device_models.ONE_UNIT)
+    assert {m["tested"] for m in names.values()} <= {device_models.REAL_COOKS, device_models.DECODER_ONLY, device_models.ONE_UNIT, device_models.UNTESTED}
     assert device_models.lookup("rtl_433", "Thermopro-TP12") and device_models.lookup("ble", "Thermopro-TP12") is None
     reg = HeardRegistry()
     reg.observe(Sighting("rtl_433", "Acurite-Tower", "9", T0, -20.0, 15.0, "dbfs"))
@@ -281,7 +283,7 @@ def test_the_api_gives_the_card_its_counts_and_the_worst_probe_and_serves_the_ta
     assert sm["radio_silent"] is False
     other = next(d for d in body["devices"] if not d["ours"])
     assert other["status"] == "weak"                       # an SNR of 8 is under the limit
-    assert [m["model"] for m in models] == ["Thermopro-TP12", "Thermopro-TP11"]
+    assert [m["model"] for m in models] == ["Thermopro-TP12", "TP930", "Thermopro-TP11"]
 
 
 def test_the_worst_probe_among_equals_is_the_one_with_a_hint():
@@ -302,3 +304,21 @@ def test_the_worst_probe_among_equals_is_the_one_with_a_hint():
     assert (w["device_id"], w["status"]) == ("56", "connected") and "weaker than its best" in w["hint"]
     radio.silent_since = now
     assert hub.heard()["summary"]["radio_silent"] is True
+
+
+def test_a_bluetooth_signal_stays_in_dbm_with_its_age_and_never_makes_the_device_weak():
+    reg = HeardRegistry()
+    for i in range(10):
+        reg.observe(Sighting("ble", "TP930", "1", T0 + timedelta(seconds=2 * i), -95.0, None, "dbm", "2.4 GHz", 93.0, 30.0 + 2 * i))
+    d, = reg.snapshot(T0 + timedelta(seconds=40))
+    assert (d["transport"], d["signal_scale"], d["rssi_db"], d["battery_pct"]) == ("ble", "dbm", -95.0, 93.0)
+    assert d["snr_db"] is None and d["rssi_age_s"] == 70.0   # measured 30 s before the first packet, 40 s ago in all... so 70 s
+    assert d["status"] == "connected" and d["signal_drop_db"] is None and d["hint"] is None
+    assert d["name"].startswith("TempPro TP930") and d["tested"] == device_models.ONE_UNIT
+
+
+def test_a_bluetooth_sighting_without_signal_or_battery_says_so_with_nulls():
+    reg = HeardRegistry()
+    reg.observe(Sighting("ble", "TP930", "1", T0, band="2.4 GHz"))
+    d, = reg.snapshot(T0)
+    assert (d["rssi_db"], d["rssi_age_s"], d["battery_pct"], d["signal_scale"], d["battery_reported"]) == (None, None, None, None, True)

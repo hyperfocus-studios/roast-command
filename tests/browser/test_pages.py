@@ -5788,3 +5788,77 @@ def test_closed_settings_drawer_casts_no_shadow(browser, site):   # #331
     page.evaluate("document.getElementById('drawer').classList.add('open')")
     assert page.evaluate("getComputedStyle(document.getElementById('drawer')).boxShadow") != "none"
     page.close()
+
+
+def _tp930(**kw):
+    d = {"transport": "ble", "model": "TP930", "device_id": "1", "band": "2.4 GHz", "ours": True, "packets": 40, "packets_per_min": 40.0,
+         "rssi_db": -61.0, "rssi_weakest_db": -61.0, "snr_db": None, "signal_scale": "dbm", "rssi_age_s": 90.0, "battery_pct": 93.0,
+         "rssi_avg_db": None, "signal_drop_db": None, "hint": None, "name": "TempPro TP930", "tested": "one thermometer, no cook yet",
+         "battery_reported": True, "status": "connected", "first_heard": "2026-12-24T16:00:00-08:00", "last_heard": "2026-12-24T16:11:57-08:00",
+         "seconds_since": 3.0,
+         "probes": [{"probe_id": "tp930-1", "probe": 1, "label": "Meat 1", "role": "meat", "cook_ids": [], "temp_f": 70.0, "read_at": "2026-12-24T16:11:57-08:00"}]}
+    d.update(kw)
+    return d
+
+
+def test_probes_page_shows_a_bluetooth_thermometers_signal_in_dbm_with_its_age_and_battery(browser, site):
+    page, problems = _heard_variant(browser, site, "probes.html", lambda fx: (fx["devices"].append(_tp930()), fx["summary"].update(ours=3)))
+    card = page.locator("#ours .tx", has_text="TempPro TP930").inner_text()
+    assert "Bluetooth signal" in card and "dBm" in card and "dBFS" not in card.split("Battery")[0].split("TempPro TP930")[1]
+    assert "2 min ago" in card or "1.5 min ago" in card or "90 s ago" in card
+    assert "just before it connected" in card and "93%" in card and "one thermometer, no cook yet" in card
+    assert page.locator("#models tbody tr", has_text="TP930").inner_text().count("Bluetooth") == 1
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_probes_page_drops_the_bar_and_word_of_an_old_bluetooth_signal_but_keeps_number_and_age(browser, site):
+    def card(age):
+        page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx["devices"].append(_tp930(rssi_age_s=age)))
+        tx = page.locator("#ours .tx", has_text="TempPro TP930")
+        out = (tx.inner_text(), tx.locator("dd .bar").count())
+        page.close()
+        assert not problems, "\n".join(problems)
+        return out
+    text, bars = card(120.0)
+    assert bars == 1 and "strong" in text
+    text, bars = card(3 * 3600.0)
+    assert "\u221261.0 dBm" in text and "3.0 h ago" in text
+    assert bars == 0 and not any(w in text for w in ("strong", "fair", "weak"))
+
+
+def test_probes_page_tells_a_bluetooth_thermometer_that_is_not_heard_to_close_the_tempro_app(browser, site):
+    def unheard(fx):
+        fx["unheard"] = [{"transport": "ble", "model": "TP930", "device_id": "1", "ours": True, "name": "TempPro TP930", "status": "not_heard",
+                          "hint": "Not heard since the server started. Check its battery and that it is in range.", "seconds_since": 1e9, "probes": []}]
+        fx["summary"].update(not_heard=1)
+    page, problems = _heard_variant(browser, site, "probes.html", unheard)
+    card = page.locator("#ours .tx.h-not_heard").inner_text()
+    assert "Close the TempPro app: only one can connect." in card and "Check its battery" in card
+    page.close()
+    page, _ = _heard_variant(browser, site, "probes.html", lambda fx: (unheard(fx), fx["unheard"][0].update(transport="rtl_433", model="Thermopro-TP12", name="ThermoPro TP-08S")))
+    assert "TempPro" not in page.locator("#ours .tx.h-not_heard").inner_text()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_probes_page_marks_a_bluetooth_thermometer_with_the_bluetooth_icon_and_a_radio_one_with_the_radio_icon(browser, site):
+    """The card's header icon says how the transmitter connects, and each probe row has its role icon, from the shared icon set."""
+    page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx["devices"].append(_tp930()))
+    ble = page.locator("#ours .tx", has_text="TempPro TP930")
+    ble_svg = ble.locator("h3 svg.rc-ico").inner_html()
+    assert ble.locator("h3 svg.rc-ico").count() == 1 and ble.locator(".prl-n svg.rc-ico").count() == 1
+    radio = page.locator("#ours .tx").filter(has_not_text="TempPro TP930").first
+    assert radio.locator("h3 svg.rc-ico").count() == 1 and radio.locator("h3 svg.rc-ico").inner_html() != ble_svg
+    assert ble.locator("h3 .ico").get_attribute("aria-hidden") == "true"   # the words stay; the icon is decoration
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_probes_page_says_not_known_for_a_bluetooth_thermometer_without_signal_or_battery(browser, site):
+    bare = _tp930(rssi_db=None, rssi_age_s=None, signal_scale=None, battery_pct=None)
+    page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx["devices"].append(bare))
+    card = page.locator("#ours .tx", has_text="TempPro TP930").inner_text()
+    assert "no signal reading" in card and "Battery" in card and "not known" in card and "dBm" not in card
+    page.close()
+    assert not problems, "\n".join(problems)

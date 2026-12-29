@@ -4,8 +4,13 @@
 import { RADIO_SILENT, RADIO_STOPPED } from './words.js';
 import { FIXTURE, getOverview, getHeard, getModels } from './state.js';
 import { $, f1, ageText, withKey, cookLabel, LINK } from './util.js';
+import { icon } from './icons.js';   // the page also needs css/icons.css
 
 const POLL_MS = 5000;
+// An icon from our own table (never from the device): the SVG text is static, so it is safe as markup.
+const ico = name => { const s = h('span', { class: 'ico', 'aria-hidden': 'true' }); s.innerHTML = icon(name); return s; };
+const connectsBy = d => d.transport === 'ble' ? 'bluetooth' : 'radio';   // every row has its transport, even before the models table loads
+const ROLE_ICON = { meat: 'probe-meat', ambient: 'probe-oven' };
 const h = (tag, attrs, ...kids) => { const el = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v); el.append(...kids.flat().filter(k => k != null && k !== false)); return el; };
 // Health is a word and a shape, never color alone (the same words as the phone page: connected, weak, lost)
 const SHAPE = { connected: '●', weak: '◐', lost: '○', not_heard: '✕' };
@@ -41,6 +46,25 @@ function bar(snr) {
   return h('span', { class: 'bar' + (snr != null && snr < 10 ? ' lowsnr' : ''), 'aria-hidden': 'true' }, h('i', { style: `width:${w}%` }));
 }
 
+// Bluetooth signal is in dBm and has its own scale, so it never goes on the dBFS bar above: -100 to -40 dBm across the bar,
+// strong at -70 or more, weak under -85 (a guess for a thermometer a few meters away, not yet from data)
+const DBM_WEAK = -85, DBM_STRONG = -70;
+const dbmWord = v => v >= DBM_STRONG ? 'strong' : v >= DBM_WEAK ? 'fair' : 'weak';
+function dbmBar(v) {
+  const w = Math.max(0, Math.min(100, (v + 100) / 60 * 100));
+  return h('span', { class: 'bar' + (v < DBM_WEAK ? ' lowsnr' : ''), 'aria-hidden': 'true' }, h('i', { style: `width:${w}%` }));
+}
+const sinceWords = s => s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+// The advertisement is the only strength the thermometer gives, and it stops advertising once connected: one value taken
+// just before connecting, so its age is said, never shown as live.
+// After 10 minutes it says nothing about the link now: the number and its age stay, the bar and the word go.
+const DBM_OLD_S = 600;
+const signalFacts = d => d.signal_scale === 'dbm' && d.rssi_db != null
+  ? [...(d.rssi_age_s != null && d.rssi_age_s >= DBM_OLD_S ? [] : [dbmBar(d.rssi_db), ' ']),
+     `Bluetooth signal ${db(d.rssi_db, 'dBm')}${d.rssi_age_s != null && d.rssi_age_s >= DBM_OLD_S ? '' : ', ' + dbmWord(d.rssi_db)}`,
+     h('small', { class: 'sub' }, d.rssi_age_s != null ? ` · measured ${sinceWords(d.rssi_age_s)} ago, just before it connected` : ' · measured just before it connected')]
+  : [bar(d.snr_db), ' ', d.rssi_db == null && d.snr_db == null ? 'no signal reading' : `signal-to-noise ${db(d.snr_db)}, strength ${db(d.rssi_db, 'dBFS')}`];
+
 // Replace only the children that changed, so selected text and announcements survive a refresh
 function swap(box, next) {
   const old = [...box.children];
@@ -61,20 +85,20 @@ function holders(p) {
 
 function tx(d) {
   const battery = d.battery_pct != null ? `${Math.round(d.battery_pct)}%` : d.battery_reported === false ? 'not reported by this model' : 'not known';
-  const signal = d.rssi_db == null && d.snr_db == null ? 'no signal reading' : `signal-to-noise ${db(d.snr_db)}, strength ${db(d.rssi_db, 'dBFS')}`;
   return h('article', { class: 'tx h-' + d.status, 'aria-label': (d.name || d.model) + ' ' + d.device_id },
-    h('div', { class: 'top' }, h('div', {}, h('h3', {}, d.name || d.model), h('p', { class: 'id' }, `${d.model} · id ${d.device_id}${d.band ? ' · ' + d.band : ''}`)), status(d.status)),
+    h('div', { class: 'top' }, h('div', {}, h('h3', {}, ico(connectsBy(d)), d.name || d.model), h('p', { class: 'id' }, `${d.model} · id ${d.device_id}${d.band ? ' · ' + d.band : ''}`)), status(d.status)),
     d.status === 'not_heard'
       ? h('dl', { class: 'facts' }, fact('Last heard', 'not since the server started'), fact('Battery', battery), fact('Tried', d.tested || 'not in the models table'))
       : h('dl', { class: 'facts' },
         fact('Last heard', ago(d)),
         fact('Packets', `${d.packets_per_min} a minute`),
-        fact('Signal', bar(d.snr_db), ' ', signal),
+        fact('Signal', ...signalFacts(d)),
         fact('Battery', battery),
         fact('Tried', d.tested || 'not in the models table')),
     d.hint ? h('p', { class: 'hint', role: 'note' }, d.hint) : null,
+    d.status === 'not_heard' && connectsBy(d) === 'bluetooth' ? h('p', { class: 'hint', role: 'note' }, 'Close the TempPro app: only one can connect.') : null,
     h('ul', { class: 'prl' }, ...d.probes.map(p => {
-      const li = h('li', {}, h('div', { class: 'prl-n' }, h('b', {}, p.label || p.probe_id), ' ', h('small', {}, `${p.probe_id} · probe ${p.probe} · ${ROLE[p.role] || p.role}`)),
+      const li = h('li', {}, h('div', { class: 'prl-n' }, ROLE_ICON[p.role] ? ico(ROLE_ICON[p.role]) : '', h('b', {}, p.label || p.probe_id), ' ', h('small', {}, `${p.probe_id} · probe ${p.probe} · ${ROLE[p.role] || p.role}`)),
         h('div', { class: 'prl-r' }, h('span', { class: 'prl-t' }), h('small', { class: 'prl-age' })), h('span', { class: 'prl-by' }, holders(p)));
       clocks.set(li, { base: d.status === 'not_heard' ? null : probeBase(d, p), at: fetchedAt, temp: p.temp_f });
       paintProbe(li);
@@ -84,7 +108,7 @@ function tx(d) {
 
 function other(d) {
   return h('li', {}, h('b', {}, d.name || d.model), ' ', h('small', {}, `${d.model} · id ${d.device_id}`),
-    h('span', {}, status(d.status), ' heard ', ago(d)), h('span', {}, `${d.packets_per_min} a minute`), h('span', {}, d.snr_db == null ? 'no signal reading' : `signal-to-noise ${db(d.snr_db)}`));
+    h('span', {}, status(d.status), ' heard ', ago(d)), h('span', {}, `${d.packets_per_min} a minute`), h('span', {}, d.signal_scale === 'dbm' && d.rssi_db != null ? `Bluetooth signal ${db(d.rssi_db, 'dBm')}` : d.snr_db == null ? 'no signal reading' : `signal-to-noise ${db(d.snr_db)}`));
 }
 
 function render() {
@@ -108,7 +132,7 @@ function render() {
   $('modelsSec').hidden = !models || !models.length || !heard.radio;
   if (models && !$('models').firstChild) $('models').replaceChildren(
     h('thead', {}, h('tr', {}, ...['Model', 'Connects by', 'Probes', 'Battery', 'Tried'].map(t => h('th', { scope: 'col' }, t)))),
-    h('tbody', {}, ...models.map(m => h('tr', {}, h('th', { scope: 'row' }, m.name, h('small', {}, ' ' + m.model)), h('td', {}, `${m.transport === 'rtl_433' ? 'radio' : m.transport}, ${m.band}`), h('td', {}, String(m.probes)),
+    h('tbody', {}, ...models.map(m => h('tr', {}, h('th', { scope: 'row' }, m.name, h('small', {}, ' ' + m.model)), h('td', {}, `${m.transport === 'rtl_433' ? 'radio' : m.transport === 'ble' ? 'Bluetooth' : m.transport}, ${m.band}`), h('td', {}, String(m.probes)),
       h('td', {}, m.battery_reported ? 'reported' : 'not reported'), h('td', {}, m.tested)))));
   $('upd').textContent = lost ? 'offline' : 'updated ' + Math.round((Date.now() - fetchedAt) / 1000) + 's ago';
 }
@@ -118,7 +142,7 @@ async function load() {
     const [hd, ov] = await Promise.all([getHeard(), getOverview().catch(() => null)]);
     heard = hd; fetchedAt = Date.now(); lost = false;
     if (ov) cooks = new Map((ov.cooks || []).map(c => [c.cook_id, c.name || cookLabel(c.cook_id) || c.cook_id]));
-    if (!models) models = await getModels().catch(() => null);
+    if (!models) { models = await getModels().catch(() => null); }
   } catch (e) { lost = true; }
   render();
 }

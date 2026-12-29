@@ -295,8 +295,18 @@ def _db(value: Any) -> float | None:
     return value if math.isfinite(value) else None
 
 
+def parse_battery(obj: dict[str, Any]) -> float | None:
+    """A battery percent from a ``battery_pct`` key (the Bluetooth bridge), or None; only 0 to 100 counts."""
+    v = _db(obj.get("battery_pct"))
+    return v if v is not None and 0.0 <= v <= 100.0 else None
+
+
 def parse_signal(obj: dict[str, Any]) -> Signal | None:
     """The ``-M level`` fields of one event, or None when the line has none of them."""
+    dbm = _db(obj.get("ble_rssi_dbm"))   # a Bluetooth bridge's own key: dBm, never mixed with rtl_433's dBFS below
+    if dbm is not None and -127.0 <= dbm <= 20.0:
+        age = _db(obj.get("ble_rssi_age_s"))
+        return Signal(scale="dbm", rssi_db=dbm, age_s=age if age is not None and age >= 0 else None)
     rssi, snr, noise = _db(obj.get("rssi")), _db(obj.get("snr")), _db(obj.get("noise"))
     if rssi is None and snr is None and noise is None:
         return None

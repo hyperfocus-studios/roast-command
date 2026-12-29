@@ -52,6 +52,7 @@ class Packet:
     snr: float | None
     noise: float | None
     temps_c: dict[int, float | None]   # None: a reading rtl433.py rejects (no probe, -20 C, 389.5 C, 320 C)
+    dbm: bool = False                  # strength is Bluetooth dBm, not rtl_433 dBFS
 
 
 @dataclass
@@ -70,6 +71,7 @@ class DeviceStats:
     noise_med: float | None
     probes: dict[int, tuple[float, float]] = field(default_factory=dict)   # index -> (min C, max C)
     unplugged: dict[int, int] = field(default_factory=dict)                # index -> packets with no usable reading
+    dbm: bool = False                                                      # strength is Bluetooth dBm
 
     @property
     def name(self) -> str:
@@ -124,7 +126,8 @@ def read_packets(lines: Iterable[str]) -> tuple[list[Packet], int]:
         msg = parse_message(obj)
         sig = parse_signal(obj)
         out.append(Packet(key, t, sig.rssi_db if sig else None, sig.snr_db if sig else None,
-                          sig.noise_db if sig else None, dict(msg.temps_c) if msg else {}))
+                          sig.noise_db if sig else None, dict(msg.temps_c) if msg else {},
+                          dbm=bool(sig and sig.scale == "dbm")))
     return out, skipped
 
 
@@ -166,7 +169,7 @@ def device_stats(packets: list[Packet]) -> dict[tuple, DeviceStats]:
             snr_med=_med([p.snr for p in ps if p.snr is not None]),
             snr_p10=_pct([p.snr for p in ps if p.snr is not None], 0.10),
             noise_med=_med([p.noise for p in ps if p.noise is not None]),
-            probes=probes, unplugged=dict(unplugged))
+            probes=probes, unplugged=dict(unplugged), dbm=any(p.dbm for p in ps))
     return out
 
 
@@ -200,7 +203,7 @@ def format_survey(stats: dict[tuple, DeviceStats], pairs: dict, skipped: int = 0
         lines.append(f"  packets {s.packets}, {s.per_min:.1f}/min, gap median {_f(s.median_gap_s)} s, "
                      f"p95 {_f(s.p95_gap_s)} s, longest {_f(s.longest_gap_s)} s, about {s.missed} lost")
         if s.rssi_med is not None or s.snr_med is not None:
-            lines.append(f"  signal: rssi {_f(s.rssi_med)} dB, snr median {_f(s.snr_med)} dB "
+            lines.append(f"  signal: rssi {_f(s.rssi_med)} {'dBm' if s.dbm else 'dB'}, snr median {_f(s.snr_med)} dB "
                          f"(weakest tenth {_f(s.snr_p10)} dB), noise {_f(s.noise_med)} dB")
         else:
             lines.append("  signal: none in this capture (record with -M level)")
