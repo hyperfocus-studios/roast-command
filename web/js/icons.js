@@ -42,6 +42,7 @@ export const ICONS = {
   'probe-oven': '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M23 3v6h-7l-3-2H5L1 6l4-1h8l3-2z"/><path d="M7 12l-2 2 2 2-2 2 2 2M13 12l-2 2 2 2-2 2 2 2M19 12l-2 2 2 2-2 2 2 2"/>',
   'signal': '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M2 16h4v5H2zM7.5 12h4v9h-4zM13 7h4v14h-4zM18.5 2h4v19h-4z"/>',
   'radio': '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M10 6h4v5h-4z"/><path d="M12 11v11M7 21h10"/><path d="M6 3L4 5v7l2 2M18 3l2 2v7l-2 2"/>',
+  'bluetooth': '<path d="M6 6l12 12-6 6V0l6 6L6 18"/>',
   'link': '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M6 7h5v10H6zM13 7h5v10h-5z"/><path d="M1 12h5M10 12h4M18 12h5"/>',
   'link-lost': '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M3 7h5v10H3zM16 7h5v10h-5z"/><path d="M1 12h3M20 12h3"/><path d="M14 4l-4 16"/>',
   'weight': '<path d="M5 10h14l3 11H2z"/><path d="M12 10V5M6 4h12"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M10 13h4v5h-4z"/>',

@@ -3,8 +3,14 @@
 // Read-only. Names and ids come from the radio and are untrusted: they go in as text nodes, never as HTML.
 import { FIXTURE, getOverview, getHeard, getModels } from './state.js';
 import { $, f1, ageText, withKey, cookLabel, LINK } from './util.js';
+import { icon } from './icons.js';   // the page also needs css/icons.css
 
 const POLL_MS = 5000;
+// An icon from our own table (never from the device): the SVG text is static, so it is safe as markup.
+const ico = name => { const s = h('span', { class: 'ico', 'aria-hidden': 'true' }); s.innerHTML = icon(name); return s; };
+const BLE_MODELS = new Set();   // models that connect by Bluetooth, from the models table
+const connectsBy = d => (d.signal_scale === 'dbm' || BLE_MODELS.has(d.model)) ? 'bluetooth' : 'radio';
+const ROLE_ICON = { meat: 'probe-meat', ambient: 'probe-oven' };
 const h = (tag, attrs, ...kids) => { const el = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v); el.append(...kids.flat().filter(k => k != null && k !== false)); return el; };
 // Health is a word and a shape, never color alone (the same words as the phone page: connected, weak, lost)
 const SHAPE = { connected: '●', weak: '◐', lost: '○', not_heard: '✕' };
@@ -76,7 +82,7 @@ function holders(p) {
 function tx(d) {
   const battery = d.battery_pct != null ? `${Math.round(d.battery_pct)}%` : d.battery_reported === false ? 'not reported by this model' : 'not known';
   return h('article', { class: 'tx h-' + d.status, 'aria-label': (d.name || d.model) + ' ' + d.device_id },
-    h('div', { class: 'top' }, h('div', {}, h('h3', {}, d.name || d.model), h('p', { class: 'id' }, `${d.model} · id ${d.device_id}${d.band ? ' · ' + d.band : ''}`)), status(d.status)),
+    h('div', { class: 'top' }, h('div', {}, h('h3', {}, ico(connectsBy(d)), d.name || d.model), h('p', { class: 'id' }, `${d.model} · id ${d.device_id}${d.band ? ' · ' + d.band : ''}`)), status(d.status)),
     d.status === 'not_heard'
       ? h('dl', { class: 'facts' }, fact('Last heard', 'not since the server started'), fact('Battery', battery), fact('Tried', d.tested || 'not in the models table'))
       : h('dl', { class: 'facts' },
@@ -87,7 +93,7 @@ function tx(d) {
         fact('Tried', d.tested || 'not in the models table')),
     d.hint ? h('p', { class: 'hint', role: 'note' }, d.hint) : null,
     h('ul', { class: 'prl' }, ...d.probes.map(p => {
-      const li = h('li', {}, h('div', { class: 'prl-n' }, h('b', {}, p.label || p.probe_id), ' ', h('small', {}, `${p.probe_id} · probe ${p.probe} · ${ROLE[p.role] || p.role}`)),
+      const li = h('li', {}, h('div', { class: 'prl-n' }, ROLE_ICON[p.role] ? ico(ROLE_ICON[p.role]) : '', h('b', {}, p.label || p.probe_id), ' ', h('small', {}, `${p.probe_id} · probe ${p.probe} · ${ROLE[p.role] || p.role}`)),
         h('div', { class: 'prl-r' }, h('span', { class: 'prl-t' }), h('small', { class: 'prl-age' })), h('span', { class: 'prl-by' }, holders(p)));
       clocks.set(li, { base: d.status === 'not_heard' ? null : probeBase(d, p), at: fetchedAt, temp: p.temp_f });
       paintProbe(li);
@@ -131,7 +137,7 @@ async function load() {
     const [hd, ov] = await Promise.all([getHeard(), getOverview().catch(() => null)]);
     heard = hd; fetchedAt = Date.now(); lost = false;
     if (ov) cooks = new Map((ov.cooks || []).map(c => [c.cook_id, c.name || cookLabel(c.cook_id) || c.cook_id]));
-    if (!models) models = await getModels().catch(() => null);
+    if (!models) { models = await getModels().catch(() => null); for (const m of models || []) if (m.transport === 'ble') BLE_MODELS.add(m.model); }
   } catch (e) { lost = true; }
   render();
 }

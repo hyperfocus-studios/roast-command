@@ -48,3 +48,6 @@ table.models small{color:var(--ink3);font-weight:400}
 @media (max-width:600px){.facts{grid-template-columns:1fr}.facts dd{margin-bottom:4px}}
 .tablewrap:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .facts small.sub{color:var(--ink3);font-weight:400}
+
+.tx h3 .ico,.prl-n .ico{display:inline-flex;vertical-align:-4px;margin-right:6px}
+.prl-n .ico svg{width:20px;height:20px}

@@ -5165,6 +5165,19 @@ def test_probes_page_shows_a_bluetooth_thermometers_signal_in_dbm_with_its_age_a
     assert not problems, "\n".join(problems)
 
 
+def test_probes_page_marks_a_bluetooth_thermometer_with_the_bluetooth_icon_and_a_radio_one_with_the_radio_icon(browser, site):
+    """The card's header icon says how the transmitter connects, and each probe row has its role icon, from the shared icon set."""
+    page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx["devices"].append(_tp930()))
+    ble = page.locator("#ours .tx", has_text="TempPro TP930")
+    ble_svg = ble.locator("h3 svg.rc-ico").inner_html()
+    assert ble.locator("h3 svg.rc-ico").count() == 1 and ble.locator(".prl-n svg.rc-ico").count() == 1
+    radio = page.locator("#ours .tx").filter(has_not_text="TempPro TP930").first
+    assert radio.locator("h3 svg.rc-ico").count() == 1 and radio.locator("h3 svg.rc-ico").inner_html() != ble_svg
+    assert ble.locator("h3 .ico").get_attribute("aria-hidden") == "true"   # the words stay; the icon is decoration
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_probes_page_says_not_known_for_a_bluetooth_thermometer_without_signal_or_battery(browser, site):
     bare = _tp930(rssi_db=None, rssi_age_s=None, signal_scale=None, battery_pct=None)
     page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx["devices"].append(bare))
