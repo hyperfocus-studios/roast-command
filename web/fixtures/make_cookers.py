@@ -125,12 +125,12 @@ def main() -> None:
         kitchen = empty_run(data, "kitchen-oven", "2026-10-24", "Empty oven, Oct 24", test, 185, 6)
         upper = empty_run(data, "upper-oven", "2026-10-24", "Empty oven, Oct 24", test, 185, 7)
         runs = CookerRuns(store, cookers)
-        measured = {r["id"]: r for c in runs.catalog() for r in c["runs"]}
+        measured = {r["id"]: r for c in runs.catalog()["cookers"] for r in c["runs"]}
         cooks = [measured[k] for k in ("20261003-1510-prime-rib", "20261017-1430-pork-loin", "20261107-1600-top-loin")]
         for cid, extra, scored, sizes in (("kitchen-oven", [kitchen], [*cooks, kitchen], (9, 24)), ("upper-oven", [upper], [upper], (14, 11))):
             (cookers.root / cid / "profile.json").write_text(json.dumps(
                 {"runs": extra, "forecast": [forecast(r, *sizes, seed=i) for i, r in enumerate(scored)]}), encoding="utf-8")
-        got = {"cookers": runs.catalog()}
+        got = runs.catalog()
     OUT.write_text(json.dumps(got, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
     for c in got["cookers"]:
         print(c["name"], c["status"], [(r["name"], len(r["changes"]), len(r["holds"]), len(r["doors"]), len(r["cooldowns"])) for r in c["runs"]],

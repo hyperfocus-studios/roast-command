@@ -777,3 +777,65 @@ def test_the_debrief_keeps_the_sear_when_the_rest_is_marked_after_it(store):
     assert d["rest"]["minutes"] == 30.0
     (p,) = d["temps"]["probes"]
     assert (p["at_pull_f"], p["peak_f"], p["carryover_f"]) == (118.5, 126, 7.5)
+
+
+def test_a_higher_hand_check_that_rose_too_fast_says_what_clears_it_live_and_in_the_debrief(store):
+    """#346: 140 F, then 150 F four minutes later (meat does not warm that fast): the note names the low spot."""
+    cid = save(store, events=[ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(95, Phase.DONE)], plan=plan_for("roast-chicken"),
+               readings=[typed(72, 140), typed(76, 150)], roast=Roast(4.5, 8, 17, bone_in=False, cut="chicken"))
+    eng = store.load_engine(cid)
+    note = next(n for n in eng.predict(at(77)).notes if "SAFE YET" in n)
+    assert note.startswith("NOT SAFE YET: your hand check read 140 F at 13:12, needs 165 F.")
+    assert "Your 150 F at 13:16 did not count" in note and "after 13:22" in note
+    temps = db.debrief(store, cid)["temps"]
+    assert temps["reached_safe"] is False
+    assert temps["safe_why"].startswith("Meat 1 read 140 F at 13:12, below 165 F.") and "150 F at 13:16" in temps["safe_why"]
+
+
+def test_checking_a_spot_every_four_minutes_clears_it(store):
+    notes, reached = live_notes(store, [typed(71 + 4 * i, 150 + 4 * i) for i in range(5)], [72, 80, 88],
+                                [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(95, Phase.DONE)])
+    assert [n.startswith("Reached") for n in notes] == [False, False, True], notes
+    assert reached is True
+
+
+def test_a_reading_after_done_does_not_undo_reached(store):
+    notes, reached = live_notes(store, [typed(72, 166), typed(100, 140)], [90, 101])
+    assert [n.startswith("Reached") for n in notes] == [True, True], notes
+    assert reached is True
+
+
+def test_a_hand_check_after_done_clears_the_note(store):
+    notes, _ = live_notes(store, [typed(80, 150), typed(98, 167)], [90, 99])
+    assert [n.startswith("Reached") for n in notes] == [False, True], notes
+
+
+def test_a_hand_check_after_done_clears_the_note_with_no_pull_logged(store):
+    notes, _ = live_notes(store, [typed(87, 167)], [86, 88], [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE)])
+    assert [n.startswith("Reached") for n in notes] == [False, True], notes
+
+
+def test_a_low_reading_after_done_does_not_undo_reached_when_a_radio_probe_jumped_earlier(store):
+    """Chicken: the radio probe jumps to 185 F, a hand check of 168 F gives Reached, then done; 140 F as Meat 2 ten
+    minutes after done must not bring NOT SAFE YET back, and the debrief says Yes."""
+    rs = [*radio(60, 77, 150), *[meat(m, 185 + m - 78) for m in range(78, 100)], typed(79, 168), meat(90, 140, "manual-meat-2", "manual")]
+    notes, reached = live_notes(store, rs, [80, 91], [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(81, Phase.DONE)])
+    assert [n.startswith("Reached") for n in notes] == [True, True], notes
+    assert reached is True
+
+
+def test_a_low_reading_after_done_undoes_reached_with_no_pull_logged(store):
+    """No pull: done stands in for it, so a check 2 minutes later on the same line is a rest check (as on master)."""
+    notes, _ = live_notes(store, [typed(80, 166), typed(87, 140)], [86, 88], [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE)])
+    assert [n.startswith("Reached") for n in notes] == [True, False], notes
+
+
+def test_a_low_rest_check_undoes_reached_when_the_pull_is_logged_after_done(store):
+    """Done is tapped first and the pull at minute 86: the rest check at minute 88 is after the pull, so it counts."""
+    notes, _ = live_notes(store, [typed(84, 166), typed(88, 140)], [86, 89], [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE), ev(86, Phase.REST)])
+    assert [n.startswith("Reached") for n in notes] == [True, False], notes
+
+
+def test_a_radio_probe_passing_the_safe_temperature_after_done_clears_the_note(store):
+    notes, _ = live_notes(store, [*radio(60, 100, 148)], [90, 99], [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(85, Phase.DONE)])
+    assert [n.startswith("Reached") for n in notes] == [False, True], notes

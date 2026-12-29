@@ -1,8 +1,9 @@
 // Setup page: new-cook form, live plan preview (GET /api/plan_preview), start / resume.
 import { store, KEY, FIXTURE, getOverview } from './state.js';
-import { startCook, resumeCook, planPreview, getProfiles, getCookers, addCooker, getPastCooks } from './commands.js';
+import { startCook, resumeCook, planPreview, getProfiles, getCookers, addCooker, cookerError, getPastCooks } from './commands.js';
 import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel } from './util.js';
 import { prefs, save } from './prefs.js';
+import { mountSimulations } from './simulations.js';
 
 // Example measurements, replaced by the chosen cut's until the cook enters their own. The method fields (METHOD) are filled in from the chosen cook profile.
 const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38 };
@@ -257,6 +258,7 @@ function localPreview(din) {
 
 let timer = 0, seq = 0;
 function changed() {
+  simulations.reset();
   clearTimeout(timer);
   if (pullOk() && weightOk()) timer = setTimeout(fetchPreview, 350); else { seq++; lastPreview = null; }   // drop a preview on its way too
   waitForCheck();
@@ -387,33 +389,45 @@ function chickenPic(L, H) {
   <text x="${80 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${weightText()}</text>`;
 }
 
-// ---------------------------------------------------------------- which oven (#22)
-// Saved with the cook, so an oven's learned profile (#135) knows which readings are its own. It changes no estimate.
-// Only a label for now, so it is under Advanced and never holds up Start. It starts at "Not recorded", even with one
-// saved oven: a missing label can be filled in later, a wrong one would teach the wrong oven.
+// ---------------------------------------------------------------- the cooker (#22, #432)
+// The cooker the cook will be in: a saved one, or a new one saved from here. Managing them is on the Cookers page.
+// Only a label for now, so it never holds up Start. It starts with the last one used, and the hint says so.
 let cookers = null, cooker = 'none', cookersFailed = false;   // cookers: null until asked, [] when there are none; cooker: an id, 'none' or 'add'
+let cookerPicked = false;                                     // chosen on this page, so it is not replaced by the last one used
+function cookerHint() {
+  if (cookersFailed && cooker === 'none') return 'Your saved cookers could not be loaded, so this cook will not record one. Reload the page to try again.';
+  if (cooker === 'add') return 'A name you will recognize, such as "Top oven"';
+  const kind = cookers.find(c => c.id === cooker)?.kind, as = kind && kind !== 'oven' ? ' The forecast treats it as an oven.' : '';   // no estimate depends on the cooker yet
+  if (kind && !cookerPicked) return 'The last one used. Change it if this cook is in another.' + as;
+  if (as) return 'Saved with the cook.' + as;
+  return cookers.length ? 'Saved with the cook' : 'Add your cooker to save it with each cook';
+}
 function showCookers() {
   const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
-  $('cooker').innerHTML = opt('none', 'Not recorded') + cookers.map(c => opt(c.id, c.name)).join('') + opt('add', 'Add an oven…');
+  $('cooker').innerHTML = opt('none', 'Not recorded') + cookers.map(c => opt(c.id, c.name)).join('') + opt('add', 'Add a cooker\u2026');
   $('cooker').value = cooker;
   $('cookerAdd').hidden = cooker !== 'add';
-  $('cookerHint').textContent = cookersFailed && cooker === 'none' ? 'Your saved ovens could not be loaded, so this cook will not record one. Reload the page to try again.' : cooker === 'add' ? 'A name you will recognize, such as "Top oven"' : cookers.length ? 'Saved with the cook' : 'Add your oven to save it with each cook';
+  $('cookerHint').textContent = cookerHint();
 }
 async function loadCookers() {
-  try { cookers = await getCookers(); cookersFailed = false; } catch (e) { console.warn(e); cookers = []; cookersFailed = true; }   // the page says so, and the cook can start without one
+  try {
+    const got = await getCookers();
+    cookers = got.cookers; cookersFailed = false;
+    if (!cookerPicked && cookers.some(c => c.id === got.last_used)) cooker = got.last_used;
+  } catch (e) { console.warn(e); cookers = []; cookersFailed = true; }   // the page says so, and the cook can start without one
   $('cookerFld').hidden = false;
   showCookers();
 }
 $('cooker').addEventListener('change', () => {
-  cooker = $('cooker').value; showCookers();
+  cooker = $('cooker').value; cookerPicked = true; showCookers();
   if (cooker === 'add') $('cookerName').focus();
 });
 async function saveCooker() {
   if ($('cookerSave').disabled) return;
   $('cookerSave').disabled = true;
-  const r = await addCooker($('cookerName').value);
+  const r = await addCooker($('cookerName').value, $('cookerKind').value);
   $('cookerSave').disabled = false;
-  if (!r.ok || !r.cooker) { $('cookerHint').textContent = r.status === 403 ? 'Not saved: this page has no control key.' : `Not saved: ${r.message}.`; return; }
+  if (!r.ok || !r.cooker) { $('cookerHint').textContent = `Not saved: ${cookerError(r)}`; return; }
   cookers = [...cookers, r.cooker].sort((a, b) => a.name.localeCompare(b.name));
   if (cooker === 'add') { cooker = r.cooker.id; $('cooker').focus(); }   // unless another was chosen meanwhile
   $('cookerName').value = '';
@@ -421,7 +435,8 @@ async function saveCooker() {
 }
 $('cookerSave').addEventListener('click', saveCooker);
 $('cookerName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); saveCooker(); } });
-// the same oven for the roast and the sear, as plan.json has it
+
+// the same cooker for the roast and the sear, as plan.json has it
 const cookerPlan = () => (cookers?.some(c => c.id === cooker) ? { cookers: { low_roast: cooker, ...(st.sear > 0 ? { sear: cooker } : {}) } } : {});
 
 // ---------------------------------------------------------------- probes (#100)
@@ -596,9 +611,12 @@ function gate() {
   if (now !== need && (NEEDS.includes(now) || / temperature first\.$/.test(now) || (can && need && !now))) msg(can ? need : '', !!need);
 }
 function header() {
+  simulations.allow(store.view.canControl || !!ov?.can_control, running().length > 0);
   const v = store.view, s = v.state, n = ov ? running().length : 0;
   $('hdr').textContent = 'Pre-cook setup · ' + new Date(v.now()).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + (n > 1 ? ` · ${n} cooks running` : s && s.cook_id ? ` · active cook ${s.cook_id} (${s.phase})` : n ? ' · 1 cook running' : '');
 }
+// Simulations run on the server, so not from fixtures. They take what Start would send; null: the form is not ready.
+const simulations = mountSimulations($('simulations'), { off: FIXTURE, plan: () => (prof && weightOk() && pullOk() ? body() : null) });
 store.subscribe((v, why) => {
   gate(); header();
   if (why === 'conn' && v.conn === 'live') { loadProfiles(); if (cookersFailed && cooker === 'none') loadCookers(); }  // retry once the server is back

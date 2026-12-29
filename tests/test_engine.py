@@ -265,6 +265,16 @@ def test_one_fresh_probe_is_enough_and_a_released_one_is_not():
     assert _due(eng, m)[1]["read_f"] < 117
 
 
+def test_forecast_survives_releasing_the_only_meat_probe():
+    eng = CookEngine(ROAST, plan_for("prime-rib-cold-start"))
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, 250.0))
+    _readings(eng, "m", [(m, 40 + m / 4) for m in range(0, 61, 5)])
+    eng.released = {"m": T0 + timedelta(minutes=60)}
+    p = eng.predict(T0 + timedelta(minutes=61))
+    assert p.pull_time is not None
+    assert any("Oven advice starts when" in n for n in p.notes)
+
+
 def test_a_check_is_asked_for_with_no_reading_at_all():
     eng = _engine()
     p, due = _due(eng, 600)

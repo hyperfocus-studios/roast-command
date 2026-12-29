@@ -19,15 +19,16 @@ you meant, and the dashboard lost its way around.
 | `record.html` | **Record**: rank, trophies and totals | Record |
 | `notifications.html` | **Notifications**: the alerts kept for each cook | Notifications |
 | `probes.html` | **Probes**: what the radio hears | Probes (not on a phone) |
-| `cookers.html` | **Cookers**: how each saved oven or smoker behaves, from its own runs | Cookers (not on a phone) |
-| `settings.html` | **Settings**: every option of this browser (look, comfort, sound, alerts, sound set, units, Record, display, phone) | the cog at the foot of the menu, then "Settings page" in the popup |
+| `cookers.html` | **Cookers**: add and edit your ovens, smokers and grills, and see how each behaves from its own runs | Cookers (not on a phone) |
+| `settings.html` | **Settings**: every option of this browser (look, comfort, sound, alerts, sound set, units, Record, display, phone) | the cog at the foot of the menu (a link; the word "Settings" on a phone) |
 | `faq.html` | **FAQ**: short answers about measuring, probes and the forecast, each with its own link (`faq.html#weight`) | FAQ (not on a phone) |
 | `sounds.html` | Linked from nowhere; sound sets are chosen in Settings | none, and it does not draw the menu |
 | `styleguide.html` | The style guide (`docs/DESIGN_SYSTEM.md`), linked from nowhere | none, and it does not draw the menu |
 
-Settings is both: the cog opens a popup for a quick change (sound, the alert levels, the look), and the popup links to
-the full page, `settings.html`. Both are drawn by `fillSettings` in `web/js/settings.js`, so they cannot differ. It is
-saved per browser, so it belongs to the menu and not to a cook. On the page itself the cog just scrolls to the top.
+Settings is a full page like the others (#292), not a dialog: the cog, and the Settings entry on the phone bar, are links to
+`settings.html` (they keep `fixture`, `play` and `speed` like every menu link). The page is drawn by `fillSettings` in
+`web/js/settings.js`. It is saved per browser, so it belongs to the menu and not to a cook. On the page itself the cog
+scrolls to the top. A note that points to a setting can link to the page, such as "turn on High contrast in Settings".
 
 ## The menu (`web/js/nav.js`, `web/css/nav.css`)
 
@@ -41,10 +42,10 @@ One file draws it, so no page links to a different set of pages. A mock-up is in
 - **Record**: rank and trophies.
 - **Notifications**: every kept alert, newest first, info hidden unless asked (`docs/VIEW_STATE.md` "Alerts").
 - **Probes** (#114): what the radio hears, health of each transmitter, our probes and the cooks that hold them, and the supported models. Read-only. Home carries a one-line health card that links here. On a phone (600 px or less) it is not on the bottom bar, since more than six labels do not fit at 360 px; the Home card is the way in (it is hidden when no radio is configured, so a phone with no radio has no link, and the page would only say there is no radio).
-- **Cookers** (#135): the profile of each saved cooker, read-only. Not on the phone bottom bar; a link at the foot of Home is the way in.
+- **Cookers** (#135): the profile of each saved cooker, and where cookers are added, edited and deleted (#432). Not on the phone bottom bar; a link at the foot of Home is the way in.
 - **FAQ** (#284): short answers in plain language, grouped by topic. Each question is a `<details>` with an `id`, so a link such as `faq.html#weight` opens it; the setup page's weight box links to that one in a new tab (so the typed form is kept), and Home has a small link at the foot because the phone menu does not show it. The text is in the page, so it works offline. Like Probes, it is not on the phone bottom bar.
 - **Settings** (the cog) at the foot, in every page. On the cook pages the sound key is not in the menu:
-  sound is switched in the Settings popup, which also has a Full screen button (not on a phone). The key shows in
+  sound is switched on the Settings page, which also has a Full screen button (not on a phone). The key shows in
   the page's header only while the browser blocks sound, until the first tap.
 - **Alerts:** a cook with an alarm or warning this browser has not seen shows a "!" in a ring, and Home shows
   one too. The server gives each cook in `GET /api/overview` an `attention` field (newest alarm or warning,

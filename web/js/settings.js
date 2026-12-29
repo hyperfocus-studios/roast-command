@@ -1,4 +1,4 @@
-// Settings panel (#60): one place for the options of this browser, on the dashboard and on the phone.
+// Settings (#60, #292): one place for the options of this browser, drawn into settings.html by js/settingspage.js.
 //   - sound on or off (the key in the header does the same), volume, which alert levels make a sound
 //   - which sound set, with a preview button for each level
 //   - look (night, day, high contrast, scanlines) and comfort (reduce motion)
@@ -7,10 +7,9 @@
 // Everything is saved in this browser only (prefs.js); sound on/off and the sound set keep their own keys
 // (alerts.js, soundsets.js).
 //
-//   import { initSettings } from './settings.js';
-//   initSettings({ mount: element, keyClass: 'tbtn', group: false });
+//   import { fillSettings } from './settings.js';
+//   fillSettings(element, { sound });
 import { SETS, currentSet, chooseSet } from './soundsets.js';
-import { keyGroup, withKey } from './util.js';
 import { prefs, save, ALARM_FLOOR } from './prefs.js';
 import { getAbout } from './state.js';
 import { THEMES, UNLOCKABLE, getTheme, setTheme, getFx, setFx, getMotion, setMotion } from './theme.js';
@@ -58,18 +57,19 @@ async function unlockedLooks() {
   } catch (e) { return null; }
 }
 
-// The sections of Settings, into `box`. The dialog (sound and the quick ones) and the page (settings.html) both use this.
-// `page`: sections are h2 and each theme shows a sample of its colors.
-export function fillSettings(box, { sound, close = () => {}, page = false } = {}) {
-  const H = page ? 'h2' : 'h3';
+// The sections of Settings, into `box`: h2 headings, and each theme shows a sample of its colors.
+// `sound` ({ isOn(), isWanted(), set(on), preview(level, set) }) comes from alerts.js, which owns the audio context.
+export function fillSettings(box, { sound } = {}) {
+  const H = 'h2';
   soundOn = null;
+  if (sound) window.addEventListener('rc-audio', () => { if (soundOn) soundOn.sync(); });   // the first tap unlocks sound, or another page changed the choice
   box.append(el(H, { textContent: 'Look' }));
   const nowT = getTheme();
   for (const [k, name, hint] of THEMES) {
     const r = el('input', { type: 'radio', name: 'set-theme', checked: k === nowT });
     r.setAttribute('aria-label', name);
     r.onchange = () => setTheme(k);
-    box.append(row(name, hint, el('div', { className: 'set-ctl' }, ...(page ? [swatch(k)] : []), r), r));
+    box.append(row(name, hint, el('div', { className: 'set-ctl' }, swatch(k), r), r));
   }
   // Looks the Record unlocks: shown from the start, with how to earn them. The server says which are open; until it answers they cannot be
   // picked. A look already saved is never changed here, whatever the server says: the choice belongs to the user.
@@ -78,7 +78,7 @@ export function fillSettings(box, { sound, close = () => {}, page = false } = {}
     const r = el('input', { type: 'radio', name: 'set-theme', checked: k === nowT, disabled: true });
     r.setAttribute('aria-label', name);
     r.onchange = () => setTheme(k);
-    const rw = row(name, hint, el('div', { className: 'set-ctl' }, ...(page ? [swatch(k)] : []), r), r);
+    const rw = row(name, hint, el('div', { className: 'set-ctl' }, swatch(k), r), r);
     const how = el('small', { className: 'set-how', textContent: 'Checking the Record…' });
     rw.querySelector('.set-l').append(how);
     locks.set(k, { r, how, hint });
@@ -102,9 +102,16 @@ export function fillSettings(box, { sound, close = () => {}, page = false } = {}
 
   box.append(el(H, { textContent: 'Sound' }));
   if (sound) {
-    const on = check(sound.isOn(), v => { sound.set(v); setTimeout(() => { on.checked = sound.isOn(); }, 150); }, 'Sound on');   // in place: a re-render would drop keyboard focus
+    // The box shows the saved choice. Before the first tap on this page nothing can play yet, and the note says so.
+    // While the note shows, the first tap (even on this box) only unlocks sound: it must not save sound off. A second tap does.
+    const on = check(sound.isWanted(), v => { sound.set(v || !tap.hidden); setTimeout(() => on.sync(), 150); }, 'Sound on');   // in place: a re-render would drop keyboard focus
+    const tap = el('small', { className: 'set-tap', textContent: 'Sound is on, but this page needs one tap before it can play.' });
+    on.sync = () => { on.checked = sound.isWanted(); tap.hidden = !(sound.isWanted() && !sound.isOn()); };
+    on.sync();
     soundOn = on;
-    box.append(row('Sound on', 'Turning it on plays a test chime. Browsers need one tap before they allow sound.', on, on));
+    const r = row('Sound on', 'Turning it on plays a test chime. Browsers need one tap before they allow sound.', on, on);
+    r.querySelector('.set-l').append(tap);
+    box.append(r);
   }
   const vol = el('input', { type: 'range', min: 0, max: 100, step: 5, value: prefs.volume });
   vol.setAttribute('aria-label', 'Volume');
@@ -159,10 +166,10 @@ export function fillSettings(box, { sound, close = () => {}, page = false } = {}
 
   if (document.documentElement.requestFullscreen && matchMedia('(min-width: 601px)').matches) {
     box.append(el(H, { textContent: 'Display' }));
-    // read the state when it is clicked: on the page the button stays on screen, so a value read at draw time goes stale
+    // read the state when it is clicked: the button stays on screen, so a value read at draw time goes stale
     const go = Object.assign(el('button', { type: 'button', textContent: document.fullscreenElement ? 'Leave full screen' : 'Full screen' }), {
-      onclick: () => { close(); (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); } });
-    if (page) document.addEventListener('fullscreenchange', () => { go.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; });   // Esc leaves it too; the page is drawn once, so this is added once
+      onclick: () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); } });
+    document.addEventListener('fullscreenchange', () => { go.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; });   // Esc leaves it too; the page is drawn once, so this is added once
     box.append(row('Full screen', 'For a TV. The menu hides while it is on; Esc leaves. Not remembered between visits.', go, go));
   }
 
@@ -179,52 +186,4 @@ export function fillSettings(box, { sound, close = () => {}, page = false } = {}
   const ver = el('span', { textContent: 'Roast Command' });
   box.append(el('p', { className: 'set-note' }, ver, ' is free software under the AGPL-3.0. ', src, '.'));
   getAbout().then(a => { if (a.source) src.href = a.source; if (a.version) ver.textContent = 'Roast Command ' + a.version; }).catch(() => {});
-}
-
-// `sound` ({ isOn(), set(on), preview(level, set) }) comes from alerts.js, which owns the audio context
-export function initSettings({ mount, keyClass = '', group = false, sound } = {}) {
-  const key = el('button', { type: 'button', className: (keyClass + ' cog').trim(), title: 'Settings' });
-  key.setAttribute('aria-label', 'Settings');
-  key.setAttribute('aria-haspopup', 'dialog');
-  key.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4.4 L10.0 1.7 L14.0 1.7 L14.5 4.4 L15.6 4.9 L17.9 3.3 L20.7 6.1 L19.1 8.4 L19.6 9.5 L22.3 10.0 L22.3 14.0 L19.6 14.5 L19.1 15.6 L20.7 17.9 L17.9 20.7 L15.6 19.1 L14.5 19.6 L14.0 22.3 L10.0 22.3 L9.5 19.6 L8.4 19.1 L6.1 20.7 L3.3 17.9 L4.9 15.6 L4.4 14.5 L1.7 14.0 L1.7 10.0 L4.4 9.5 L4.9 8.4 L3.3 6.1 L6.1 3.3 L8.4 4.9Z"/><circle cx="12" cy="12" r="3.2"/></svg>';
-  if (mount) (group ? keyGroup(mount) : mount).append(key);
-
-  const wrap = el('div', { className: 'set-wrap', hidden: true });
-  const box = el('div', { className: 'set-panel' });
-  box.setAttribute('role', 'dialog');
-  box.setAttribute('aria-modal', 'true');
-  box.setAttribute('aria-label', 'Settings');
-  wrap.append(box);
-  document.body.append(wrap);
-
-  if (sound) window.addEventListener('rc-audio', () => { if (soundOn) soundOn.checked = sound.isOn(); });
-
-  function render() {
-    box.replaceChildren();
-    box.append(el('div', { className: 'set-head' }, el('h2', { textContent: 'Settings' }),
-      Object.assign(el('button', { type: 'button', className: 'set-x', textContent: 'Done' }), { onclick: close })));
-    box.append(el('p', { className: 'set-note', textContent: 'Saved in this browser only.' }));
-
-    fillSettings(box, { sound, close });
-    box.append(el('p', { className: 'set-note' }, 'All settings are on the ', el('a', { href: withKey('settings.html'), textContent: 'Settings page' }), '.'));
-  }
-
-  let opener = null;
-  function open() { opener = document.activeElement; render(); wrap.hidden = false; box.querySelector('.set-x').focus(); }
-  function close() { wrap.hidden = true; if (opener && opener.focus) opener.focus(); }
-  key.onclick = () => (wrap.hidden ? open() : close());
-  wrap.addEventListener('pointerdown', e => { if (e.target === wrap) close(); });
-  document.addEventListener('keydown', e => {
-    if (wrap.hidden) return;
-    if (e.key === 'Escape') { close(); return; }
-    if (e.key !== 'Tab') return;
-    // keep Tab inside the dialog
-    const f = [...box.querySelectorAll('button, input, a')].filter(x => !x.disabled);
-    if (!f.length) return;
-    const first = f[0], last = f[f.length - 1];
-    if (!box.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
-    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-  });
-  return { open, close };
 }

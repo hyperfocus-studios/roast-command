@@ -33,6 +33,7 @@ select option{background:var(--panel2)}
 .wt input{padding:10px 6px 10px 8px;appearance:textfield;-moz-appearance:textfield}.wt input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .addrow{display:flex;flex-wrap:wrap;gap:8px 12px}
 .addrow .in{flex:1 1 200px}
+.addrow .in.kind{flex:0 1 130px}
 .addrow button{font:600 16px var(--font);min-height:48px;padding:0 18px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:5px;cursor:pointer}
 .addrow button:disabled{color:var(--ink3);cursor:default}
 .measure{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:12px 14px}

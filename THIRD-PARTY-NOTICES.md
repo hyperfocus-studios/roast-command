@@ -17,7 +17,7 @@ closed-source or proprietary. Versions are the ones pinned in `requirements.txt`
 | Package | License |
 |---|---|
 | numpy | BSD-3-Clause (its wheels also carry 0BSD, MIT, Zlib and CC0 parts, and libgfortran code, below) |
-| scipy | BSD-3-Clause (its wheels also carry libgfortran and libquadmath, below) |
+| scipy | BSD-3-Clause (its wheels also carry OpenBLAS, LAPACK, libgfortran and libquadmath, below) |
 | fastapi, starlette | MIT, BSD-3-Clause |
 | uvicorn | BSD-3-Clause |
 | pydantic, pydantic-core, annotated-types, annotated-doc, typing-inspection | MIT |
@@ -31,8 +31,8 @@ The full list for the image is the output of `pip list` inside it, and the licen
 `*.dist-info` folder under `site-packages`.
 
 The scipy wheel bundles runtime libraries from GCC: **libgfortran** (GPL-3.0-or-later with the GCC Runtime Library
-Exception) and **libquadmath** (LGPL-2.1-or-later). The numpy wheel bundles **OpenBLAS** (BSD-3-Clause) and **LAPACK**
-(BSD), and libgfortran code is built into the OpenBLAS library rather than shipped as a separate file. All are shipped
+Exception) and **libquadmath** (LGPL-2.1-or-later). The numpy and scipy wheels both bundle **OpenBLAS** (BSD-3-Clause)
+and **LAPACK** (BSD), and libgfortran code is built into the OpenBLAS library rather than shipped as a separate file. All are shipped
 unchanged. The exception allows this use, and we know of no conflict with the AGPL-3.0.
 
 ## Models, sounds, icons and drawings

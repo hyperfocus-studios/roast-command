@@ -28,11 +28,11 @@ def around_pull(rs: list[Reading], pull: datetime, end: datetime | None) -> tupl
 
 def safe_result(readings: Iterable[Reading], meat_ids: Iterable[str], trusted: list[Reading], moves: dict[str, ProbeMove],
                 jumps: dict[str, datetime], pull: datetime, end: datetime | None, safe_f: float,
-                ) -> tuple[dict[str, float], ProbeMove | None, list[Reading]]:
+                held: dict[str, tuple[Reading, list[Reading]]] | None = None) -> tuple[dict[str, float], ProbeMove | None, list[Reading]]:
     """(highest temperature per probe that counts, the move that still needs a hand check, the hand checks left out).
 
     `readings`: all the meat readings logged so far; `trusted`, `moves`, `jumps`: from `spikes.moved_probes` and
-    `CookEngine.first_jumps` for the same time."""
+    `CookEngine.first_jumps` for the same time. `held`: see `spikes.safe_peaks`."""
     readings = list(readings)
     counted: set[int] = set()   # ids of the readings at the pull and in the rest
     in_rest: set[int] = set()
@@ -54,7 +54,7 @@ def safe_result(readings: Iterable[Reading], meat_ids: Iterable[str], trusted: l
     skipped = [cs[-1] for cs in early if cs[-1].temp_f < safe_f and all(in_line(c, sure) for c in cs)]
     counted -= {id(c) for c in skipped}
     # safe_peaks still counts one that disagreed with a probe that may have moved
-    highest, doubt = safe_peaks([r for r in trusted if id(r) in counted], moves, safe_f)
+    highest, doubt = safe_peaks([r for r in trusted if id(r) in counted], moves, safe_f, held)
     return highest, doubt, skipped
 
 

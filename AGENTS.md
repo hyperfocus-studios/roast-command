@@ -18,8 +18,13 @@ python -m roastcmd.server --demo --open    # simulated cook in the browser, no h
 
 `scripts/check.py` compares your branch with `master`. To run `--quick` before every push and have commit
 subjects checked, opt in once with `python scripts/check.py --install-hooks` (skip one with `--no-verify`).
-`--quick` is ruff and the rules only. Ruff is not in `requirements.txt`: if the script says it is missing, run
-the install command it prints. The browser tests need
+`--quick` is ruff and the rules only. The rules also note commit emails that are new to `master`'s history,
+author and committer that differ, and one line if any commit is unsigned (notes only; the commit-msg hook also
+notes a new address as you commit, and the fix is `git commit --amend --no-edit --reset-author` for the last
+commit). `python scripts/check.py --coverage` runs the unit tests under coverage (`requirements-dev.txt`) and
+prints a per-package summary; it is informational, with no threshold, and runs alone (not with `--all`).
+Ruff is not in `requirements.txt`: if the script says it is missing, run the install command it prints.
+The browser tests need
 `python -m pip install -r requirements-browser.txt` and either `python -m playwright install chromium` or
 `PW_CHANNEL=chrome` for an installed Chrome.
 

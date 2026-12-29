@@ -1,15 +1,17 @@
 // Cookers (cookers.html, #135): what each saved cooker's runs show. Data: GET /api/cookers/profiles (docs/SERVER.md,
-// "Cooker profiles"; fixture: fixtures/cookers.json). Read-only, and loaded once: a run is added only when a cook is closed.
+// "Cooker profiles"; fixture: fixtures/cookers.json). Loaded once, and again after adding, editing or deleting a cooker (#432):
+// a run is added only when a cook is closed.
 // The page's text is worked out from the numbers. Names are typed by people, so they are escaped or set as text.
 import { getCookerProfiles, getOverview } from './state.js';
-import { $, esc, withKey } from './util.js';
+import { addCooker, editCooker, deleteCooker, moveCooker, cookerError } from './commands.js';
+import { $, esc } from './util.js';
 
 const RETRY_MS = 5000, ROOM_F = 70, NEAR_F = 10;
 const C = { view: 'var(--view)', cmp: 'var(--compare)', model: 'var(--model)', plain: 'var(--ink3)' };
 const CHAR_W = 7.3;                    // width of one 13px chart character, with a little room
 const HOW = { cold: 'cold start to ', in: 'roast in at ', up: 'turned up to ', down: 'turned down to ' };
 
-let cookers = [];
+let cookers = [], orphans = [], can = false;   // orphans: deleted cookers whose runs have no cooker; can: this page may change things
 let here = '', cmp = '', band = 0, bandBefore = 0, run = null, test = 0, when = 0;   // cmp: the cooker compared with, or ''
 
 // ---------------------------------------------------------------- numbers
@@ -339,6 +341,7 @@ function charts() {
 }
 
 function open(id) {
+  if (editing) form(null);                // it was for the cooker left behind
   if (id === cmp) cmp = here && has(here) ? here : '';
   here = id; run = null; band = bandBefore = 0;
   test = Math.max(0, tests().length - 1); when = 0;
@@ -378,19 +381,98 @@ $('tests').onclick = e => { const b = e.target.closest('button'); if (b) { test 
 $('when').oninput = e => { when = +e.target.value; forecast(); };
 addEventListener('hashchange', () => { const id = fromHash(); if (id && id !== here) open(id); });
 
-async function load() {
-  try {
-    const got = (await getCookerProfiles()).cookers;
-    cookers = got.map(c => ({ ...c, runs: c.runs.map(r => ({ ...r, cooker: c.id })) }));
-  } catch (e) { $('lost').hidden = false; setTimeout(load, RETRY_MS); return; }
-  $('lost').hidden = $('wait').hidden = true;
-  $('none').hidden = cookers.length > 0; $('page').hidden = !cookers.length;
-  if (!cookers.length) {
-    $('addLink').href = withKey('setup.html');
-    getOverview().then(ov => { $('addLink').hidden = !ov.can_control; }, () => {});   // a view-only link is not offered a page that would refuse it
+// ---------------------------------------------------------------- adding, editing and deleting a cooker
+let editing = null;                    // the form is open for: a cooker's id, '' for a new one, or null when closed
+function form(id) {
+  editing = id;
+  $('form').hidden = id === null;
+  $('addBtn').setAttribute('aria-expanded', id === ''); $('editBtn').setAttribute('aria-expanded', !!id);
+  $('formMsg').textContent = '';
+  if (id === null) return;
+  const c = id ? cooker(id) : { name: '', kind: 'oven', moved_in: [] };
+  $('formH').textContent = id ? 'Edit ' + c.name : 'Add a cooker';
+  $('fName').value = c.name; $('fKind').value = c.kind;
+  $('fDelete').hidden = !id;
+  ask(false);
+  $('fMoved').hidden = !c.moved_in.length;
+  $('fMoved').innerHTML = c.moved_in.map(m => `<div class="ck-moves"><span>Includes the runs of ${esc(m.name)} (deleted)</span><button type="button" data-out="${esc(m.id)}">Take them out</button></div>`).join('');
+  $('fName').focus();
+}
+const closeForm = () => { const back = editing ? 'editBtn' : 'addBtn'; form(null); $(back).focus(); };
+// What a cooker holds: "2 cooks and 6 runs", or '' for nothing
+const holds = (cooks, runs) => [cooks && count(cooks, 'cook'), runs && count(runs, 'run')].filter(Boolean).join(' and ');
+// Delete is asked about first, in the form: the question takes the place of its buttons
+function ask(on) {
+  $('fActs').hidden = on; $('fAsk').hidden = !on;
+  if (!on) return;
+  const c = cooker(editing), has1 = holds(c.cooks, c.runs.length), others = cookers.filter(x => x.id !== editing);
+  $('fAskT').textContent = `Delete ${c.name}? ` + (has1 ? `Its ${has1} are kept.` : 'It has no cooks or runs.');
+  $('fToL').hidden = !has1 || !others.length;
+  $('fTo').innerHTML = '<option value="">No cooker for now</option>' + others.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+  $('fKeep').focus();
+}
+async function change(send, then, failed = 'Not saved') {
+  const b = [...$('form').querySelectorAll('button')], from = document.activeElement;
+  b.forEach(x => { x.disabled = true; });
+  const r = await send();
+  b.forEach(x => { x.disabled = false; });
+  if (!r.ok || !r.cooker) {
+    $('formMsg').textContent = `${failed}: ${cookerError(r)}`;
+    from.focus();                      // a disabled button loses it
     return;
   }
+  form(null);
+  history.replaceState(null, '', then(r.cooker) || location.pathname + location.search);
+  await load();
+  $($('editBtn').offsetParent ? 'editBtn' : 'addBtn').focus();
+}
+$('addBtn').onclick = () => (editing === '' ? closeForm() : form(''));
+$('editBtn').onclick = () => (editing ? closeForm() : form(here));
+$('fCancel').onclick = closeForm;
+$('form').onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); closeForm(); } };
+$('form').onsubmit = e => {
+  e.preventDefault();
+  if ($('fActs').hidden) return;       // Enter in a field while the delete question is open
+  const id = editing, name = $('fName').value, kind = $('fKind').value;
+  change(() => (id ? editCooker(id, name, kind) : addCooker(name, kind)), c => '#' + c.id);
+};
+$('fDelete').onclick = () => ask(true);
+$('fKeep').onclick = () => { ask(false); $('fDelete').focus(); };
+$('fSure').onclick = () => { const id = editing, to = $('fTo').value || null; change(() => deleteCooker(id, to), () => (to ? '#' + to : ''), 'Not deleted'); };
+$('fMoved').onclick = e => { const id = e.target.dataset.out, back = editing; if (id) change(() => moveCooker(id, null), () => '#' + back, 'Not taken out'); };
+
+// The runs of deleted cookers, at the foot of the page until they are moved
+function lost() {
+  $('lostP').hidden = !can || !orphans.length;
+  $('lostMsg').textContent = cookers.length ? '' : 'Add a cooker first.';
+  $('lostL').innerHTML = orphans.map(o => `<div class="ck-moves"><span>${esc(o.name)} (deleted): ${holds(o.cooks, o.runs)}</span>` + (cookers.length
+    ? `<select aria-label="Move the runs of ${esc(o.name)} to">${cookers.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><button type="button" data-move="${esc(o.id)}">Move</button>` : '') + '</div>').join('');
+}
+$('lostL').onclick = async e => {
+  const b = e.target.closest('[data-move]'); if (!b) return;
+  const to = b.previousElementSibling.value;
+  b.disabled = true;
+  const r = await moveCooker(b.dataset.move, to);
+  if (!r.ok || !r.cooker) { b.disabled = false; b.focus(); $('lostMsg').textContent = `Not moved: ${cookerError(r)}`; return; }
+  history.replaceState(null, '', '#' + to);
+  await load();
+  $('name').scrollIntoView({ block: 'center' }); $('editBtn').focus();
+};
+
+let watching = false;
+async function load() {
+  try {
+    const got = await getCookerProfiles();
+    orphans = got.orphans;
+    cookers = got.cookers.map(c => ({ ...c, runs: c.runs.map(r => ({ ...r, cooker: c.id })) }));
+  } catch (e) { $('lost').hidden = false; setTimeout(load, RETRY_MS); return; }
+  $('lost').hidden = $('wait').hidden = true;
+  $('none').hidden = cookers.length > 0; $('page').hidden = !cookers.length; $('top').hidden = false;
+  lost();
+  if (!cookers.length) { here = cmp = ''; $('pick').hidden = $('cmpL').hidden = true; return; }
   open(fromHash() || cookers.reduce((a, b) => (b.runs.length > a.runs.length ? b : a)).id);   // the one with the most to show
+  if (watching) return;
+  watching = true;
   // redraw when any chart changes width, not only the first
   const widths = () => CHARTS.map(i => $(i).clientWidth).join();
   let last = widths();
@@ -398,3 +480,8 @@ async function load() {
   for (const i of CHARTS) ro.observe($(i));
 }
 load();
+// a view-only link is not offered buttons the server would refuse
+async function controls() {
+  try { can = !!(await getOverview()).can_control; $('addBtn').hidden = $('editBtn').hidden = !can; lost(); } catch (e) { setTimeout(controls, RETRY_MS); }
+}
+controls();

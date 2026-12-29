@@ -148,6 +148,10 @@ jobs:
           # The action adds "latest" to every stable tag by default; the rule below decides it instead
           flavor: |
             latest=false
+          # Each release line sets its own license: the action would otherwise label the image with the one GitHub detects
+          # for the repository, which is the newest. A hotfix built from older code must keep that code's license.
+          labels: |
+            org.opencontainers.image.licenses=AGPL-3.0-only
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}

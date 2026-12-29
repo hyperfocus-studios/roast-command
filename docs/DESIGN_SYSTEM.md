@@ -41,7 +41,7 @@ and High contrast when it asks for more contrast. The choices are saved in this 
 `rc-motion`). `js/theme-boot.js` applies them before the page paints, so there is no flash. The 3D roast keeps its own
 colors in every theme and follows Reduce motion.
 
-The Settings page (`settings.html`) shows a sample of each theme's colors. A sample is any element with
+Settings is a page (`settings.html`), never a dialog (#292): there is no focus trap, and a note can link to it. The page shows a sample of each theme's colors. A sample is any element with
 `data-preview="night|day|contrast|mission"`: `css/tokens.css` defines every semantic token again under that attribute, so a
 theme can be shown inside a page that is in another theme. A new theme gets its sample from the same generator.
 
@@ -131,7 +131,8 @@ in `tests/browser/test_pages.py`, which are typed in.
 
 ## Not covered yet
 
-* Alerts, probe states and page headers still draw their own icons; only the menu and the style guide use `icons.js`.
+* Alerts, probe states and page headers still draw their own icons; only the menu, the button that enlarges
+  the temperature chart and the style guide use `icons.js`.
 * Some drawing code in `web/js` (charts, the 3D roast) still has its own colors.
 * The Figma, Penpot and Tokens Studio import has not been tried with the real tools; the steps are in `web/tokens/README.md`.
 * The charts on the Cookers page give single values only to a mouse or a finger; the keyboard cannot reach them. The table at the

@@ -286,6 +286,61 @@ def test_resume_reports_a_cook_whose_file_is_not_json(live):
     assert r.status_code == 400 and "could not be loaded" in r.json()["message"] and hub.session is None
 
 
+def _damage(hub, cid, name, fn):
+    f = hub.store.path(cid) / name
+    f.write_text(fn(f.read_text(encoding="utf-8")), encoding="utf-8")
+
+
+def _event_line(note):
+    return json.dumps({"t": "2030-01-01T10:00:00-08:00", "phase": "low_roast", "oven_setpoint_f": 200, "note": note}) + "\n"
+
+
+def _reading_line(pid):
+    return json.dumps({"t": "2030-01-01T10:00:00-08:00", "probe_id": pid, "role": "meat", "temp_f": 40.0,
+                       "source": "manual"}) + "\n"
+
+
+def test_resume_reads_a_number_note_as_text(live):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
+    hub.set_session(None)
+    _damage(hub, cid, "events.jsonl", lambda t: t + _event_line(4))
+    assert c.post("/api/cook/resume", json={}, headers=h).json()["ok"]
+    assert c.get("/api/state", headers=h).status_code == 200
+
+
+def test_resume_reports_a_null_cut(live):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
+    hub.set_session(None)
+    _damage(hub, cid, "roast.json", lambda t: t.replace('"prime_rib"', "null"))
+    r = c.post("/api/cook/resume", json={}, headers=h)
+    assert r.status_code == 400 and "could not be loaded" in r.json()["message"] and hub.session is None
+
+
+def test_resume_reads_a_number_probe_id_as_text(live):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
+    hub.set_session(None)
+    _damage(hub, cid, "readings.jsonl", lambda t: t + _reading_line(5))
+    assert c.post("/api/cook/resume", json={}, headers=h).json()["ok"]
+    assert c.get("/api/state", headers=h).status_code == 200
+    assert c.get("/api/overview", headers=h).status_code == 200
+
+
+def test_resume_reports_a_null_probe_id(live):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
+    hub.set_session(None)
+    _damage(hub, cid, "readings.jsonl", lambda t: t + _reading_line(None))
+    r = c.post("/api/cook/resume", json={}, headers=h)
+    assert r.status_code == 400 and hub.session is None
+
+
 def test_plan_preview(live):
     c, _ = live
     q = dict(weight_lb=9, length_in=9, girth_in=19, ribs=4, start_temp_f=38, low_oven_f=250,
@@ -505,10 +560,10 @@ HEAD = {"X-Roast-Key": KEY}
 
 def test_a_cook_records_the_oven_it_uses(kitchen):
     c, hub = kitchen
-    assert c.get("/api/cookers").json() == {"cookers": []}
+    assert c.get("/api/cookers").json() == {"cookers": [], "last_used": None}
     oven = c.post("/api/cookers", json={"name": "Top"}, headers=HEAD).json()["cooker"]
     assert (oven["id"], oven["name"], oven["kind"]) == ("top-oven", "Top", "oven")
-    assert c.get("/api/cookers").json() == {"cookers": [oven]}
+    assert c.get("/api/cookers").json() == {"cookers": [oven], "last_used": None}
     used = {"low_roast": "top-oven", "sear": "top-oven"}
     r = c.post("/api/cook", json={**COOK, "plan": {**COOK["plan"], "cookers": used}}, headers=HEAD)
     cid = r.json()["cook_id"]
@@ -528,7 +583,7 @@ def test_an_imported_cook_is_never_given_a_local_ovens_name(kitchen, tmp_path):
     used = {"low_roast": "top-oven"}
     cid = c.post("/api/cook", json={**COOK, "plan": {**COOK["plan"], "cookers": used}}, headers=HEAD).json()["cook_id"]
     other = Hub(CookStore(tmp_path / "other" / "cooks"), mode="live", key=KEY)
-    other.cookers.add_oven("Top!")
+    other.cookers.add("Top!")
     got = import_cook(other.store, export_cook(hub.store, cid))
     other.resume(got.cook_id)
     st = other.state()
@@ -541,7 +596,76 @@ def test_saving_an_oven_needs_the_key_and_a_new_name(kitchen):
     assert c.post("/api/cookers", json={}, headers=HEAD).status_code == 400
     assert c.post("/api/cookers", json={"name": "Top"}, headers=HEAD).status_code == 200
     r = c.post("/api/cookers", json={"name": "top"}, headers=HEAD)
-    assert r.status_code == 409 and "already an oven" in r.json()["message"]
+    assert r.status_code == 409 and "already a cooker" in r.json()["message"]
+
+
+def test_a_cooker_is_edited_and_deleted_only_with_the_key(kitchen):
+    c, hub = kitchen
+    made = c.post("/api/cookers", json={"name": "Weber", "kind": "grill"}, headers=HEAD).json()["cooker"]
+    url = f"/api/cookers/{made['id']}"
+    assert made["kind"] == "grill" and c.post("/api/cookers", json={"name": "X", "kind": "kiln"}, headers=HEAD).status_code == 400
+    assert c.post(url, json={"name": "Mine"}).status_code == 403 and c.post(url + "/delete").status_code == 403
+    got = c.post(url, json={"name": "Big Weber", "kind": "smoker"}, headers=HEAD).json()["cooker"]
+    assert (got["id"], got["name"], got["kind"]) == ("weber-grill", "Big Weber", "smoker")
+    c.post("/api/cookers", json={"name": "Top"}, headers=HEAD)
+    assert c.post(url, json={"name": "TOP"}, headers=HEAD).status_code == 409
+    assert c.post("/api/cookers/none", json={"name": "Y"}, headers=HEAD).status_code == 404
+    assert c.post("/api/cookers/none/delete", headers=HEAD).status_code == 404
+    assert c.post(url + "/delete", headers=HEAD).json()["ok"] is True
+    assert [x["id"] for x in c.get("/api/cookers").json()["cookers"]] == ["top-oven"]
+
+
+def test_deleting_a_cooker_keeps_its_cooks_and_moves_them(kitchen):
+    c, hub = kitchen
+    for name in ("Top", "Bottom", "Spare"):
+        c.post("/api/cookers", json={"name": name}, headers=HEAD)
+
+    def cook(**cookers):
+        r = c.post("/api/cook", json={**COOK, "plan": {**COOK["plan"], **({"cookers": cookers} if cookers else {})}}, headers=HEAD)
+        assert r.status_code == 200, r.text
+        return r.json()["cook_id"]
+
+    def change(path, **body):
+        return c.post(f"/api/cookers/{path}", json=body, headers=HEAD).status_code
+
+    def page():
+        got = c.get("/api/cookers/profiles").json()
+        return {x["id"]: x["cooks"] for x in got["cookers"]}, {x["id"]: x["cooks"] for x in got["orphans"]}
+
+    def last():
+        return c.get("/api/cookers").json()["last_used"]
+
+    cid = cook(low_roast="top-oven", sear="top-oven")
+    cook()                                              # a later cook that names none changes nothing
+    plan = (hub.store.path(cid) / "plan.json").read_bytes()
+    assert last() == "top-oven"
+    for bad in ("top-oven", "gone", 5):
+        assert change("top-oven/delete", move_to=bad) == 400
+    assert page() == ({"bottom-oven": 0, "spare-oven": 0, "top-oven": 1}, {})   # nothing was deleted
+    assert change("top-oven/delete") == 200
+    assert page() == ({"bottom-oven": 0, "spare-oven": 0}, {"top-oven": 1}) and last() is None
+    assert c.post("/api/cookers/top-oven/move", json={"to": "bottom-oven"}).status_code == 403
+    assert change("top-oven/move", to="top-oven") == 400 and change("spare-oven/move", to="bottom-oven") == 404
+    assert change("top-oven/move", to="bottom-oven") == 200
+    assert page() == ({"bottom-oven": 1, "spare-oven": 0}, {}) and last() == "bottom-oven"
+    assert c.get(f"/api/cooks/{cid}/state").json()["cookers"] == {"top-oven": {"name": "Bottom", "kind": "oven"}}
+    assert change("bottom-oven/delete", move_to="spare-oven") == 200             # with everything that was moved to it
+    assert page() == ({"spare-oven": 1}, {})
+    assert (hub.store.path(cid) / "plan.json").read_bytes() == plan              # no cook was rewritten
+    c.post("/api/cookers", json={"name": "Unused"}, headers=HEAD)
+    assert change("unused-oven/delete", move_to="spare-oven") == 200 and page() == ({"spare-oven": 1}, {})
+
+
+def test_a_cooker_deleted_while_a_cook_starts_is_refused(kitchen, monkeypatch):
+    c, hub = kitchen
+    c.post("/api/cookers", json={"name": "Top"}, headers=HEAD)
+
+    def engine(*args):                                  # built after the first check and before the hub lock
+        hub.delete_cooker("top-oven")
+        return CookEngine(*args)
+    monkeypatch.setattr("roastcmd.server.app.CookEngine", engine)
+    r = c.post("/api/cook", json={**COOK, "plan": {**COOK["plan"], "cookers": {"low_roast": "top-oven"}}}, headers=HEAD)
+    assert r.status_code == 400 and "no saved cooker" in r.json()["message"] and hub.store.list_cooks() == []
 
 
 @pytest.mark.parametrize("cookers", [{"low_roast": "smoker"}, {"low_roast": 5}, {"rest": "top-oven"},

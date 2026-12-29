@@ -31,25 +31,32 @@ export const PLAY = FIXTURE && q.get('play') === '1';
 // the cook this page follows; '' = the only active cook
 export const COOK = q.get('cook') || '';
 const PLAY_SPEED = Math.max(1, parseFloat(q.get('speed')) || 600);
+// The dashboard in a ?play=1 demo is scrubbed, not played (#430): one replay clock, view.player, that the visitor moves.
+// Other pages (the phone) keep the timed replay.
+export const SCRUB = PLAY && /(^|\/)(index\.html)?$/.test(location.pathname);
+const OPEN_MIN = 112;   // the demo opens this many minutes into the cook: low roast under way, the radio-dropout warning up
+let muted = false;      // while a seek rebuilds the page, nothing is announced until it is done
 
 const subs = new Set();
 const view = {
   state: null, series: {}, roles: {}, notices: [], conn: 'connecting', mode: FIXTURE ? (PLAY ? 'play' : 'fixture') : 'live',
   key: KEY, cookId: COOK, overview: null, get canControl() { return !!(this.state && this.state.can_control); },
+  player: null,      // SCRUB only: { t0, from, to, pos, seek(ms) }; the replay clock, the same place however it was reached
   over: new Set(),   // alerts that are over, as alertKey(): their notices are gone; alerts.js and banners.js take down the rest
   lastMsgAt: 0, lastReadingAt: 0,
   // server clock now, ticking locally at state.speed
   now() {
+    if (this.player) return this.player.pos;
     if (!this.state) return Date.now();
     return this._now0 + (performance.now() - this._recv) * (this.state.speed || 1);
   },
   _now0: Date.now(), _recv: performance.now(),
 };
 
-function emit(why) { for (const f of subs) { try { f(view, why); } catch (e) { console.error(e); } } }
+function emit(why) { if (muted) return; for (const f of subs) { try { f(view, why); } catch (e) { console.error(e); } } }
 
 function setState(st, withReadings) {
-  if (PLAY) st.speed = PLAY_SPEED;
+  if (PLAY) st.speed = SCRUB ? 1 : PLAY_SPEED;
   view.state = st;
   view._now0 = T(st.now); view._recv = performance.now();
   if (withReadings) {
@@ -196,6 +203,7 @@ async function fixture() {
   }
   const tl = await (await fetch('fixtures/cook_timeline.json')).json();
   const msgs = tl.messages || [];
+  if (SCRUB) { scrubber(msgs); setConn('fixture'); view.player.seek(view.player.t0 + OPEN_MIN * 60000); return; }
   setConn('fixture');
   const loop = async () => {
     for (let i = 0; i < msgs.length; i++) {
@@ -208,6 +216,29 @@ async function fixture() {
     loop();
   };
   loop();
+}
+
+// A seek starts from the first message and replays up to the position, so a place looks the same reached forward
+// or backward. Subscribers hear 'seek' (banners and alarms follow the position), then 'snapshot' (the page redraws).
+function scrubber(msgs) {
+  const at = msgs.map(m => T(m.at));
+  const first = msgs.findIndex(m => m.msg.state && m.msg.state.cook_id);   // before it there is no cook to show
+  const t0 = at[0];
+  const p = view.player = {
+    t0, from: at[Math.max(first, 0)], to: at[at.length - 1], pos: t0,
+    seek(ms) {
+      p.pos = Math.min(p.to, Math.max(p.from, ms));
+      muted = true;
+      try {
+        view.state = null; view.series = {}; view.roles = {}; view.notices = []; view.over = new Set(); view.lastReadingAt = 0;
+        for (let i = 0; i < msgs.length && at[i] <= p.pos; i++) handle(JSON.parse(JSON.stringify(msgs[i].msg)));
+      } finally { muted = false; }
+      // a notice is as old as the replay clock says, not as the page's own
+      for (const n of view.notices) n.rx = Date.now() - Math.max(0, p.pos - T(n.t));
+      view.lastReadingRx = Infinity;   // the replay is not waiting for a reading
+      emit('seek'); emit('snapshot');
+    },
+  };
 }
 
 let started = false;

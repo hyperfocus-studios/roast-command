@@ -42,14 +42,20 @@ export function command(cmd, args = {}, t = null) {
     return r;
   });
 }
-// The saved ovens (docs/VIEW_STATE.md "Cookers"): [{id, name, kind, ...}].
+// The saved cookers and the last one used (docs/VIEW_STATE.md "Cookers"): {cookers: [{id, name, kind, ...}], last_used: id or null}.
 export async function getCookers() {
-  if (FIXTURE) return [];
+  if (FIXTURE) return { cookers: [], last_used: null };
   const r = await fetch('/api/cookers');
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  return (await r.json()).cookers;
+  return r.json();
 }
-export const addCooker = name => post('/api/cookers', { name });
+export const addCooker = (name, kind) => post('/api/cookers', { name, kind });
+export const editCooker = (id, name, kind) => post(`/api/cookers/${encodeURIComponent(id)}`, { name, kind });
+// Its cooks and runs are kept: moved to the cooker `to`, or with null left for later
+export const deleteCooker = (id, to) => post(`/api/cookers/${encodeURIComponent(id)}/delete`, { move_to: to });
+export const moveCooker = (id, to) => post(`/api/cookers/${encodeURIComponent(id)}/move`, { to });
+// Why a cooker was not saved or deleted, for the line under its form
+export const cookerError = r => (r.status === 403 ? 'this page has no control key.' : r.status ? `${r.message}.` : r.ok ? 'this is a sample page.' : 'the server cannot be reached. Try again when it is running.');
 export const startCook = body => post('/api/cook', body);
 
 // After a battery change the radio asks before following a new transmitter id: an alarm notice
@@ -101,6 +107,31 @@ export async function planPreview(params) {
   const r = await fetch('/api/plan_preview?' + u, { headers: KEY ? { 'X-Roast-Key': KEY } : {} });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
+}
+
+// The cooking stories the simulations can borrow from (roastcmd/presim_stories.py).
+export async function getStories() {
+  const r = await fetch('/api/stories');
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
+// Simulations (POST /api/simulations): calls onLine for the plan they share, then for each cook as it finishes.
+export async function runSimulations(body, onLine, signal) {
+  const r = await fetch('/api/simulations', { method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'X-Roast-Key': KEY }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || 'HTTP ' + r.status);
+  const rd = r.body.pipeThrough(new TextDecoderStream()).getReader();
+  for (let buf = ''; ;) {
+    const { done, value } = await rd.read();
+    if (done) return;
+    const parts = (buf + value).split('\n');
+    buf = parts.pop();
+    for (const p of parts) {
+      const x = JSON.parse(p);
+      if (x.error) throw new Error(x.error);
+      onLine(x);
+    }
+  }
 }
 
 // Show/enable elements marked [data-control] only when the server grants control.
