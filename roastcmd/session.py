@@ -19,7 +19,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from .alerts import (BY_CLOCK, FIRST_READING, PULL_SOON, PULL_WARN_MIN, Kitchen, PullAlarm, ReadingRequests, active_alarm,
+from .alerts import (BY_CLOCK, FIRST_READING, PULL_SOON, PULL_WARN_MIN, Kitchen, PullAlarm, ReadingRequests, _hm, active_alarm,
                      ended_steps, first_reading_request, moved_alerts, no_meat_reading, possible_steps, pull_alerts,
                      step_alerts)
 from .engine import STALE_AFTER, CookEngine
@@ -29,7 +29,7 @@ from .oven import oven_check, oven_ready_notice
 from .planner import has_sear
 from .profiles import safe_temp_f
 from .radio import RadioError  # noqa: F401  (was defined here; the radio itself is in radio.py)
-from .spikes import SpikeFilter
+from .spikes import ProbeMove, SpikeFilter, confirm_note, confirmed_probe
 from .store import CookStore, _dt, signal_to_dict
 
 PROBES = {
@@ -236,6 +236,36 @@ class CookSession:
             self.add_event(self.eng.phase_at(t), t, None, note="door")
         return f"ok: door opened at {fmt_t(t)}"
 
+    def probes_in_doubt(self, now: datetime | None = None) -> dict[str, ProbeMove]:
+        """This cook's meat probes that may have moved, while it matters: from the low roast until the sear."""
+        now = now or self.now()
+        with self.lock:
+            if self.eng.phase_at(now) not in (Phase.LOW_ROAST, Phase.REST, Phase.SEAR_PREHEAT):
+                return {}
+            return {pid: m for pid, m in self.eng.probe_moves(now)[1].items() if pid not in self.eng.released}
+
+    def confirm_probe(self, probe_id: str) -> str:
+        """The cook has checked that a probe that may have moved is in the right place: trust it again for the pull (#455).
+        Never for the safe temperature, which needs another thermometer. Always from now on, never backdated."""
+        with self.lock:
+            now = self.now()
+            doubts = self.probes_in_doubt(now)
+            if probe_id not in doubts:
+                raise ValueError(f"{probe_id} is not in doubt, so there is no position to confirm")
+            # The pull alarm goes by the coolest probe. If that was this one, the alarm so far only asked for a check, so
+            # silencing it must not silence the real one.
+            due = self.prediction.fitted_params.get("pull_due") if self.prediction else None
+            over = None
+            if due and due["doubt"] and probe_id == min(doubts, key=lambda p: self.probe_last[p].temp_f):
+                over = active_alarm(self.pull_alarms)
+                self.pull_alarms.clear()
+            self.add_event(self.eng.phase_at(now), now, None, note=confirm_note(probe_id))
+        if over is not None:
+            self.emit({"type": "alarm_over", "pull_alarm": over})
+        text = f"Correct probe position confirmed: {probe_id} at {_hm(now)}."
+        self.notice(text, confirmed_probe=probe_id)
+        return text
+
     def _save_plan(self) -> None:
         self.store.save_plan(self.cid, self.eng.plan)
         self._saved_pull_f = self.eng.plan.pull_temp_f
@@ -300,7 +330,8 @@ class CookSession:
                 self.eng.events.remove(obj)
                 self.store.rewrite_events(self.cid, self.eng.events)
                 self.eng._warm = None
-                msg = f"removed event {obj.phase.value} {obj.note} @ {fmt_t(obj.t)}"
+                msg = (f"removed confirmed position of {pid} @ {fmt_t(obj.t)}" if (pid := confirmed_probe(obj.note)) else
+                       f"removed event {obj.phase.value} {obj.note} @ {fmt_t(obj.t)}")
         self.changed("undo")
         return msg
 
@@ -321,14 +352,14 @@ class CookSession:
             ringing = active_alarm(self.pull_alarms)
             pull_due = pull_alerts(p, self.eng.phase_at(now), self.alerts_fired, self.pull_alarms, self.eng.plan.pull_temp_f,
                                    no_meat_reading(self.eng, now))
-            due = []
+            due, moved = [], []
             ask, asked_before = None, FIRST_READING in self.steps_up
             if self._steps_from is None or now >= self._steps_from:   # just after a resume no page may be there to hear it
                 ask = self._reading_request(now, p.pull_time, p.pull_time_lo)
                 if ask:
                     self.steps_up |= {FIRST_READING}
             if self.eng.phase_at(now) in (Phase.LOW_ROAST, Phase.REST):
-                due += moved_alerts(self.eng.probe_moves(now)[1], self.alerts_fired)
+                moved = moved_alerts(self.eng.probe_moves(now)[1], self.alerts_fired)
             if self.eng.phase_at(now) == Phase.SETUP:
                 ready = oven_ready_notice(*oven_check(self.eng.plan, self.eng.readings, now), self.alerts_fired)
                 if ready:
@@ -347,6 +378,8 @@ class CookSession:
             self.notice(ask, "warn", step_alert=FIRST_READING)
         for level, text in due:
             self.notice(text, level)
+        for level, text, m in moved:   # the pages put the Confirm button on it, and take it down once that move is settled
+            self.notice(text, level, moved_probe=m.probe_id, moved_at=m.t)
         self.check_steps(now)
         return p
 

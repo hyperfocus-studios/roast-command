@@ -1,6 +1,6 @@
 // Phone status view (mock-up mobile.html) on the shared data layer. Read-only unless the key grants control.
 import { store, COOK, noticeHtml, watchCooks } from './state.js';
-import { command, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
+import { command, relinkButtons, bindRelinkButtons, relinkQuestions, drawMoved, bindMoved } from './commands.js';
 import { initAlerts } from './alerts.js';
 import { mountNav, setHere } from './nav.js';
 import { initBanners } from './banners.js';
@@ -81,6 +81,7 @@ function render() {
     const sig = snr ? ` title="signal ${f0(p.signal.snr_db)} dB over noise"` : '';
     return `<div class="pr${ln.state === 'lost' || ln.state === 'none' || ln.state === 'radio' ? ' stale' : ''}${out ? ' dim' : ''}"><div class="n"><i style="background:${col[p.probe_id] || C('--oven')}"></i>${esc(p.label || p.probe_id)}</div><div class="t">${f1(d.lastOf(p.probe_id))}°</div><div class="x"${sig}><b class="lk ${ln.state}">${esc(ln.text.toUpperCase())}</b> ${ln.state === 'none' || ln.age == null ? '' : ageText(ln.age)}${ln.state === 'out' || ln.state === 'old' ? '' : snr}</div></div>`;
   }).join('');
+  drawMoved($('moved'), st);
   const notes = warnNotes(P.notes, 2);
   $('notes').innerHTML = notes.map(n => `<div class="note"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" style="stroke:var(--rc-status-warn)" stroke-width="2"/><path d="M12 7v6M12 16v.5" style="stroke:var(--rc-status-warn)" stroke-width="2.4" stroke-linecap="round"/></svg><span>${esc(n)}</span></div>`).join('');
   // steps
@@ -176,4 +177,5 @@ store.subscribe(v => { if (v.state?.cook_id) setHere('cook:' + v.state.cook_id);
 initBanners(store, { after: document.querySelectorAll('.ph .bar')[1] });
 watchCooks();
 bindRelinkButtons($('alarm'));
+bindMoved($('moved'));
 store.start();

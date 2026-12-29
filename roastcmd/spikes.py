@@ -13,7 +13,8 @@ Radio readings only. Typed-in ones are minutes apart, so holding one would hide 
 they have their own jump warning and undo. The untouched packets stay in ``rtl433_raw.jsonl``.
 
 A jump that is kept can still be wrong about the middle of the meat: a probe that slips outward reads
-a real, much higher temperature (#194). `moved_probes` finds those, for any source.
+a real, much higher temperature (#194). `moved_probes` finds those, for any source. The cook can confirm that such a
+probe is in the right place (#455): it is logged as an event whose note is `confirm_note`.
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
-from .models import ProbeRole, Reading
+from .models import PhaseEvent, ProbeRole, Reading
 
 RADIO_SOURCE = "rtl_433"
 UNPLUGGED_F = 608.0   # "no probe" code (320.0 C); older logs hold it as a temperature
@@ -97,21 +98,56 @@ class ProbeMove:
     check: Reading | None = None   # the latest hand check since then, which disagreed with it: go by the check
 
 
-def moved_probes(readings: Iterable[Reading]) -> tuple[list[Reading], dict[str, ProbeMove]]:
+CONFIRMED = "probe_confirmed"
+
+
+def confirm_note(probe_id: str) -> str:
+    """The note of the event that logs "Correct probe position confirmed" for a probe."""
+    return f"{CONFIRMED} {probe_id}"
+
+
+def confirmed_probe(note: str | None) -> str | None:
+    """The probe an event's note confirms, or None for any other note."""
+    kind, _, pid = (note or "").strip().partition(" ")
+    return pid.strip() or None if kind.lower() == CONFIRMED else None
+
+
+def confirmations(events: Iterable[PhaseEvent]) -> list[tuple[datetime, str]]:
+    """(when, probe id) for each probe position the cook confirmed, oldest first."""
+    return sorted((e.t, pid) for e in events if (pid := confirmed_probe(e.note)))
+
+
+def moved_probes(readings: Iterable[Reading],
+                 confirmed: Iterable[tuple[datetime, str]] = ()) -> tuple[list[Reading], dict[str, ProbeMove]]:
     """(meat readings that can be trusted, probe_id -> its move while it is in doubt).
 
     `readings`: a cook's readings since the roast went in, oldest first. Only rises count: a reading that
     is too low can delay a pull but never makes meat look safe. Only a hand check with another thermometer
     that agrees clears a probe. Reading lower again does not: a probe that slipped or fell out also cools.
     Another probe left in the meat is no check either: it is in a different spot.
+
+    `confirmed` (from `confirmations`): the cook looked and says that the probe is in the right place. Its readings count
+    again after that, and a new jump is one from the level it had then. Those between the jump and the confirmation still
+    do not count. This is for the pull only: leave `confirmed` out to judge the safe temperature, which needs another thermometer.
     """
     trusted: list[Reading] = []
     recent: dict[str, list[Reading]] = {}   # trusted readings per probe within SAME_SPOT_FOR, and the last one
     last: dict[str, Reading] = {}
     moves: dict[str, ProbeMove] = {}
+    settling: set[str] = set()   # confirmed, and not read higher since
+    waiting = sorted(confirmed, reverse=True)
+
+    def confirm(until: datetime | None) -> None:
+        while waiting and (until is None or waiting[-1][0] < until):
+            who = waiting.pop()[1]
+            if moves.pop(who, None):
+                recent[who] = [last[who]]   # compared with from here on, but itself not trusted
+                settling.add(who)
+
     for r in readings:
         if r.role != ProbeRole.MEAT:
             continue
+        confirm(r.t)
         pid = r.probe_id
         seen = recent.setdefault(pid, [])
         if pid not in moves and seen:
@@ -135,7 +171,13 @@ def moved_probes(readings: Iterable[Reading]) -> tuple[list[Reading], dict[str, 
                     moves[other] = replace(m, check=r)
         if pid not in moves:
             trusted.append(r)
+            if pid in settling:
+                if r.temp_f <= recent[pid][-1].temp_f:
+                    recent[pid] = []   # put back, it still reads down from the wrong spot: that is not "where it was"
+                else:
+                    settling.discard(pid)
             recent[pid] = [x for x in recent[pid] if r.t - x.t <= SAME_SPOT_FOR and x is not r] + [r]
+    confirm(None)
     return trusted, moves
 
 

@@ -253,8 +253,8 @@ def pull_alerts(p: Prediction, phase: Phase, fired: set[str], alarms: dict[str, 
     return out
 
 
-def moved_alerts(moves: dict[str, ProbeMove], fired: set[str]) -> list[tuple[str, str]]:
-    """A warning, once per jump, for each meat probe that may have moved. Updates ``fired`` in place."""
+def moved_alerts(moves: dict[str, ProbeMove], fired: set[str]) -> list[tuple[str, str, ProbeMove]]:
+    """A warning, once per jump, for each meat probe that may have moved, with the move. Updates ``fired`` in place."""
     out = []
     for m in moves.values():
         key = f"moved-{m.probe_id}-{m.t.isoformat()}"
@@ -262,7 +262,7 @@ def moved_alerts(moves: dict[str, ProbeMove], fired: set[str]) -> list[tuple[str
             fired.add(key)
             out.append(("warn", f"{m.probe_id} jumped from {m.from_f:.0f} to {m.to_f:.0f} F in {max(1, round(m.minutes))} min, "
                                 "faster than meat heats. It may have moved: check that its tip is still in the middle, "
-                                "check the middle with another thermometer, and enter that reading."))
+                                "check the middle with another thermometer, and enter that reading.", m))
     return out
 
 

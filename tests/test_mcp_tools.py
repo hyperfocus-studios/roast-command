@@ -197,6 +197,10 @@ def test_a_probe_that_may_have_moved_says_so(live):
     probe, = tools.get_cook(live.api, cid)["readings"]
     assert probe["may_have_moved"] is True and "another thermometer" in probe["warnings"][0]
     assert tools.get_history(live.api, cid)["probes"][0]["may_have_moved"] is True
+    s = live.hub.find(cid)
+    s.confirm_probe(next(iter(s.probes_in_doubt())))         # the cook confirmed its position (#455)
+    assert tools.get_cook(live.api, cid)["readings"][0]["may_have_moved"] is False
+    assert any(e["what"] == "correct probe position confirmed" for e in tools.get_history(live.api, cid)["events"])
 
 
 def test_no_cook_one_cook_and_two(live):

@@ -145,6 +145,8 @@ svg text.lb{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linej
 .rec.info{background:var(--rc-tint-info);border-color:var(--rc-edge-info)}
 .status[hidden],.rec[hidden]{display:none}
 .notes{display:grid;gap:.5em}
+.notes:empty{display:none}
+.note.moved{align-items:center;flex-wrap:wrap}.note.moved span{flex:1 1 12em}.note.moved button{flex:none;font-size:max(13px,calc(var(--u)*.9))}
 .note.warn span{color:var(--rc-status-warn)}.note.alarm span{color:var(--rc-text-primary);font-weight:700}
 .legend3d{position:absolute;right:.6em;bottom:.5em;display:flex;align-items:stretch;gap:.4em;font:max(11px,calc(var(--u)*.68))/1 var(--mono);color:var(--ink3);background:var(--rc-bg-page);padding:.4em .5em;border-radius:3px}
 .legend3d .bar{width:10px;border-radius:2px}
