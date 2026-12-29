@@ -31,7 +31,7 @@ section h2 small{font-weight:400;color:var(--ink3);font-size:13px;margin-left:.6
 .others{list-style:none;margin:0;padding:0;display:grid;gap:6px;color:var(--ink2)}
 .others li{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;border:1px solid var(--line);border-radius:6px;padding:8px 12px}
 .others small{color:var(--ink3)}
-.empty-note{color:var(--ink2);background:var(--panel);border:1px dashed var(--line);border-radius:6px;padding:16px 18px}
+.empty-note{color:var(--ink2);background:var(--panel);border:1px dashed var(--line);border-radius:6px;padding:16px 18px;overflow-wrap:anywhere}
 .tablewrap{overflow-x:auto}
 table.models{border-collapse:collapse;width:100%;min-width:480px}
 table.models th,table.models td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);font-weight:400}
@@ -44,7 +44,7 @@ table.models small{color:var(--ink3);font-weight:400}
 .probecard h2{margin:0 0 4px;font-size:15px}
 .probecard .row{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline}
 .probecard .st.zero{color:var(--ink3)}
-.probecard .more{color:var(--ink2);font-size:14px;margin-top:4px}
+.probecard .more{color:var(--ink2);font-size:14px;margin-top:4px;overflow-wrap:anywhere}
 @media (max-width:600px){.facts{grid-template-columns:1fr}.facts dd{margin-bottom:4px}}
 .tablewrap:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .facts small.sub{color:var(--ink3);font-weight:400}

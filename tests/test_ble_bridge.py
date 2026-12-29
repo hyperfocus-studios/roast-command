@@ -203,11 +203,11 @@ def make_bleak(world):
     return NS(BleakClient=Client, BleakScanner=Scanner)
 
 
-def run_device(world, until=0):
+def run_device(world, until=0, every=0.0):
     out, logs, stop = [], [], asyncio.Event()
 
     async def go():
-        task = asyncio.create_task(bb.run_device("TP930", "1", out.append, make_bleak(world), stop, logs.append, backoff=(0.01,)))
+        task = asyncio.create_task(bb.run_device("TP930", "1", out.append, make_bleak(world), stop, logs.append, backoff=(0.01,), every=every))
         for _ in range(200):
             await asyncio.sleep(0.01)
             if world.plans == [] and len(world.log) >= until:
@@ -216,6 +216,41 @@ def run_device(world, until=0):
         await asyncio.wait_for(task, 5)
     asyncio.run(go())
     return out, logs
+
+
+def test_readings_are_spaced_but_every_frame_counts_for_the_link_check():
+    clock = [0.0]
+    sp = bb.Spacer(12.0, lambda: clock[0])
+    assert [sp.due() for _ in range(3)] == [True, False, False]   # frames 1.5 s apart: the first prints, the next two do not
+    got = []
+    for _ in range(20):
+        clock[0] += 1.5
+        got.append(clock[0] if sp.due() else None)
+    assert [g for g in got if g] == [12.0, 24.0]                  # one line about every 12 s, never closer
+
+
+def test_a_device_prints_one_line_in_12_s_though_frames_come_fast_and_the_link_check_sees_each_frame():
+    world = World([("frames", 20)])
+    seen = []
+    real = bb.tp.decode_frame
+    bb.tp.decode_frame = lambda b: (seen.append(1), real(b))[1]   # every frame the link check could see passes here
+    try:
+        out, logs = run_device(world, until=4, every=12.0)
+    finally:
+        bb.tp.decode_frame = real
+    assert len(seen) == 20 and len(out) == 1
+
+
+def test_the_simulator_prints_one_line_per_interval_not_per_frame():
+    out, stop = [], asyncio.Event()
+
+    async def go():
+        t = asyncio.create_task(bb.run_sim("1", out.append, "rise", 1.0, stop, every=0.3))
+        await asyncio.sleep(1.0)   # frames are 1.5 s apart at speed 1, so every frame would be due: only the first prints
+        stop.set()
+        await t
+    asyncio.run(go())
+    assert len(out) == 1
 
 
 def test_it_sends_the_handshake_to_the_one_characteristic_and_prints_what_arrives():
@@ -473,3 +508,28 @@ def test_an_rtl433_that_never_prints_is_not_called_hung(tmp_path):
         await asyncio.wait_for(t, 15)
     asyncio.run(go())
     assert not any("printed nothing" in s or "starting it again" in s for s in logs) and out == []
+
+
+# ---------------------------------------------------------------- the server is gone
+class DeadPipe:
+    def write(self, s):
+        raise BrokenPipeError(32, "Broken pipe")
+
+    def flush(self):
+        raise BrokenPipeError(32, "Broken pipe")
+
+
+def test_a_failed_print_marks_the_emitter_broken_and_is_not_raised():
+    e = bb.Emitter(DeadPipe())
+    e("x")
+    assert e.broken.is_set()
+    e("y")   # silent after that
+
+
+def test_the_bridge_ends_when_the_server_is_gone():
+    e = bb.Emitter(DeadPipe())
+
+    async def go():
+        ns = NS(rtl433=None, ble=[], sim=["1"], sim_scenario="rise", sim_speed=50)
+        return await asyncio.wait_for(bb._main(ns, [], e), 5)
+    assert asyncio.run(go()) == 1 and e.broken.is_set()

@@ -63,7 +63,7 @@ def test_the_dashboard_demo_is_built_with_paths_that_work_in_a_sub_folder(tmp_pa
 def test_the_landing_page_opens_the_demo_in_fixture_mode_and_it_exists(tmp_path):
     out = _build(tmp_path)
     html = (out / "index.html").read_text(encoding="utf-8")
-    link = "demo/index.html?fixture=1&amp;play=1&amp;speed=120"
+    link = "demo/index.html?fixture=1&amp;play=1"
     assert html.count(link) >= 2
     assert (out / "demo" / "index.html").is_file()
 
