@@ -57,7 +57,7 @@ async function unlockedLooks() {
 }
 
 // The sections of Settings, into `box`: h2 headings, and each theme shows a sample of its colors.
-// `sound` ({ isOn(), set(on), preview(level, set) }) comes from alerts.js, which owns the audio context.
+// `sound` ({ isOn(), isWanted(), set(on), preview(level, set) }) comes from alerts.js, which owns the audio context.
 export function fillSettings(box, { sound } = {}) {
   const H = 'h2';
   soundOn = null;
@@ -102,7 +102,8 @@ export function fillSettings(box, { sound } = {}) {
   box.append(el(H, { textContent: 'Sound' }));
   if (sound) {
     // The box shows the saved choice. Before the first tap on this page nothing can play yet, and the note says so.
-    const on = check(sound.isWanted(), v => { sound.set(v); setTimeout(() => on.sync(), 150); }, 'Sound on');   // in place: a re-render would drop keyboard focus
+    // While the note shows, the first tap (even on this box) only unlocks sound: it must not save sound off. A second tap does.
+    const on = check(sound.isWanted(), v => { sound.set(v || !tap.hidden); setTimeout(() => on.sync(), 150); }, 'Sound on');   // in place: a re-render would drop keyboard focus
     const tap = el('small', { className: 'set-tap', textContent: 'Sound is on, but this page needs one tap before it can play.' });
     on.sync = () => { on.checked = sound.isWanted(); tap.hidden = !(sound.isWanted() && !sound.isOn()); };
     on.sync();

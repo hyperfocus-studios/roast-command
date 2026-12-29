@@ -2617,6 +2617,32 @@ def test_sound_switch_on_the_settings_page_shows_the_saved_choice_and_the_first_
     page.close()
 
 
+def test_the_first_tap_on_the_sound_switch_keeps_sound_on_and_a_second_turns_it_off(browser, site):
+    """Review of #423: the first tap only unlocks sound, even when it lands on the box, the note or Space on the box."""
+    page = _locked(browser, site, "settings.html", 1280, 900, "#settings .set-row")
+    box = page.locator("input[aria-label='Sound on']")
+    box.click()                                                        # the first tap is on the switch itself
+    page.wait_for_selector(".set-tap", state="hidden", timeout=3000)
+    page.wait_for_timeout(300)
+    assert box.is_checked()
+    assert page.evaluate("localStorage.getItem('rc-sound')") != "off"
+    box.click()                                                        # the second tap means it
+    page.wait_for_function("localStorage.getItem('rc-sound') === 'off'", timeout=3000)
+    assert not box.is_checked()
+    page.close()
+
+
+def test_the_first_space_on_the_sound_switch_keeps_sound_on(browser, site):
+    page = _locked(browser, site, "settings.html", 1280, 900, "#settings .set-row")
+    page.locator("input[aria-label='Sound on']").focus()
+    page.keyboard.press("Space")
+    page.wait_for_selector(".set-tap", state="hidden", timeout=3000)
+    page.wait_for_timeout(300)
+    assert page.locator("input[aria-label='Sound on']").is_checked()
+    assert page.evaluate("localStorage.getItem('rc-sound')") != "off"
+    page.close()
+
+
 def test_settings_shows_sound_off_when_it_is_saved_off(browser, site):
     ctx = browser.new_context(viewport={"width": 1280, "height": 900})
     ctx.add_init_script("localStorage.setItem('rc-sound', 'off')")
@@ -2682,6 +2708,8 @@ def test_turning_sound_on_in_settings_makes_an_open_page_ask_for_the_tap(browser
 def test_turning_sound_off_in_settings_silences_an_open_page(browser, site):
     ctx, a, b = _two_tabs(browser, site, "index.html")
     a.wait_for_selector("header.top .snd.snd-ask")
+    b.mouse.click(900, 700)                                   # the first tap on Settings only unlocks sound
+    b.wait_for_selector(".set-tap", state="hidden", timeout=3000)
     b.locator("input[aria-label='Sound on']").uncheck()
     a.wait_for_selector("header.top .snd.snd-ask", state="detached", timeout=3000)
     ctx.close()
