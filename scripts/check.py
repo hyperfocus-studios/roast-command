@@ -75,7 +75,8 @@ def rules(files: set[str], untracked: set[str] = frozenset()) -> list[Finding]:
     if seen:
         out.append(Finding("note", "This touches something a person sees (" + ", ".join(seen[:3])
                                    + (", ..." if len(seen) > 3 else "") + "). Put before and after screenshots "
-                                   "(desktop and phone width) in the PR, or say \"no visible change\"."))
+                                   "of each view that changed in the PR (phone width only if it changed), or say "
+                                   "\"no visible change\"."))
     if any(f.startswith(".github/workflows/") for f in files):
         out.append(Finding("note", "A workflow changed. Pushing it needs a token with the `workflow` scope."))
     return out

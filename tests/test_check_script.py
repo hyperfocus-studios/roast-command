@@ -48,7 +48,7 @@ def test_engine_change_is_a_note_not_a_failure():
 
 
 def test_an_ordinary_change_has_no_findings():
-    assert check.rules({"roastcmd/server.py", "tests/browser/test_pages.py"}) == []
+    assert check.rules({"roastcmd/server/app.py", "tests/browser/test_pages.py"}) == []
 
 
 def test_a_visible_change_is_a_screenshot_note_not_a_failure():
