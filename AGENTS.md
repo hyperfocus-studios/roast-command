@@ -63,6 +63,9 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 - Commit subjects are imperative and 80 characters or fewer ("Add oven recovery model"), with
   the reason in the body when it is not obvious.
 - Describe what changed, how it was tested, and what was not tested.
+- If the change is visible on a page (layout, colors, wording, a number on screen, anything under `web/` or
+  `site/`), put before and after screenshots in the PR, and one at phone width when the phone page changes. If
+  nothing visible changes, write "no visible change". Keep the template's Screenshots section.
 - Labels: one `area:` label (`engine`, `server`, `dashboard`, `radio`, `3d`), plus one of `bug`,
   `enhancement`, `accuracy`, `security`, `tests`, `ci`, `dependencies` or `documentation`. `scenario`
   marks the cooking stories.
@@ -85,6 +88,8 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
   green. Ask for a new review if you did something different from what was asked, or if a change since the approval
   touches food safety, the engine's numbers, `roastcmd/models.py`, `docs/VIEW_STATE.md`, `.github/` (workflows and
   `CODEOWNERS` included) or `AGENTS.md`.
+- When reviewing a PR that changes anything visible, check that it has the before and after screenshots, or says
+  "no visible change". If not, ask for them. Agents brief their review helpers to check this too.
 - A reviewer who wants to see the result uses "Request changes", which blocks the merge until they approve.
 - The admin override is never used to merge past a red check, whatever the approval state.
 - An agent merges only a PR its maintainer has told it to merge.
