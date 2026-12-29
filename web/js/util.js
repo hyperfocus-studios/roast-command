@@ -114,12 +114,15 @@ export function planPieces(st) {
 // Minutes from pull to dinner: the oven preheats for the sear during the rest (planner.post_pull_minutes).
 export const postPullMin = plan => (hasSear(plan) ? Math.max(plan.rest_min ?? 30, plan.sear_preheat_min ?? 15) + (plan.sear_min ?? 10) : plan.rest_min ?? 30);
 
+// An event logged during a phase that does not start one: a door, a set point change, a confirmed probe (engine.MARKERS).
+export const isMarker = e => /^(door|setpoint|probe_confirmed)(\s|$)/i.test((e.note || '').trim());
+
 // Current phase's start + next targets, from events (actual) then schedule (planned) then plan math.
 export function phaseTimes(st) {
   const ev = st.events || [], plan = st.plan || {}, P = st.prediction || {};
   const actual = {};
   for (const e of ev) {
-    if (/^(door|setpoint)$/i.test(e.note || '')) continue;
+    if (isMarker(e)) continue;
     if (actual[e.phase] == null) actual[e.phase] = T(e.t);
   }
   const sched = {};

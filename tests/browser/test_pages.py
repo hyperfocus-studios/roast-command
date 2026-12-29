@@ -23,6 +23,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -1844,6 +1845,116 @@ def test_setup_plans_without_a_buffer_unless_one_is_set(browser, site):   # #243
     assert not problems, problems
 
 
+# ---------------------------------------------------------------- the back-planned schedule on setup (#126)
+def _schedule(page) -> list[dict]:
+    """The entries of the schedule: the time, the entry's classes, and each event's name, detail and own class."""
+    return page.evaluate("""[...document.querySelectorAll('#sched .row')].map(r => ({
+        time: r.querySelector('time').textContent, marks: [...r.classList].filter(c => c !== 'row').sort(),
+        events: [...r.querySelectorAll('.ev')].map(e => [e.querySelector('b').textContent, e.querySelector('span').textContent, e.className.replace('ev', '').trim()])}))""")
+
+
+def _names(entries) -> list[list[str]]:
+    return [[e[0] for e in x["events"]] for x in entries]
+
+
+def _type(page, box: str, value) -> None:   # also for a box under Advanced
+    page.locator(box).evaluate("(e, v) => { e.value = v; e.dispatchEvent(new Event('input')); }", str(value))
+
+
+def _plan_schedule(page) -> list[dict]:
+    page.fill("#dinner", "18:00")
+    page.wait_for_function("document.querySelectorAll('#sched .row').length > 0")
+    return _schedule(page)
+
+
+@pytest.mark.parametrize("w,h", [(1280, 900), (390, 844)])
+def test_setup_schedule_of_a_seared_cook_has_one_entry_for_the_pull(browser, site, w, h):   # #126
+    page, problems = _open(browser, site, "setup.html", w, h)
+    got = _plan_schedule(page)
+    assert _names(got) == [["Roast goes in"], ["Planned pull", "Rest, uncovered", "Sear preheat"],
+                           ["Latest pull for on-time dinner"], ["Sear"], ["Dinner"]]
+    pull = got[1]
+    assert pull["marks"] == ["key"]                                    # the planned pull's own mark
+    assert "Core reaches 118°F" in pull["events"][0][1]
+    assert pull["events"][1][1] == "30 min in a warm spot. Leave meat probe in."
+    assert pull["events"][2][1] == "Oven to 550°F · planned 15 min"
+    assert [x["marks"] for x in got[2:]] == [["dl"], [], ["din"]]
+    assert len({x["time"] for x in got}) == len(got)
+    # the line from a dot reaches the next one, however tall the entry is
+    gaps = page.evaluate("""[...document.querySelectorAll('#sched .row')].slice(0, -1).map(r => r.getBoundingClientRect().bottom
+        - parseFloat(getComputedStyle(r, '::after').bottom) - r.nextElementSibling.querySelector('.dot').getBoundingClientRect().top)""")
+    assert all(abs(g) < 1 for g in gaps), gaps
+    assert not problems, problems
+    page.close()
+
+
+def test_setup_schedule_without_a_sear_starts_the_rest_at_the_pull(browser, site):   # #126
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    _type(page, "#sear", 0)
+    assert _names(_plan_schedule(page)) == [["Into the oven"], ["Planned pull", "Rest, uncovered"],
+                                            ["Latest pull for on-time dinner"], ["Carve"], ["Dinner"]]
+    _type(page, "#rest", 0)                            # nothing between the pull and dinner: the latest pull is dinner time
+    page.wait_for_function("document.querySelectorAll('#sched .row').length === 3")
+    got = _schedule(page)
+    assert _names(got) == [["Into the oven"], ["Planned pull", "Rest, uncovered", "Carve"], ["Latest pull for on-time dinner", "Dinner"]]
+    assert got[2]["time"] == "6:00 PM" and got[2]["marks"] == ["din", "dl"]
+    assert [e[2] for e in got[2]["events"]] == ["dl", "din"]           # each still has its own mark
+    assert not problems, problems
+    page.close()
+
+
+SAFE_CARVE = "Only once the thickest part reached 145°F"
+
+
+def test_setup_schedule_of_a_pork_cut_keeps_the_safe_temperature(browser, site):   # #126
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    page.select_option("#profile", "pork-loin")
+    got = _plan_schedule(page)
+    assert ["Planned pull", "Rest, tented", "Sear preheat"] in _names(got)
+    assert [e for x in got for e in x["events"] if e[0] == "Carve"] == [["Carve", SAFE_CARVE, ""]]
+    _type(page, "#sear", 0)
+    _type(page, "#rest", 0)                            # now the carve is in the pull's entry
+    page.wait_for_function("[...document.querySelectorAll('#sched .row')].some(r => /Planned pull.*Carve/.test(r.textContent))")
+    pull = next(x for x in _schedule(page) if x["events"][0][0] == "Planned pull")
+    assert pull["events"][-1] == ["Carve", SAFE_CARVE, ""]
+    assert page.locator("#sched .ev", has_text=SAFE_CARVE).is_visible()
+    assert not problems, problems
+    page.close()
+
+
+@pytest.mark.parametrize("early_s,roast_min,merged", [(0, 300, True), (-40, 300, True), (20, 300, False), (0, 24 * 60, True)])
+def test_setup_schedule_goes_by_the_minute_shown(browser, live_one_oven, early_s, roast_min, merged):   # #126
+    """The planned and the latest pull are one entry when they show the same time, a few seconds apart or not. Times a
+    day apart show the same too, and stay apart."""
+    base, _, _ = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+
+    def answer(route):
+        dinner = parse_qs(urlsplit(route.request.url).query).get("dinner_time", [""])[0]
+        put = None
+        if dinner:                                     # prime rib: rest 30, sear 10, so the latest pull is 5:20 PM
+            put = (datetime.fromisoformat(dinner) - timedelta(minutes=40 + roast_min, seconds=early_s)).isoformat()
+        route.fulfill(json={"prior_minutes": {"p10": roast_min - 20, "p50": roast_min, "p90": roast_min + 20}, "put_in_by": put, "table": [], "notes": []})
+    page.route("**/api/plan_preview*", answer)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("!document.querySelector('#profile').disabled")
+    got = _plan_schedule(page)
+    latest = next(x for x in got if "Latest pull for on-time dinner" in [e[0] for e in x["events"]])
+    assert latest["time"] == "5:20 PM" and "dl" in latest["marks"]
+    names = [e[0] for e in latest["events"]]
+    if merged:
+        assert names == ["Planned pull", "Latest pull for on-time dinner", "Rest, uncovered", "Sear preheat"]
+        assert latest["marks"] == ["dl", "key"] and [e[2] for e in latest["events"]] == ["key", "dl", "", ""]
+        color = "s => getComputedStyle(document.querySelector(s)).color"
+        warn = page.evaluate(color, ".row.dl time")
+        assert page.evaluate(color, ".ev.dl b") == warn != page.evaluate(color, ".ev.key b")   # only the deadline's name is colored
+    else:
+        assert names == ["Latest pull for on-time dinner"]
+    assert _names(got)[0] == ["Roast goes in"]
+    assert not problems, problems
+    page.close()
+
+
 def test_the_setup_buffer_fits_on_a_phone(browser, site):   # #243
     page, problems = _open(browser, site, "setup.html", 390, 844)
     page.click("details summary")
@@ -3022,9 +3133,74 @@ def test_a_debrief_lists_the_alerts_that_were_kept_for_the_cook(browser, site):
     cid, deb = next((k, v) for k, v in fx["debriefs"].items() if v["alerts"])
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.goto(f"{site}/debrief.html?fixture=1&cook={cid}")
-    page.wait_for_selector("#alerts div")
-    assert page.locator("#alerts > div").count() == len(deb["alerts"])
-    assert deb["alerts"][0]["text"] in page.inner_text("#alerts")
+    page.wait_for_selector("#log li")
+    kept = [x for x in deb["log"] if x["kind"] == "alert"]
+    assert kept and page.locator("#log .k.warn, #log .k.alarm").count() == len(kept)
+    assert all(page.inner_text("#debrief").count(a["text"]) == 1 for a in kept)      # in the log, and nowhere else
+    page.close()
+
+
+LOG_KINDS = {"Alerts": {"alert"}, "Phases": {"phase"}, "Readings": {"reading", "gap"}, "Oven": {"setpoint", "door"}}
+
+
+def _debrief_with_log(browser, site, w, h, change=None):
+    """The first cook of the fixture, its log changed by `change(log)`."""
+    fx = json.loads((ROOT / "web" / "fixtures" / "debrief.json").read_text(encoding="utf-8"))
+    cid, deb = next(iter(fx["debriefs"].items()))
+    if change:
+        deb["log"] = change(deb["log"])
+    page = browser.new_page(viewport={"width": w, "height": h}, timezone_id="America/Los_Angeles")
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=fx))
+    page.goto(f"{site}/debrief.html?fixture=1&cook={cid}")
+    page.wait_for_selector("#debrief:not([hidden])")
+    return page, deb["log"]
+
+
+def test_the_debrief_log_is_in_order_and_filters_by_keyboard(browser, site):   # #212
+    page, entries = _debrief_with_log(browser, site, 1280, 900)
+    rows = page.locator("#log li")
+    assert rows.count() == len(entries)
+    first = [t.replace("\n", " ") for t in rows.all_inner_texts()]
+    assert "2:13 PM" in first[0] and "Low roast started" in first[0] and "6:01 PM" in first[-1] and "Served" in first[-1]
+    text = page.inner_text("#log")
+    for said in ("Set to 250°F", "Door opened", "Oven: 262°F", "No reading from tp08s-2 for 9 min", "Roast pulled, rest started"):
+        assert said in text, said
+    assert page.locator("#log h3").count() == 0                      # one day: no day headings
+    page.focus("#logFilter button")
+    for name, kinds in LOG_KINDS.items():
+        page.keyboard.press("Tab")
+        page.keyboard.press("Enter")
+        n = sum(x["kind"] in kinds for x in entries)
+        assert n and rows.count() == n, name
+        assert page.evaluate("document.activeElement.textContent") == name                    # the focus stays on the filter
+        assert page.locator("#logFilter [aria-pressed=true]").all_inner_texts() == [name]
+        assert page.inner_text("#logCount") == f"{n} of {len(entries)} entries"               # announced (role=status)
+    page.click("#logFilter button:text-is('All')")
+    assert rows.count() == len(entries)
+    page.close()
+
+
+def test_the_debrief_log_past_midnight_repeated_alarms_and_empty_filters(browser, site):
+    def night(log):
+        return [{"t": "2026-11-26T23:50:00-08:00", "kind": "phase", "phase": "low_roast", "from": None},
+                {"t": "2026-11-27T00:10:00-08:00", "kind": "alert", "level": "alarm", "text": "PULL NOW: pull temperature reached.",
+                 "count": 4, "last_t": "2026-11-27T00:25:00-08:00"},
+                {"t": None, "kind": "alert", "level": "warn", "text": "no time", "count": 1, "last_t": None}]
+    page, _ = _debrief_with_log(browser, site, 390, 844, night)
+    days = page.locator("#log h3").all_inner_texts()
+    assert len(days) == 3 and "26" in days[0] and "27" in days[1] and days[2] == "Time unknown"
+    assert "Sounded 4 times, last at 12:25 AM" in page.inner_text("#log")
+    page.click("#logFilter button:text-is('Oven')")
+    assert page.locator("#log li, #log h3").count() == 0 and page.inner_text("#logCount") == "No set points or door openings."
+    page.close()
+
+
+def test_a_long_debrief_log_fits_a_phone(browser, site):
+    page, entries = _debrief_with_log(browser, site, 390, 844, lambda log: log * 12 + [
+        {"t": log[-1]["t"], "kind": "alert", "level": "warn", "text": "w" * 500, "count": 1, "last_t": log[-1]["t"]}])
+    assert page.locator("#log li").count() == len(entries)
+    assert page.evaluate("document.documentElement.scrollWidth") <= 391
+    assert page.evaluate("[...document.querySelectorAll('#logFilter button')].every(b => b.scrollWidth <= b.clientWidth && b.offsetHeight >= 44)")
     page.close()
 
 
@@ -3034,10 +3210,12 @@ def test_alert_text_from_an_imported_cook_is_shown_as_text(browser, site):   # #
     cid = next(iter(fx["debriefs"]))
     a = {"id": evil, "level": "warn", "text": evil, "t": "2026-12-24T15:55:00-08:00", "cook_id": cid, "cook_name": evil}
     fx["debriefs"][cid]["alerts"] = [a]
+    fx["debriefs"][cid]["log"] = [{"t": a["t"], "kind": "alert", "level": "warn", "text": evil, "count": 1, "last_t": a["t"]},
+                                  {"t": a["t"], "kind": "gap", "probe_id": evil, "end": a["t"], "minutes": 9}]
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=fx))
     page.route("**/fixtures/notices.json", lambda r: r.fulfill(json={"cooks": [a], "app": [], "truncated": False}))
-    for url, box in ((f"debrief.html?fixture=1&cook={cid}", "#alerts"), ("notifications.html?fixture=1", "#cookList"),
+    for url, box in ((f"debrief.html?fixture=1&cook={cid}", "#log"), ("notifications.html?fixture=1", "#cookList"),
                      (f"notifications.html?fixture=1&cook={cid}", "main")):
         page.goto(f"{site}/{url}")
         page.wait_for_function("([box, s]) => document.querySelector(box).innerText.includes(s)", arg=[box, evil])
@@ -5818,6 +5996,127 @@ def test_closed_settings_drawer_casts_no_shadow(browser, site):   # #331
     assert page.evaluate("getComputedStyle(document.getElementById('drawer')).boxShadow") == "none"
     page.evaluate("document.getElementById('drawer').classList.add('open')")
     assert page.evaluate("getComputedStyle(document.getElementById('drawer')).boxShadow") != "none"
+    page.close()
+
+
+# ------------------------------------------------------------------ confirming a probe's position (#455)
+
+_JUMP = "2026-12-24T16:10:00-08:00"
+_MOVED = [{"probe_id": "tp08s-1", "t": _JUMP, "from_f": 85.7, "to_f": 108.0}]
+_WARNING = "Check center with another thermometer and enter reading. Probe move suspected: tp08s-1 jumped 22 F in 2 min."
+
+
+def _doubtful(browser, site, page_name, w, h, control=True):
+    """A page of the fixture cook with one probe in doubt. `sent` collects the commands; page.tell() is a server message."""
+    page = browser.new_page(viewport={"width": w, "height": h})
+    st = json.loads((ROOT / "web" / "fixtures" / "state.json").read_text(encoding="utf-8"))
+    st.update(moved_probes=_MOVED, can_control=control)
+    sent = []
+
+    def command(route):
+        sent.append((route.request.url.split("/api/")[1], route.request.post_data_json))
+        route.fulfill(json={"ok": True, "message": "ok"})
+    page.route("**/api/**", lambda r: r.fulfill(json={"cooks": [], "resumable": [], "probes": []}))
+    page.route("**/api/cooks/*/command", command)
+    page.add_init_script("""
+      window.WebSocket = class { constructor() { window.__ws = this; setTimeout(() => this.onopen && this.onopen(), 0); } close() {} send() {} };
+      window.tell = m => window.__ws.onmessage({ data: JSON.stringify(m) });""")
+    page.goto(f"{site}/{page_name}")
+    page.wait_for_function("!!(window.__ws && window.__ws.onmessage)")
+    page.evaluate("st => tell({ type: 'snapshot', state: st })", st)
+    page.evaluate("n => tell(n)", {"type": "notice", "id": "c/n1", "level": "warn", "text": _WARNING, "t": st["now"], "cook_id": st["cook_id"],
+                                   "cook_name": st["cook_name"], "moved_probe": "tp08s-1", "moved_at": _JUMP})
+    page.wait_for_selector(".banner-warn")
+    page.wait_for_selector("#moved .note")
+    return page, st, sent
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("index.html", 1920, 1080), ("phone.html", 390, 844)])
+def test_a_probe_position_can_be_confirmed_from_the_banner_and_after_it(browser, site, page_name, w, h):
+    page, st, sent = _doubtful(browser, site, page_name, w, h)
+    banner = page.locator(".banner-warn button", has_text="Confirm probe position")
+    line = page.locator("#moved button")
+    assert banner.count() == 1 and line.count() == 1
+    if shots := os.environ.get("BROWSER_SHOTS"):
+        page.screenshot(path=f"{shots}/confirm-banner-{w}.png")
+    page.locator(".banner-warn button", has_text="Dismiss").click()
+    assert page.locator(".banner").count() == 0 and line.is_visible()
+    line.scroll_into_view_if_needed()
+    if shots:
+        page.screenshot(path=f"{shots}/confirm-line-{w}.png")
+    box = line.bounding_box()
+    assert box["height"] >= 40 and box["x"] >= 0 and box["x"] + box["width"] <= w
+    # it is really on screen: nothing cuts it off or covers it
+    assert line.evaluate("""b => { const r = b.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.bottom - 4) === b; }""")
+    line.focus()
+    page.evaluate("st => tell({ type: 'state', state: st })", {**st, "oven_setpoint_f": 260})
+    page.wait_for_function("document.body.innerText.includes('260')")
+    assert line.evaluate("b => b === document.activeElement")          # a new state does not take the focus
+    line.click()
+    page.wait_for_function("!document.querySelector('#moved button').disabled")
+    assert sent == [(f"cooks/{st['cook_id']}/command", {"cmd": "confirm_probe", "args": {"probe_id": "tp08s-1"}, "t": None})]
+    page.evaluate("st => tell({ type: 'state', state: st })", {**st, "moved_probes": []})
+    page.wait_for_function("!document.querySelector('#moved').childElementCount")
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("index.html", 1920, 1080), ("phone.html", 390, 844)])
+def test_the_confirm_button_is_in_reach_while_the_pull_alarm_is_up(browser, site, page_name, w, h):
+    page, st, _ = _doubtful(browser, site, page_name, w, h)
+    st["prediction"]["recommendation"] = None
+    st["prediction"]["status"] = "insufficient_data"
+    st["prediction"]["fitted_params"]["pull_due"] = {"reading": True, "estimated": False, "doubt": True, "past_f": -20, "estimate_f": 98, "read_f": 119,
+                                                     "read_min": 0, "read_at": st["now"], "since": None, "well_past": False}
+    st["prediction"]["notes"] = ["CHECK NOW: pull temperature reached, but probe move suspected."]
+    page.evaluate("st => tell({ type: 'state', state: st })", st)
+    page.evaluate("n => tell(n)", {"type": "notice", "id": "c/n3", "level": "alarm", "t": st["now"],
+                                   "text": "Check center with another thermometer before you pull. Probe move suspected.",
+                                   "cook_id": st["cook_id"], "cook_name": st["cook_name"]})
+    page.wait_for_selector(".banner-alarm")
+    for _ in range(2):
+        page.locator(".banner button", has_text=re.compile("SILENCE|Dismiss")).first.click()
+    line = page.locator("#moved button")
+    line.scroll_into_view_if_needed()
+    if shots := os.environ.get("BROWSER_SHOTS"):
+        page.screenshot(path=f"{shots}/confirm-alarm-{w}.png")
+    assert line.evaluate("""b => { const r = b.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.bottom - 4) === b; }""")
+    page.close()
+
+
+def test_the_banner_button_confirms_and_the_banner_goes_when_settled(browser, site):
+    page, st, sent = _doubtful(browser, site, "phone.html", 390, 844)
+    page.locator(".banner-warn button", has_text="Confirm probe position").click()
+    page.wait_for_function("!document.querySelector('.banner-warn')")
+    assert [c[1]["cmd"] for c in sent] == ["confirm_probe"]
+    page.close()
+    # confirmed on another screen, or settled by a hand check: the banner goes here too
+    done = {"type": "notice", "id": "c/n2", "level": "info", "text": "Correct probe position confirmed: tp08s-1 at 4:12 PM.",
+            "t": st["now"], "cook_id": st["cook_id"], "cook_name": st["cook_name"], "confirmed_probe": "tp08s-1"}
+    for msg in (done, {"type": "state", "state": {**st, "moved_probes": []}}):
+        page, _, _ = _doubtful(browser, site, "phone.html", 390, 844)
+        page.evaluate("st => tell({ type: 'state', state: st })", st)          # still in doubt: it stays
+        assert page.locator(".banner-warn").count() == 1
+        page.evaluate("m => tell(m)", msg)
+        page.wait_for_function("!document.querySelector('.banner-warn')")
+        page.close()
+
+
+def test_a_page_without_control_shows_the_doubt_but_no_button(browser, site):
+    page, _, _ = _doubtful(browser, site, "phone.html", 390, 844, control=False)
+    assert "Probe move suspected." in page.inner_text("#moved") and page.locator("#moved button").count() == 0
+    assert page.locator(".banner-warn button").all_inner_texts() == ["Dismiss"]
+    page.close()
+
+
+def test_a_confirmed_probe_event_starts_no_phase(browser, site):
+    page, problems = _open(browser, site, "phone.html", 390, 844)
+    got = page.evaluate("""async () => {
+      const { phaseTimes } = await import('/js/util.js');
+      return phaseTimes({ plan: {}, events: [{ t: '2026-12-24T17:00:00Z', phase: 'rest', note: 'probe_confirmed tp08s-1' }] }).actual;
+    }""")
+    assert got == {} and not problems
     page.close()
 
 

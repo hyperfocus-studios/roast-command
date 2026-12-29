@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 
 from .oven import COOL_TAU_MIN, DOOR_DIP_FRAC, HEAT_RATE_F_PER_MIN, ROOM_F
+from .spikes import CONFIRMED
 
 GAP_MIN = 1.0            # a longer silence ends a stretch (the probe sends every 12 s)
 MAX_PROBE_F = 600.0      # the TP07S reports 608 F for an unplugged or failed probe
@@ -213,6 +214,8 @@ def _cook_commands(events: list[dict], mins, cold: bool) -> list[Command]:
         note = (e.get("note") or "").lower().split()[:1]
         if note in (["door"], ["setpoint"]):
             out.append(Command(at, note[0], sp))
+        elif note == [CONFIRMED]:
+            continue                             # about a probe, not the oven
         elif phase == "low_roast":
             out.append(Command(at, "load", sp, from_cold=cold))
         elif phase in ("rest", "sear"):

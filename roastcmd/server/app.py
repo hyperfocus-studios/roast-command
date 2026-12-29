@@ -6,6 +6,8 @@ import json
 import logging
 import shutil
 import math
+import re
+import os
 import secrets
 import threading
 import time
@@ -20,7 +22,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from .. import device_models, notices as notices_mod
+from .. import SOURCE_URL, __version__, device_models, notices as notices_mod
 from .. import planner, profiles
 from ..alerts import STEP_PHASES, Kitchen, active_alarm
 from ..archive import is_imported, own_cooks
@@ -524,7 +526,7 @@ class Hub:
                 if any(r.source == "manual" for r in ev["readings"]):
                     sl.predict_now = True   # a typed reading may answer an alarm: don't let it sound on until the next forecast
             elif ev["type"] == "notice":
-                extra = {k: ev[k] for k in ("pull_alarm", "step_alert") if k in ev}
+                extra = {k: ev[k] for k in ("pull_alarm", "step_alert", "moved_probe", "moved_at", "confirmed_probe") if k in ev}
                 self._flag(sl, ev["level"], f"{sl.cid}/{ev['id']}", ev["t"])
                 self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
                                       "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name, **extra})
@@ -613,7 +615,7 @@ class Hub:
                 "cook_id": None, "cook_name": None, "phase": Phase.SETUP.value, "oven_setpoint_f": None,
                 "roast": None, "plan": None, "profile": None, "events": [], "prediction": None,
                 "prediction_history": [], "probes": [], "schedule": [], "radio": radio, "peak_temp_f": None,
-                "pull_alarm": None, "step_alerts": [], "rest_oven": None, "cookers": {}}
+                "pull_alarm": None, "step_alerts": [], "moved_probes": [], "rest_oven": None, "cookers": {}}
         if include_readings:
             base["readings"] = []
         return base
@@ -647,6 +649,8 @@ class Hub:
                 probes=s.probes(now), schedule=schedule_for(eng, pred),
                 peak_temp_f=(pred.fitted_params.get("peak_temp_f") if pred else None),
                 pull_alarm=active_alarm(s.pull_alarms), step_alerts=sorted(s.steps_up),
+                moved_probes=[{"probe_id": m.probe_id, "t": m.t, "from_f": m.from_f, "to_f": m.to_f}
+                              for m in s.probes_in_doubt(now).values()],
                 rest_oven=eng.rest_oven(now), cookers={} if imported else self.cookers.for_plan(eng.plan.cookers))
             if include_readings:
                 base["readings"] = [reading_to_dict(r) for r in eng.readings]
@@ -905,6 +909,8 @@ class Hub:
             return s.set_setpoint(sp, t)
         if cmd == "door":
             return s.door(t)
+        if cmd == "confirm_probe":
+            return s.confirm_probe(str(args["probe_id"]))   # about the probe as it is now: `t` is not used
         if cmd == "reading":
             key = str(args.get("probe", "m"))
             if key not in PROBES:
@@ -1131,6 +1137,14 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
 
 # ---------------------------------------------------------------------- app
 
+def source_link(tag: str | None = None) -> str:
+    """Where this copy's source is: SOURCE_URL at the release tag the image was built from, else SOURCE_URL as written."""
+    tag = (os.environ.get("ROAST_SOURCE_TAG", "") if tag is None else tag).strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", tag):
+        return SOURCE_URL
+    return f"{SOURCE_URL.rstrip('/')}/tree/{tag}"
+
+
 def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
                allow_hosts: list[str] | tuple[str, ...] = ()) -> FastAPI:
     from contextlib import asynccontextmanager
@@ -1291,6 +1305,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     @app.get("/api/radio/models")
     async def get_radio_models():
         return j(device_models.catalog())
+
+    @app.get("/api/about")
+    async def get_about():
+        return j({"version": __version__, "source": source_link()})
 
     @app.post("/api/radio/relink")
     async def post_relink(request: Request):

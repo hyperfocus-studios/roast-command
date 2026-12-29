@@ -64,6 +64,8 @@ svg text{font-family:var(--font)}
 .pr.stale{border-color:var(--warn)}.pr.stale .t{color:var(--ink3)}
 .pr .x b{color:var(--rc-text-on-warn);background:var(--warn);border-radius:3px;padding:0 .3em}
 .pr .x b.lk.ok,.pr .x b.lk.typed,.pr .x b.lk.out{color:var(--ink3);background:none;padding:0;font-weight:600}
+.note.moved{flex-wrap:wrap;align-items:center;font-size:16px}.note.moved span{flex:1;color:var(--rc-status-warn)}
+.note.moved button{flex:1 1 100%;min-height:48px;font:inherit;font-weight:700;color:var(--ink);background:var(--rc-tint-warn);border:1px solid var(--rc-status-warn);border-radius:8px}
 .note.info svg circle{stroke:var(--ink3)}
 .rec.info{border-color:var(--rc-edge-info);background:var(--rc-tint-info)}.rec.info .k{color:var(--rc-status-info)}
 .rec .row{display:flex;gap:8px}.rec .row button{flex:1}

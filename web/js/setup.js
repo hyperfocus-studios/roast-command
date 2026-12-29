@@ -340,16 +340,20 @@ function render(pv, stale) {
   if (put != null) {
     const pull = put + p50 * MIN;
     const rows = [['key', put, seared ? 'Roast goes in' : 'Into the oven', st.cold ? `Probes in, roast into the cold oven, turn it on to ${st.oven}°F` : `Oven at ${st.oven}°F, oven probe clipped at roast height, meat probe ${esc(prof.probe_hint)}${prof.probe2_hint ? `; second probe ${esc(prof.probe2_hint)}` : ''}`],
-      ['key', pull, 'Planned pull', `Core reaches ${pullText(pv)}${!serving && doneness() ? ` · ${esc(doneness())}` : ''}`],
-      ['', pull, `Rest, ${restStyle()}`, `${st.rest} min in a warm spot. Leave meat probe in.`]];
+      ['key', pull, 'Planned pull', `Core reaches ${pullText(pv)}${!serving && doneness() ? ` · ${esc(doneness())}` : ''}`]];
+    if (latest != null) rows.push(['dl', latest, 'Latest pull for on-time dinner', '']);
+    rows.push(['', pull, `Rest, ${restStyle()}`, `${st.rest} min in a warm spot. Leave meat probe in.`]);
     if (seared) rows.push(['', pull, 'Sear preheat', `Oven to ${st.searF}°F · planned ${st.pre} min`],
       ['', pull + Math.max(st.rest, st.pre) * MIN, 'Sear', `${st.sear} min at ${st.searF}°F for the crust`]);
     if (!seared || prof.safe_temp_f) rows.push(['', pull + postPullMin(body().plan) * MIN, 'Carve', prof.safe_temp_f ? `Only once ${esc(prof.safe_spot || 'the thickest part')} reached ${prof.safe_temp_f}°F` : 'After the rest']);
     if (!st.cold) rows.push(['', put - 30 * MIN, 'Preheat the oven', `Set ${st.oven}°F so the air is stable`]);
-    if (latest != null) rows.push(['dl', latest, 'Latest pull for on-time dinner', '']);
     if (din != null) rows.push(['din', din, 'Dinner', 'Carve and serve']);
-    rows.sort((p, q) => p[1] - q[1]);
-    $('sched').innerHTML = rows.map(([c, t, n, d]) => `<div class="row ${c}"><time>${ampm(t)}</time><i class="dot"></i><div><b>${n}</b><span>${d}</span></div></div>`).join('');
+    // One entry per minute, as the times are shown to the minute (#126). Within an entry the events keep the order above,
+    // and it carries the class of each, so a deadline or dinner still stands out.
+    const minute = r => Math.floor(r[1] / MIN), entries = [];
+    rows.sort((p, q) => minute(p) - minute(q));
+    for (const r of rows) { const last = entries.at(-1); if (last && minute(last[0]) === minute(r)) last.push(r); else entries.push([r]); }
+    $('sched').innerHTML = entries.map(evs => `<div class="row ${evs.map(r => r[0]).filter(Boolean).join(' ')}"><time>${ampm(evs[0][1])}</time><i class="dot"></i><div>${evs.map(([c, , n, d]) => `<div class="ev ${c}"><b>${n}</b> <span>${d}</span></div>`).join('')}</div></div>`).join('');
   } else $('sched').innerHTML = '<p class="sub">Set a dinner time to back-plan the day.</p>';
 }
 $('tbl').addEventListener('click', e => { const tr = e.target.closest('tr'); if (!tr) return; st.oven = parseFloat(tr.dataset.o); $('oven').value = st.oven; changed(); });

@@ -95,6 +95,9 @@ def build(out: Path) -> Path:
     (out / "screens").mkdir()
     for s in SCREENS:
         shutil.copy2(ROOT / "web" / "screens" / s, out / "screens")
+    # The license and the notices travel with the pages (a copy of the site is a distribution); .txt so a browser shows them
+    shutil.copy2(ROOT / "LICENSE", out / "LICENSE.txt")
+    shutil.copy2(ROOT / "THIRD-PARTY-NOTICES.md", out / "THIRD-PARTY-NOTICES.txt")
     (out / ".nojekyll").write_text("", encoding="utf-8")   # serve the folders as they are
     return out
 

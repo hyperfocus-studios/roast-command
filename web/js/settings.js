@@ -11,6 +11,7 @@
 //   fillSettings(element, { sound });
 import { SETS, currentSet, chooseSet } from './soundsets.js';
 import { prefs, save, ALARM_FLOOR } from './prefs.js';
+import { getAbout } from './state.js';
 import { THEMES, UNLOCKABLE, getTheme, setTheme, getFx, setFx, getMotion, setMotion } from './theme.js';
 
 const LEVELS = [['info', 'Info', 'Something happened, nothing to do'], ['warn', 'Warning', 'Action needed soon, such as a pull in 15 min']];
@@ -177,4 +178,12 @@ export function fillSettings(box, { sound } = {}) {
     const vb = check(prefs.vibrate, v => { prefs.vibrate = v; save(); }, 'Vibrate on an alarm');
     box.append(row('Vibrate on an alarm', '', vb, vb));
   }
+
+  // The AGPL asks a changed version that runs for other people to offer them its source (section 13): always on screen here.
+  // The link works before the server answers (the repository), then opens this version's own tag.
+  box.append(el(H, { textContent: 'About' }));
+  const src = el('a', { href: 'https://github.com/hyperfocus-studios/roast-command', textContent: 'Source and license', target: '_blank', rel: 'noopener' });
+  const ver = el('span', { textContent: 'Roast Command' });
+  box.append(el('p', { className: 'set-note' }, ver, ' is free software under the AGPL-3.0. ', src, '.'));
+  getAbout().then(a => { if (a.source) src.href = a.source; if (a.version) ver.textContent = 'Roast Command ' + a.version; }).catch(() => {});
 }

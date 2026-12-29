@@ -116,3 +116,9 @@ def test_the_build_stops_when_a_rewrite_no_longer_matches_or_an_absolute_path_is
             assert "site/build.py" in str(e), case
         else:
             raise AssertionError(f"{case}: the build went on")
+
+
+def test_the_license_and_the_notices_are_in_the_built_site(tmp_path):
+    out = _build(tmp_path)
+    assert "GNU AFFERO GENERAL PUBLIC LICENSE" in (out / "LICENSE.txt").read_text(encoding="utf-8")
+    assert "Third-party notices" in (out / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")

@@ -80,6 +80,8 @@ probe (unchanged); the server says which cook holds each probe:
   simulated `fading` scenario goes to -34 dB, well past what can be received, so it makes the hint look more useful than it is.
   Each of our devices carries `probes`: `{probe_id, probe, label, role, cook_ids, temp_f, read_at}` for
   the probes mapped to it, with the cooks that hold them. Other devices carry `[]`. The Probes page and the Home card read this.
+* `GET /api/about` gives `{version, source}`: this copy's version and the address of its source code (`SOURCE_URL` in
+  `roastcmd/__init__.py`, which a fork changes to its own; a release image opens its own tag, from the `ROAST_SOURCE_TAG` environment variable that the release build sets). Settings shows it as "Source and license". Fixture: `web/fixtures/about.json`.
 * `GET /api/radio/models` lists the supported probe models (`roastcmd/device_models.py`): `[{transport, model, name, band,
   probes, battery_reported, tested, note}]`. `tested` is `real cooks`, `decoder only` or `untested`.
 * `POST /api/probes/assign` with `{"probe_id", "cook_id", "action": "move" | "share" | "remove"}`
@@ -91,6 +93,11 @@ probe (unchanged); the server says which cook holds each probe:
 * `GET /api/overview` lists every probe with the cooks holding it and its last reading.
 
 Each cook warns about its own probes going quiet; a stopped radio is one notice for everyone.
+
+**A probe that may have moved** (#194) is in doubt until a hand check agrees with it, or until the cook confirms its position with the
+`confirm_probe` command (#455): `POST /api/cooks/{cook_id}/command` with `{"cmd": "confirm_probe", "args": {"probe_id": "tp08s-1"}}`. The
+confirmation is logged in `events.jsonl`, `undo` takes it back, and it is for the pull only: the safe temperature still needs a reading
+from another thermometer (`docs/VIEW_STATE.md`).
 
 **Alerts for the steps after the pull** (`alerts.step_alerts`, #51) are checked on every server tick, not with the
 forecast, and need no new readings. They are ordinary notices (`docs/VIEW_STATE.md` "Transport"). Marking the next step takes
