@@ -16,7 +16,7 @@ This order is voluntary. It will be treated as binding.
 
 **MISSION**
 
-Roast Command is a free, open-source program (MIT license). It reads the temperature probes in your roast. It forecasts when the roast reaches its pull temperature. It plans backward from the time you want to eat. When you run early or late, it recommends oven changes.
+Roast Command is a free, open-source program (AGPL-3.0 license). It reads the temperature probes in your roast. It forecasts when the roast reaches its pull temperature. It plans backward from the time you want to eat. When you run early or late, it recommends oven changes.
 
 It runs on your own computer. It shows a live dashboard on a TV or laptop, and a view for your phone. Your cook data stays on your machine.
 

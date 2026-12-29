@@ -80,6 +80,8 @@ probe (unchanged); the server says which cook holds each probe:
   simulated `fading` scenario goes to -34 dB, well past what can be received, so it makes the hint look more useful than it is.
   Each of our devices carries `probes`: `{probe_id, probe, label, role, cook_ids, temp_f, read_at}` for
   the probes mapped to it, with the cooks that hold them. Other devices carry `[]`. The Probes page and the Home card read this.
+* `GET /api/about` gives `{version, source}`: this copy's version and the address of its source code (`SOURCE_URL` in
+  `roastcmd/__init__.py`, which a fork changes to its own; a release image opens its own tag, from the `ROAST_SOURCE_TAG` environment variable that the release build sets). Settings shows it as "Source and license". Fixture: `web/fixtures/about.json`.
 * `GET /api/radio/models` lists the supported probe models (`roastcmd/device_models.py`): `[{transport, model, name, band,
   probes, battery_reported, tested, note}]`. `tested` is `real cooks`, `decoder only` or `untested`.
 * `POST /api/probes/assign` with `{"probe_id", "cook_id", "action": "move" | "share" | "remove"}`

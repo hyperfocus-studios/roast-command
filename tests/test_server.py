@@ -806,3 +806,32 @@ def test_confirm_probe_for_one_of_two_cooks(live):
     assert "not in doubt" in confirm(a, f"{a}-1").json()["message"]
     c.post(f"/api/cooks/{a}/command", json={"cmd": "undo"}, headers={"X-Roast-Key": KEY})
     assert len(state(a)["moved_probes"]) == 1
+
+
+def test_about_gives_the_version_and_where_that_version_s_source_is(live):
+    from roastcmd import SOURCE_URL, __version__
+    c, _ = live
+    a = c.get("/api/about").json()
+    assert a["version"] == __version__
+    assert a["source"].startswith(SOURCE_URL)
+
+
+def test_source_link_uses_the_tag_the_image_was_built_from(monkeypatch):
+    from roastcmd import SOURCE_URL
+    from roastcmd.server.app import source_link
+    monkeypatch.setenv("ROAST_SOURCE_TAG", "v0.3.0-rc.1")
+    assert source_link() == f"{SOURCE_URL}/tree/v0.3.0-rc.1"
+    for none in ("", "  ", "v1 /x", "../x", "a?b"):
+        monkeypatch.setenv("ROAST_SOURCE_TAG", none)
+        assert source_link() == SOURCE_URL     # no tag (or an odd one): SOURCE_URL as written, not a guessed tag
+    monkeypatch.delenv("ROAST_SOURCE_TAG")
+    assert source_link() == SOURCE_URL
+
+
+def test_about_follows_the_build_tag(live, monkeypatch):
+    from roastcmd import SOURCE_URL
+    c, _ = live
+    monkeypatch.setenv("ROAST_SOURCE_TAG", "v0.3.0-rc.1")
+    assert c.get("/api/about").json()["source"] == f"{SOURCE_URL}/tree/v0.3.0-rc.1"
+    monkeypatch.delenv("ROAST_SOURCE_TAG")
+    assert c.get("/api/about").json()["source"] == SOURCE_URL
