@@ -2599,7 +2599,7 @@ def test_a_key_on_the_sound_switch_after_an_interruption_keeps_sound_on(browser,
     page.keyboard.down(key)
     page.wait_for_timeout(150)                                # a real press lasts this long
     page.keyboard.up(key)                                     # a Space release must not untick the switch
-    page.wait_for_timeout(400)
+    page.wait_for_selector(".set-tap", state="hidden", timeout=3000)   # the key went down as the unlock, so the note is gone
     assert page.is_checked("input[aria-label='Sound on']")
     page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
     assert page.evaluate("localStorage.getItem('rc-sound')") != "off"
