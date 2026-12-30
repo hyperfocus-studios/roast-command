@@ -25,6 +25,14 @@ def test_every_local_file_the_page_names_is_in_the_build(tmp_path):
         assert (out / r).is_file(), r
 
 
+def test_the_page_has_the_apps_favicon(tmp_path):
+    out = _build(tmp_path)
+    links = re.findall(r'<link rel="(?:apple-touch-)?icon" href="([^"]+)"', (out / "index.html").read_text(encoding="utf-8"))
+    assert links == ["icons/favicon.svg", "icons/favicon.ico", "icons/apple-touch-icon.png"]
+    for link in links:
+        assert (out / link).read_bytes() == (ROOT / "web" / link).read_bytes()
+
+
 def test_the_viewer_cuts_use_models_that_are_built_and_that_the_dashboard_has(tmp_path):
     out = _build(tmp_path)
     js = (out / "site.js").read_text(encoding="utf-8")

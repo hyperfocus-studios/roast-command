@@ -1,7 +1,8 @@
 """Notes with a time (#463), written on a cook's debrief and listed in its log beside what the app logged.
 
 They are in `timed-notes.jsonl` in the cook's folder, one JSON object per line: `{id, t, text}`, `t` with its time zone. Only
-the debrief reads them: nothing here reaches the engine or a forecast. The free-text note (`notes.txt`, debrief.py) is separate.
+the debrief reads them, and the awards through it (awards.py): nothing here reaches the engine or a
+forecast. The free-text note (`notes.txt`, debrief.py) is separate.
 
 Reading is forgiving: a damaged line is skipped. Saving keeps such a line as it is, so a slip in a hand edit is never
 lost. The page makes the id, so a save sent twice is one note, and says what the note was when it was opened (`was`), so a

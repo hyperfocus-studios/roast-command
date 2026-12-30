@@ -34,7 +34,7 @@ from .limits import SETPOINT_F, check_cook, check_number
 from .models import Status
 from .notices import LEVELS, MAX_TEXT, NOTICES_FILE, read_bytes
 from .profiles import check_cut
-from .store import CookStore, event_from_dict, plan_from_dict, reading_from_dict, roast_from_dict
+from .store import CookStore, event_from_dict, parse_readings, plan_from_dict, reading_from_dict, roast_from_dict
 
 MB = 1024 * 1024
 MANIFEST = "export.json"     # in the zip only: which cook it was and when it was exported
@@ -132,7 +132,11 @@ def _portable_id(cid: str) -> str:
 
 def _clean_log(name: str, data: bytes) -> bytes:
     """The usable lines. The last one may be half written, during a cook or after a crash; the
-    store skips such lines when it loads a cook, so leaving them out loses nothing."""
+    store skips such lines when it loads a cook, so leaving them out loses nothing. The same goes for a
+    damaged reading, which an import would refuse the whole cook for."""
+    if name == "readings.jsonl":
+        bad = {b.line for b in parse_readings(data)[1]}
+        data = b"\n".join(line for n, line in enumerate(data.splitlines(), 1) if n not in bad)
     out = []
     for line in data.decode("utf-8", errors="replace").splitlines():
         if not line.strip():

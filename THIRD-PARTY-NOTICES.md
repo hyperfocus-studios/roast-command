@@ -39,8 +39,8 @@ unchanged. The exception allows this use, and we know of no conflict with the AG
 
 - **3D models** (`assets/`): made by us, from the Blender scripts in the repository.
 - **Sounds**: generated in code. There are no recorded samples.
-- **Interface icons and the tri-tip cut**: drawn by hand.
-- **The other cuts, the app icon and the favicon** (the icon and favicon use the prime rib drawing): traced from drawings made with FLUX.2 klein 4B (the weights are Apache-2.0).
+- **Interface icons, the favicon and the tri-tip cut**: drawn by hand. The favicon is a simplified copy of the app icon.
+- **The other cuts and the roast in the app icon**: traced from drawings made with FLUX.2 klein 4B (the weights are Apache-2.0).
 
 ## Used, but not part of this software
 
