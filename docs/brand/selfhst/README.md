@@ -1,7 +1,8 @@
 # Icon for the selfh.st listing
 
-The icon we plan to submit to [selfh.st](https://selfh.st/icons/), which lists self-hosted apps. The app does not use these files; its own icons
-are in `web/icons/` (see [DESIGN_SYSTEM.md](../../DESIGN_SYSTEM.md), Icons).
+The icon we plan to submit to [selfh.st](https://selfh.st/icons/), which lists self-hosted apps. The app
+uses the same drawing: `scripts/build_icons.py` makes the app icons in `web/icons/` from `roast-command.svg`, and the favicon is a
+simplified copy of it for 16 to 64 px (see [DESIGN_SYSTEM.md](../../DESIGN_SYSTEM.md), Icons).
 
 ![The color icon and the one-color versions on white and dark pages, at 240, 96, 48 and 32 px](preview.png)
 
@@ -17,7 +18,7 @@ The ring is a 12-segment countdown: green is time left, red at 9 o'clock is now,
 versions show the passed segments as thin lines instead, and the red segment looks like the green ones.
 
 The roast is traced from a FLUX.2 klein 4B drawing (Apache 2.0 weights); the ring is plain geometry. If an SVG changes, make its PNG
-and WebP again.
+and WebP again. If `roast-command.svg` changes, also run `python scripts/build_icons.py`, and see whether the favicon needs the same change.
 
 ## Submitting it
 
