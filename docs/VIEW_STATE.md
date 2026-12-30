@@ -320,9 +320,11 @@ Notes for page builders:
   `moved_probe`, the probe id, and `moved_at`, the time of the jump) and in a line that stays after the banner is gone. It sends
   `confirm_probe` (#455). The cook has looked and says that the probe is in the right place, so it is trusted again for the pull from then
   on, and "PULL NOW" and its alarm are the normal ones. That starts with its first reading after the confirmation that is not still
-  falling from the wrong spot (more than 0.5 F lower than the one before): until then the pull stays "CHECK NOW". Every page gets an `info` notice, "Correct probe position confirmed: ...", with
+  falling from the wrong spot (more than 0.5 F lower than the one before), nor, in the first 2 minutes, still rising faster than meat
+  heats: until then the pull stays "CHECK NOW". Every page gets an `info` notice, "Correct probe position confirmed: ...", with
   `confirmed_probe`. The readings between the jump and the confirmation still do not count, and a new jump, from the level the probe had when
-  it was confirmed, warns again. It is saved as an event with the note `probe_confirmed <probe id>` in the current phase. Like `door` and `setpoint`, that
+  it was confirmed, warns again. For 2 minutes (`spikes.SETTLE_FOR`, #467) a climb back to within 5 F of the level from before the jump does
+  not: the tip is warming up again. It is saved as an event with the note `probe_confirmed <probe id>` in the current phase. Like `door` and `setpoint`, that
   event does not start a phase (`isMarker` in `web/js/util.js`).
   It never counts for the safe temperature: the note stays "NOT SAFE YET" after the pull, and the debrief agrees, until a typed-in reading
   from another thermometer.
