@@ -32,7 +32,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `site/` | dashboard agent | The public landing page, built into `_site/` by `site/build.py` with the viewer, models and screenshots from elsewhere in the repo |
 | `web/roast3d/`, `web/vendor/` | 3D agent | three.js roast viewer, animation, vendored three.js |
 | `scenarios/` | scenario agent | Cooking stories, and simulated cooks made from them. Only `run_app.py` may import `roastcmd`. To write a story, follow [WRITING.md](scenarios/WRITING.md); to test the app with one, [PROCESS.md](scenarios/PROCESS.md) |
-| `scripts/` | lead | `check.py`: what CI runs, plus the rules in `AGENTS.md`. `post_roast.py` and `real_cooks.py`: the report on a finished cook (`docs/POST_ROAST.md`). `build_tokens.py`: writes `web/css/tokens.css` from `web/tokens/tokens.json`. `hooks/`: the opt-in git hooks. Plain Python, so it runs on Windows and macOS |
+| `scripts/` | lead | `check.py`: what CI runs, plus the rules in `AGENTS.md`. `rules_comment.py`: puts what it finds in a comment on the pull request. `post_roast.py` and `real_cooks.py`: the report on a finished cook (`docs/POST_ROAST.md`). `build_tokens.py`: writes `web/css/tokens.css` from `web/tokens/tokens.json`. `hooks/`: the opt-in git hooks. Plain Python, so it runs on Windows and macOS |
 | `tests/` | each agent, `tests/test_<area>.py` | pytest; the page tests are in `tests/browser/` |
 
 ## Key interfaces

@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RUFF_VERSION = "0.17.8"          # keep equal to .github/workflows/lint.yml (a test checks)
+RUFF_VERSION = "0.17.8"          # keep equal to lint.yml and rules-comment.yml in .github/workflows (tests check)
 MAX_SUBJECT = 80
 COVERAGE_DATA = "data/analysis/coverage.data"   # data/analysis/ is gitignored, so nothing is committed
 UNCHECKED_SUBJECTS = ("Merge ", "Revert ")   # git writes these; the commit-msg hook skips them too
