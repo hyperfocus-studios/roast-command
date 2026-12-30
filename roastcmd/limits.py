@@ -11,7 +11,7 @@ from collections.abc import Collection
 from datetime import datetime, timedelta
 from typing import Any
 
-from .models import CookPlan, Phase, Roast
+from .models import CUT_QUALITIES, CookPlan, Phase, Roast
 from .profiles import CUTS, cut_name, safe_temp_f, serve_rise_share
 from .words import clock
 
@@ -49,6 +49,8 @@ def check_cook(roast: Roast, plan: CookPlan, cooker_ids: Collection[str] = ()) -
                 check_number(name, v, lim)
     if plan.serve_temp_f is not None:
         check_serve_temp(roast.cut, plan.serve_temp_f)
+    if roast.cut_quality not in CUT_QUALITIES:
+        raise ValueError(f"cut_quality must be one of {', '.join(CUT_QUALITIES)}, not {roast.cut_quality!r}")
     for obj, name in ((roast, "bone_in"), (plan, "convection"), (plan, "cold_start"),
                       (plan, "rest_uncovered")):
         if not isinstance(getattr(obj, name), bool):

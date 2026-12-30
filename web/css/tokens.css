@@ -283,3 +283,26 @@
   --rc-edge-crit:#8a2b22;
   --rc-edge-info:#1f6b78;
 }
+:root[data-theme="ember"],[data-preview="ember"]{
+  --rc-bg-page:#0d0805;
+  --rc-bg-card:#150e08;
+  --rc-bg-raised:#1f150c;
+  --rc-line:#4a3320;
+  --rc-grid:#2c1d12;
+  --rc-text-primary:#f0d9bd;
+  --rc-text-hi:#fff1de;
+  --rc-text-secondary:#d4b48c;
+  --rc-text-muted:#b3926c;
+  --rc-text-on-accent:#1a0f05;
+  --rc-text-on-crit:#ffffff;
+  --rc-text-on-warn:#10151b;
+  --rc-accent:#f2c48d;
+  --rc-accent-solid:#f2c48d;
+  --rc-status-good:#5dff7a;
+  --rc-status-warn:#ffd400;
+  --rc-status-crit:#ff7b72;
+  --rc-status-crit-solid:#c40000;
+  --rc-status-info:#4fd8ff;
+  --rc-fx-glow:0 0 10px #f2c48d66;
+  --rc-fx-glow-text:0 0 10px #f2c48d66;
+}
