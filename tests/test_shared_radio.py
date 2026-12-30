@@ -200,10 +200,17 @@ def test_readings_from_a_replayed_radio_session_are_routed(tmp_path):
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         a = start(c, RIB, probes=["tp08s-1", "tp07s-1"])
         b = start(c, LOIN, probes=["tp07s-1"], share=["tp07s-1"])
-        end = time.monotonic() + 15
-        while time.monotonic() < end and not (hub.radio_dir / "unassigned.jsonl").exists():
+        # wait for what the test checks (both cooks have their probes), not for a file and a fixed pause: a slow
+        # runner can write unassigned.jsonl well before the last reading is routed (#453)
+        end = time.monotonic() + 30
+        while True:
+            ra, rb = hub.store.load(a)[2], hub.store.load(b)[2]
+            done = ({r.probe_id for r in ra} >= {"tp08s-1", "tp07s-1"} and {r.probe_id for r in rb} >= {"tp07s-1"}
+                    and (hub.radio_dir / "unassigned.jsonl").exists())
+            if done or time.monotonic() > end:
+                break
             time.sleep(0.1)
-        time.sleep(0.3)
+        time.sleep(0.3)   # a moment for any later reading, so the equality checks below see the whole replay
         ra, rb = hub.store.load(a)[2], hub.store.load(b)[2]
         assert {r.probe_id for r in ra} == {"tp08s-1", "tp07s-1"} and {r.probe_id for r in rb} == {"tp07s-1"}
         assert [r.temp_f for r in ra if r.probe_id == "tp07s-1"] == [r.temp_f for r in rb]
