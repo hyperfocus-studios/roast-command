@@ -252,7 +252,7 @@ def test_pull_waits_ten_minutes_for_a_hand_check(age, pulls):
     _readings(eng, "manual-meat-1", [(200 - age, 110)], "manual")
     notes = _notes(eng, 200)
     assert any(n.startswith("PULL NOW") for n in notes) == pulls
-    assert any(n.startswith("Check the meat at manual-meat-1") for n in notes) == pulls
+    assert any(n.startswith("Check the meat at Meat 1 with") for n in notes) == pulls
     _readings(eng, "manual-meat-1", [(201, 118)], "manual")   # checked again at temperature: pull
     assert _notes(eng, 201)[0].startswith("PULL NOW")
 
@@ -501,6 +501,30 @@ def test_peak_temp_rises_with_the_probe_but_not_another_one():
     k = min(2.0, (rest + 3 - fitted) / rise[12])
     assert _peak(e, _PULL + 13) == pytest.approx(fitted + k * rise.max(), abs=0.06)
     assert _peak(e, _PULL + 13) > rest + 3
+
+
+def test_the_expected_peak_note_leaves_out_a_sear_still_ahead():   # #302
+    def notes(sear_min, *marks):
+        """The expected peak note 26 min into the rest, or 1 min after the last of `marks` ((minute, phase))."""
+        e = _pulled(_LOGGED, _PULL)
+        e.plan.sear_min = sear_min
+        pull = T0 + timedelta(minutes=_PULL)
+        _, fitted, rise = e._rest_model(pull)
+        for m in (6, 12, 25):
+            e.add_reading(Reading(pull + timedelta(minutes=m), "m1", ProbeRole.MEAT, round(fitted + float(rise[m]), 1), "manual"))
+        for m, phase in marks:
+            e.add_event(PhaseEvent(pull + timedelta(minutes=m), phase))
+        now = pull + timedelta(minutes=marks[-1][0] + 1 if marks else 26)
+        return [n for n in e.predict(now).notes if n.startswith("Expected peak")]
+    said = r"Expected peak without the sear: \d+ F at \d+:\d\d PM\."
+    for marks in ([], [(27, Phase.SEAR_PREHEAT)]):
+        (note,) = notes(8.0, *marks)
+        assert re.fullmatch(said, note), note
+    assert notes(8.0, (27, Phase.SEAR_PREHEAT), (40, Phase.SEAR)) == []
+    # no sear in the plan, or served without one: nothing is left out
+    for sear_min, marks in ((0.0, []), (8.0, [(27, Phase.DONE)])):
+        (note,) = notes(sear_min, *marks)
+        assert note.startswith("Expected peak: "), note
 
 
 def test_peak_temp_survives_resume_and_follows_undo(tmp_path):
@@ -1540,7 +1564,7 @@ def test_pork_expected_peak_follows_the_rest_readings():
     p = eng.predict(pull + timedelta(minutes=12))
     assert p.fitted_params["peak_temp_f"] == pytest.approx(140 + 0.7 * rise.max(), abs=0.6)
     peak_t = (pull + timedelta(minutes=int(np.argmax(rise)))).strftime("%I:%M %p").lstrip("0")
-    assert any(n.startswith("Expected peak: ") and peak_t in n for n in p.notes)
+    assert any(n.startswith("Expected peak without the sear: ") and peak_t in n for n in p.notes)
     # a predicted peak past 145 never clears the safety warning while the readings are under it
     eng2, pull2, _ = _pork_pulled(scale=0.7, upto=6)
     p2 = eng2.predict(pull2 + timedelta(minutes=6))

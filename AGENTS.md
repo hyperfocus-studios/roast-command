@@ -44,6 +44,7 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
   the fixture it describes in the same change: `web/fixtures/state.json`, `overview.json`, `debrief.json`,
   `awards.json`, `cookers.json`, `plan_preview.json` or `cook_timeline.json` (the live state through a whole cook, so also after
   the pull).
+  The one exception is "No fixture needed" under "Reviewing and merging".
 - **Stay in your area.** The table in `CONTRACT.md` maps paths to owners. A change that crosses
   areas should say so in the PR.
 - **Units at module boundaries:** temperatures in degrees F (`_f`), lengths in inches (`_in`),
@@ -66,9 +67,20 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 
 - Work on a branch and open a PR against `master`. Do not push to `master`.
 - Keep a PR to one change. If it depends on another open PR, say which one.
+- **Leftovers go in an issue, not in the PR.** An improvement you notice on the way, or a problem the PR did not cause,
+  gets its own issue, so the PR does not need another review round. Fix it in the PR only if the PR caused it or it is
+  a food-safety problem.
+- **When a PR finishes only part of an issue**, write "Part of #N": "Closes #N" closes the whole issue, whatever the rest
+  of the sentence says. Once it merges, update the issue's title and checklist to what is left.
 - Commit subjects are imperative and 80 characters or fewer ("Add oven recovery model"), with
   the reason in the body when it is not obvious.
 - Describe what changed, how it was tested, and what was not tested.
+- **Ask only about big things:** food safety, forecast accuracy, personal data, the shared contracts, cost or license,
+  something hard to undo, or a change to an agreed design. Aim for two questions at most in a PR, each with the
+  answer you recommend.
+- **Decide the rest yourself** (labels, layout, breakpoints, display limits, what to leave for later). List those that
+  someone might question under "Choices I made", one line each. A reviewer who says nothing about them agrees to
+  them, but silence never approves the PR.
 - If the change is visible on a page (layout, colors, wording, a number on screen, anything under `web/` or
   `site/`, including text that comes from Python, such as alerts), put before and after screenshots of each view that
   changed in the PR, and one at phone width when the phone page changes. Leave out views that look the same. If
@@ -80,6 +92,8 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 - Labels: one `area:` label (`engine`, `server`, `dashboard`, `radio`, `3d`), plus one of `bug`,
   `enhancement`, `accuracy`, `security`, `tests`, `ci`, `dependencies` or `documentation`. `scenario`
   marks the cooking stories.
+- On an issue, use `feature` (something new a cook can do) or `improvement` (something we have, made better) instead of
+  `enhancement`. A PR for either keeps `enhancement`, because the release script reads it to choose the version.
 - Milestones group work by release, from `v0.1 Christmas cook` to `v1.0 Public release`.
 
 ## Reviewing and merging
@@ -88,7 +102,8 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
   takes a pull request with one approval and the four checks (lint, Windows, Ubuntu, browser). GitHub keeps
   an approval when new commits are pushed, so the rules here decide whether it still counts.
 - Merge only when the other maintainer's account has approved the current head (a push after an approval
-  makes it stale, except as in "Approve with changes" below), CI is green and GitHub says the PR is clean.
+  makes it stale, except as in "Approve with changes" and "Small conflicts" below), CI is green and GitHub says
+  the PR is clean.
   Your own approval of your own PR does not count, and neither does an agent's approval that its maintainer
   has not seen. One exception: once a maintainer has seen the first review of a PR, their agent may approve
   the follow-up fixes without showing them again. First reviews and requests for changes still go to the
@@ -99,6 +114,24 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
   green. Ask for a new review if you did something different from what was asked, or if a change since the approval
   touches food safety, the engine's numbers, `roastcmd/models.py`, `docs/VIEW_STATE.md`, `.github/` (workflows and
   `CODEOWNERS` included) or `AGENTS.md`.
+- **Small conflicts keep the approval.** So does a merge of `master` with no conflicts, whatever it brings in. With
+  conflicts, an approval still counts only if:
+  - they were only in import lines, tests (no assertion removed or weakened) or docs. `CONTRACT.md` and
+    `docs/NEW_PROFILE.md` do not count as docs here, because they hold rules;
+  - none touches anything in the list above, such as food safety or `docs/VIEW_STATE.md`;
+  - the result keeps what both sides changed, and CI is green;
+  - the author has commented with every conflicted file and how it was resolved. Whoever merges checks that list
+    against `git show --remerge-diff <merge commit>`.
+
+  Otherwise, ask for a new review. The only other commits allowed are those "Approve with changes" allows: it is the
+  same list, not a second allowance.
+- **Keep reviews short.** List everything that must change, then at most three optional suggestions. Leave out smaller
+  remarks. Still say what you did not run, and file an issue for a real problem outside the PR instead of asking for it
+  in the PR, unless it is a food-safety problem.
+- **No fixture needed.** If a `docs/VIEW_STATE.md` change alters nothing that a fixture holds (the doc's own wording,
+  timing, or a WebSocket message), the author says why in the PR. `check.py` still reports it; do not hold the
+  approval for that unless you disagree with the reason. This never applies to a change in what is shown on screen:
+  update a fixture, or get the reviewer's agreement that none can show it.
 - When reviewing a PR that changes anything visible, check that it has the before and after screenshots, or says
   "no visible change". If not, ask for them. Agents brief their review helpers to check this too.
 - A reviewer who wants to see the result uses "Request changes", which blocks the merge until they approve.

@@ -30,11 +30,11 @@ from pathlib import Path
 from typing import Any
 
 from . import timed_notes
-from .limits import SETPOINT_F, check_cook, check_number
+from .limits import OPTIONAL, PLAN_LIMITS, SETPOINT_F, check_cook, check_number
 from .models import Status
 from .notices import LEVELS, MAX_TEXT, NOTICES_FILE, read_bytes
 from .profiles import check_cut
-from .store import CookStore, event_from_dict, parse_readings, plan_from_dict, reading_from_dict, roast_from_dict
+from .store import PLANS_FILE, CookStore, event_from_dict, parse_readings, plan_from_dict, reading_from_dict, roast_from_dict
 
 MB = 1024 * 1024
 MANIFEST = "export.json"     # in the zip only: which cook it was and when it was exported
@@ -42,6 +42,7 @@ IMPORTED = "imported.json"   # in an imported cook's folder only
 REQUIRED = ("roast.json", "plan.json")
 LOGS = ("readings.jsonl", "events.jsonl", "predictions.jsonl")
 ALERTS = NOTICES_FILE         # the kept alerts; a cook from before they were kept has no such file
+PLANS = PLANS_FILE           # how the plan changed; a cook from before it was kept, or whose plan never changed, has none
 RAW = "rtl433_raw.jsonl"
 NOTES = "notes.txt"          # debrief.NOTES_FILE: the notes typed on the past cooks page, plain text
 TIMED_NOTES = timed_notes.TIMED_NOTES_FILE   # the notes with a time, in the debrief's log
@@ -49,7 +50,8 @@ TIMED_NOTES = timed_notes.TIMED_NOTES_FILE   # the notes with a time, in the deb
 MAX_FILE = {MANIFEST: MB // 16, "roast.json": MB // 16, "plan.json": MB // 16,
             "readings.jsonl": 32 * MB, "events.jsonl": 4 * MB, "predictions.jsonl": 32 * MB, RAW: 64 * MB,
             ALERTS: 20 * MB,   # just over notices.COOK_MAX_BYTES, so alerts alone never stop an export
-            NOTES: MB // 16, TIMED_NOTES: 4 * MB}   # room for timed_notes.MAX_NOTES of the longest
+            NOTES: MB // 16, PLANS: 4 * MB,
+            TIMED_NOTES: 4 * MB}   # room for timed_notes.MAX_NOTES of the longest
 MAX_TOTAL = 96 * MB
 MAX_ZIP = 32 * MB
 
@@ -156,7 +158,7 @@ def _clean_log(name: str, data: bytes) -> bytes:
 
 
 def _clean_lines(name: str, data: bytes, now: datetime) -> bytes:
-    """The alerts or timed notes an import will take. One damaged line must not make the whole cook impossible to import, and the
+    """The alerts, timed notes or plan changes an import will take. One damaged line must not make the whole cook impossible to import, and the
     pages skip nearly all of these anyway (notices._read, timed_notes.read)."""
     out = []
     for line in data.split(b"\n"):
@@ -191,7 +193,7 @@ def export_cook(store: CookStore, cid: str, raw: bool = False, now: datetime | N
     if cid not in store.list_cooks():   # also keeps "../x" and absolute paths inside the store
         raise FileNotFoundError(f"no cook {cid!r}")
     d = store.path(cid)
-    names = [n for n in LOGS + (ALERTS, NOTES, TIMED_NOTES) + ((RAW,) if raw else ()) if (d / n).exists()]
+    names = [n for n in LOGS + (PLANS, ALERTS, NOTES, TIMED_NOTES) + ((RAW,) if raw else ()) if (d / n).exists()]
     size = sum((d / n).stat().st_size for n in names)
     for n in names:
         if (d / n).stat().st_size > MAX_FILE[n] or size > MAX_TOTAL:
@@ -213,9 +215,10 @@ def export_cook(store: CookStore, cid: str, raw: bool = False, now: datetime | N
         if n == NOTES:   # text, not a log; one edited by hand may not be UTF-8, which the import requires
             files[n] = files[n].decode("utf-8", errors="replace").encode("utf-8")
         else:
-            files[n] = _clean_lines(n, files[n], now) if n in (ALERTS, TIMED_NOTES) else _clean_log(n, files[n])
-    if not files.get(TIMED_NOTES):   # all deleted: a version from before timed notes can still import the cook
-        files.pop(TIMED_NOTES, None)
+            files[n] = _clean_lines(n, files[n], now) if n in LINE_LOGS else _clean_log(n, files[n])
+    for n in (TIMED_NOTES, PLANS):   # nothing in it: a version from before the file existed can still import the cook
+        if not files.get(n):
+            files.pop(n, None)
     files[MANIFEST] = json.dumps({"cook_id": _portable_id(cid), "exported_at": now.isoformat()}, indent=2).encode()
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -364,10 +367,33 @@ def _check_timed_note(d: dict[str, Any], now: datetime) -> datetime:
     return _check_past("t", timed_notes.check(d)["t"], now)
 
 
+def _check_plan_change(d: dict[str, Any], now: datetime) -> datetime:
+    """One line of plans.jsonl, as CookSession writes it. A field this version does not know may have any simple value."""
+    field = d["field"]
+    if not (isinstance(field, str) and field):
+        raise ValueError("field must be a short text")
+    _check_text({"by": d["by"]}, "by")
+    _check_text(d, "field")
+    for k in ("old", "new"):
+        v = d[k]
+        if v is None and (field not in PLAN_LIMITS or field in OPTIONAL):
+            continue
+        if field in PLAN_LIMITS:
+            check_number(f"{k} {field}", v, PLAN_LIMITS[field])
+        elif field == "dinner_time":
+            _check_time(f"{k} {field}", datetime.fromisoformat(v))
+        elif isinstance(v, dict):   # cookers
+            _check_text(v, *v)
+        elif not isinstance(v, (bool, int, float)):
+            _check_text(d, k)
+    return _check_past("t", datetime.fromisoformat(d["t"]), now)
+
+
 CHECKS = {"readings.jsonl": _check_reading, "events.jsonl": _check_event, "predictions.jsonl": _check_prediction,
-          ALERTS: _check_alert, TIMED_NOTES: _check_timed_note}
-# Not part of the cook's time span: an old cook opened again predicts again, and can raise alerts again. A note can have any time.
-NOT_IN_SPAN = ("predictions.jsonl", ALERTS, TIMED_NOTES)
+          ALERTS: _check_alert, TIMED_NOTES: _check_timed_note, PLANS: _check_plan_change}
+LINE_LOGS = (ALERTS, TIMED_NOTES, PLANS)   # exported a checked line at a time, split only at \n
+# Not part of the cook's time span: an old cook opened again predicts again, and can raise alerts again. A note can have any time, and a plan can change after the cook.
+NOT_IN_SPAN = ("predictions.jsonl", ALERTS, TIMED_NOTES, PLANS)
 
 
 def _check_contents(files: dict[str, bytes], now: datetime) -> tuple[str | None, datetime]:
@@ -388,11 +414,11 @@ def _check_contents(files: dict[str, bytes], now: datetime) -> tuple[str | None,
         if original is not None and not (isinstance(original, str) and COOK_ID.fullmatch(original)
                                          and not WINDOWS_DEVICE.fullmatch(original)):
             raise ValueError("cook_id is not a cook id")
-        for name in (*LOGS, ALERTS, TIMED_NOTES, RAW):
+        for name in (*LOGS, *LINE_LOGS, RAW):
             first = last = None
             log = text.get(name, "")
-            # split as the readers do: the store at any line break, notices and timed notes only at \n (their text may hold a U+2028)
-            for n, line in enumerate(log.split("\n") if name in (ALERTS, TIMED_NOTES) else log.splitlines(), 1):
+            # split as the readers do: the store at any line break, the others only at \n (their text may hold a U+2028)
+            for n, line in enumerate(log.split("\n") if name in LINE_LOGS else log.splitlines(), 1):
                 where = f"{name} line {n}"
                 if not line.strip():
                     continue
@@ -441,7 +467,7 @@ def import_cook(store: CookStore, data: bytes, now: datetime | None = None) -> I
     try:
         cook = tmp / "cook"
         cook.mkdir(parents=True)
-        for name in (*REQUIRED, *LOGS, ALERTS, RAW, NOTES, TIMED_NOTES, IMPORTED):
+        for name in (*REQUIRED, *LOGS, *LINE_LOGS, RAW, NOTES, IMPORTED):
             if name in files or name in LOGS:
                 (cook / name).write_bytes(files.get(name, b""))
         return Imported(_move_into_place(store, cook, original or store.new_cook_id(began, "imported")), original)
