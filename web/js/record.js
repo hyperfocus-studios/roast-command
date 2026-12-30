@@ -84,13 +84,13 @@ function renderStats(s) {
   $('streakLine').textContent = sk.best ? (sk.current ? `Weekly streak: ${plural(sk.current, 'week')} now. Best: ${plural(sk.best, 'week')}.` : `Weekly streak, best: ${plural(sk.best, 'week')}.`) : '';
   $('byCut').innerHTML = st.by_cut.length ? st.by_cut.map(c => `<li><b>${esc(c.name)}</b><span class="cut-n">${plural(c.cooks, 'cook')} · ${num(c.pounds)} lb</span>` +
     (c.avg_error_min == null ? '' : `<span class="cut-d">forecast: average miss ${num(c.avg_error_min)} min (${plural(c.forecast_cooks, 'cook')})</span>`) + '</li>').join('')
-    : '<li class="empty-note">No counted cooks yet.</li>';
+    : '<li class="rc-empty">No counted cooks yet.</li>';
   $('byMonth').innerHTML = st.by_month.length ? [...st.by_month].reverse().map(m => `<li><b>${esc(m.label)}</b><span>${plural(m.cooks, 'cook')}</span></li>`).join('')
-    : '<li class="empty-note">No counted cooks yet.</li>';
+    : '<li class="rc-empty">No counted cooks yet.</li>';
   $('bests').innerHTML = st.records.length ? st.records.map(r => {
     const link = r.cook_id ? ` <a href="${esc(withKey('debrief.html?cook=' + encodeURIComponent(r.cook_id)))}">${esc(r.label || 'See the cook')}</a>` : '';
     return `<li><b>${esc(r.name)}</b><em>${esc(r.text)}${link}</em><span>${esc(r.id === 'busiest-month' ? '' : day(r.earned_on))}</span></li>`;
-  }).join('') : '<li class="empty-note">Records appear after your first counted cook.</li>';
+  }).join('') : '<li class="rc-empty">Records appear after your first counted cook.</li>';
 }
 
 export function render(a) {
@@ -102,14 +102,14 @@ export function render(a) {
   $('rank').innerHTML = `<div class="rankcard">${insignia(r.insignia.kind, r.insignia.count)}<div><h3>${esc(r.name)}</h3>` +
     `<p>${a.counted_cooks} counted cook${a.counted_cooks === 1 ? '' : 's'}. ${r.insignia.count} ${r.insignia.kind === 'bars' ? 'bar' : 'diamond'}${r.insignia.count === 1 ? '' : 's'}.</p>` +
     (nxt ? `<p>${nxt.left} more counted cook${nxt.left === 1 ? '' : 's'} to ${esc(nxt.name)}.</p><div class="meter" role="img" aria-label="${pct}% of the way to ${esc(nxt.name)}"><i style="width:${pct}%"></i></div>` : '<p>Highest rank.</p>') +
-    '</div></div>' + (a.counted_cooks ? '' : '<p class="empty-note">See "How a cook counts" below.</p>');
+    '</div></div>' + (a.counted_cooks ? '' : '<p class="rc-empty">See "How a cook counts" below.</p>');
   renderStats(a.stats);
   $('latest').innerHTML = a.latest.length ? a.latest.map(e =>
     `<li><b>${esc(e.name)}</b><em>${e.levels > 1 ? 'Level ' + e.level + ' of ' + e.levels : 'Earned'}${e.period ? ' · ' + esc(e.period) : ''}</em><span>${esc(day(e.earned_on))}</span></li>`).join('')
-    : '<li class="empty-note">Nothing earned yet.</li>';
+    : '<li class="rc-empty">Nothing earned yet.</li>';
   $('prog').innerHTML = a.in_progress.length ? a.in_progress.map(t =>
     `<li><b>${esc(t.name)}</b><em>${esc(t.progress.detail)}</em><span>${lvlText(t, t.progress.level)}</span></li>`).join('')
-    : '<li class="empty-note">Nothing in progress yet.</li>';
+    : '<li class="rc-empty">Nothing in progress yet.</li>';
   $('perm').innerHTML = GROUPS.map(g => {
     const mine = a.trophies.filter(t => t.group === g);
     return mine.length ? `<div class="group"><h3>${g}</h3><ul class="trophies">${mine.map(trophyCard).join('')}</ul></div>` : '';

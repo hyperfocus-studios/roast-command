@@ -52,7 +52,7 @@
 .st b{color:var(--rc-text-primary);font-size:15px}
 .story{width:min(680px,calc(100vw - 24px));max-height:88vh;overflow:auto;padding:20px 24px;color:var(--rc-text-primary);background:var(--rc-bg-card);border:1px solid var(--rc-line);border-radius:6px}
 .story::backdrop{background:#000a}
-.story header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0;border:0}
+.story header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:0;border:0}
 .story h2{font-size:24px;color:var(--rc-text-primary);margin:0}
 .story h4{margin:14px 0 0;font-size:15px}
 .story .meta{color:var(--rc-text-muted);margin:4px 0 12px}
