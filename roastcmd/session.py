@@ -485,8 +485,12 @@ class CookSession:
     def probe_name(self, probe_id: str) -> str:
         """What this cook's texts call a probe: its name on the pages (`probes`), as it is now."""
         with self.lock:
-            names = name_probes({probe_id: "meat"}, {}, numbered=False)   # one that is not shown: typed in and undone, or moved away
-            return (names | self.probe_names())[probe_id]
+            shown = self.probe_names()
+            if probe_id in shown:
+                return shown[probe_id]
+            # not shown any more: moved to another cook (a note can still be about its jump), or typed in and undone
+            name = name_probes({probe_id: "meat"}, self.radio_labels, numbered=False)[probe_id]
+            return f"{name} ({probe_id})" if name.casefold() in {n.casefold() for n in shown.values()} else name
 
     def probe_names(self) -> dict[str, str]:
         """probe_id -> name, for the probes the pages show."""
@@ -522,7 +526,7 @@ class CookSession:
             self.radio_released = set(released)
             self.eng.released = released
             self.radio_expected = dict(expected)
-            self.radio_labels = {p: labels[p] for p in expected if p in labels}
+            self.radio_labels = {p: labels[p] for p in (*expected, *released) if p in labels}
             self.radio_started = since
             self.radio_dropped &= set(expected)
         self.changed("probe")

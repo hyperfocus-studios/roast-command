@@ -42,7 +42,7 @@ def test_names(roles, labels, want):
 def test_names_that_are_not_for_one_cook_keep_the_id_of_an_unlabeled_probe():
     assert name_probes(MEAT, {P1: "end"}, numbered=False) == {P1: "end", P2: P2}
     assert [typed_name(p) for p in ("manual-meat-2", P1)] == ["Meat 2", P1]
-    assert [first_word("oven A", "air-a"), first_word(P1, P1)] == ["Oven A", P1]
+    assert [first_word("oven A", "air-a"), first_word(P1, P1), first_word("iGrill", P1)] == ["Oven A", P1, "iGrill"]
 
 
 @pytest.fixture
@@ -109,6 +109,17 @@ def test_a_moved_probe_is_named_and_its_keys_keep_the_id(cook):
     assert cook.undo().startswith("removed confirmed position of center @ ")
     with pytest.raises(ValueError, match="^Probe 2 is not in doubt"):
         cook.confirm_probe(P2)
+
+
+def test_a_probe_that_left_the_cook_keeps_its_name(cook):
+    """Its jump can still be in a NOT SAFE YET note after it moved to another cook."""
+    for pid in MEAT:
+        hear(cook, 1, 60, pid)
+    cook.expect_probes({P2: "meat"}, {P1: "Meat 1", P2: "end"}, T0, {P1: at(2)})
+    assert [p["probe_id"] for p in cook.probes()] == [P2]
+    assert cook.eng.probe_name(P1) == "Meat 1"
+    cook.expect_probes({P2: "meat"}, {P1: "Meat 1", P2: "meat 1"}, T0, {P1: at(2)})   # not mistaken for the one still in it
+    assert cook.eng.probe_name(P1) == "Meat 1 (tp08s-1)" and cook.eng.probe_name(P2) == "meat 1"
 
 
 def test_a_typed_in_probe_has_the_name_it_was_entered_with(cook):

@@ -32,5 +32,5 @@ def name_probes(roles: Mapping[str, str], labels: Mapping[str, str], numbered: b
 
 
 def first_word(name: str, probe_id: str) -> str:
-    """A name at the start of a sentence: "Probe 1 is back". An id is never changed."""
-    return name if name == probe_id else name[:1].upper() + name[1:]
+    """A name at the start of a sentence: "Probe 1 is back". An id is never changed, nor a label such as "iGrill"."""
+    return name if name == probe_id or name[1:2].isupper() else name[:1].upper() + name[1:]
