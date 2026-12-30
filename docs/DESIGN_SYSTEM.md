@@ -50,8 +50,9 @@ A small rounded label in the info colors: the "Control" / "View only" key on Coo
 card. Markup: `<span class="rc-chip">`. The structure (padding, pill radius, info tint, edge and text color, bold) is in
 `web/css/components.css`; a page adds only its own size, case and wrapping (Cooks sets no-wrap, upper case and the
 square radius). It reads only tokens. Left out on purpose: the TV dashboard's `.chip` and `.ann` chips (`command.css`,
-sized by `--u`, with their own warning and alarm states) and the phone's `.ph1` (weight 600). A test finds every
-`.rc-chip` on the page and fails when a chip is drawn with a private copy of these rules.
+sized by `--u`, with their own warning and alarm states) and the phone's `.ph1` (weight 600). A test checks the chips we have by name (the control key and a
+cook card's phase) plus every `.rc-chip`: each must carry the class and show the info colors, so a swapped class or a page
+rule that overrides the colors fails it. It does not find a new chip that has neither the class nor a known name.
 
 ## Night, Day and High contrast
 

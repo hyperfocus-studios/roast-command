@@ -2323,20 +2323,26 @@ def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
 
 @pytest.mark.parametrize("page_name", ["cooks.html", "setup.html"])
 def test_every_chip_on_the_page_uses_the_shared_class(browser, site, page_name):
-    """#420: the info chips (the control key, a cook card's phase) are `.rc-chip`, found in the page so a later one counts too.
-    A chip with its own copy of the rules would have no pill radius or info tint from components.css."""
+    """#420: the info chips (the control key, a cook card's phase) are `.rc-chip` with the shared info colors.
+    The chips we have by name (`#ctlChip`, a card's `.ph`) are looked up too, so one that swaps in another class, or a page
+    rule that overrides the colors, fails. The expected colors come from a probe styled with the info tokens."""
     page, _ = _open(browser, site, page_name, 1280, 800)
-    found = page.evaluate("""() => [...document.querySelectorAll('.rc-chip')].map(e => { const s = getComputedStyle(e);
-        return { id: e.id || e.className, radius: s.borderTopLeftRadius, bg: s.backgroundColor, edge: s.borderTopColor, weight: s.fontWeight,
-                 info: s.backgroundColor === getComputedStyle(document.documentElement).getPropertyValue('--rc-tint-info').trim() }; })""")
-    private = page.evaluate("document.querySelectorAll('.chip').length")
+    got = page.evaluate("""() => {
+        const probe = document.body.appendChild(document.createElement('i'));
+        probe.style.cssText = 'background:var(--rc-tint-info);color:var(--rc-status-info);border:1px solid var(--rc-edge-info)';
+        const look = e => { const s = getComputedStyle(e); return [s.backgroundColor, s.color, s.borderTopColor]; };
+        const want = look(probe); probe.remove();
+        return { want, private: document.querySelectorAll('.chip').length,
+            chips: [...document.querySelectorAll('#ctlChip, .card .ph, .rc-chip')].map(e => { const s = getComputedStyle(e);
+                return { name: e.id || e.className, shared: e.classList.contains('rc-chip'), look: look(e),
+                         radius: s.borderTopLeftRadius, weight: s.fontWeight }; }) }; }""")
     page.close()
-    assert found and not private, (page_name, private)
+    assert got["chips"] and not got["private"], (page_name, got["private"])
     if page_name == "cooks.html":
-        assert any(f["id"].startswith("ph") for f in found), found    # the cook cards' phase chips
-    for f in found:
-        assert f["weight"] == "700" and f["edge"] != "rgba(0, 0, 0, 0)" and f["bg"] != "rgba(0, 0, 0, 0)", f
-        assert f["radius"] != "0px", f
+        assert any(c["name"].startswith("ph") or "ph" in c["name"].split() for c in got["chips"]), got["chips"]   # the phase chips
+    for c in got["chips"]:
+        assert c["shared"] and c["look"] == got["want"], (c, got["want"])
+        assert c["weight"] == "700" and c["radius"] != "0px", c
 
 
 SETUP_RADIO_GROUPS = ["weightUnit", "ribs", "bone", "cold", "uncovered", "conv"]   # #420; the groups that must be there
