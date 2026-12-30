@@ -164,6 +164,29 @@ def test_style_guide_draws_every_icon_and_cut(browser, site):
     assert got["unknown"] == ""
 
 
+def test_style_guide_shows_each_color_once(browser, site):
+    """Every theme sets the same token names, so a name was drawn once per theme that sets it (#476)."""
+    css = (ROOT / "web/css/tokens.css").read_text(encoding="utf-8")
+    first_seen = list(dict.fromkeys(re.findall(r"--rc-([\w-]+)\s*:", css)))
+    page, _ = _open(browser, site, "styleguide.html", 1280, 900)
+    labels = lambda id_: page.locator(f"#{id_} b").all_inner_texts()   # noqa: E731
+    semantic = labels("semantic")
+    for shown, kinds in ((semantic, r"bg|line|grid|text|accent|status|series"), (labels("prims"), "color-")):
+        assert shown == [n for n in first_seen if re.match(kinds, n)] != [], "each name once, in the order of tokens.css"
+    # the swatches still follow the theme
+    card = page.locator("#semantic div", has=page.get_by_text("bg-card", exact=True)).locator("span")
+    drawn = set()
+    for theme in ("day", "contrast", "mission", "night"):
+        page.select_option("#theme", theme)
+        page.wait_for_timeout(100)   # the page redraws them in a timer
+        now = page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--rc-bg-card').trim()")
+        assert card.inner_text() == now, theme
+        assert labels("semantic") == semantic, theme
+        drawn.add(now)
+    assert len(drawn) == 4, "the theme did not change"
+    page.close()
+
+
 def test_dashboard_shows_the_cook(browser, site):
     page, _ = _open(browser, site, "index.html", 1512, 860)
     text = lambda sel: page.inner_text(sel).strip()   # noqa: E731
