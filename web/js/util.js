@@ -60,6 +60,7 @@ export const cssVar = n => getComputedStyle(document.documentElement).getPropert
 export function noteLevel(n) {
   const s = String(n);
   if (/^(PULL|CHECK) NOW/i.test(s)) return 'alarm';
+  if (/ is the slower spot \(.*: the pull waits for it\.$/.test(s)) return 'info';   // has probe labels in it, which can say "hot side"
   if (/^Check |^Oven runs /.test(s)) return 'warn';   // a note that asks for something
   if (/^NOT SAFE|off-center|\bhot(ter)?\b|\bcold(er)?\b(?!\s*(oven|start))/i.test(s)) return 'warn';
   return 'info';

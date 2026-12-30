@@ -27,6 +27,7 @@ from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number, check_serve_
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .oven import oven_check, oven_ready_notice
 from .planner import has_sear
+from .probe_names import first_word, name_probes
 from .radio import RadioError  # noqa: F401  (was defined here; the radio itself is in radio.py)
 from .spikes import ProbeMove, SpikeFilter, confirm_note, confirmed_probe
 from .store import CookStore, _dt, signal_to_dict
@@ -92,6 +93,7 @@ class CookSession:
         self.radio_expected: dict[str, str] = {}  # probe_id -> role
         self.radio_labels: dict[str, str] = {}
         self.radio_dropped: set[str] = set()
+        eng.probe_name = self.probe_name   # the engine's notes use the pages' names
         self.radio_released: set[str] = set()  # moved to another cook: not shown any more (eng.released)
         # predictions
         self.prediction: Prediction | None = None
@@ -151,10 +153,10 @@ class CookSession:
         if keep:
             self.emit({"type": "readings", "readings": keep})
         if spike is not None:
-            self.notice(f"Ignored a bad reading from {spike.probe_id}: {spike.temp_f:.0f} F at "
+            self.notice(f"Ignored a bad reading from {self.probe_name(spike.probe_id)}: {spike.temp_f:.0f} F at "
                         f"{spike.t:%H:%M:%S}. The next one didn't back it up.")
         if back:
-            self.notice(f"{r.probe_id} is back: {r.temp_f:.1f} F")
+            self.notice(f"{first_word(self.probe_name(r.probe_id), r.probe_id)} is back: {r.temp_f:.1f} F")
             self.changed("probe")
 
     add_radio_reading = ingest_reading
@@ -242,15 +244,15 @@ class CookSession:
         """The cook has checked that a probe that may have moved is in the right place: trust it again for the pull (#455).
         Never for the safe temperature, which needs another thermometer. Always from now on, never backdated."""
         with self.lock:
-            now = self.now()
+            now, name = self.now(), self.probe_name(probe_id)
             doubts = self.probes_in_doubt(now)
             if probe_id not in doubts:
-                raise ValueError(f"{probe_id} is not in doubt, so there is no position to confirm")
+                raise ValueError(f"{first_word(name, probe_id)} is not in doubt, so there is no position to confirm")
             due = self.prediction.fitted_params.get("pull_due") if self.prediction else None
             if due and due["doubt"]:
                 self._confirmed_in_alarm = True
             self.add_event(self.eng.phase_at(now), now, None, note=confirm_note(probe_id))
-        text = f"Correct probe position confirmed: {probe_id} at {clock(now)}."
+        text = f"Correct probe position confirmed: {name} at {clock(now)}."
         self.notice(text, confirmed_probe=probe_id)
         return text
 
@@ -313,12 +315,12 @@ class CookSession:
                         self.probe_last[obj.probe_id] = prev[-1]
                     else:
                         del self.probe_last[obj.probe_id]
-                msg = f"removed reading {obj.probe_id} {obj.temp_f:.0f} F @ {fmt_t(obj.t)}"
+                msg = f"removed reading {self.probe_name(obj.probe_id)} {obj.temp_f:.0f} F @ {fmt_t(obj.t)}"
             else:
                 self.eng.events.remove(obj)
                 self.store.rewrite_events(self.cid, self.eng.events)
                 self.eng._warm = None
-                msg = (f"removed confirmed position of {pid} @ {fmt_t(obj.t)}" if (pid := confirmed_probe(obj.note)) else
+                msg = (f"removed confirmed position of {self.probe_name(pid)} @ {fmt_t(obj.t)}" if (pid := confirmed_probe(obj.note)) else
                        f"removed event {obj.phase.value} {obj.note} @ {fmt_t(obj.t)}")
         self.changed("undo")
         return msg
@@ -352,7 +354,7 @@ class CookSession:
                 if ask:
                     self.steps_up |= {FIRST_READING}
             if self.eng.phase_at(now) in (Phase.LOW_ROAST, Phase.REST):
-                moved = moved_alerts(self.eng.probe_moves(now)[1], self.alerts_fired)
+                moved = moved_alerts(self.eng.probe_moves(now)[1], self.alerts_fired, self.probe_name)
             if self.eng.phase_at(now) == Phase.SETUP:
                 ready = oven_ready_notice(*oven_check(self.eng.plan, self.eng.readings, now), self.alerts_fired)
                 if ready:
@@ -475,24 +477,34 @@ class CookSession:
                 continue
 
     # ------------------------------------------------------------------ probe health
+    def _shown_roles(self) -> dict[str, str]:
+        """probe_id -> role of the probes the pages show: the radio probes this cook holds, then the others with a reading."""
+        return {**self.radio_expected, **{p: r.role.value for p, r in self.probe_last.items()
+                                          if p not in self.radio_expected and p not in self.radio_released}}
+
+    def probe_name(self, probe_id: str) -> str:
+        """What this cook's texts call a probe: its name on the pages (`probes`), as it is now."""
+        with self.lock:
+            names = name_probes({probe_id: "meat"}, {}, numbered=False)   # one that is not shown: typed in and undone, or moved away
+            return (names | self.probe_names())[probe_id]
+
+    def probe_names(self) -> dict[str, str]:
+        """probe_id -> name, for the probes the pages show."""
+        with self.lock:
+            return name_probes(self._shown_roles(), self.radio_labels)
+
     def probes(self, now: datetime | None = None) -> list[dict[str, Any]]:
         with self.lock:
             now = now or self.now()
-            ids = list(self.radio_expected) + [p for p in self.probe_last
-                                               if p not in self.radio_expected and p not in self.radio_released]
-            out, n_role = [], {"meat": 0, "ambient": 0}
-            for pid in ids:
+            roles = self._shown_roles()
+            names = self.probe_names()
+            out = []
+            for pid, role in roles.items():
                 last = self.probe_last.get(pid)
-                role = self.radio_expected.get(pid) or (last.role.value if last else "meat")
-                n_role[role] = n_role.get(role, 0) + 1
-                label = self.radio_labels.get(pid) or (
-                    f"probe {n_role[role]}" if role == "meat" else "oven air")
-                if pid.startswith("manual-"):
-                    label += " (manual)"
                 since = last.t if last else (self.radio_started if pid in self.radio_expected else None)
                 stale = bool(since is not None and now - since > STALE_AFTER) or (
                     last is None and pid in self.radio_expected and self.radio_started is None)
-                out.append({"probe_id": pid, "role": role, "label": label,
+                out.append({"probe_id": pid, "role": role, "label": names[pid],
                             "source": last.source if last else ("rtl_433" if pid in self.radio_expected else None),
                             "last_seen": last.t if last else None,
                             "last_temp_f": last.temp_f if last else None, "stale": stale,
@@ -535,9 +547,9 @@ class CookSession:
                 since = last.t if last else self.radio_started
                 if since and (now - since) > STALE_AFTER and pid not in self.radio_dropped:
                     self.radio_dropped.add(pid)
-                    quiet.append((pid, since))
-        for pid, since in quiet:
-            self.notice(f"Check {pid}: plug, distance, and batteries. "
+                    quiet.append((self.probe_name(pid), since))
+        for name, since in quiet:
+            self.notice(f"Check {name}: plug, distance, and batteries. "
                         f"No reading for {int((now - since).total_seconds()) // 60} min.", "warn")
         if quiet:
             self.changed("probe")

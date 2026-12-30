@@ -1687,7 +1687,7 @@ def test_overview_moves_a_probe_and_closes_a_cook(browser, live):
     page.click('#probes button[data-id="air-a"]')
     page.wait_for_function("document.querySelector('#msg').textContent.includes('now in')")
     assert hub.assignments.holders("air-a") == [a, b]
-    assert "Air-a now in \"Prime rib, medium-rare\", \"Top loin, low and slow\"." == page.inner_text("#msg")
+    assert "Oven A now in \"Prime rib, medium-rare\", \"Top loin, low and slow\"." == page.inner_text("#msg")
     page.select_option('#probes select[data-id="rib-1"]', f"remove|{a}")
     page.click('#probes button[data-id="rib-1"]')
     page.wait_for_function("document.querySelector('#msg').textContent.includes('unassigned')")
@@ -6328,7 +6328,7 @@ def test_closed_settings_drawer_casts_no_shadow(browser, site):   # #331
 
 _JUMP = "2026-12-24T16:10:00-08:00"
 _MOVED = [{"probe_id": "tp08s-1", "t": _JUMP, "from_f": 85.7, "to_f": 108.0}]
-_WARNING = "Check center with another thermometer and enter reading. Probe move suspected: tp08s-1 jumped 22 F in 2 min."
+_WARNING = "Check center with another thermometer and enter reading. Probe move suspected: Meat 1 jumped 22 F in 2 min."
 
 
 def _doubtful(browser, site, page_name, w, h, control=True):
@@ -6417,7 +6417,7 @@ def test_the_banner_button_confirms_and_the_banner_goes_when_settled(browser, si
     assert [c[1]["cmd"] for c in sent] == ["confirm_probe"]
     page.close()
     # confirmed on another screen, or settled by a hand check: the banner goes here too
-    done = {"type": "notice", "id": "c/n2", "level": "info", "text": "Correct probe position confirmed: tp08s-1 at 4:12 PM.",
+    done = {"type": "notice", "id": "c/n2", "level": "info", "text": "Correct probe position confirmed: Meat 1 at 4:12 PM.",
             "t": st["now"], "cook_id": st["cook_id"], "cook_name": st["cook_name"], "confirmed_probe": "tp08s-1"}
     for msg in (done, {"type": "state", "state": {**st, "moved_probes": []}}):
         page, _, _ = _doubtful(browser, site, "phone.html", 390, 844)
@@ -6428,9 +6428,19 @@ def test_the_banner_button_confirms_and_the_banner_goes_when_settled(browser, si
         page.close()
 
 
+def test_a_probe_label_does_not_make_a_note_a_warning(browser, site):
+    page = browser.new_page()
+    page.goto(f"{site}/phone.html?fixture=1")
+    level = lambda n: page.evaluate("async n => (await import('./js/util.js')).noteLevel(n)", n)  # noqa: E731
+    assert level("Off-center is the slower spot (120 F, hot side 131 F): the pull waits for it.") == "info"
+    assert level("Check that hot side is in center. It reads 9 F hotter than off-center.") == "warn"
+    assert level("NOT SAFE YET: hot side jumped 22 F at 5:31 PM and may have moved, so it does not count.") == "warn"
+    page.close()
+
+
 def test_a_page_without_control_shows_the_doubt_but_no_button(browser, site):
     page, _, _ = _doubtful(browser, site, "phone.html", 390, 844, control=False)
-    assert "Probe move suspected." in page.inner_text("#moved") and page.locator("#moved button").count() == 0
+    assert "the tip of Meat 1 is in the center. Probe move suspected." in page.inner_text("#moved") and page.locator("#moved button").count() == 0
     assert page.locator(".banner-warn button").all_inner_texts() == ["Dismiss"]
     page.close()
 

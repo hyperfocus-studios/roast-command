@@ -21,6 +21,7 @@ call until the pull. It is never locked, because a late oven change moves the ri
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
@@ -30,6 +31,7 @@ from . import planner
 from .fit import NFIX, PRIOR_SD_OVEN_AMB_C, PRIOR_SD_OVEN_C, Fitter, FitResult, Obs, bin_readings, structural_sd_min, t0_prior
 from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status)
 from .oven import OvenSchedule, air_series, oven_check, sear_oven_state
+from .probe_names import first_word, typed_name
 from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, two_spots
 from .words import SEAR, STALLED, after, carve_check, clock, preheat
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in, roast_geometry, simulate, temp_at)
@@ -129,6 +131,8 @@ class CookEngine:
         # probe_id -> when the probe left this cook (moved to another one). Its readings stay in the
         # fit and the chart, but from then on the pull no longer waits for it or warns about it.
         self.released: dict[str, datetime] = {}
+        # what the notes call a probe. A cook session sets its own, which knows the labels
+        self.probe_name: Callable[[str], str] = typed_name
 
     # ------------------------------------------------------------------ inputs
     def add_reading(self, r: Reading) -> None:
@@ -711,7 +715,7 @@ class CookEngine:
     def _silent_notes(self, silent: list[Reading], now: datetime, pull_now: bool) -> list[str]:
         """Name the probes the pull no longer waits for. A typed-in reading is a single check and not
         expected to repeat, so it is only mentioned when it could have held back the pull."""
-        return [f"Check the meat at {r.probe_id} with a thermometer and enter reading. "
+        return [f"Check the meat at {self.probe_name(r.probe_id)} with a thermometer and enter reading. "
                 f"No reading for {(now - r.t).total_seconds() / 60:.0f} min."
                 for r in silent if r.source != "manual" or (pull_now and r.temp_f < self.plan.pull_temp_f)]
 
@@ -721,11 +725,12 @@ class CookEngine:
             items = sorted(latest.values(), key=lambda r: r.temp_f)
             cool, hot = items[0], items[-1]
             if abs((hot.t - cool.t).total_seconds()) <= 20 * 60 and hot.temp_f - cool.temp_f > DISAGREE_F:
+                cool_name, hot_name = self.probe_name(cool.probe_id), self.probe_name(hot.probe_id)
                 if two_spots(self.roast.cut):
-                    return [f"{cool.probe_id} is the slower spot ({cool.temp_f:.0f} F, {hot.probe_id} "
+                    return [f"{first_word(cool_name, cool.probe_id)} is the slower spot ({cool.temp_f:.0f} F, {hot_name} "
                             f"{hot.temp_f:.0f} F): the pull waits for it."]
-                notes.append(f"Check that {hot.probe_id} is in center. It reads {hot.temp_f - cool.temp_f:.0f} F hotter than "
-                             f"{cool.probe_id}.")
+                notes.append(f"Check that {hot_name} is in center. It reads {hot.temp_f - cool.temp_f:.0f} F hotter than "
+                             f"{cool_name}.")
         return notes
 
     # --- phases after the low roast ---------------------------------------------
@@ -856,11 +861,11 @@ class CookEngine:
         peaks, doubt, _ = safe_result([r for r in self.readings if r.t <= now], self.meat_probe_ids(), trusted, moves,
                                       self.first_jumps(look), pull, end, safe, held)
         if doubt is not None and self.confirmed_only(doubt, look):
-            return (f"NOT SAFE YET: {doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)}, so it does "
+            return (f"NOT SAFE YET: {self.probe_name(doubt.probe_id)} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)}, so it does "
                     f"not count, even with its position confirmed. Check {safe_spot(self.roast.cut)} with another "
                     f"thermometer and enter it as {_check_as(doubt)}: it needs {safe:.0f} F.", False)
         if doubt is not None:
-            return (f"NOT SAFE YET: {doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)} and may "
+            return (f"NOT SAFE YET: {self.probe_name(doubt.probe_id)} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)} and may "
                     f"have moved, so it does not count. Check {safe_spot(self.roast.cut)} with another thermometer and "
                     f"enter it as {_check_as(doubt)}: it needs {safe:.0f} F.", False)
         low = min(peaks.values(), default=None)

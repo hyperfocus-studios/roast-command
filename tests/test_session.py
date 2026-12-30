@@ -287,7 +287,7 @@ def test_a_probe_that_goes_quiet_is_warned_about_once(cook):
     s.check_probes(at(30))
     s.check_probes(at(31))
     quiet = [e for e in got if e["text"].endswith("plug, distance, and batteries. No reading for 12 min.")]
-    assert len(quiet) == 1 and "tp08s-1" in quiet[0]["text"] and quiet[0]["level"] == "warn"
+    assert len(quiet) == 1 and "probe 1" in quiet[0]["text"] and quiet[0]["level"] == "warn"
     assert not any("tp08s-2" in e["text"] for e in got)
 
 
@@ -329,7 +329,7 @@ def test_a_quiet_meat_probe_is_still_warned_about_after_done_until_it_is_safe(tm
         got = []
         s.listeners.append(lambda ev: got.append(ev) if ev["type"] == "notice" else None)
         s.check_probes(at(115))
-        assert [e["text"].split(":")[0] for e in got] == ["Check tp08s-1"] * warned   # the air probe is never warned about
+        assert [e["text"].split(":")[0] for e in got] == ["Check probe 1"] * warned   # the air probe is never warned about
 
 
 def _seared(cook):

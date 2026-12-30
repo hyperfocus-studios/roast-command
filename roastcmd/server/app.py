@@ -33,6 +33,7 @@ from ..cookers import CookerExists, CookerStore, NoCooker, cooker_to_dict, cooke
 from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_serve_temp, check_when
 from ..models import Cooker, CookPlan, Phase, Reading, Roast
+from ..probe_names import first_word
 from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict
@@ -434,6 +435,11 @@ class Hub:
         s.expect_probes(held, self.radio.labels(), self.now() if self.radio.running else None,
                         self.assignments.released(cid))
 
+    def _probe_names(self) -> dict[str, dict[str, str]]:
+        """What each active cook calls the probes it shows: read it before a probe moves, and never under the hub lock
+        (it takes cooks' locks, and a cook calls the hub while it holds its own)."""
+        return {s.cid: s.probe_names() for s in self.sessions}
+
     def _active_others(self, cid: str | None = None) -> set[str]:
         """Active cooks other than `cid` that are not done (a done cook is closed when one starts)."""
         now = self.now()
@@ -496,9 +502,10 @@ class Hub:
             raise ValueError(f"unknown probe {pid!r} (data/probes.json has {', '.join(roles) or 'none'})")
         if action not in ("move", "share", "remove"):
             raise ValueError("action must be move, share or remove")
-        t = self.now()
+        t, called = self.now(), self._probe_names()
         with self._mx:
             before = self.assignments.holders(pid)
+            name = self.radio.names().get(pid, pid)
             if action == "remove":
                 if cid is not None and cid not in before:
                     raise ValueError(f"{pid} is not in cook {cid}")
@@ -517,21 +524,21 @@ class Hub:
             now_held = [c for c in self.assignments.holders(pid) if c in self.slots]
         for c in set(before) | set(now_held):
             self._refresh_probes(c)
-        msg = f"{pid} now in {', '.join(now_held)}" if now_held else f"{pid} is unassigned"
+        msg = f"{first_word(name, pid)} " + (f"now in {', '.join(now_held)}" if now_held else "is unassigned")
         for c in [c for c in before if c not in self.assignments.holders(pid) and c in self.slots]:
-            note = self._tell_moved(c, pid, now_held[0] if now_held else None)
+            note = self._tell_moved(c, pid, called.get(c, {}).get(pid, name), now_held[0] if now_held else None)
             if action == "remove" and roles[pid] == "meat":
                 msg += ". " + note
         return msg, now_held
 
-    def _tell_moved(self, cid: str, pid: str, to: str | None) -> str:
+    def _tell_moved(self, cid: str, pid: str, name: str, to: str | None) -> str:
         """A notice on the cook that lost a probe, so the person watching it knows why it went quiet."""
         with self._mx:
             sl = self.slots.get(cid)
             other = self.slots.get(to).name if to in self.slots else to
             meat = self.radio is not None and self.radio.roles().get(pid) == "meat"
         where = f"moved to {other}" if to else "was removed"
-        text = f"{pid} {where}. " + (f"{sl.name if sl else cid}'s pull no longer waits for that probe: check that spot "
+        text = f"{first_word(name, pid)} {where}. " + (f"{sl.name if sl else cid}'s pull no longer waits for that probe: check that spot "
                                     "by hand before you pull." if meat else "This cook no longer gets its readings.")
         if sl is not None:
             self._cook_notice(sl, text, "warn" if meat else "info")
@@ -1003,6 +1010,7 @@ class Hub:
         profiles.check_cut(roast.cut)
         check_cook(roast, plan, [c.id for c in self.cookers.list()] if plan.cookers else ())
         eng = CookEngine(roast, plan)  # rejects a bad roast, so build it before anything is on disk
+        called = self._probe_names()
         # One hub lock from the probe check to the assignment, so no other cook can claim the probes in
         # between, and the cook is in `slots` before it holds them: no reading falls in a gap.
         with self._mx:
@@ -1024,7 +1032,7 @@ class Hub:
         self._settle_new(s)
         for pid, c in lost:
             if c in self.slots:
-                self._tell_moved(c, pid, cid)
+                self._tell_moved(c, pid, called.get(c, {}).get(pid, pid), cid)
         for c in {c for _, c in lost}:
             self._refresh_probes(c)
         return cid
@@ -1062,17 +1070,18 @@ class Hub:
                 for pid in self.radio.roles():
                     self._give(pid, cid, "take", now)
             if self.radio is not None:
-                roles = self.radio.roles()
+                roles, names, told = self.radio.roles(), self.radio.names(), set()
                 for pid in self.assignments.probes_of(cid):
                     held = [c for c in self.assignments.holders(pid) if c != cid and c in self.slots]
                     if held and roles.get(pid) != "ambient":  # a meat probe is in one cook only
                         self.assignments.set(pid, cid, False, now)
-                        notes.append(f"{pid} is in cook {held[0]} now, so this cook goes on without it. "
+                        told.add(pid)
+                        notes.append(f"{first_word(names.get(pid, pid), pid)} is in cook {held[0]} now, so this cook goes on without it. "
                                      "Move it back if it belongs here.")
                 for pid, t in self.assignments.released(cid).items():
                     held = [c for c in self.assignments.holders(pid) if c in self.slots]
-                    if held and not any(pid in n for n in notes):
-                        notes.append(f"{pid} is in cook {held[0]} now, so this cook goes on without it.")
+                    if held and pid not in told:
+                        notes.append(f"{first_word(names.get(pid, pid), pid)} is in cook {held[0]} now, so this cook goes on without it.")
             s = CookSession(self.store, cid, eng, clock=self.clock)
             self._insert(s)
         self._settle_new(s)

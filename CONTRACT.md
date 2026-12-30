@@ -18,6 +18,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `roastcmd/profiles.py` | lead | Cook profiles: the only place a method's defaults are written down |
 | `roastcmd/physics.py`, `oven.py`, `fit.py`, `planner.py`, `engine.py`, `spikes.py`, `safecheck.py`, `store.py`, `sim.py`, `backtest.py`, `profile_check.py`, `cli.py` | engine agent | Core engine + manual-entry CLI |
 | `roastcmd/presim.py`, `presim_stories.py`, `server/simulation_routes.py` | engine agent, server agent | Simulations on the setup page: simulated cooks of a plan, what each story in `scenarios/stories/` does to one, and who may run them (`docs/SERVER.md` "Simulations"). They save nothing |
+| `roastcmd/probe_names.py` | server agent | What the pages, alerts and engine notes call a probe: its label, or a name without one |
 | `roastcmd/ingest/` | ingest agent | `rtl_433` reader → `Reading` objects |
 | `assets/` | blender agent | 3D models, their build scripts and the spec (`ROAST_MODEL.md`) |
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
