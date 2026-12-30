@@ -17,6 +17,9 @@ from enum import Enum
 from typing import Any
 
 
+CUT_QUALITIES = ("unstated", "budget", "typical", "premium")
+
+
 class ProbeRole(str, Enum):
     MEAT = "meat"        # tip in the roast's thermal center (or as close as possible)
     AMBIENT = "ambient"  # oven air, clipped near the roast at its height
@@ -95,6 +98,9 @@ class Roast:
     # Who took part (#221). Optional: a cook saved before has none, and roast.json leaves the key out when empty.
     # A tuple so a roast stays hashable.
     crew: tuple[CrewMember, ...] = ()
+    # What the cook says about the cut: "unstated" (also every cook saved before this), "budget" (budget or tough), "typical" or "premium". The planner, the
+    # engine and every alarm ignore it; only the Record reads it (awards.py).
+    cut_quality: str = "unstated"
 
 
 @dataclass(frozen=True)
