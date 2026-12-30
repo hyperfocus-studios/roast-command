@@ -107,7 +107,8 @@ stops it. When a token or the full drawing changes, `tests/test_icons.py` or `te
 fails. Run `python scripts/build_icons.py`: it writes the SVG files, then redraws the PNG and ICO files from them.
 It draws with Chromium through Playwright, so it needs `requirements-browser.txt` and `python -m playwright install chromium`, not
 `requirements.txt`. Run it only after such a change; it is not part of any build. `python scripts/build_icons.py --check` exits 1
-when an SVG file is not what the script makes. `tests/test_build_icons.py` checks the colors in the SVG, PNG and ICO files.
+when an SVG file is not what the script makes. The script does not write to `docs/brand/selfhst/`: after a token change, recolor those files by
+hand, or the listing and the app no longer match. `tests/test_build_icons.py` checks the colors in the SVG, PNG and ICO files.
 
 Every cut except the tri-tip is traced from a FLUX.2 klein 4B drawing (Apache 2.0 weights); the roast
 in the app icon is traced from another one. The rest is drawn by hand.

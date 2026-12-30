@@ -8,9 +8,9 @@ python site/build.py          # builds _site/ (ignored by git)
 python -m http.server -d _site
 ```
 
-`build.py` copies the 3D viewer (`web/roast3d/`, `web/vendor/`), the six models in `assets/` and four
-screenshots from `web/screens/` and the favicon files from `web/icons/` next to the page, so they are never kept twice. The cut list in `site.js`
-mirrors `web/js/looks.js`; `tests/test_site.py` checks that the files exist and that the dashboard has
+`build.py` copies the 3D viewer (`web/roast3d/`, `web/vendor/`), the six models in `assets/`, four
+screenshots from `web/screens/` and the favicon files from `web/icons/` next to the page, so they are never
+kept twice. The cut list in `site.js` mirrors `web/js/looks.js`; `tests/test_site.py` checks that the files exist and that the dashboard has
 the same ones. Add a cut in both places.
 
 `build.py` also builds the dashboard demo in `_site/demo/`: the app's own pages in fixture mode (a simulated cook replayed

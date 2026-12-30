@@ -10,7 +10,8 @@ web/icons/favicon.svg itself: browsers that take an SVG favicon use it at every 
 Run it only when a drawing or a color token the icons use changes (tests/test_icons.py fails). It is not a build step.
 The SVG files cannot read the page's CSS variables, so their colors are typed in. Each color is found by its
 place in the file: the order in which the colors first appear, listed in FILES below. The colors in ARTWORK belong to
-the drawing, not to the app's look, and are not tokens. The PNG and ICO files are drawn from the SVG files with Chromium through Playwright (requirements-browser.txt, not requirements.txt):
+the drawing, not to the app's look, and are not tokens. The PNG and ICO files are drawn from the SVG files with Chromium through Playwright
+(requirements-browser.txt, not requirements.txt):
 
     python -m pip install -r requirements-browser.txt && python -m playwright install chromium
 """
