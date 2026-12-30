@@ -101,10 +101,12 @@ function handle(msg) {
     case 'cooks': sentAway = true; break;   // the socket closes next; see ws.onclose
     case 'alarm_over': endAlerts(n => alertKey(n) === alertKey(msg)); break;
     case 'notice':
+      // age_s: a warning from before this page connected (#470). After a reconnect the page may have it already
+      if (msg.age_s != null && view.notices.some(n => n.id === msg.id && n.t === msg.t)) break;
       view.over.delete(alertKey(msg));   // the same alert again
       // a pull alarm that repeats replaces the one before it: its reading is out of date
       view.notices = view.notices.filter(n => n.id !== msg.id && !(msg.pull_alarm && n.pull_alarm && n.cook_id === msg.cook_id));
-      view.notices.push({ ...msg, rx: Date.now(), other: isOther(msg) });
+      view.notices.push({ ...msg, rx: Date.now() - (msg.age_s || 0) * 1000, other: isOther(msg) });
       if (view.notices.length > 40) view.notices.shift();
       emit('notice'); break;
     default: break;
