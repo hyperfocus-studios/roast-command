@@ -629,11 +629,21 @@
     "heatup_setpoint_f": 250.0,
     "heatup_why": null,
     "sear_setpoint_f": 550.0,
-    "sear_highest_f": 559.0
+    "sear_highest_f": 559.0,
+    "longest_hold": {
+     "start": "2026-12-12T10:31:34.920141-08:00",
+     "end": "2026-12-12T12:59:04.920141-08:00",
+     "minutes": 147.5,
+     "setpoint_f": 250.0,
+     "read_f": 267.9,
+     "within_f": 10.0
+    },
+    "hold_why": null
    },
    "gaps": [],
    "stale_after_min": 3.0,
    "radio_probes": 3,
+   "readings_received": 2907,
    "manual_readings": 0,
    "door_openings": 0,
    "notes": "",
@@ -1161,11 +1171,21 @@
     "heatup_setpoint_f": 250.0,
     "heatup_why": null,
     "sear_setpoint_f": 550.0,
-    "sear_highest_f": 551.8
+    "sear_highest_f": 551.8,
+    "longest_hold": {
+     "start": "2026-12-05T09:31:35.477431-08:00",
+     "end": "2026-12-05T12:08:05.477431-08:00",
+     "minutes": 156.5,
+     "setpoint_f": 250.0,
+     "read_f": 253.7,
+     "within_f": 10.0
+    },
+    "hold_why": null
    },
    "gaps": [],
    "stale_after_min": 3.0,
    "radio_probes": 3,
+   "readings_received": 3026,
    "manual_readings": 0,
    "door_openings": 0,
    "notes": "",
@@ -2359,11 +2379,21 @@
     "heatup_setpoint_f": 250.0,
     "heatup_why": null,
     "sear_setpoint_f": 550.0,
-    "sear_highest_f": 562.9
+    "sear_highest_f": 562.9,
+    "longest_hold": {
+     "start": "2026-11-26T11:31:33.664479-08:00",
+     "end": "2026-11-26T14:20:48.664479-08:00",
+     "minutes": 169.2,
+     "setpoint_f": 250.0,
+     "read_f": 274.8,
+     "within_f": 10.0
+    },
+    "hold_why": null
    },
    "gaps": [],
    "stale_after_min": 3.0,
    "radio_probes": 3,
+   "readings_received": 3327,
    "manual_readings": 0,
    "door_openings": 0,
    "notes": "",
@@ -3347,11 +3377,21 @@
     "heatup_setpoint_f": 250.0,
     "heatup_why": null,
     "sear_setpoint_f": 550.0,
-    "sear_highest_f": 558.0
+    "sear_highest_f": 558.0,
+    "longest_hold": {
+     "start": "2026-09-05T04:31:26.163437-08:00",
+     "end": "2026-09-05T07:53:56.163437-08:00",
+     "minutes": 202.5,
+     "setpoint_f": 250.0,
+     "read_f": 265.7,
+     "within_f": 10.0
+    },
+    "hold_why": null
    },
    "gaps": [],
    "stale_after_min": 3.0,
    "radio_probes": 3,
+   "readings_received": 3644,
    "manual_readings": 0,
    "door_openings": 0,
    "notes": "",
