@@ -2634,6 +2634,30 @@ def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
     page.close()
 
 
+@pytest.mark.parametrize("page_name", ["cooks.html", "setup.html"])
+def test_every_chip_on_the_page_uses_the_shared_class(browser, site, page_name):
+    """#420: the info chips (the control key, a cook card's phase) are `.rc-chip` with the shared info colors.
+    The chips we have by name (`#ctlChip`, a card's `.ph`) are looked up too, so one that swaps in another class, or a page
+    rule that overrides the colors, fails. The expected colors come from a probe styled with the info tokens."""
+    page, _ = _open(browser, site, page_name, 1280, 800)
+    got = page.evaluate("""() => {
+        const probe = document.body.appendChild(document.createElement('i'));
+        probe.style.cssText = 'background:var(--rc-tint-info);color:var(--rc-status-info);border:1px solid var(--rc-edge-info)';
+        const look = e => { const s = getComputedStyle(e); return [s.backgroundColor, s.color, s.borderTopColor]; };
+        const want = look(probe); probe.remove();
+        return { want, private: document.querySelectorAll('.chip').length,
+            chips: [...document.querySelectorAll('#ctlChip, .card .ph, .rc-chip')].map(e => { const s = getComputedStyle(e);
+                return { name: e.id || e.className, shared: e.classList.contains('rc-chip'), look: look(e),
+                         radius: s.borderTopLeftRadius, weight: s.fontWeight }; }) }; }""")
+    page.close()
+    assert got["chips"] and not got["private"], (page_name, got["private"])
+    if page_name == "cooks.html":
+        assert any(c["name"].startswith("ph") or "ph" in c["name"].split() for c in got["chips"]), got["chips"]   # the phase chips
+    for c in got["chips"]:
+        assert c["shared"] and c["look"] == got["want"], (c, got["want"])
+        assert c["weight"] == "700" and c["radius"] != "0px", c
+
+
 SETUP_RADIO_GROUPS = ["weightUnit", "ribs", "bone", "cold", "uncovered", "conv"]   # #420; the groups that must be there
 SETUP_CHOICE_EXCEPTIONS = ("pull", "by")                                            # ordinary buttons that keep aria-pressed
 
@@ -7294,6 +7318,32 @@ def test_an_empty_note_has_the_dashed_box_on_each_page(browser, site, page_name,
     look = _text_blocks(page, f"{box} .rc-empty")[0].split("|")
     page.close()
     assert look[1:3] + look[6:] == ["0px", "0px", "dashed", "6px", "16px", "18px"], look
+
+
+def _pages_with_shared_header():
+    """Every page in web/ that has a <header class="rc-header">, found by reading the files (#420)."""
+    return sorted(p.name for p in (ROOT / "web").glob("*.html") if 'class="rc-header"' in p.read_text(encoding="utf-8"))
+
+
+def test_every_shared_header_page_uses_the_component_and_no_private_copy(browser, site):   # #420
+    pages = _pages_with_shared_header()
+    assert {"cooks.html", "debrief.html", "setup.html", "settings.html"} <= set(pages), pages
+    for name in pages:
+        css = " ".join(re.findall(r'href="(css/[^"]+)"', (ROOT / "web" / name).read_text(encoding="utf-8")))
+        assert css.count("css/components.css") == 1, name   # a second link after the page CSS would beat it
+        assert css.index("css/components.css") < min(css.index(c) for c in ("css/cooks.css", "css/debrief.css", "css/setup.css") if c in css), name
+        page = browser.new_page(viewport={"width": 1280, "height": 800})
+        page.goto(f"{site}/{name}?fixture=1")
+        r = page.evaluate("""() => { const h = document.querySelector('header.rc-header'), l = h.querySelector(':scope > .rc-logo');
+            const hs = getComputedStyle(h), ls = getComputedStyle(l), sv = getComputedStyle(l.querySelector('svg'));
+            return [hs.display, hs.paddingTop, hs.flexWrap, ls.fontSize, ls.fontWeight, sv.width, sv.height, document.querySelectorAll('.logo').length]; }""")
+        assert r[:3] == ["flex", "14px", "wrap"] and r[3:7] == ["22px", "700", "30px", "30px"] and r[7] == 0, (name, r)
+        page.close()
+        phone = browser.new_page(viewport={"width": 390, "height": 800})
+        phone.goto(f"{site}/{name}?fixture=1")
+        size = phone.evaluate("() => getComputedStyle(document.querySelector('header.rc-header > .rc-logo')).fontSize")
+        assert size == ("19px" if "css/cooks.css" in css else "22px"), (name, size)
+        phone.close()
 
 
 # The base rules every page shares live in css/base.css (the button focus ring); this fails on a page that lost them (#420)

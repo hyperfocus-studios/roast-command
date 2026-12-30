@@ -70,7 +70,7 @@ function renderCards(can) {
          <div class="row"><button type="button" class="danger" data-act="close-yes" data-id="${esc(c.cook_id)}">Close cook</button><button type="button" data-act="close-no" data-id="${esc(c.cook_id)}">Cancel</button></div></div>`
       : `<div class="row"><a class="btn pri" href="${esc(cookLink('./', c.cook_id))}" aria-label="Dashboard for ${esc(c.name || c.cook_id)}">Dashboard</a><a class="btn" href="${esc(cookLink('phone.html', c.cook_id))}" aria-label="Phone page for ${esc(c.name || c.cook_id)}">Phone</a>${can ? `<button type="button" class="quiet" data-act="close" data-id="${esc(c.cook_id)}">Close…</button>` : ''}</div>`;
     return `<article class="card" data-cook="${esc(c.cook_id)}" aria-label="${esc(c.name || c.cook_id)}">
-      <div class="top"><h3>${esc(c.name || c.cook_id)}</h3><span class="ph">${esc(phase)}</span></div>
+      <div class="top"><h3>${esc(c.name || c.cook_id)}</h3><span class="ph rc-chip">${esc(phase)}</span></div>
       <div class="id">${label ? esc(label) + ' · ' : ''}${esc(c.cook_id)}</div>
       <div class="stats">
         ${stat('Coolest meat', f1(c.meat_f) + '°F', c.pull_temp_f != null ? 'pull at ' + pullTemp(c) : '')}

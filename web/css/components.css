@@ -1,7 +1,9 @@
 /* Shared parts (#420). Pages add their own look to a part in their own file; the structure lives here. Tokens only.
    Segmented choice: <div class="rc-choice" id="..."> holding <button>s. js/choice.js adds the roles, the keys and the marks.
    The chosen button is aria-checked (radio), aria-selected (tab) or aria-pressed (an ordinary toggle button).
-   Not the 20-cell meter (.rc-seg in look.css). */
+   Not the 20-cell meter (.rc-seg in look.css).
+   Page header: <header class="rc-header"> holding <div class="rc-logo">(mark svg + name)</div>, then the page's own links; .sp pushes the rest right.
+   Not the TV dashboard's header (command.css, sized by --u). A page that needs another gap sets it on .rc-header in its own file. */
 .rc-choice{display:flex;border:1px solid var(--line);border-radius:5px;overflow:hidden}
 .rc-choice>button{flex:1 1 0;min-height:48px;border:0;border-right:1px solid var(--line);border-radius:0}
 .rc-choice>button:last-child{border-right:0}
@@ -16,6 +18,15 @@
 .rc-empty{color:var(--ink2);margin:0;background:var(--panel);border:1px dashed var(--line);border-radius:6px;padding:16px 18px}
 .rc-lede{color:var(--ink2);margin:0 0 10px;max-width:64ch}
 .rc-title{font-size:15px;color:var(--ink2);font-weight:600;margin:0 0 12px}
+/* Chip (#420): a small rounded status label, info-colored by default (the "Control" / "View only" key, a cook card's phase).
+   <span class="rc-chip">. A page adds its own size, padding or case; wrapping is the page's choice (cooks.css sets nowrap).
+   Not the TV dashboard's .chip and .ann chips (command.css, sized by --u), nor the phone's .ph1 (weight 600). */
+.rc-chip{padding:.3em .9em;border-radius:99px;background:var(--rc-tint-info);color:var(--rc-status-info);border:1px solid var(--rc-edge-info);font-weight:700}
+
+.rc-header{display:flex;align-items:center;gap:12px 20px;padding:14px max(2vw,16px);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.rc-header .sp{flex:1}
+.rc-logo{display:flex;align-items:center;gap:.6em;font-weight:700;font-size:22px;white-space:nowrap}
+.rc-logo svg{width:30px;height:30px}
 /* Navigation list (#511): a vertical list of links to the parts of one page or one area, such as the sections of Settings. The current one carries
    aria-current="page". Each link holds <span class="rc-navlist-t"><b>Name</b><small>what is in it</small></span>. On a phone the list is a page of its own
    and each link shows a chevron. */
