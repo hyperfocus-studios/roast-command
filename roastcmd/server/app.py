@@ -1276,8 +1276,9 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
         note = planner.low_pull_note(roast.cut, pull)
         if pull <= planner.min_pull_f(roast.cut):
             note += f"{' ' if note else ''}The pull is never set below {pull:.0f} F, so it may be served hotter."
+    uneven = planner.uneven_setup_note(roast.cut, plan.low_oven_f, p.low_oven_f)
     return jsonable({"prior_minutes": {k: main[k] for k in ("p10", "p50", "p90")},
-                     "put_in_by": main["put_in_by"], "table": table, "pull_temp_f": pull, "notes": [note] if note else []})
+                     "put_in_by": main["put_in_by"], "table": table, "pull_temp_f": pull, "notes": [n for n in (note, uneven) if n]})
 
 
 def what_if_changes(q: dict[str, str], now: datetime) -> what_if.Changes:

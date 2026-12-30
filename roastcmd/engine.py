@@ -449,6 +449,8 @@ class CookEngine:
                             f"dinner{basis.rstrip(',')}.",
                             planner.gray_band_note(plan.low_oven_f, o["oven_f"])
                             if o["oven_f"] > plan.low_oven_f and planner.shows_gray_band(plan, self.roast.cut) else "")
+        if rec is not None:
+            rec = planner.with_uneven_note(rec, plan.low_oven_f, roast.cut)
         return Prediction(
             computed_at=now, status=status, pull_time=pull,
             pull_time_lo=now + timedelta(minutes=lo), pull_time_hi=now + timedelta(minutes=hi),
@@ -691,6 +693,7 @@ class CookEngine:
             pull_due=est_f >= plan.pull_temp_f or p50 < 1.0)
         if rec is not None and rec.oven_setpoint_f != current_sp:
             self._last_rec_sp, self._last_rec_from_sp = rec.oven_setpoint_f, current_sp
+            rec = planner.with_uneven_note(rec, current_sp, self.roast.cut)
         elif rec is not None:
             self._last_rec_sp = None
         # forecast curve & profile (MAP)

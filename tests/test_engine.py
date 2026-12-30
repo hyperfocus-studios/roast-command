@@ -1822,6 +1822,43 @@ def test_only_a_tapered_cut_is_sized_flatter_than_the_floor():
     assert {c.id for c in CUTS.values() if c.taper != 1} == {"tri_tip"}
 
 
+UNEVEN = "Thin end will be more done."
+
+
+@pytest.mark.parametrize("dinner_min, raised", [(85, True), (240, False)])
+def test_hotter_oven_advice_says_a_tapered_roast_ends_up_uneven(dinner_min, raised):
+    # #158: the trade-off is said when the oven goes up, not when it goes down
+    roast = Roast(3.25, 13.0, 13.0, bone_in=False, start_temp_f=38, cut="tri_tip")
+    eng = CookEngine(roast, plan_for("tri-tip", dinner_time=T0 + timedelta(minutes=dinner_min)))
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=250))
+    for m, f in ((0, 38), (10, 39), (20, 46), (30, 56)):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "m1", ProbeRole.MEAT, f, "manual"))
+    rec = eng.predict(T0 + timedelta(minutes=30)).recommendation
+    assert (rec.oven_setpoint_f > 250) is raised and rec.oven_setpoint_f != 250
+    assert rec.gray_band_note == (f"Expect a thicker overcooked edge. {UNEVEN}" if raised else "Expect a thinner overcooked edge.")
+
+
+@pytest.mark.parametrize("roast, profile, tapered", [(TRI_TIP, "tri-tip", True), (ROAST, "prime-rib-preheated", False)])
+def test_a_late_start_in_a_hotter_oven_says_a_tapered_roast_ends_up_uneven(roast, profile, tapered):
+    plan = plan_for(profile, dinner_time=T0 + timedelta(hours=8))
+    put = planner.put_in_time(roast, plan)["put_in_at"]
+    on_time = CookEngine(roast, plan).predict(put - timedelta(minutes=5)).recommendation
+    late = CookEngine(roast, plan).predict(put + timedelta(minutes=120)).recommendation
+    assert on_time.oven_setpoint_f == plan.low_oven_f and not on_time.gray_band_note
+    assert late.oven_setpoint_f > plan.low_oven_f
+    assert late.gray_band_note == "Expect a thicker overcooked edge." + (f" {UNEVEN}" if tapered else "")
+
+
+def test_the_uneven_note_changes_no_other_part_of_the_advice_and_goes_by_the_taper(monkeypatch):
+    rec = planner.Recommendation(280.0, "Raise oven to 280 F now", "Late.")
+    out = planner.with_uneven_note(rec, 250.0, "tri_tip")
+    assert replace(out, gray_band_note="") == rec and out.gray_band_note == UNEVEN
+    assert planner.with_uneven_note(rec, 280.0, "tri_tip") is rec        # keep the oven
+    assert planner.with_uneven_note(rec, 250.0, "pork_loin") is rec
+    monkeypatch.setitem(CUTS, "pork_loin", replace(CUTS["pork_loin"], taper=1.2))
+    assert planner.with_uneven_note(rec, 250.0, "pork_loin").gray_band_note == UNEVEN
+
+
 def test_tri_tip_is_experimental_and_not_changed_by_default():
     p = get_profile("tri-tip")
     assert p.description.startswith("Experimental") and p.bone_in is False

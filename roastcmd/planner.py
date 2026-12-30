@@ -26,7 +26,7 @@ from .fit import PRIOR_SD_LOG_H, PRIOR_SD_LOG_R, structural_sd_min
 from .physics import with_fit
 from .oven import OvenSchedule, nominal_air
 from .limits import PULL_TEMP_F
-from .profiles import fixed_carryover_f, safe_temp_f, serve_min_pull_f, serve_rise_share, timing_checked
+from .profiles import CUTS, fixed_carryover_f, safe_temp_f, serve_min_pull_f, serve_rise_share, timing_checked
 
 GRAY_BAND_THRESHOLD_F = 145.0
 MIN_CHANGE_F = 10.0
@@ -223,6 +223,33 @@ def low_pull_note(cut: str, pull_f: float) -> str:
         return ""
     return (f"That pull is under {safe - fixed:.0f} F, so don't carve until the coolest probe has read {safe:.0f} F "
             "after the pull.")
+
+
+# ---------------------------------------------------------------- a tapered cut in a hotter oven (#158)
+# The thin end of a tapered cut (Cut.taper) is ahead of the thick part when the probe there reaches the pull, and more so
+# the hotter the oven. Simulated with profile_check's solver as a 1.9 in and a 1.2 in piece of tri-tip, the gap grew at
+# every step from 220 to 300 F. No logged cook has measured a thin end, so no text gives a number of degrees.
+
+def _tapered(cut: str) -> bool:
+    c = CUTS.get(cut)
+    return c is not None and c.taper > 1
+
+
+def uneven_setup_note(cut: str, oven_f: float, usual_oven_f: float) -> str:
+    """For setup: a tapered cut in an oven hotter than its profile's own ("" otherwise). There is no measured limit to
+    warn from, and a warning at the profile's own oven would be on every cook."""
+    if not _tapered(cut) or oven_f <= usual_oven_f:
+        return ""
+    return (f"For a more even roast, set the oven to {usual_oven_f:.0f} F. "
+            "A hotter oven leaves the thin end more done than the thick part.")
+
+
+def with_uneven_note(rec: Recommendation, from_f: float, cut: str) -> Recommendation:
+    """The advice, with what a hotter oven costs a tapered cut added to its trade-off. `from_f`: the oven it would replace."""
+    if not _tapered(cut) or rec.oven_setpoint_f <= from_f:
+        return rec
+    note = "Thin end will be more done."       # short: the cook page shows two lines
+    return replace(rec, gray_band_note=f"{rec.gray_band_note} {note}".strip())
 
 
 def serve_rises_f(params, fld_c: np.ndarray, rho: float, plan: CookPlan) -> tuple[np.ndarray, np.ndarray]:
