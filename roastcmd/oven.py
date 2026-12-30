@@ -288,8 +288,7 @@ def _closing_in(rs: list[Reading], sp: float) -> bool:
     """Do the readings (sorted by time) move steadily toward `sp`, fast enough to arrive within CLOSING_MAX_MIN?
 
     The fitted drift alone cannot tell: part of a thermostat cycle fits a drift as large as a cooling oven's. So
-    the average of each part of the window must also be closer to `sp` than the one before, by at least a
-    quarter of the average step."""
+    the average of each part of the window must also be closer to `sp` than the one before."""
     pace = _slope(rs)
     gap = sp - rs[-1].temp_f
     if pace * gap <= 0 or abs(gap) > CLOSING_MAX_MIN * abs(pace):
@@ -299,7 +298,7 @@ def _closing_in(rs: list[Reading], sp: float) -> bool:
     for r in rs:
         parts[min(CLOSING_PARTS - 1, int(CLOSING_PARTS * _min(r.t - rs[0].t) / span))].append(r.temp_f)
     steps = np.diff([np.mean(p) for p in parts if p]) * math.copysign(1.0, gap)
-    return bool(steps.min() >= 0.25 * steps.mean() > 0)
+    return bool(steps.min() > 0)
 
 
 def _slope(rs: list[Reading]) -> float:

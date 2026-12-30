@@ -99,6 +99,15 @@ def test_an_oven_settling_slowly_toward_the_set_point_is_not_called_off_target(t
     assert not any(WARN.search(text) for _, text in seen)
 
 
+def test_the_slowest_settling_that_counts_as_on_its_way():
+    """CLOSING_MAX_MIN: 120 min is still on its way. At 180 min waiting is no answer, so it warns."""
+    seen = {}
+    for tau in (120, 180):
+        rs = air(lambda m: round(200 + 60 * math.exp(-m / tau)), 100)
+        seen[tau] = [state(HOT, rs, m) for m in range(8, 101)]
+    assert "off_target" not in seen[120] and set(seen[180]) == {"off_target"}
+
+
 @pytest.mark.parametrize("start", [20, 28, 40])
 def test_settling_is_seen_when_the_probe_starts_late(start):
     rs = air(lambda m: round(200 + 60 * math.exp(-m / 60)), 75, start=start)
@@ -138,6 +147,13 @@ def test_an_oven_that_settles_at_the_wrong_temperature_still_warns():
     rs = air(lambda m: round(max(240.0, 70 + 230 * math.exp(-m / COOL_TAU_MIN))), 60)
     reach = COOL_TAU_MIN * math.log(230 / 170)
     assert all(state(HOT, rs, m) == "off_target" for m in range(math.ceil(reach) + 20, 61))
+
+
+@pytest.mark.parametrize("temp, by", [(lambda m: 240 + 60 * math.exp(-m / 60), 46), (lambda m: 160 - 90 * math.exp(-m / 15), 55)])
+def test_leveling_off_at_the_wrong_temperature_warns_before_it_has_quite_stopped(temp, by):
+    """While it still moves toward the set point it looks like it is on its way, which must not last."""
+    rs = air(lambda m: round(temp(m)), 90)
+    assert all(state(HOT, rs, m) == "off_target" for m in range(by, 91))
 
 
 def test_holding_off_target_with_a_slight_drift_still_warns():
