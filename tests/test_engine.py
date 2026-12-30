@@ -252,7 +252,7 @@ def test_pull_waits_ten_minutes_for_a_hand_check(age, pulls):
     _readings(eng, "manual-meat-1", [(200 - age, 110)], "manual")
     notes = _notes(eng, 200)
     assert any(n.startswith("PULL NOW") for n in notes) == pulls
-    assert any(n.startswith("Check the meat at manual-meat-1") for n in notes) == pulls
+    assert any(n.startswith("Check the meat at Meat 1 with") for n in notes) == pulls
     _readings(eng, "manual-meat-1", [(201, 118)], "manual")   # checked again at temperature: pull
     assert _notes(eng, 201)[0].startswith("PULL NOW")
 

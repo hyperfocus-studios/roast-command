@@ -59,6 +59,7 @@ export const cssVar = n => getComputedStyle(document.documentElement).getPropert
 export function noteLevel(n) {
   const s = String(n);
   if (/^(PULL|CHECK) NOW/i.test(s)) return 'alarm';
+  if (/ is the slower spot \(.*: the pull waits for it\.$/.test(s)) return 'info';   // has probe labels in it, which can say "hot side"
   if (/^Check |^Oven runs /.test(s)) return 'warn';   // a note that asks for something
   if (/^NOT SAFE|off-center|\bhot(ter)?\b|\bcold(er)?\b(?!\s*(oven|start))/i.test(s)) return 'warn';
   return 'info';
@@ -237,5 +238,5 @@ export function withKey(href) {
   const u = new URL(href, location.href);
   const q = new URLSearchParams(location.search);
   for (const p of ['fixture', 'play', 'speed']) if (q.has(p)) u.searchParams.set(p, q.get(p));
-  return u.pathname + u.search;
+  return u.pathname + u.search + u.hash;   // a link to a part of a page (faq.html#weight, settings.html#sound) keeps it
 }

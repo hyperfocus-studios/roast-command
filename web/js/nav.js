@@ -75,7 +75,7 @@ export function mountNav(here, mount = document.body) {
   armUnlock();                                             // a page with no alerts of its own still unlocks sound on the first tap
   // Settings are saved in this browser, so they belong to the menu, not to a cook. The cog is a link to the page (#292).
   tools.innerHTML = `<a class="item cog" href="${esc(withKey('settings.html'))}" title="Settings" aria-label="Settings"${here === 'settings' ? ' aria-current="page"' : ''}>${svg('settings')}<span class="t cog-t">Settings</span></a>`;
-  if (here === 'settings') tools.querySelector('.cog').onclick = e => { e.preventDefault(); scrollTo({ top: 0 }); };   // already on the page
+  if (here === 'settings') tools.querySelector('.cog').onclick = e => { e.preventDefault(); if (location.hash && matchMedia('(max-width: 760px)').matches) location.hash = ''; scrollTo({ top: 0 }); };   // already on the page; inside a phone's section it goes back to the list
   const nav = document.createElement('nav');
   nav.className = 'rail'; nav.setAttribute('aria-label', 'Sections');
   const draw = ov => {

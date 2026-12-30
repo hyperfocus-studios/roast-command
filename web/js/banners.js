@@ -2,10 +2,10 @@
 //   info      fades after about 15 seconds
 //   warn      stays until dismissed (or 15 minutes, as long as a server warning stayed in the notes before banners),
 //             or until the server says it is over
-//   alarm     stays until acknowledged here (alerts.js raises it, with its sound)
+//   alarm     stays until silenced, here or on a screen with the control key (alerts.js raises it, with its sound)
 //   complete  the cook is finished; stays until dismissed
 // Color is never the only signal: each level has an icon and a word. At most two show at once, alarms
-// first and then the newest; the rest are counted on a "+N more" button that opens the full list. Acknowledging only affects this screen.
+// first and then the newest; the rest are counted on a "+N more" button that opens the full list. Dismissing only affects this screen.
 //
 //   import { initBanners, showBanner, removeBanner } from './banners.js';
 //   initBanners(store, { mount: element });   // the banners go at the top of `mount` (or `after: element`)
@@ -200,6 +200,10 @@ export function initBanners(store, { mount, after, overlay } = {}) {
         if (n.level === 'warn' && !n.relink && at - T(n.t) < EXPIRE_MS.warn) noticeBanner(n, view.canControl);
       }
       render();
+      return;
+    }
+    if (why === 'missing') {   // the cook is gone: nothing of it stays up, but another cook's alarm does
+      for (const id of [...items.keys()]) if (!id.startsWith('alarm-') || id === 'alarm-' + view.cookId) removeBanner(id);
       return;
     }
     if (why === 'notice') {
