@@ -2444,12 +2444,12 @@ def test_setup_saves_the_cut_quality_and_keeps_it_out_of_the_plan(browser, live_
     page.goto(f"{base}/setup.html?key={LIVE_KEY}")
     page.wait_for_selector("#profile:not([disabled])")
     assert page.inner_text("#qualityL") == "Cut quality"
-    assert page.locator("#quality > button").all_inner_texts() == ["Not stated", "Standard", "Budget or tough cut"]
+    assert page.locator("#quality > button").all_inner_texts() == ["Not stated", "Budget or tough", "Typical", "Premium"]
     assert page.get_attribute("#quality [aria-checked=true]", "data-v") == "unstated"
     page.click("#quality [data-v=budget]")
     assert page.get_attribute("#quality [aria-checked=true]", "data-v") == "budget"
-    page.press("#quality [data-v=budget]", "ArrowLeft")                       # the arrow keys move the choice, as in the other groups
-    assert page.get_attribute("#quality [aria-checked=true]", "data-v") == "standard"
+    page.press("#quality [data-v=budget]", "ArrowRight")                      # the arrow keys move the choice, as in the other groups
+    assert page.get_attribute("#quality [aria-checked=true]", "data-v") == "typical"
     page.click("#quality [data-v=budget]")
     page.fill("#length", "9")
     page.wait_for_selector("#startBtn:not([disabled])")
@@ -4635,6 +4635,23 @@ def test_the_setup_weight_box_points_at_the_first_faq_answer(browser, site):
     assert page.get_attribute("#weightFaq", "target") == "_blank" and "noopener" in page.get_attribute("#weightFaq", "rel")
     assert page.locator("#weightFaq").evaluate("a => a.closest('.hint').textContent.trim().startsWith('Which weight')")   # its own line
     assert "Measure both with care" in page.inner_text("body") and "matter about equally" not in page.content() and "more than weight" not in page.content()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_setup_cut_quality_points_at_its_faq_answer_and_fits_a_phone(browser, site):
+    page, problems = _open(browser, site, "setup.html", 390, 844)
+    href = page.get_attribute("#qualityFaq", "href")
+    assert href.startswith("/faq.html") and "fixture=1" in href and href.endswith("#cut-quality")
+    assert page.get_attribute("#qualityFaq", "target") == "_blank" and "noopener" in page.get_attribute("#qualityFaq", "rel")
+    assert page.inner_text("#qualityHint").startswith("Does not change the plan. Which one?")
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
+    assert page.evaluate("""[...document.querySelectorAll('#quality > button')].every(b => {
+        const r = b.getBoundingClientRect(), p = document.querySelector('#quality').getBoundingClientRect();
+        return r.right <= p.right + 1 && r.left >= p.left - 1 && r.height >= 44; })""")
+    page.goto(href.replace("/faq.html", f"{page.url.split('/setup.html')[0]}/faq.html"))
+    assert page.evaluate("document.getElementById('cut-quality').open")
+    assert "Prime chuck roast" in page.inner_text("#cut-quality") and "Wagyu is a breed" in page.inner_text("#cut-quality")
     page.close()
     assert not problems, "\n".join(problems)
 

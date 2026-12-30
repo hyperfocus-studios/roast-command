@@ -37,7 +37,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 ## Key interfaces
 
 - `Reading`, `Signal`, `PhaseEvent`, `Roast`, `Cooker`, `CookPlan`, `Prediction`, `Recommendation`: see `roastcmd/models.py`.
-- `Roast.cut_quality` (`models.CUT_QUALITIES`: `unstated`, `standard`, `budget`) is the cook's own word about the cut. It is saved in `roast.json`, checked by `limits.check_cook` (also on import), and absent means `unstated`. The planner, the engine and the alarms never read it; only `awards.py` does, for one hidden trophy that adds no rank or count.
+- `Roast.cut_quality` (`models.CUT_QUALITIES`: `unstated`, `budget`, `typical`, `premium`) is the cook's own word about the cut. It is saved in `roast.json`, checked by `limits.check_cook` (also on import), and absent means `unstated`. The planner, the engine and the alarms never read it; only `awards.py` does, for one hidden trophy that adds no rank or count.
 - Cook profiles: `profiles.plan_for(profile_id, **changes)` makes a `CookPlan`. The values are copied into
   the cook, so editing a profile never changes a saved cook; only its name and 3D look are looked up by id
   (`CookPlan.profile`). To add one, follow `docs/NEW_PROFILE.md`. `CookPlan.sear_min` 0 means no sear (`planner.has_sear`). `CookPlan.rest_uncovered` is the rest style; don't infer it from `cold_start`.

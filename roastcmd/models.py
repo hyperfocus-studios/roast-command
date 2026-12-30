@@ -17,7 +17,7 @@ from enum import Enum
 from typing import Any
 
 
-CUT_QUALITIES = ("unstated", "standard", "budget")
+CUT_QUALITIES = ("unstated", "budget", "typical", "premium")
 
 
 class ProbeRole(str, Enum):
@@ -89,7 +89,7 @@ class Roast:
     ribs: int | None = None
     start_temp_f: float | None = None  # core temp when it goes in the oven
     cut: str = "prime_rib"
-    # What the cook says about the cut: "unstated" (also every cook saved before this), "standard" or "budget". The planner, the
+    # What the cook says about the cut: "unstated" (also every cook saved before this), "budget" (budget or tough), "typical" or "premium". The planner, the
     # engine and every alarm ignore it; only the Record reads it (awards.py).
     cut_quality: str = "unstated"
 

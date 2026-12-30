@@ -1000,7 +1000,7 @@ def test_forecast_and_weight_wording_at_the_edges():
     assert text(weight_lb=12.5)["heaviest-roast"]["text"] == "12 lb 8 oz"
 
 
-# ------------------------------------------------------------------ Made It Work: a full-method budget cut, pulled on target
+# ------------------------------------------------------------------ Made It Work: a full-method budget or tough cut, pulled on time
 
 def _mw(**kw) -> int:
     return levels(awards.evaluate([cook(1, **kw)], TODAY), "made-it-work")
@@ -1009,21 +1009,20 @@ def _mw(**kw) -> int:
 def test_made_it_work_is_hidden_craft_with_one_level():
     t = next(x for x in awards.TROPHIES if x.id == "made-it-work")
     assert t.hidden and t.group == "craft" and t.levels == (1,)
-    assert t.rule == "A full-method cook of a budget cut, pulled on target."
+    assert t.rule == "A full-method cook of a budget or tough cut, pulled on time."
     assert levels(awards.evaluate([cook(1)], TODAY), "made-it-work") == 0
     assert trophy(awards.evaluate([cook(1)], TODAY), "made-it-work")["veiled"]
 
 
-def test_made_it_work_needs_a_budget_cut_pulled_on_target_with_the_full_method():
+def test_made_it_work_needs_a_budget_cut_pulled_on_time_with_the_full_method():
     assert _mw(budget_cut=True) == 1
-    assert _mw(budget_cut=True, error_min=10.0) == 1 and _mw(budget_cut=True, error_min=-10.0) == 1
-    assert _mw(budget_cut=True, error_min=11.0) == 0 and _mw(budget_cut=True, error_min=-11.0) == 0   # budget, pulled 11 minutes off
-    assert _mw(budget_cut=True, error_min=None) == 0
+    assert _mw(budget_cut=True, error_min=40.0) == 1 and _mw(budget_cut=True, error_min=-40.0) == 1   # the halfway forecast is not part of it
+    assert _mw(budget_cut=True, error_min=None) == 1
     assert _mw(budget_cut=True, pull_after_reached_min=5.0) == 1
     assert _mw(budget_cut=True, pull_after_reached_min=5.1) == 0
     assert _mw(budget_cut=True, pull_after_reached_min=-0.5) == 0                                      # never before the pull temperature
     assert _mw(budget_cut=True, pull_after_reached_min=None) == 0
-    assert _mw(budget_cut=False) == 0                                                                   # a standard or unstated cut that otherwise qualifies
+    assert _mw(budget_cut=False) == 0                                                                   # a typical, premium or unstated cut that otherwise qualifies
     assert _mw(budget_cut=True, full_method=False) == 0
 
 
@@ -1041,7 +1040,8 @@ def test_the_budget_flag_adds_nothing_anywhere_else():
 
 def test_the_facts_of_a_real_cook_carry_the_flag(store):
     assert _f(store, save_cook(store, cut_quality="budget"))["budget_cut"] is True
-    assert _f(store, save_cook(store, cut_quality="standard"))["budget_cut"] is False
+    assert _f(store, save_cook(store, cut_quality="typical"))["budget_cut"] is False
+    assert _f(store, save_cook(store, cut_quality="premium"))["budget_cut"] is False
     assert _f(store, save_cook(store))["budget_cut"] is False
     cid = save_cook(store)
     path = store.path(cid) / "roast.json"

@@ -397,8 +397,8 @@ TROPHIES: tuple[Trophy, ...] = (
            _long_weekend, unit="runs", hidden=True),
     Trophy("full-muster", "Full Muster", "craft", "A full-method cook of every cut the app plans.", (1,), _full_muster, unit="sets", hidden=True),
     # The flag is the cook's own word, so it only unlocks this one trophy: no count, level or rank reads it elsewhere.
-    Trophy("made-it-work", "Made It Work", "craft", "A full-method cook of a budget cut, pulled on target.", (1,),
-           per_cook(lambda f: f.get("budget_cut") and _prompt(f) and _abs_le("error_min", FORECAST_WITHIN_MIN)(f)), hidden=True),
+    Trophy("made-it-work", "Made It Work", "craft", "A full-method cook of a budget or tough cut, pulled on time.", (1,),
+           per_cook(lambda f: bool(f.get("budget_cut")) and _prompt(f)), hidden=True),
     # discipline: the safe way
     Trophy("safe-confirmed", "Safe Temperature Confirmed", "discipline",
            "A chicken or pork cook where every meat probe read the safe temperature or more during the rest.", (1, 5, 15),

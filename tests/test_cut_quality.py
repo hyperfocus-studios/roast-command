@@ -57,11 +57,11 @@ def test_the_cut_quality_is_saved_and_loads_back(tmp_path):
     cid = _cook(store, cut_quality="budget")
     assert json.loads((store.path(cid) / "roast.json").read_text(encoding="utf-8"))["cut_quality"] == "budget"
     assert store.load(cid)[0].cut_quality == "budget"
-    assert roast_from_dict(roast_to_dict(Roast(9, 9, 22, cut_quality="standard"))).cut_quality == "standard"
+    assert roast_from_dict(roast_to_dict(Roast(9, 9, 22, cut_quality="premium"))).cut_quality == "premium"
 
 
 def test_an_invalid_cut_quality_is_refused_where_it_is_entered():
-    assert CUT_QUALITIES == ("unstated", "standard", "budget")
+    assert CUT_QUALITIES == ("unstated", "budget", "typical", "premium")
     for ok in CUT_QUALITIES:
         check_cook(Roast(9, 9, 22, cut_quality=ok), plan_for())
     for bad in ("cheap", "", None, True, 1):
