@@ -339,10 +339,13 @@ class Hub:
             sl.attention = a = None
         return dict(a) if a else None
 
-    def _cook_notice(self, sl: Slot, text: str, level: str = "info", **extra: Any) -> None:
+    def _cook_notice(self, sl: Slot, text: str, level: str = "info", about: tuple[str, str] | None = None,
+                     **extra: Any) -> None:
         with self._mx:
             nid, now = f"{sl.cid}/h{time.monotonic_ns()}", self.now()     # one id and one time: the flag and the notice are the same event
             self._flag(sl, level, nid, now)
+            if about:
+                sl.session.notice_about[nid.partition("/")[2]] = about
             self._notices.append({"type": "notice", "id": nid, "level": level,
                                   "text": text, "t": now, "cook_id": sl.cid, "cook_name": sl.name,
                                   **extra})
@@ -537,7 +540,7 @@ class Hub:
         text = f"{pid} {where}. " + (f"{sl.name if sl else cid}'s pull no longer waits for that probe: check that spot "
                                     "by hand before you pull." if meat else "This cook no longer gets its readings.")
         if sl is not None:
-            self._cook_notice(sl, text, "warn" if meat else "info")
+            self._cook_notice(sl, text, "warn" if meat else "info", about=("lost", pid))
         return text
 
     def _on_event(self, sl: Slot, ev: dict) -> None:
@@ -620,10 +623,11 @@ class Hub:
                 for sl in self.slots.values():
                     sl.dirty = True  # the open questions in State changed
 
-    def notice(self, text: str, level: str = "info", cook_id: str | None = None) -> None:
+    def notice(self, text: str, level: str = "info", cook_id: str | None = None,
+               about: tuple[str, str] | None = None) -> None:
         s = self.find(cook_id) if cook_id else None
         if s is not None:
-            s.notice(text, level)
+            s.notice(text, level, about)
             return
         with self._mx:
             self._notices.append({"type": "notice", "id": f"h{time.monotonic_ns()}", "level": level,
@@ -805,6 +809,10 @@ class Hub:
         kind, what = (s.notice_about.get(n["id"].partition("/")[2]) if s else None) or ("", "")
         if kind == "quiet":
             return any(p["probe_id"] == what and p["stale"] for p in st["probes"])
+        if kind == "lost":
+            return n["cook_id"] not in self.assignments.holders(what)
+        if kind == "once":
+            return False
         return kind != "phase" or st["phase"] == what
 
     def send_recent(self, c: Client, st: dict[str, Any], since: float) -> None:
@@ -903,7 +911,7 @@ class Hub:
         try:
             await asyncio.to_thread(sl.session.predict)
         except Exception as e:  # engine trouble must not kill the server
-            self.notice(f"prediction failed: {type(e).__name__}: {e}", "warn", sl.cid)
+            self.notice(f"prediction failed: {type(e).__name__}: {e}", "warn", sl.cid, about=("once", ""))
         finally:
             sl.predicting = False
 
@@ -1101,7 +1109,7 @@ class Hub:
             return cid, []
         with _load_errors(cid):
             eng = self.store.load_engine(cid)
-        notes: list[str] = []
+        notes: dict[str, str] = {}   # probe id -> note
         with self._mx:
             with _load_errors(cid):   # before a probe is given: a cook that does not load must not hold any
                 eng.plan.cookers = self._saved_cookers(cid)   # set_cooks_of may have changed them since the load
@@ -1117,18 +1125,18 @@ class Hub:
                     held = [c for c in self.assignments.holders(pid) if c != cid and c in self.slots]
                     if held and roles.get(pid) != "ambient":  # a meat probe is in one cook only
                         self.assignments.set(pid, cid, False, now)
-                        notes.append(f"{pid} is in cook {held[0]} now, so this cook goes on without it. "
-                                     "Move it back if it belongs here.")
+                        notes[pid] = (f"{pid} is in cook {held[0]} now, so this cook goes on without it. "
+                                      "Move it back if it belongs here.")
                 for pid, t in self.assignments.released(cid).items():
                     held = [c for c in self.assignments.holders(pid) if c in self.slots]
-                    if held and not any(pid in n for n in notes):
-                        notes.append(f"{pid} is in cook {held[0]} now, so this cook goes on without it.")
+                    if held and pid not in notes:
+                        notes[pid] = f"{pid} is in cook {held[0]} now, so this cook goes on without it."
             s = CookSession(self.store, cid, eng, clock=self.clock)
             self._insert(s)
         self._settle_new(s)
-        for text in notes:
-            s.notice(text, "warn")
-        return cid, notes
+        for pid, text in notes.items():
+            s.notice(text, "warn", about=("lost", pid))
+        return cid, list(notes.values())
 
     def shutdown(self) -> None:
         self._notice_writer.flush(3.0)
@@ -1319,7 +1327,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
             return not_found(e)
         except (ValueError, KeyError, TypeError) as e:
             text = f"{cmd}: {e}"
-            hub.notice(f"command failed: {text}", "warn", cook_id)
+            hub.notice(f"command failed: {text}", "warn", cook_id, about=("once", ""))
             return j({"ok": False, "message": text})
         return j({"ok": True, "message": msg})
 

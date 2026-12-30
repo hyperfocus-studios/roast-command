@@ -134,8 +134,8 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     time a warning's banner stays on a page (#470). They are the same notices, with the same `id` and `t`, and also
     `"age_s": number`, how long ago in real seconds they were sent. A page shows the banner for the time that is left,
     plays no sound for it, skips a notice it already has, and leaves out one that was dismissed in that browser. A warning
-    that is over is not sent (its step alert has ended, the moved probe is settled, the quiet probe is back, the cook has
-    left setup), nor is an older one with the same text, nor one with a null `cook_id`: State has the radio's condition.
+    that is over is not sent (its step alert has ended, the moved probe is settled, the quiet probe is back, the cook
+    holds the lost probe again, the cook has left setup), nor is a failed command or forecast (it happened once), nor is an older one with the same text, nor one with a null `cook_id`: State has the radio's condition.
     `alarm` and `info` notices are not sent again; a pull alarm repeats by itself. A notice of any level sent while a page
     is still connecting reaches that page as a new one, without `age_s`. The list is in memory: a server restart or closing
     the cook empties it.

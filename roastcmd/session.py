@@ -128,8 +128,9 @@ class CookSession:
                 pass
 
     def notice(self, text: str, level: str = "info", about: tuple[str, str] | None = None, **extra: Any) -> None:
-        """`about`: what the notice depends on when no message says that it is over, ("quiet", probe id) or
-        ("phase", phase). The server reads it from `notice_about` to leave out one that no longer holds (#470)."""
+        """`about`: what the notice depends on when no message says that it is over: ("quiet", probe id), ("lost", probe
+        id) for a probe this cook no longer holds, ("phase", phase), or ("once", "") for something that happened and is
+        done with. The server reads it from `notice_about` to leave out one that no longer holds (#470)."""
         nid = f"n{next(self._ids)}"
         if about:
             self.notice_about[nid] = about

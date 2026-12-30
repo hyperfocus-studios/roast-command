@@ -1,5 +1,6 @@
 """A page that connects after a notice was sent gets its cook's warnings that still hold, once each (#470)."""
 import json
+import sys
 import time
 from datetime import timedelta
 
@@ -114,6 +115,63 @@ def test_a_quiet_probe_warning_ends_when_the_probe_is_back(live):
     assert len(got) == 1 and got[0]["text"].startswith("Check rib-1: plug")
     s.ingest_reading(Reading(t=s.now(), probe_id="rib-1", role=ProbeRole.MEAT, temp_f=60, source="rtl_433"))
     assert notices_on_connect(c, hub, f"/ws?cook={a}", "end 2") == []
+
+
+def test_a_moved_probe_warning_is_sent_until_it_is_settled(live):
+    c, hub = live
+    a = start(c)
+    s, now = hub.find(a), hub.now()
+    s.add_event(Phase.LOW_ROAST, now - timedelta(minutes=60), 250.0)
+    for m, f in ((9, 100), (8, 100), (7, 125), (6, 125)):
+        s.ingest_reading(Reading(now - timedelta(minutes=m), "rib-1", ProbeRole.MEAT, float(f), "sim"))
+    s.predict()                                   # raises it, if the push loop has not yet
+
+    def moved(end):
+        return [n for n in notices_on_connect(c, hub, f"/ws?cook={a}", end) if n.get("moved_probe")]
+    got = moved("end 1")
+    assert [n["moved_probe"] for n in got] == ["rib-1"] and "age_s" in got[0]
+    s.confirm_probe("rib-1")
+    assert moved("end 2") == []
+
+
+def test_a_lost_probe_warning_ends_when_the_cook_has_the_probe_again(tmp_path):
+    probes = {"version": 1, "probes": [{"model": "Thermopro-TP12", "id": 56 + i, "probe": 1, "probe_id": p, "role": "meat",
+                                        "label": p} for i, p in enumerate(("rib-1", "loin-1"))]}
+    pfile = tmp_path / "probes.json"
+    pfile.write_text(json.dumps(probes), encoding="utf-8")
+    radio = {"exe": sys.executable, "probes": str(pfile), "args": ["-c", "import time; time.sleep(60)"], "max_restarts": 0}
+    hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key=KEY, radio=radio)
+
+    def lost(c, cid, end):
+        return [n["text"] for n in notices_on_connect(c, hub, f"/ws?cook={cid}", end) if n["text"].startswith("rib-1 ")]
+
+    def move(c, cid):
+        r = c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": cid, "action": "move"},
+                   headers={"X-Roast-Key": KEY}).json()
+        assert r["ok"], r
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        a, b = (c.post("/api/cook", json={**RIB, "label": n, "probes": [p]}, headers={"X-Roast-Key": KEY}).json()["cook_id"]
+                for n, p in (("rib", "rib-1"), ("loin", "loin-1")))
+        move(c, b)
+        assert len(got := lost(c, a, "end 1")) == 1 and "no longer waits for that probe" in got[0]
+        move(c, a)
+        assert lost(c, a, "end 2") == []
+        move(c, b)
+        sent(hub)
+        hub.close(a)
+        hub.resume_cook(a)
+        assert len(got := lost(c, a, "end 3")) == 1 and "goes on without it" in got[0]
+        move(c, a)
+        assert lost(c, a, "end 4") == []
+
+
+def test_a_failed_command_is_not_sent_again(live):
+    c, hub = live
+    a = start(c)
+    r = c.post(f"/api/cooks/{a}/command", json={"cmd": "reading", "args": {}}, headers={"X-Roast-Key": KEY}).json()
+    assert not r["ok"]
+    assert any(n["text"].startswith("command failed") for n in hub._notices + [x for _, x in hub._recent])
+    assert notices_on_connect(c, hub, f"/ws?cook={a}") == []
 
 
 def test_a_resumed_cook_starts_without_the_warnings_from_before_it_was_closed(live):
