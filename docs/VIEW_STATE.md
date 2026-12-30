@@ -156,7 +156,7 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     alarm has a new `pull_alarm`. A server restart forgets silences.
     An alert about a step has `"step_alert": str` instead, its kind: `pull-soon` (both warnings before the pull),
     `first-reading` (asks for a first meat reading; a reading or the pull ends it, and an undo does not raise it again), `preheat`,
-    `preheat-missed`, `sear-in`, `oven-late`, `sear-out` or `rest-over`. If it is raised again while up, an `alarm_over` comes first. It is not for `silence`.
+    `preheat-missed`, `sear-in`, `oven-late`, `sear-out` or `rest-over`. If it is raised again while up, an `alarm_over` comes first.
   * `{"type": "alarm_over", "pull_alarm": str, "cook_id": str}`, to every socket: that pull alarm no longer holds
     (a reading answered it, the roast was marked pulled, or another alarm took its place). Pages take down its notices and
     banner and stop its sound, and leave every other alarm alone. State has the one that still holds in `pull_alarm`.
@@ -166,7 +166,13 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     for the steps after it; any other undo ends nothing. If the mark that ended an alert is undone, the alert
     is raised again. State has the kinds that still hold in `step_alerts`; for the **other** active cooks, a socket
     gets an `alarm_over` for each kind that is not up right after its snapshot, so a page that was away catches up.
-    After a battery change the radio never switches a probe to a new transmitter on its own: it
+  * `{"type": "silenced", "cook_id": str|null, "id"?: str, "t"?: iso, "pull_alarm"?: str}`, to every socket: a page with
+    the control key silenced that alarm (the `silence` command). Pages take its banner down and stop its sound, on every screen,
+    and keep its notice: it was heard, not answered. It is for the notice with that `id` and `t` (ids can repeat after a
+    server restart) and, with `pull_alarm`, for every repeat of that alarm of that cook. Anything else that sounds goes on: a
+    newer alarm, another cook's, or the same step raised again. A socket gets the newest 20 right after its snapshot, so a page that was away
+    catches up; ones that match nothing are to be ignored, but remembered in case the notice comes later.
+  * After a battery change the radio never switches a probe to a new transmitter on its own: it
     asks with an `alarm` notice that also has `"relink": {"model": str, "old_id": str, "new_id": str}`.
     Pages with the control key show **Accept** / **Not mine** on it, which call
     `POST /api/radio/relink` (below); the CLI answers with `relink yes` / `relink no`. The open
@@ -220,6 +226,9 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "probes": [
     { "probe_id": "tp08s-1", "role": "meat", "label": "probe 1", "source": "rtl_433",
       "last_seen": "...", "last_temp_f": 92.7, "stale": false,   // stale = silent > 3 min
+      // label: from the probe map, else "probe 1", "probe 2" or "oven air"; typed in: "Meat 1 (manual)". Two probes with the
+      // same label have the id added: "center (tp08s-1)". Notes and alerts use this name (roastcmd/probe_names.py, #435).
+      // NOT SAFE YET says "enter it as Meat 1", or "Meat 1 (manual)" when a radio probe is called Meat 1 too
       "signal": { "scale": "dbfs", "rssi_db": -9.1, "snr_db": 22.4, "noise_db": -31.5 } }
       // signal: of the last reading, or null (manual, sim, or a source without levels).
       // Compare values only within one scale: "dbfs" = rtl_433, relative to the receiver's
@@ -412,7 +421,7 @@ pushed `state` update. A command with a bad value or an unknown name is still a 
 | `pulltemp` | `{"temp_f": n}` | `pulltemp 120` |
 | `servetemp` | `{"temp_f": n}`, until the pull; refused below the cut's safe temperature and for a cut that can't have one | `servetemp 130` |
 | `undo` | `{}` | `undo` |
-| `silence` | `{"pull_alarm": str}` | none. Stops that alarm from repeating, on every screen. `ok` too when it is already over |
+| `silence` | `{"id": str, "t": iso, "pull_alarm"?: str}`, from the alarm's notice | none. Stops that alarm, and only that one, on every screen (the `silenced` message); a pull alarm also stops repeating. Nothing else changes: the step is not marked and the notice is kept. Send it to the notice's cook, active or not, or to `/api/command` when its `cook_id` is null (also with several cooks active). `{"pull_alarm": str}` alone works for an active cook's pull alarm. `ok` too when it is already over |
 
 Other endpoints:
 * `POST /api/cook` starts a new cook from `{roast: {...}, plan: {...}, label?, probes?, move?, share?}`,
@@ -566,7 +575,7 @@ stopped, a question about a probe id) go to `app-notices.jsonl` in the cooks fol
 and `pull_alarm` (the debrief's `log` does). `step_alert` is not kept. It is otherwise the
 notice as it was sent; nothing is added to `models.py`.
 
-Only that a notice **happened** is kept. Silencing or dismissing one is not recorded, and neither is `alarm_over`.
+Only that a notice **happened** is kept. Silencing or dismissing one is not recorded, and neither is `alarm_over` or `silenced`.
 Nothing is deleted: the files stay with the cook. The server hands each notice to one background writer with a
 bounded queue, so a slow disk never delays the alarm that is being sent; a write that fails is logged once and
 dropped, never raised into the cook. A cook's own file is kept whole (a 20 MB ceiling stops a runaway, and logs it).
