@@ -12,7 +12,7 @@ The words on the pages have their own guide: [COPY_STYLE.md](COPY_STYLE.md).
 | The CSS the pages use | `web/css/tokens.css`, generated; do not edit by hand |
 | The file for Tokens Studio, Penpot and Figma | `web/tokens/tokens.studio.json`, generated |
 | Shared effects (scanlines, brackets, tags) | `web/css/look.css` |
-| Shared parts (the segmented choice so far) | `web/css/components.css`, with `web/js/choice.js` for the behavior |
+| Shared parts (the segmented choice and the chip so far) | `web/css/components.css`, with `web/js/choice.js` for the behavior |
 | Icons (interface icons and cuts) | `web/js/icons.js` (the one place to edit), `web/css/icons.css` |
 | App icon and favicon | `web/icons/` |
 | Fonts (B612 Mono for the large page titles and cook names, Share Tech Mono for everything else; both OFL 1.1) | `web/fonts/` |
@@ -43,6 +43,15 @@ For a choice of one value call `choice(group, on)` from `web/js/choice.js`, wher
 chosen. One call does everything and is safe after every redraw: radio roles, one Tab stop, and the arrow keys, Home and
 End (keys held with Alt, Ctrl or Meta are left to the browser). A row of toggle buttons that keeps `aria-pressed`, such
 as the pull temperature, takes the class only. Tabs keep their own keys.
+
+## Chip (#420)
+
+A small rounded label in the info colors: the "Control" / "View only" key on Cooks and Setup, and the phase on each cook
+card. Markup: `<span class="rc-chip">`. The structure (padding, pill radius, info tint, edge and text color, bold) is in
+`web/css/components.css`; a page adds only its own size, case and wrapping (Cooks sets no-wrap, upper case and the
+square radius). It reads only tokens. Left out on purpose: the TV dashboard's `.chip` and `.ann` chips (`command.css`,
+sized by `--u`, with their own warning and alarm states) and the phone's `.ph1` (weight 600). A test finds every
+`.rc-chip` on the page and fails when a chip is drawn with a private copy of these rules.
 
 ## Night, Day and High contrast
 

@@ -2321,6 +2321,24 @@ def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
     page.close()
 
 
+@pytest.mark.parametrize("page_name", ["cooks.html", "setup.html"])
+def test_every_chip_on_the_page_uses_the_shared_class(browser, site, page_name):
+    """#420: the info chips (the control key, a cook card's phase) are `.rc-chip`, found in the page so a later one counts too.
+    A chip with its own copy of the rules would have no pill radius or info tint from components.css."""
+    page, _ = _open(browser, site, page_name, 1280, 800)
+    found = page.evaluate("""() => [...document.querySelectorAll('.rc-chip')].map(e => { const s = getComputedStyle(e);
+        return { id: e.id || e.className, radius: s.borderTopLeftRadius, bg: s.backgroundColor, edge: s.borderTopColor, weight: s.fontWeight,
+                 info: s.backgroundColor === getComputedStyle(document.documentElement).getPropertyValue('--rc-tint-info').trim() }; })""")
+    private = page.evaluate("document.querySelectorAll('.chip').length")
+    page.close()
+    assert found and not private, (page_name, private)
+    if page_name == "cooks.html":
+        assert any(f["id"].startswith("ph") for f in found), found    # the cook cards' phase chips
+    for f in found:
+        assert f["weight"] == "700" and f["edge"] != "rgba(0, 0, 0, 0)" and f["bg"] != "rgba(0, 0, 0, 0)", f
+        assert f["radius"] != "0px", f
+
+
 SETUP_RADIO_GROUPS = ["weightUnit", "ribs", "bone", "cold", "uncovered", "conv"]   # #420; the groups that must be there
 SETUP_CHOICE_EXCEPTIONS = ("pull", "by")                                            # ordinary buttons that keep aria-pressed
 
