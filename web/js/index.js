@@ -1,7 +1,7 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY, SCRUB, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions, drawMoved, bindMoved } from './commands.js';
-import { pullTemp, atServe, MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, allOvens, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, finalRest, searEnd, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName, PHASE_NAME, isMarker } from './util.js';
+import { pullTemp, atServe, peakLeavesOut, MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, allOvens, hm, ampm, hms, clock, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pullNow, pullCount, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, finalRest, searEnd, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName, PHASE_NAME, isMarker } from './util.js';
 import { lookFor } from './looks.js';
 import { restOvenText } from './rest-oven.js';
 import { initAlerts, soundKey, placeKey } from './alerts.js';
@@ -86,14 +86,14 @@ const ST = {
 };
 // a prediction for the coolest meat probe if the roast keeps resting (VIEW_STATE peak_temp_f): "expected", never "peaked at"
 // While the readings are under a safe minimum the safe temperature stays next to it (`said`: the text already has it).
-const expectedPeak = (st, said = false) => st.peak_temp_f == null ? '' : ` · expected peak <span class="v">${f0(st.peak_temp_f)}°F</span>`
+const expectedPeak = (st, said = false) => st.peak_temp_f == null ? '' : ` · expected peak <span class="v">${f0(st.peak_temp_f)}°F</span>${peakLeavesOut(st)}`
   + (notYetSafe(st) && !said ? ` · must reach ${f0(st.profile.safe_temp_f)}°F first` : '');
 function countTarget(d) {
   const { phase, pt, pull, P, plan } = d;
   switch (phase) {
     case 'setup': return ['Not in the oven yet · est. ' + roastName(plan).toLowerCase(), null, `Pull at ${ampm(pull)} <span>if it goes in now</span>`];
     case 'low_roast': if (pullDue(P)?.since) return ['Pull is due · check the meat', pull, `Due since <span class="v">${ampm(T(pullDue(P).since))}</span> <span>(estimated) at</span> ${pullTemp(plan)}`];
-      return ['Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${pullTemp(plan)}`];
+      return [pullNow(P) ? 'Pull from oven now' : 'Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${pullTemp(plan)}`];
     case 'rest': if (finalRest(d.st, pt)) return ['Sear is done', null, d.st.profile?.safe_temp_f ? `Check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : 'Carve when you are ready'];
       if (hasSear(plan)) { const end = restEnd(d.st, pt), r = restOvenText(d.st, end); return [r.label, end, r.line + expectedPeak(d.st)]; }
       if (atServe(d.st)) return ['Ready · planned rest ends in', restEnd(d.st, pt), `Carve now: ${atServe(d.st)} · check with a thermometer you trust`];
@@ -493,7 +493,7 @@ function renderLog(d) {
     if (n === 'door') E.push([t, 'OVEN', 'w:door opened · heat loss logged']);
     else if (n === 'setpoint') E.push([t, 'OVEN', `set point -> ${f0(e.oven_setpoint_f)} F`]);
     else if (/^probe_confirmed /.test(n)) E.push([t, 'PROBES', `correct probe position confirmed · ${e.note.trim().slice(16)}`]);
-    else E.push([t, 'PHASE', `${e.phase}${e.oven_setpoint_f != null ? ' · set point ' + f0(e.oven_setpoint_f) + ' F' : ''}${e.note ? ' · ' + e.note : ''}`]);
+    else E.push([t, 'PHASE', `${(e.phase === 'low_roast' ? roastName(d.plan) : PHASE_NAME[e.phase] || e.phase).toLowerCase()}${e.oven_setpoint_f != null ? ' · set point ' + f0(e.oven_setpoint_f) + ' F' : ''}${e.note ? ' · ' + e.note : ''}`]);
   }
   for (const n of V.notices) E.push([T(n.t) ?? now, n.level === 'alarm' ? 'ALARM' : 'NOTICE', (n.level === 'alarm' ? 'a:' : n.level === 'warn' ? 'w:' : 'i:') + noticeText(n)]);
   if (st.prediction) {
@@ -508,13 +508,13 @@ function renderLog(d) {
     if (e) { const ln = linkStatus(st, p, now, s); E.push([e[0], p.source === 'manual' ? 'MANUAL' : 'RF433', `${p.probe_id} ${f1(e[1])} F · ${['ok', 'typed', 'out'].includes(ln.state) ? '' : 'w:'}${ln.text}`]); }
   }
   const r = st.radio || {};
-  E.push([now - 4000, 'RADIO', `rtl_433 ${r.running ? 'listening 433.92 MHz' : 'idle'} · gain ${r.gain ?? '--'} dB${r.last_packet ? ' · last pkt ' + hhmmss(T(r.last_packet)) : ''}`]);
+  E.push([now - 4000, 'RADIO', `rtl_433 ${r.running ? 'listening 433.92 MHz' : 'idle'} · gain ${r.gain ?? '--'} dB${r.last_packet ? ' · last pkt ' + clock(T(r.last_packet)) : ''}`]);
   E.push([now - 9000, 'SYS', `link ${V.conn} · ${V.mode} · ${Object.values(V.series).reduce((a, s) => a + s.length, 0)} samples buffered`]);
   E.push([now - 15000, 'THERM', `2D conduction model · ${(P.profile || []).length} depth nodes · ${(P.core_forecast || []).length} forecast pts`]);
   E.sort((a, b) => b[0] - a[0]);
   const one = E.slice(0, 16).map(([t, k, m]) => {
     const pre = m.slice(0, 2), cls = { 'w:': 'w', 'a:': 'a', 'i:': 'i' }[pre];
-    return `${hhmmss(t)} <b>${k}</b> ${cls ? `<span class="${cls}">${esc(m.slice(2))}</span>` : esc(m)}`;
+    return `${clock(t)} <b>${k}</b> ${cls ? `<span class="${cls}">${esc(m.slice(2))}</span>` : esc(m)}`;
   }).join('&nbsp;&nbsp;&nbsp;·&nbsp;&nbsp;&nbsp;');
   $('log').innerHTML = one + '&nbsp;&nbsp;&nbsp;·&nbsp;&nbsp;&nbsp;' + one;
 }
@@ -560,6 +560,7 @@ function tick() {
   const P = d.P;
   if (d.phase === 'done') $('count').textContent = 'DONE';
   else if (d.phase === 'setup') $('count').textContent = P.pull_time && P.computed_at ? hms((T(P.pull_time) - T(P.computed_at)) / 1000) : '-:--:--';
+  else if (d.phase === 'low_roast') $('count').textContent = pullCount(st.cook_id, P, target != null ? (target - n) / 1000 : null, n, tick);
   else $('count').textContent = target != null ? hms((target - n) / 1000) : '-:--:--';
   $('count').classList.toggle('dim', target == null && d.phase !== 'done' && d.phase !== 'setup');
   $('met').textContent = d.inAt != null ? 'T+ ' + hms((n - d.inAt) / 1000) : 'T- --:--';

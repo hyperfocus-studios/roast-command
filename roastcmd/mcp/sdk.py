@@ -54,6 +54,19 @@ def build(api: Api) -> MCPServer:
     ) -> str:
         return _answer(tools.get_history, api, cook_id, start, end, minutes, max_points)
 
+    @tool(tools.what_if)
+    def what_if(
+        cook_id: CookId = None,
+        oven_f: Annotated[float | None, Field(description="Oven set point from now on.")] = None,
+        dinner_time: Annotated[str | None, Field(description="18:30 (the server's clock, the next one to come) or ISO 8601.")] = None,
+        pull_temp_f: Annotated[float | None, Field(description="Pull at this center temperature. Replaces a serving temperature.")] = None,
+        serve_temp_f: Annotated[float | None, Field(description="Work out the pull from this serving temperature. Not with pull_temp_f.")] = None,
+        rest_min: Annotated[float | None, Field(description="Minutes of rest after the pull.")] = None,
+        rest_uncovered: Annotated[bool | None, Field(description="true: rest uncovered. false: tented with foil.")] = None,
+    ) -> str:
+        return _answer(tools.what_if, api, cook_id, oven_f=oven_f, dinner_time=dinner_time, pull_temp_f=pull_temp_f,
+                       serve_temp_f=serve_temp_f, rest_min=rest_min, rest_uncovered=rest_uncovered)
+
     @tool(tools.plan_cook)
     def plan_cook(
         profile: Annotated[str, Field(description="A profile id from list_profiles.")],

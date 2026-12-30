@@ -5,6 +5,7 @@ import { startCook, resumeCook, planPreview, getProfiles, getCookers, addCooker,
 import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel } from './util.js';
 import { prefs, save } from './prefs.js';
 import { mountSimulations } from './simulations.js';
+import { choice } from './choice.js';
 
 // Example measurements, replaced by the chosen cut's until the cook enters their own. The method fields (METHOD) are filled in from the chosen cook profile.
 const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38 };
@@ -34,7 +35,7 @@ function showWeight() {
   const split = unit === 'lb_oz';
   [$('weight').value, $('weightOz').value] = unit === entered.unit ? [entered.lb, entered.oz] : split ? lbOz(st.weight) : [st.weight, ''];
   document.querySelectorAll('[data-oz]').forEach(el => { el.hidden = !split; });
-  $('weightUnit').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.u === unit));
+  choice($('weightUnit'), b => b.dataset.u === unit);
 }
 function followUnit() {
   if (prefs.weightUnit === unit) return;
@@ -56,9 +57,10 @@ window.addEventListener('rc-prefs', followUnit);   // the toggle, the settings, 
 showWeight();
 $('dinner').addEventListener('input', changed);
 // button groups: the element id is also the st key
-const press = id => $(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', parseFloat(b.dataset.v) === st[id]));
+const press = id => choice($(id), b => parseFloat(b.dataset.v) === st[id]);
 const fillSeg = (id, opts, unit = '') => { $(id).innerHTML = opts.map(v => `<button type="button" data-v="${esc(v)}">${esc(v)}${unit}</button>`).join(''); };
-fillSeg('ribs', [2, 3, 4, 5, 6, 7]); press('ribs');
+fillSeg('ribs', [2, 3, 4, 5, 6, 7]);
+['ribs', 'bone', 'cold', 'uncovered', 'conv'].forEach(press);   // roles and a tab stop now, with or without the cook profiles
 ['ribs', 'bone', 'conv', 'cold', 'uncovered'].forEach(id => $(id).addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   st[id] = parseFloat(b.dataset.v); press(id);

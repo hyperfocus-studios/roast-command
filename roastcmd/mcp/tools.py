@@ -235,6 +235,11 @@ def _versus(minutes: Any) -> str | None:
     return None if m is None else "on time" if m == 0 else f"{abs(m):.0f} min {'early' if m > 0 else 'late'}"
 
 
+def _sear_left_out(plan: Any) -> str | None:
+    """What to say beside an expected peak: it covers the rest only (#302). None for a cook with no sear."""
+    return "the sear, which makes the center hotter" if (_num(_d(plan).get("sear_min")) or 0) > 0 else None
+
+
 def _forecast(state: dict[str, Any], now: datetime | None) -> dict[str, Any]:
     p, phase = _d(state.get("prediction")), state.get("phase")
     if not p:
@@ -274,7 +279,8 @@ def _forecast(state: dict[str, Any], now: datetime | None) -> dict[str, Any]:
     seared = phase == "rest" and any(s.get("phase") == "sear" and s.get("estimated") is False and now and (t := _dt(s.get("start"))) and t <= now
                                      for s in map(_d, _l(state.get("schedule"))))
     if peak is not None and phase not in ("sear", "done") and not seared:
-        out["expected_peak_in_rest_f"] = {"value": peak, "of": "the coolest meat probe", "range": "not known"}
+        out["expected_peak_in_rest_f"] = _drop({"value": peak, "of": "the coolest meat probe", "range": "not known",
+                                                "leaves_out": _sear_left_out(state.get("plan"))})
     return _drop(out)
 
 
@@ -642,6 +648,98 @@ def plan_cook(api: Api, profile: str, weight_lb: float, length_in: float | None 
                                                for r in map(_d, _thin(_l(out.get("table")), 6))]})}
 
 
+_NO_CENTER = {"never_reaches_pull": "The forecast never reaches the pull temperature.",
+              "probe_in_doubt": "The meat probe may have moved.", "no_recent_reading": "There is no recent meat reading.",
+              "not_in_oven": "The roast is not in the oven yet.",
+              "after_pull": "After the pull the app forecasts only the peak, not the center at the end of the rest."}
+
+
+def _center(end: dict[str, Any], sear: bool) -> dict[str, Any]:
+    f, rise, rest = _num(end.get("temp_f")), _num(end.get("rise_f")), _num(end.get("rest_min"), 0)
+    if f is None:
+        if end.get("why_not") == "rule_of_thumb":
+            return _drop({"not_known": "For this cut the app has only a rule of thumb for the rise in the rest, not a prediction.",
+                          "rule_of_thumb_rise_f": rise})
+        return {"not_known": _NO_CENTER.get(str(end.get("why_not")), "The server gave no number.")}
+    if end.get("kind") == "counted":
+        return _drop({"value": f, "rise_f": rise, "kind": "counted, not predicted: the plan counts on this rise by the time it is "
+                                                          f"served{', sear included,' if sear else ''} to reach the serving temperature"})
+    return _drop({"value": f, "rise_f": rise, "after_rest_min": rest, "kind": "modeled, before the sear" if sear else "modeled", "range": "not known"})
+
+
+def _what_if_side(side: dict[str, Any], state: dict[str, Any], out: dict[str, Any], now: datetime | None) -> dict[str, Any]:
+    """One side of a what-if, without its safety notes and oven advice: what those are for depends on the side."""
+    p, plan, phase = _d(side.get("prediction")), _d(side.get("plan")), out.get("phase")
+    sear = (_num(plan.get("sear_min")) or 0) > 0
+    edge, bare = _num(side.get("gray_band_in"), 2), plan.get("rest_uncovered")
+    return _drop({
+        "plan": _drop({"oven_set_to_f": _num(plan.get("oven_f")), "pull_temp_f": _num(plan.get("pull_temp_f")),
+                       "serve_temp_f": _num(plan.get("serve_temp_f")), "dinner_time": _at(plan.get("dinner_time")),
+                       "rest_min": _num(plan.get("rest_min")), "rest": None if bare is None else "uncovered" if bare else "tented"}),
+        "forecast": _forecast({"prediction": p, "phase": phase, "peak_temp_f": _d(p.get("fitted_params")).get("peak_temp_f"),
+                               "schedule": state.get("schedule")}, now),
+        "center_at_end_of_rest_f": _center(_d(side.get("end_of_rest")), sear),
+        "overcooked_edge": None if edge is None else {"depth_in": edge, "about": "Modeled depth from the surface that gets hotter than "
+                                                                                 "145 F by the pull." + (" The sear adds to it." if sear else "")},
+        "app_notes": [_app_text(n) for n in _split_notes(p.get("notes"))[1]]})
+
+
+def _moves(current: dict[str, Any], changed: dict[str, Any]) -> dict[str, Any]:
+    """How the pull and the dinner move, so that nobody has to subtract clock times. Only between two forecast times."""
+    def move(key: str) -> str | None:
+        a, b = (_dt(_d(s.get("forecast")).get(key)) for s in (current, changed))
+        if a is None or b is None:
+            return None
+        m = round((b - a).total_seconds() / 60)
+        return "no change" if m == 0 else f"{abs(m)} min {'later' if m > 0 else 'earlier'}"
+    return _drop({"pull": move("pull_time"), "dinner_ready": move("dinner_ready")})
+
+
+def what_if(api: Api, cook_id: str | None = None, **changes: Any) -> dict[str, Any]:
+    """What a change to a running cook would do: another oven set point from now on, dinner time, pull or serving temperature, rest
+    time, or a rest uncovered or tented. Several can go together. Gives the plan as it is and the changed plan side by side, both
+    modeled for this moment. Nothing is changed: to make the change, the user makes it in the app and at the oven. The safety
+    notes and oven advice inside `changed_plan` are for that plan only, never an instruction for the roast in the oven. If there
+    is a `warning`, say it first."""
+    cid, ov = _pick(api, cook_id)
+    if cid is None:
+        return _nobody(ov)
+    changes = {k: v for k, v in changes.items() if v is not None}
+    if not changes:
+        raise ToolProblem("Say what to change: oven_f, dinner_time, pull_temp_f, serve_temp_f, rest_min or rest_uncovered.")
+    st = _state(api, cid, ov, "There is nothing left to change: get_debrief says how a past cook went.")
+    if "dinner_time" in changes:
+        changes["dinner_time"] = _dinner(changes["dinner_time"], _dt(st.get("now")))
+    out = api.get("cooks", cid, "what_if", **changes)
+    now, phase = _dt(out.get("now")), out.get("phase")
+    was, new = _d(out.get("current")), _d(out.get("changed"))
+    safety, safety_new = (_split_notes(_d(s.get("prediction")).get("notes"))[0] for s in (was, new))
+    current, changed = (_what_if_side(s, st, out, now) for s in (was, new))
+    unsafe = [n for n in safety_new if n.upper().startswith("NOT SAFE")]
+    warning = ("The changed plan is NOT SAFE. Do not suggest it." if any(n not in safety for n in unsafe) else
+               "NOT SAFE applies to both plans: this change does not fix it.") + " The app says: " + " ".join(unsafe) if unsafe else None
+    moved, buffer = _moved(st), _num(_d(was.get("plan")).get("buffer_min"), 0)
+    doubts = [f"{p.get('probe')}: {w}" if isinstance(p.get("probe"), str) else w
+              for p in (_probe(_d(x), now, moved) for x in _l(st.get("probes"))) for w in _l(p.get("warnings"))]
+    about = ["Both plans are modeled for this moment, not measured. Nothing was changed: to make the change, the user makes it in the app "
+             "and at the oven."]
+    if phase == "setup":
+        about.append("The roast is not in the oven yet: the times are an estimate from its size, as if it went in now.")
+    elif phase == "low_roast" and buffer and any("versus_dinner_time" in _d(s.get("forecast")) for s in (current, changed)):
+        about.append(f"versus_dinner_time is against the plan, which has dinner ready {buffer:g} min before the dinner time.")
+    elif phase != "low_roast" and "rest_uncovered" in changes:
+        about.append("The model counts the whole rest as uncovered or tented, not only the part from now on.")
+    asked = {k: _num(v) if k not in ("dinner_time", "rest_uncovered") else v for k, v in _d(out.get("changes")).items()}
+    return {**_live_origin(st), **_drop({"now": _at(now), "cook_id": cid, "name": st.get("cook_name"), "phase": phase}),
+            "safety_notes": safety,
+            **_drop({"warning": warning}),
+            "about": " ".join(about), **_safe_temp(_d(st.get("profile"))),
+            **_drop({"probe_warnings": doubts, "asked": asked, "difference": _moves(current, changed),
+                     "current_plan": _drop({**current, "oven_advice": _advice(was)}),
+                     "changed_plan": {**changed, "safety_notes_for_this_plan_only": safety_new,
+                                      **_drop({"oven_advice_for_this_plan_only": _advice(new)})}})}
+
+
 def list_profiles(api: Api, profile: str | None = None) -> dict[str, Any]:
     """The cuts and methods the app knows, with their pull and safe temperatures. With a profile id: its full details, with where
     the probe goes and how to measure the cut."""
@@ -680,6 +778,7 @@ def get_debrief(api: Api, cook_id: str | None = None) -> dict[str, Any]:
     acc, pull, dinner, rest, temps, oven = (_d(d.get(k)) for k in ("accuracy", "pull", "dinner", "rest", "temps", "oven"))
     made, plan, profile = _d(acc.get("forecast")), _d(d.get("plan")), _d(d.get("profile"))
     err = _num(acc.get("error_min"))
+    seared = any(_d(p).get("phase") == "sear" for p in _l(d.get("phases")))
 
     def times(x: dict[str, Any]) -> dict[str, Any]:
         return _drop({"at": _at(x.get("t")), "planned": _at(x.get("target")), "minutes_late": _num(x.get("late_min")), "why_not": x.get("why")})
@@ -710,7 +809,7 @@ def get_debrief(api: Api, cook_id: str | None = None) -> dict[str, Any]:
             "meat_probes": [_drop({"probe": _pid(p.get("probe_id")), "at_pull_f": _num(p.get("at_pull_f")), "peak_in_rest_f": _num(p.get("peak_f")),
                                    "rise_f": _num(p.get("carryover_f")), "rest_ended_while_rising": p.get("still_rising") or None,
                                    "why_not": p.get("why")}) for p in map(_d, _l(temps.get("probes")))],
-            "forecast_peak_f": {"value": _num(temps["forecast_peak_f"]), "kind": "modeled"} if _num(temps.get("forecast_peak_f")) is not None else None,
+            "forecast_peak_f": _drop({"value": _num(temps["forecast_peak_f"]), "kind": "modeled", "leaves_out": _sear_left_out(plan) if seared else None}) if _num(temps.get("forecast_peak_f")) is not None else None,
             "oven": _drop({"ran_above_set_point_f": _num(oven.get("offset_f")), "minutes_to_heat_up": _num(oven.get("heatup_min")),
                            "set_points": [_drop({"from": _at(p.get("start")), "set_to_f": _num(p.get("setpoint_f")), "read_f": _num(p.get("read_f"))})
                                           for p in map(_d, _l(oven.get("periods")))][:10], "why_not": oven.get("why")}),
@@ -729,6 +828,6 @@ def search_help(question: str) -> dict[str, Any]:
     return {"answers": [{"title": e.title, "text": helptext.shorten(e.text), "source": e.source} for e in found]}
 
 
-for _f in (get_cook, get_history, plan_cook):
+for _f in (get_cook, get_history, what_if, plan_cook):
     _f.__doc__ = (_f.__doc__ or "") + _SAY
-TOOLS = (list_cooks, get_cook, get_history, plan_cook, list_profiles, get_debrief, search_help)
+TOOLS = (list_cooks, get_cook, get_history, what_if, plan_cook, list_profiles, get_debrief, search_help)

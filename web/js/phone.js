@@ -6,7 +6,7 @@ import { initAlerts } from './alerts.js';
 import { mountNav, setHere } from './nav.js';
 import { initBanners } from './banners.js';
 import { initWake } from './wake.js';
-import { pullTemp, atServe, MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, phaseTimes, finalRest, searEnd, withKey, dinnerLine, restEnd, linkStatus, ageText, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
+import { pullTemp, atServe, peakLeavesOut, MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, pullDue, pullNow, pullCount, pastPull, warnNotes, notYetSafe, phaseTimes, finalRest, searEnd, withKey, dinnerLine, restEnd, linkStatus, ageText, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { restOvenText } from './rest-oven.js';
 
 const V = store.view, C = cssVar;
@@ -27,7 +27,7 @@ function target(d) {
   const t = d.pt.t;
   if (finalRest(d.st, d.pt)) return ['Sear is done', null];
   if (d.phase === 'sear') { const end = searEnd(d.st, d.pt); return [end != null && d.now > end ? 'Sear time is up' : 'Out of the oven in', end]; }
-  return { setup: ['Not in the oven yet', null], low_roast: [pullDue(d.P)?.since ? 'Pull is due · check the meat' : 'Pull from oven in', d.pull], rest: [hasSear(d.plan) ? restOvenText(d.st, restEnd(d.st, d.pt)).label : 'Rest ends in', restEnd(d.st, d.pt)], sear_preheat: ['Back in for the sear in', t.sear], done: ['Served', null] }[d.phase] || ['--', null];
+  return { setup: ['Not in the oven yet', null], low_roast: [pullDue(d.P)?.since ? 'Pull is due · check the meat' : pullNow(d.P) ? 'Pull from oven now' : 'Pull from oven in', d.pull], rest: [hasSear(d.plan) ? restOvenText(d.st, restEnd(d.st, d.pt)).label : 'Rest ends in', restEnd(d.st, d.pt)], sear_preheat: ['Back in for the sear in', t.sear], done: ['Served', null] }[d.phase] || ['--', null];
 }
 const STI = {
   behind: ['Behind', 'var(--rc-status-warn)', 'var(--rc-tint-warn)', 'var(--rc-edge-warn)', '<path d="M12 3 2 21h20L12 3z" fill="none" style="stroke:var(--rc-status-warn)" stroke-width="2"/><path d="M12 10v5M12 17.5v.5" style="stroke:var(--rc-status-warn)" stroke-width="2.2" stroke-linecap="round"/>'],
@@ -50,8 +50,8 @@ function render() {
   $('cookName').textContent = st.cook_name || ''; $('cookName').hidden = !st.cook_name;
   $('chip').textContent = phaseName(st) + (st.oven_setpoint_f != null ? ' · ' + f0(st.oven_setpoint_f) + '°F' : '');
   $('countL').textContent = target(d)[0];
-  const final = finalRest(st, d.pt), peak = final ? null : st.peak_temp_f;   // the peak of the first rest no longer applies after the sear
-  $('pa').innerHTML = d.phase === 'low_roast' && pullDue(P)?.since ? `Due since ${ampm(T(pullDue(P).since))} <span>(estimated) at ${pullTemp(plan)}</span>` : d.phase === 'low_roast' || d.phase === 'setup' ? `Pull at ${ampm(d.pull)} <span>at ${pullTemp(plan)}</span>` : d.phase === 'done' ? 'Carve and enjoy' : `Pulled ${ampm(d.pt.actual.rest)}${peak != null ? ` <span>· expected peak ${f1(peak)}°F</span>` : ''}`;
+  const final = finalRest(st, d.pt), peak = final ? null : st.peak_temp_f, noSear = peakLeavesOut(st);   // the peak of the first rest no longer applies after the sear
+  $('pa').innerHTML = d.phase === 'low_roast' && pullDue(P)?.since ? `Due since ${ampm(T(pullDue(P).since))} <span>(estimated) at ${pullTemp(plan)}</span>` : d.phase === 'low_roast' || d.phase === 'setup' ? `Pull at ${ampm(d.pull)} <span>at ${pullTemp(plan)}</span>` : d.phase === 'done' ? 'Carve and enjoy' : `Pulled ${ampm(d.pt.actual.rest)}${peak != null ? ` <span>· expected peak ${f1(peak)}°F${noSear}</span>` : ''}`;
   if (d.lo != null && d.hi != null && ['low_roast', 'setup'].includes(d.phase)) {
     const a = Math.min(d.lo, d.latest ?? d.lo) - 20 * MIN, b = Math.max(d.hi, d.latest ?? d.hi) + 20 * MIN, x = v => ((v - a) / (b - a) * 100).toFixed(1) + '%';
     $('rng').hidden = false;
@@ -62,7 +62,7 @@ function render() {
   const el = $('st'); el.style.background = s[2]; el.style.borderColor = s[3];
   el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${s[4]}</svg><div><b style="color:${s[1]}">${pastPull(pullDue(P)) || s[0]}${m != null && (P.status === 'behind' || P.status === 'ahead') ? ' ' + m + ' min' : ''}</b><span>${dinnerLine(st, d.dinner)}</span></div>`;
   $('core').innerHTML = f1(d.core) + '<sup>°F</sup>';
-  $('coreS').textContent = d.core != null && d.phase === 'low_roast' ? (plan.pull_temp_f - d.core).toFixed(1) + '° to ' + pullTemp(plan) : notYetSafe(st) ? 'must reach ' + f0(st.profile.safe_temp_f) + '°F' + (peak != null ? ' · expected ' + f1(peak) + '°F' : '') : peak != null ? 'expected peak ' + f1(peak) + '°F' : st.profile?.safe_temp_f && ['rest', 'done'].includes(d.phase) ? 'must reach ' + f0(st.profile.safe_temp_f) + '°F' : final ? '' : 'pull at ' + pullTemp(plan);
+  $('coreS').textContent = d.core != null && d.phase === 'low_roast' ? (plan.pull_temp_f - d.core).toFixed(1) + '° to ' + pullTemp(plan) : notYetSafe(st) ? 'must reach ' + f0(st.profile.safe_temp_f) + '°F' + (peak != null ? ' · expected ' + f1(peak) + '°F' + noSear : '') : peak != null ? 'expected peak ' + f1(peak) + '°F' + noSear : st.profile?.safe_temp_f && ['rest', 'done'].includes(d.phase) ? 'must reach ' + f0(st.profile.safe_temp_f) + '°F' : final ? '' : 'pull at ' + pullTemp(plan);
   const s0 = roast.start_temp_f ?? 38;
   $('coreM').style.width = d.core != null ? Math.max(0, Math.min(100, (d.core - s0) / (plan.pull_temp_f - s0) * 100)).toFixed(1) + '%' : '0%';
   // slice
@@ -126,7 +126,7 @@ function renderNext(d) {
   }
   else if (d.phase === 'done') {
     a = notYetSafe(st) ? `Check for ${f0(safe)}°F before carving` : 'Carve and serve';
-    why = (notYetSafe(st) ? `${carveCheck(spot, safe, both)} ${STALLED} ` : '') + (st.peak_temp_f != null ? `Expected peak if left to rest: ${f1(st.peak_temp_f)}°F.` : '');
+    why = (notYetSafe(st) ? `${carveCheck(spot, safe, both)} ${STALLED} ` : '') + (st.peak_temp_f != null ? `Expected peak if left to rest: ${f1(st.peak_temp_f)}°F${peakLeavesOut(st)}.` : '');
   }
   if (st.can_control) {
     if (r && d.phase === 'low_roast' && !info) btns += `<button data-act="sp" data-sp="${r.oven_setpoint_f}">Done, oven at ${f0(r.oven_setpoint_f)}°F</button>`;
@@ -174,7 +174,7 @@ function draw(d) {
 function tick() {
   const st = V.state; if (!st || !st.cook_id) return;
   const d = derive(), n = d.now, tg = target(d)[1];
-  $('count').textContent = d.phase === 'done' ? 'DONE' : d.phase === 'setup' ? (d.pull != null && d.P.computed_at ? hms((d.pull - T(d.P.computed_at)) / 1000) : '-:--:--') : hms(tg != null ? (tg - n) / 1000 : NaN);
+  $('count').textContent = d.phase === 'done' ? 'DONE' : d.phase === 'setup' ? (d.pull != null && d.P.computed_at ? hms((d.pull - T(d.P.computed_at)) / 1000) : '-:--:--') : d.phase === 'low_roast' ? pullCount(st.cook_id, d.P, tg != null ? (tg - n) / 1000 : null, n, tick) : hms(tg != null ? (tg - n) / 1000 : NaN);
   $('met').textContent = d.inAt != null ? 'In the oven ' + hms((n - d.inAt) / 1000) : '';
   const pl = planPieces(d.st); $('plan').textContent = pl.join(' · '); $('plan').hidden = !pl.length;
   const age = V.lastMsgAt ? Math.round((Date.now() - V.lastMsgAt) / 1000) : null;

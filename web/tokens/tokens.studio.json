@@ -466,6 +466,18 @@
     "pull": {
      "$value": "{color.red.400}",
      "$type": "color"
+    },
+    "1": {
+     "$value": "{color.orange.500}",
+     "$type": "color"
+    },
+    "2": {
+     "$value": "{color.cyan.400}",
+     "$type": "color"
+    },
+    "3": {
+     "$value": "{color.violet.400}",
+     "$type": "color"
     }
    },
    "tint": {
@@ -611,6 +623,18 @@
     },
     "pull": {
      "$value": "{color.red.900}",
+     "$type": "color"
+    },
+    "1": {
+     "$value": "{color.orange.800}",
+     "$type": "color"
+    },
+    "2": {
+     "$value": "{color.cyan.800}",
+     "$type": "color"
+    },
+    "3": {
+     "$value": "{color.violet.800}",
      "$type": "color"
     }
    },

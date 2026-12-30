@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import time
-from dataclasses import asdict, fields
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ from typing import Any
 from .models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Signal
 from .spikes import drop_spikes
 
+PLANS_FILE = "plans.jsonl"   # how plan.json changed during the cook; the format is in CONTRACT.md
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent / "data" / "cooks"
 
 
@@ -72,9 +74,41 @@ def reading_from_dict(d: dict[str, Any]) -> Reading:
     pid = d["probe_id"]
     if isinstance(pid, bool) or not isinstance(pid, (str, int)):
         raise ValueError(f"probe_id must be text, not {pid!r}")  # a number is read as its text
-    return Reading(t=datetime.fromisoformat(d["t"]), probe_id=str(pid), role=ProbeRole(d["role"]),
-                   temp_f=float(d["temp_f"]), source=d.get("source", "manual"),
+    t, temp, source = datetime.fromisoformat(d["t"]), d["temp_f"], d.get("source", "manual")
+    if t.tzinfo is None:
+        raise ValueError("t has no time zone")
+    if temp is None or isinstance(temp, bool) or not math.isfinite(float(temp)):
+        raise ValueError(f"temp_f must be a number, not {temp!r}")   # one NaN stops every forecast (#448)
+    if not isinstance(source, str):
+        raise ValueError(f"source must be text, not {source!r}")
+    return Reading(t=t, probe_id=str(pid), role=ProbeRole(d["role"]), temp_f=float(temp), source=source,
                    signal=signal_from_dict(d.get("signal")))
+
+
+@dataclass(frozen=True)
+class BadLine:
+    """A line of `readings.jsonl` that is not a usable reading."""
+    line: int       # as an editor counts them, from 1: blank and bad lines count too
+    raw: bytes      # without its line break
+    why: str
+
+
+def parse_readings(data: bytes) -> tuple[list[Reading], list[BadLine]]:
+    """(the readings in a `readings.jsonl`, the lines skipped). One damaged line costs that reading, not the cook (#448)."""
+    good, bad = [], []
+    for n, raw in enumerate(data.splitlines(), 1):
+        if not raw.strip():
+            continue
+        try:
+            d = json.loads(raw.decode("utf-8"))
+            if not isinstance(d, dict):
+                raise ValueError("not a JSON object")
+            good.append(reading_from_dict(d))
+        except KeyError as e:
+            bad.append(BadLine(n, raw, f"{e.args[0]} is missing"))
+        except (ValueError, TypeError, OverflowError, RecursionError) as e:
+            bad.append(BadLine(n, raw, str(e)[:200]))
+    return good, bad
 
 
 def event_to_dict(e: PhaseEvent) -> dict[str, Any]:
@@ -146,8 +180,37 @@ class CookStore:
     def save_roast(self, cid: str, roast: Roast) -> None:
         _write_whole(self.path(cid) / "roast.json", json.dumps(roast_to_dict(roast), indent=2))
 
-    def save_plan(self, cid: str, plan: CookPlan) -> None:
-        _write_whole(self.path(cid) / "plan.json", json.dumps(plan_to_dict(plan), indent=2))
+    def save_plan(self, cid: str, plan: CookPlan, pull_typed_at: datetime | None = None) -> None:
+        """``pull_typed_at``: when the pull temperature was typed during the roast (CookEngine.pull_typed_at)."""
+        typed = {"pull_typed_at": pull_typed_at.isoformat()} if pull_typed_at else {}
+        _write_whole(self.path(cid) / "plan.json", json.dumps(plan_to_dict(plan) | typed, indent=2))
+
+    def load_plan(self, cid: str) -> CookPlan:
+        return plan_from_dict(json.loads((self.path(cid) / "plan.json").read_text(encoding="utf-8")))
+
+    def last_logged_pull(self, cid: str) -> float | None:
+        """The pull temp in the last usable line about it in plans.jsonl, or None. Damaged lines are skipped."""
+        try:
+            lines = (self.path(cid) / PLANS_FILE).read_bytes().split(b"\n")
+        except OSError:   # no file: the plan never changed
+            return None
+        for line in reversed(lines):
+            try:
+                d = json.loads(line)
+                if d["field"] == "pull_temp_f" and math.isfinite(d["new"]):
+                    return float(d["new"])
+            except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
+                continue
+        return None
+
+    def append_plan_changes(self, cid: str, changes: list[dict[str, Any]]) -> None:
+        """Add lines to plans.jsonl. A last line cut short by a crash does not take the next one with it."""
+        with open(self.path(cid) / PLANS_FILE, "a+b") as f:   # every write goes to the end
+            if f.seek(0, os.SEEK_END):
+                f.seek(-1, os.SEEK_END)
+                if f.read(1) != b"\n":
+                    f.write(b"\n")
+            f.write("".join(json.dumps(c) + "\n" for c in changes).encode("utf-8"))
 
     def _append(self, cid: str, name: str, obj: dict[str, Any]) -> None:
         with open(self.path(cid) / name, "a", encoding="utf-8") as f:
@@ -164,9 +227,13 @@ class CookStore:
         self._append(cid, "predictions.jsonl", p.to_dict())
 
     def rewrite_readings(self, cid: str, readings: list[Reading]) -> None:
-        with open(self.path(cid) / "readings.jsonl", "w", encoding="utf-8") as f:
-            for r in readings:
-                f.write(json.dumps(reading_to_dict(r)) + "\n")
+        """Replace the readings. Lines that could not be read stay in the file, at the same line number where the
+        file is still long enough: they are the user's data, and a warning may have named them."""
+        lines = [json.dumps(reading_to_dict(r)) for r in readings]
+        for b in self.bad_readings(cid):
+            lines.insert(b.line - 1, b.raw.decode("utf-8", errors="surrogateescape"))
+        with open(self.path(cid) / "readings.jsonl", "w", encoding="utf-8", errors="surrogateescape") as f:
+            f.writelines(line + "\n" for line in lines)
 
     def rewrite_events(self, cid: str, events: list[PhaseEvent]) -> None:
         with open(self.path(cid) / "events.jsonl", "w", encoding="utf-8") as f:
@@ -187,7 +254,16 @@ class CookStore:
                     continue  # tolerate a torn last line after a crash
         return out
 
+    def _read_readings(self, cid: str) -> tuple[list[Reading], list[BadLine]]:
+        path = self.path(cid) / "readings.jsonl"
+        return parse_readings(path.read_bytes()) if path.exists() else ([], [])
+
+    def bad_readings(self, cid: str) -> list[BadLine]:
+        """The lines of `readings.jsonl` that `load` skips. `load` itself says nothing: the pages call it all the time."""
+        return self._read_readings(cid)[1]
+
     def load(self, cid: str) -> tuple[Roast, CookPlan, list[Reading], list[PhaseEvent]]:
+        """The cook. Damaged readings are skipped (`bad_readings` lists them); any other damage raises."""
         d = self.path(cid)
         if not d.exists():
             raise FileNotFoundError(f"No cook {cid!r} in {self.root}")
@@ -195,9 +271,9 @@ class CookStore:
         if isinstance(raw, dict) and not isinstance(raw.get("cut", ""), str):
             raise ValueError(f"roast.json: cut must be text, not {raw['cut']!r}")
         roast = roast_from_dict(raw)
-        plan = plan_from_dict(json.loads((d / "plan.json").read_text(encoding="utf-8")))
+        plan = self.load_plan(cid)
         # cooks logged before the live filter existed can hold spikes
-        readings = drop_spikes(reading_from_dict(x) for x in self._read_jsonl(d / "readings.jsonl"))
+        readings = drop_spikes(self._read_readings(cid)[0])
         events = [event_from_dict(x) for x in self._read_jsonl(d / "events.jsonl")]
         return roast, plan, readings, events
 
@@ -211,6 +287,11 @@ class CookStore:
         from .engine import CookEngine
         roast, plan, readings, events = self.load(cid)
         eng = CookEngine(roast, plan)
+        try:
+            typed = _dt(json.loads((self.path(cid) / "plan.json").read_text(encoding="utf-8")).get("pull_typed_at"))
+            eng.pull_typed_at = typed if typed and typed.tzinfo else None
+        except (TypeError, ValueError):
+            pass   # only a note depends on it
         for e in events:
             eng.add_event(e)
         for r in readings:
