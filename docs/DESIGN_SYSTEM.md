@@ -72,7 +72,7 @@ rule that overrides the colors fails it. It does not find a new chip that has ne
 ## Page header and logo (#420)
 
 The bar at the top of every dashboard page except the TV dashboard, phone, sounds and style guide pages: `<header class="rc-header">` holding
-`<div class="rc-logo">` (the mark `<svg>` and the name), then the page's own links and chips. Put `<span class="sp"></span>`
+`<div class="rc-logo">` (the name only; the mark is the app icon, drawn by a `::before` in `web/css/look.css`), then the page's own links and chips. Put `<span class="sp"></span>`
 where the rest should be pushed to the right. The structure is in `web/css/components.css` and the page links it before its own
 stylesheet; a page that needs another gap sets it on `.rc-header` in its own file (debrief and setup do). `index.html` keeps its
 own `header.top` and `.logo` in `command.css`, which scale with `--u`. The browser test finds every page with `.rc-header`
@@ -164,7 +164,7 @@ ring, in two drawings:
 * **96 px and up:** the full drawing, [`docs/brand/selfhst/roast-command.svg`](brand/selfhst/README.md). `scripts/build_icons.py` makes
   `app-icon.svg` and `app-icon-maskable.svg` from it, so do not edit those two. The maskable one, also used for the Apple touch icon,
   has the ground to the edges and the ring inside the middle 80%, because phones crop the icon or fill clear corners with black.
-* **16 to 64 px:** `web/icons/favicon.svg`, drawn by hand: 8 ring segments in place of 12, a larger roast, one string and no shadow. The
+* **16 to 64 px:** `web/icons/favicon.svg`, drawn by hand (also the page logo in every header, at 24 to 30 px on the dashboard pages, scaling with `--u` on the TV dashboard (about 35 px at 1080p, 71 px at 4K), drawn by one `::before` in `look.css`; the full drawing is too fine at that size): 8 ring segments in place of 12, a larger roast, one string and no shadow. The
   full drawing turns to dots at 16 px. If the full drawing changes, look at whether this one should too.
 
 The PNG and ICO files in `web/icons/` are pictures of the SVG files beside them.

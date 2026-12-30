@@ -22,8 +22,10 @@ html[data-theme="day"][data-fx="on"] body::after{opacity:.1}
 .rc-caps{text-transform:uppercase;letter-spacing:.14em}
 .rc-num{color:var(--rc-text-hi);text-shadow:var(--rc-fx-glow-text)}
 
-/* logo: colored by tokens so it follows the theme */
-.lg-ring{stroke:var(--rc-accent)}
+/* The page logo mark is the app icon (icons/favicon.svg, the 16 to 64 px cut), drawn once here for every page's logo:
+   .rc-logo (shared header), .logo (TV dashboard) and .brand (phone). Each sets its own size. Its colors are fixed, so it needs no theme rule. */
+.rc-logo::before,.logo::before,.brand::before{content:"";flex:none;background:url(../icons/favicon.svg) center/contain no-repeat;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+/* the setup page's probe diagram colors its shapes with these two */
 .lg-flame{fill:var(--rc-status-crit-solid)}
 .lg-core{fill:var(--rc-text-hi)}
 
