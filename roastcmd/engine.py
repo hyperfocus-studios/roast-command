@@ -29,8 +29,8 @@ import numpy as np
 from . import planner
 from .fit import NFIX, PRIOR_SD_OVEN_AMB_C, PRIOR_SD_OVEN_C, Fitter, FitResult, Obs, bin_readings, structural_sd_min, t0_prior
 from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status)
-from .oven import OvenSchedule, air_series, oven_check, sear_oven_state
-from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, two_spots
+from .oven import OvenSchedule, air_series, nominal_air, oven_check, sear_oven_state
+from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, serve_rise_share, two_spots
 from .words import SEAR, STALLED, after, carve_check, clock, preheat
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in, roast_geometry, simulate, temp_at)
 from .safecheck import safe_result
@@ -65,6 +65,8 @@ PAST_CLEAR_F = 2.0  # the status keeps saying "due" or "well past" until the mea
 LIVE_PEAK_MIN = 5.0
 LIVE_PEAK_RISE_F = 2.0
 LIVE_PEAK_SCALE = (0.3, 2.0)
+# A typed pull temperature is called too low for a cooler oven when the roast would be served this much under what it meant.
+PULL_SHORT_F = 3.0
 PULL_READING_S = 120   # a probe reading this close to the pull is its temperature at the pull
 
 
@@ -122,6 +124,9 @@ class CookEngine:
         self._warm_key: tuple | None = None
         self._last_rec_sp: float | None = None
         self._last_rec_from_sp: float | None = None
+        # when the cook typed the pull temperature during the roast: it was chosen for the oven as set then (else as it
+        # went in). Saved in plan.json.
+        self.pull_typed_at: datetime | None = None
         self._surely_late = False  # called behind before the forecast settled
         # what the last low-roast forecast said of the pull, so that a wobble does not flip the status; a restart forgets it
         self._was_due = self._well_past = False
@@ -438,6 +443,31 @@ class CookEngine:
         now_f = round(float(planner.pull_temps_f(p, fld[i:i + 1], float(rho), self.plan, self.roast.cut)[0]), 1)
         return now_f if coolest.temp_f >= min(now_f, at_crossing_f) else round(at_crossing_f, 1)
 
+    def _pull_too_low(self, fc: _Forecast, p, fld: np.ndarray, coolest: Reading | None) -> bool:
+        """Has the oven been turned down since the pull temperature was chosen, so far that the roast would be served
+        PULL_SHORT_F cooler than that pull meant? Compares the rise after the pull with the one had the oven been left."""
+        plan, cut, s = self.plan, self.roast.cut, fc.sched
+        chosen = max(s.t_in, self.pull_typed_at or s.t_in)
+        was = s.setpoint_at(chosen)
+        if plan.serve_temp_f is not None or serve_rise_share(cut) is None or s.setpoints[-1][1] > was - planner.MIN_CHANGE_F:
+            return False
+        n = len(fc.air_c)
+        left = replace(s, setpoints=[x for x in s.setpoints if x[0] <= chosen])
+        air_c = fc.air_c + (nominal_air(left, n, DT, walls=True) - nominal_air(s, n, DT, walls=True)) * 5 / 9
+        _, left_fld = self._simulate(fc, fc.fit.theta, air_c)
+        step, _ = planner.pull_step(p, left_fld, fc.rho_pull, plan, cut)
+        if step is None:
+            return False
+        now_step, _ = planner.pull_step(p, fld, fc.rho_pull, plan, cut, int(fc.now_step))
+        if now_step is None:
+            return False
+
+        def rise_f(field: np.ndarray, at: float) -> float:
+            _, rise = planner.serve_rises_f(p, field[int(at):int(at) + 1], fc.rho_pull, plan)
+            return float(planner.counted_rise_f(cut, rise[0]))
+        past_f = max(0.0, coolest.temp_f - plan.pull_temp_f) if coolest else 0.0
+        return rise_f(left_fld, step) - rise_f(fld, now_step) - past_f >= PULL_SHORT_F
+
     def _outcome_fn(self, fc: _Forecast, now: datetime, median_shift_min: float):
         cache: dict[float, planner.SetpointOutcome] = {}
 
@@ -626,6 +656,9 @@ class CookEngine:
                 notes.append(f"NOT SAFE: serving at {serve:.0f} F. It must reach {safe:.0f} F.")
         elif unsafe := unsafe_pull_note(self.roast.cut, plan.pull_temp_f):
             notes.append(unsafe)
+
+        if self._pull_too_low(fc, map_p, map_fld, None if in_doubt else coolest):
+            notes.append("Check pull temperature or set a serving temperature. Roast rises less after a cooler oven.")
 
         # probe sanity
         notes.extend(self._probe_notes(latest, fit))

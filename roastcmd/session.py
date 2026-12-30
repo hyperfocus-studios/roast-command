@@ -219,7 +219,7 @@ class CookSession:
             ph = self.eng.phase_at(t)
             if ph == Phase.SETUP:
                 self.eng.plan.low_oven_f = sp
-                self.store.save_plan(self.cid, self.eng.plan)
+                self.store.save_plan(self.cid, self.eng.plan, self.eng.pull_typed_at)
                 self.changed("plan")
                 return f"planned low-oven set point now {sp:.0f} F"
             self.add_event(ph, t, sp, note="setpoint")
@@ -255,7 +255,7 @@ class CookSession:
         return text
 
     def _save_plan(self) -> None:
-        self.store.save_plan(self.cid, self.eng.plan)
+        self.store.save_plan(self.cid, self.eng.plan, self.eng.pull_typed_at)
         self._saved_pull_f = self.eng.plan.pull_temp_f
         self.changed("plan")
 
@@ -271,6 +271,7 @@ class CookSession:
             cleared = self.eng.plan.serve_temp_f is not None
             self.eng.plan.pull_temp_f = float(f)
             self.eng.plan.serve_temp_f = None   # a typed pull temp is meant to stay
+            self.eng.pull_typed_at = self.now()
             self._save_plan()
         return f"pull temp {float(f):.0f} F" + (" (no longer planned from a serving temperature)" if cleared else "")
 
@@ -445,7 +446,7 @@ class CookSession:
         moved = abs(self.eng.plan.pull_temp_f - self._saved_pull_f)
         if moved >= PULL_SAVE_F or (moved and self.eng.phase_at(now) not in (Phase.SETUP, Phase.LOW_ROAST)):
             try:
-                self.store.save_plan(self.cid, self.eng.plan)
+                self.store.save_plan(self.cid, self.eng.plan, self.eng.pull_typed_at)
                 self._saved_pull_f = self.eng.plan.pull_temp_f
             except OSError:  # tried again after the next prediction
                 pass

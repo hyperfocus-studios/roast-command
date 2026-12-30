@@ -655,6 +655,73 @@ def test_advice_never_goes_the_wrong_way_outside_the_plan_limits(current, late):
     assert ("already as hot as the plan allows" in r.reason) == late
 
 
+def _advice(pulls_at, minutes_left, last=None):
+    """The advice for a cook at 250 F whose pull, in minutes from the target, at each oven is `pulls_at(sp)`."""
+    plan = CookPlan(dinner_time=T0 + timedelta(hours=8), oven_min_f=200, oven_max_f=300)
+    target = planner.target_pull_time(plan)
+    out = lambda sp: planner.SetpointOutcome(sp, target + timedelta(minutes=pulls_at(sp)), 0.5)
+    return planner.recommend(plan, T0, 250.0, out(250.0).pull, minutes_left, out, last, True)
+
+
+@pytest.mark.scenario(163, 166)
+def test_oven_advice_holds_then_says_it_is_too_late():
+    """#198: as an early roast nears its pull, the oven moves it less. The advice went 200, 210, 220, 230, 240, Keep."""
+    last, said = None, []
+    for left, gain in [(86, 7), (75, 5), (66, 3), (62, 2.2), (58, 1.5), (55, 0.8), (51, 1.2), (47, 0.4)]:
+        r = _advice(lambda sp: -68 + gain * (250 - sp) / 50, left, last)
+        last = None if r.action.startswith("Keep") else r.oven_setpoint_f
+        said.append(r.oven_setpoint_f)
+    assert said == [200] * 5 + [250] * 3   # and a gain that wobbles back over a minute does not bring it back
+    assert "Too late for an oven change to help." in r.reason and "Rest roast longer" in r.reason
+
+
+@pytest.mark.scenario(163)
+def test_standing_oven_advice_gives_way_to_one_that_is_clearly_better():
+    late = lambda sp: 30 - 0.5 * (sp - 250)
+    assert _advice(late, 200, last=270.0).oven_setpoint_f == 300          # 20 min late at 270 F, 5 at 300 F
+    assert _advice(late, 200, last=300.0).oven_setpoint_f == 300
+    assert _advice(late, 200, last=200.0).oven_setpoint_f == 300          # advice for an early cook, now late
+    # standing advice short of the limit is judged by its own gain, not by what a bigger change would gain
+    r = _advice(lambda sp: -68 + 0.03 * (250 - sp), 60, last=240.0)       # 0.3 min at 240 F, 1.5 at 200 F
+    assert r.action.startswith("Keep") and "Too late for an oven change" in r.reason
+    assert _advice(lambda sp: -68 + 0.05 * (250 - sp), 60, last=225.0).oven_setpoint_f == 225
+    r = _advice(lambda sp: 30 - 0.02 * (sp - 250), 200)
+    assert r.action.startswith("Keep") and "Too late for an oven change" in r.reason
+
+
+LOW_PULL = "Check pull temperature or set a serving temperature"
+
+
+@pytest.mark.scenario(163)
+@pytest.mark.parametrize("oven, serve, warned", [(200, None, True), (None, None, False), (245, None, False),
+                                                 (300, None, False), (200, 130.0, False)])
+def test_a_typed_pull_is_questioned_after_the_oven_is_turned_well_down(oven, serve, warned):
+    """#198: 118 F was picked for a 250 F oven. At 200 F the roast rises less after the pull. The pull itself stays."""
+    plan = CookPlan(pull_temp_f=118, low_oven_f=250, sear_min=0, sear_preheat_min=0, rest_min=30, serve_temp_f=serve,
+                    dinner_time=T0 + timedelta(hours=4))
+    eng = CookEngine(ROAST, plan)
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=250))
+    _readings(eng, "m1", [(m, 40 + 45 * (m / 120) ** 1.5) for m in range(0, 121, 5)])
+    now = T0 + timedelta(minutes=121)
+    if oven:
+        eng.add_event(PhaseEvent(T0 + timedelta(minutes=120), Phase.LOW_ROAST, oven_setpoint_f=oven, note="setpoint"))
+    p = eng.predict(now)
+    assert any(n.startswith(LOW_PULL) for n in p.notes) == warned
+    assert serve or plan.pull_temp_f == 118
+
+
+def test_a_pull_below_a_cuts_safe_minimum_is_not_blamed_on_the_oven():
+    """Pork pulled at 135 F is too low in any oven: that has its own note, and 10 F less in the oven hardly matters."""
+    plan = CookPlan(pull_temp_f=135, low_oven_f=250, sear_min=0, sear_preheat_min=0, rest_min=30,
+                    dinner_time=T0 + timedelta(hours=4))
+    eng = CookEngine(replace(ROAST, cut="pork_loin"), plan)
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=250))
+    _readings(eng, "m1", [(m, 40 + 45 * (m / 120) ** 1.5) for m in range(0, 121, 5)])
+    eng.add_event(PhaseEvent(T0 + timedelta(minutes=120), Phase.LOW_ROAST, oven_setpoint_f=240, note="setpoint"))
+    notes = eng.predict(T0 + timedelta(minutes=121)).notes
+    assert any(n.startswith("NOT SAFE") for n in notes) and not any(n.startswith(LOW_PULL) for n in notes)
+
+
 def test_status_classification():
     assert planner.classify(None, 100, False) == Status.INSUFFICIENT_DATA
     assert planner.classify(3, 100, True) == Status.ON_TRACK
