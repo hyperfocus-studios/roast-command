@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/look.css">
 <link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
 <link rel="stylesheet" href="css/debrief.css">
 <link rel="stylesheet" href="css/settings.css">
 <link rel="stylesheet" href="css/icons.css">
@@ -19,8 +20,8 @@
 <script src="js/rail-boot.js"></script>
 </head>
 <body>
-<header>
-  <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" class="lg-ring" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" class="lg-flame"/><circle cx="12" cy="12" r="2" class="lg-core"/></svg>Roast Command</div>
+<header class="rc-header">
+  <div class="rc-logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" class="lg-ring" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" class="lg-flame"/><circle cx="12" cy="12" r="2" class="lg-core"/></svg>Roast Command</div>
   <span class="where" id="hdr">Past cooks</span>
   <span class="sp"></span>
   <a class="nav" id="allLink" href="debrief.html" hidden>← All cooks</a>
@@ -34,29 +35,29 @@
 </main>
 
 <main id="debrief" class="deb" hidden>
-  <div class="title"><h1 id="title"></h1><p class="sub" id="subtitle"></p><p class="sub" id="again" hidden><a id="againLink">Cook this again</a></p><ul class="problems" id="problems"></ul></div>
+  <div class="title"><h1 id="title"></h1><p class="sub" id="subtitle"></p><p class="sub" id="again" hidden><a id="againLink">Cook this again</a> · <a id="resultsLink">Results screen</a></p><ul class="problems" id="problems"></ul></div>
 
   <section class="p big" aria-labelledby="accH">
-    <h2 id="accH">Forecast accuracy</h2>
+    <h2 class="rc-title" id="accH">Forecast accuracy</h2>
     <div class="a" id="acc">--</div>
     <p id="accP"></p>
   </section>
 
   <section class="p chartp" aria-labelledby="chartH">
-    <h2 id="chartH">Forecast pull time through the cook</h2>
+    <h2 class="rc-title" id="chartH">Forecast pull time through the cook</h2>
     <div class="legend" id="legend" hidden><span><i class="kl"></i>Forecast pull</span><span><i class="kb"></i>80% window</span><span id="legAct"><i class="kr"></i>Actual pull</span></div>
     <div class="chart" id="chart" tabindex="0" role="img" aria-label="Forecast pull time through the cook"></div>
     <p class="why" id="chartWhy"></p>
     <table class="tbl" id="points" hidden><thead><tr><th>Forecast made</th><th>Pull at</th><th>80% window</th><th>Error</th></tr></thead><tbody></tbody></table>
   </section>
 
-  <section class="p" aria-labelledby="timeH"><h2 id="timeH">On time?</h2><dl id="times"></dl></section>
-  <section class="p" aria-labelledby="phaseH"><h2 id="phaseH">Time in each phase</h2><dl id="phases"></dl><p class="why" id="phaseNote"></p></section>
-  <section class="p" aria-labelledby="tempH"><h2 id="tempH">Meat temperatures</h2><dl id="temps"></dl><p class="why" id="tempNote"></p></section>
-  <section class="p" aria-labelledby="ovenH"><h2 id="ovenH">The oven</h2><dl id="oven"></dl><p class="why" id="ovenNote"></p></section>
-  <section class="p" aria-labelledby="probeH"><h2 id="probeH">Probes and readings</h2><dl id="probes"></dl><p class="why" id="probeNote"></p></section>
+  <section class="p" aria-labelledby="timeH"><h2 class="rc-title" id="timeH">On time?</h2><dl id="times"></dl></section>
+  <section class="p" aria-labelledby="phaseH"><h2 class="rc-title" id="phaseH">Time in each phase</h2><dl id="phases"></dl><p class="why" id="phaseNote"></p></section>
+  <section class="p" aria-labelledby="tempH"><h2 class="rc-title" id="tempH">Meat temperatures</h2><dl id="temps"></dl><p class="why" id="tempNote"></p></section>
+  <section class="p" aria-labelledby="ovenH"><h2 class="rc-title" id="ovenH">The oven</h2><dl id="oven"></dl><p class="why" id="ovenNote"></p></section>
+  <section class="p" aria-labelledby="probeH"><h2 class="rc-title" id="probeH">Probes and readings</h2><dl id="probes"></dl><p class="why" id="probeNote"></p></section>
   <section class="p wide2" aria-labelledby="crewH">
-    <h2 id="crewH">Who was on this cook?</h2>
+    <h2 class="rc-title" id="crewH">Who was on this cook?</h2>
     <p class="notes" id="crewText" hidden></p>
     <form id="crewForm" hidden>
       <p class="why">Exports include these names unless you leave them out. Names in notes and in the cook&rsquo;s name stay.</p>
@@ -66,7 +67,7 @@
     </form>
   </section>
   <section class="p wide2" aria-labelledby="notesH">
-    <h2 id="notesH">Notes</h2>
+    <h2 class="rc-title" id="notesH">Notes</h2>
     <p class="notes" id="notesText" hidden></p>
     <form id="notesForm" hidden>
       <textarea id="notes" rows="6" maxlength="10000" aria-labelledby="notesH" placeholder="What would you change next time?"></textarea>
@@ -74,7 +75,7 @@
     </form>
   </section>
   <section class="p logp" aria-labelledby="logH">
-    <h2 id="logH">Log</h2>
+    <h2 class="rc-title" id="logH">Log</h2>
     <div class="seg" id="logFilter" role="group" aria-label="Show in the log"><button type="button" data-f="all" aria-pressed="true">All</button><button type="button" data-f="alerts" aria-pressed="false">Alerts</button><button type="button" data-f="phases" aria-pressed="false">Phases</button><button type="button" data-f="readings" aria-pressed="false">Readings</button><button type="button" data-f="oven" aria-pressed="false">Oven</button><button type="button" data-f="notes" aria-pressed="false">Notes</button></div>
     <div class="go" id="noteAdd" hidden><button type="button" class="plain" id="noteAddBtn">Add a note to the log</button></div>
     <form id="noteForm" aria-labelledby="noteFormH" hidden>

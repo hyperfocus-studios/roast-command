@@ -9,6 +9,7 @@ closed-source or proprietary. Versions are the ones pinned in `requirements.txt`
 | Part | License | Where |
 |---|---|---|
 | three.js r187 (the 3D oven and roast view) | MIT | `web/vendor/three/`, license text in `web/vendor/three/LICENSE` |
+| qrcode-generator 2.0.4 (the "Open on phone" QR code) | MIT | `web/vendor/qrcode-generator/`, license text in `web/vendor/qrcode-generator/LICENSE` |
 | B612 Mono (Airbus, ENAC) | SIL Open Font License 1.1 | `web/fonts/`, text in `web/fonts/B612-OFL.txt` |
 | Share Tech Mono (Carrois Apps) | SIL Open Font License 1.1 | `web/fonts/`, text in `web/fonts/ShareTechMono-OFL.txt` |
 

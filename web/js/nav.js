@@ -10,6 +10,7 @@
 import { getOverview } from './state.js';
 import { armUnlock } from './alerts.js';
 import { withKey, esc, cookLabel } from './util.js';
+import { armFullscreen } from './fullscreen.js';
 import './theme.js';   // the saved look applies on every page that has the menu (it used to arrive with settings.js)
 import { icon as svg } from './icons.js';   // the page also needs css/icons.css
 
@@ -70,6 +71,7 @@ tools.className = 'tools';
 export function mountNav(here, mount = document.body) {
   if (document.querySelector('nav.rail')) return null;     // one menu, one "[" key
   HERE = here;
+  armFullscreen();                                         // full screen is chosen in Settings and asked for again on each page
   armUnlock();                                             // a page with no alerts of its own still unlocks sound on the first tap
   // Settings are saved in this browser, so they belong to the menu, not to a cook. The cog is a link to the page (#292).
   tools.innerHTML = `<a class="item cog" href="${esc(withKey('settings.html'))}" title="Settings" aria-label="Settings"${here === 'settings' ? ' aria-current="page"' : ''}>${svg('settings')}<span class="t cog-t">Settings</span></a>`;
@@ -105,6 +107,8 @@ export function mountNav(here, mount = document.body) {
   };
   // the width is settled before anything is fetched, so the page does not slide when the menu arrives
   document.documentElement.classList.add('has-rail');
+  // full screen hides the menu only on the dashboard, the TV view; every other page keeps it so a person can still move around
+  document.documentElement.classList.toggle('rc-tv', /(^|\/)(index\.html)?$/.test(location.pathname));
   document.documentElement.classList.toggle('rail-icons', folded());
   mount.prepend(nav);
   nav.addEventListener('click', e => {

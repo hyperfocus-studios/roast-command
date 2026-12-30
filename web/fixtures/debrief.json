@@ -546,7 +546,16 @@
     "heatup_setpoint_f": 250.0,
     "heatup_why": null,
     "sear_setpoint_f": 550.0,
-    "sear_highest_f": 559.4
+    "sear_highest_f": 559.4,
+    "longest_hold": {
+     "start": "2026-11-26T15:24:32.347199-08:00",
+     "end": "2026-11-26T17:21:32.347199-08:00",
+     "minutes": 117.0,
+     "setpoint_f": 250.0,
+     "read_f": 269.0,
+     "within_f": 10.0
+    },
+    "hold_why": null
    },
    "gaps": [
     {
@@ -558,6 +567,7 @@
    ],
    "stale_after_min": 3.0,
    "radio_probes": 3,
+   "readings_received": 3044,
    "manual_readings": 1,
    "door_openings": 1,
    "notes": "Simulated cook.\nOven runs hot: try 240 next time.",
@@ -911,11 +921,21 @@
     "heatup_setpoint_f": 250.0,
     "heatup_why": null,
     "sear_setpoint_f": null,
-    "sear_highest_f": null
+    "sear_highest_f": null,
+    "longest_hold": {
+     "start": "2026-11-14T14:41:47.837285-08:00",
+     "end": "2026-11-14T15:29:47.837285-08:00",
+     "minutes": 48.0,
+     "setpoint_f": 250.0,
+     "read_f": 271.8,
+     "within_f": 10.0
+    },
+    "hold_why": null
    },
    "gaps": [],
    "stale_after_min": 3.0,
    "radio_probes": 3,
+   "readings_received": 1071,
    "manual_readings": 0,
    "door_openings": 0,
    "notes": "",
@@ -1055,11 +1075,14 @@
     "heatup_setpoint_f": null,
     "heatup_why": null,
     "sear_setpoint_f": null,
-    "sear_highest_f": null
+    "sear_highest_f": null,
+    "longest_hold": null,
+    "hold_why": null
    },
    "gaps": [],
    "stale_after_min": 3.0,
    "radio_probes": 0,
+   "readings_received": 0,
    "manual_readings": 0,
    "door_openings": 0,
    "notes": "",
