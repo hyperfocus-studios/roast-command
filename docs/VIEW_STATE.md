@@ -165,12 +165,15 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     for the steps after it; any other undo ends nothing. If the mark that ended an alert is undone, the alert
     is raised again. State has the kinds that still hold in `step_alerts`; for the **other** active cooks, a socket
     gets an `alarm_over` for each kind that is not up right after its snapshot, so a page that was away catches up.
-  * `{"type": "silenced", "cook_id": str|null, "id"?: str, "t"?: iso, "pull_alarm"?: str}`, to every socket: a page with
+  * `{"type": "silenced", "cook_id": str|null, "id"?: str, "t"?: iso, "pull_alarm"?: str, "answered"?: true}`, to every socket: a page with
     the control key silenced that alarm (the `silence` command). Pages take its banner down and stop its sound, on every screen,
     and keep its notice: it was heard, not answered. It is for the notice with that `id` and `t` (ids can repeat after a
     server restart) and, with `pull_alarm`, for every repeat of that alarm of that cook. Anything else that sounds goes on: a
     newer alarm, another cook's, or the same step raised again. A socket gets the newest 20 right after its snapshot, so a page that was away
     catches up; ones that match nothing are to be ignored, but remembered in case the notice comes later.
+    With `"answered": true` it is about a battery-change question that was answered (below), not a press of SILENCE: one message for
+    each notice of that question (its newest 10), so one for each cook sharing the probe. If the question had taken the
+    banner of another alarm of that cook that still holds, a pull or step alarm that nobody silenced, pages bring that one back.
   * After a battery change the radio never switches a probe to a new transmitter on its own: it
     asks with an `alarm` notice that also has `"relink": {"model": str, "old_id": str, "new_id": str}`.
     Pages with the control key show **Accept** / **Not mine** on it, which call
@@ -482,7 +485,8 @@ Other endpoints:
   ignores the new id until the server stops. Returns `{ok, message}`; needs the control key (403). 400 for a
   bad body; 404 when the radio is off or there is no such open question (answered already, or the old id
   came back). The radio is the server's, not a cook's, so no cook id is needed. The answer is a notice to
-  the cooks holding those probes, and the question leaves `radio.relink` in the next `state`.
+  the cooks holding those probes, and the question leaves `radio.relink` in the next `state`. The question's alarms stop on
+  every screen (the `silenced` message) and all others go on; a refused answer stops nothing.
 * `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&...` takes any `Roast` or `CookPlan` field, with the
   same defaults as `POST /api/cook`, and returns the setup screen's numbers:
   `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}],

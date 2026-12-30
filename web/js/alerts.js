@@ -46,10 +46,11 @@ function hush(n) {
   if (n.id) hushed.add(nid(n));
   if (n.pull_alarm) silencePull(n);
 }
-// SILENCE was pressed on another screen. Only that alarm: this page's banner may be up for a newer one.
+// SILENCE was pressed on another screen, or a battery-change question was answered (`answered`): then an alarm that the
+// question had replaced comes back. Only that alarm: this page's banner may be up for a newer one.
 function silencedElsewhere(m) {
   hush(m);
-  for (const [id, n] of [...alarmIds]) if ((m.id && nid(n) === nid(m)) || (m.pull_alarm && alertKey(n) === alertKey(m))) silence(id);
+  for (const [id, n] of [...alarmIds]) if ((m.id && nid(n) === nid(m)) || (m.pull_alarm && alertKey(n) === alertKey(m))) { silence(id); if (m.answered) bringBack(live.view, id); }
 }
 let askAt = null;   // where the key shows while sound is wanted but still locked (nowhere else: Settings has the switch)
 
@@ -155,7 +156,6 @@ export const soundApi = {
 
 // With an id: that alarm only, and the sound goes on while another cook's alarm is still up. Without: all of them.
 export function silence(id) {
-  if (!id) for (const n of live.view.notices) if (n.level === 'alarm') hushed.add(nid(n));   // bringBack() must not ring them again
   for (const x of id ? [id] : ['alarm', ...alarmIds.keys()]) { removeBanner(x); alarmIds.delete(x); }
   if (alarmIds.size) return;
   stopAll(ctx);
@@ -164,11 +164,13 @@ export function silence(id) {
 }
 
 // The alarm on a cook's banner is over. One it had replaced may still hold (a mark undone, then put back with another
-// time): show that again. A moment later, because one mark can end several alarms, each with its own message.
+// time, or a pull alarm under a question): show that again, the newest that nobody silenced. A moment later, because one
+// mark can end several alarms, each with its own message.
 function bringBack(view, id) {
   setTimeout(() => {
     if (alarmIds.has(id)) return;
-    const n = view.notices.filter(x => x.level === 'alarm' && x.step_alert && 'alarm-' + x.cook_id === id && !hushed.has(nid(x))).pop();
+    const quiet = x => hushed.has(nid(x)) || (x.pull_alarm && readSilenced().includes(pullAlarmKey(x)));
+    const n = view.notices.filter(x => x.level === 'alarm' && alertKey(x) && 'alarm-' + x.cook_id === id && !quiet(x)).pop();
     if (n) startAlarm(n);
   }, 500);
 }

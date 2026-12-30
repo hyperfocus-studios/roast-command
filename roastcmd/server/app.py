@@ -177,6 +177,11 @@ class Slot:
         self.attention: dict[str, Any] | None = None  # newest alarm or warning: {"level", "id", "t"}, for the overview
 
 
+def _question(ids: dict[str, Any]) -> tuple[str, ...]:
+    """Which battery-change question: from a notice's `relink`, or from the answer."""
+    return tuple(str(ids[k]) for k in ("model", "old_id", "new_id"))
+
+
 def cook_name(s: CookSession) -> str:
     """A short name for notices and the overview: the profile's name, else the cut's, else the id."""
     info = profiles.display_info(s.eng.roast, s.eng.plan)
@@ -219,6 +224,7 @@ class Hub:
         self._mx = threading.RLock()
         self._notices: list[dict] = []
         self._silences: deque[dict] = deque(maxlen=20)   # the newest `silenced` messages, for a page that was away
+        self._asked: dict[tuple[str, ...], deque[dict]] = {}   # battery-change question -> its newest notices, until it is answered
         self._recent: list[tuple[float, dict]] = []   # notices sent in the last RECENT_S, with when: see send_recent
         self._notice_writer = notices_mod.NoticeWriter(store)   # saves alerts off the server loop
         self._roster_changed = True  # cooks added or closed: settle the sockets in the push loop
@@ -399,6 +405,8 @@ class Hub:
                 self._notices.append({"type": "notice", "id": f"h{time.monotonic_ns()}", "level": level,
                                       "text": text, "t": self.now(), "cook_id": None, "cook_name": None,
                                       **extra})
+            if relink:   # one notice per cook just told, or the hub's own; it is asked again every 20 min
+                self._asked.setdefault(_question(relink), deque(maxlen=10)).extend(self._notices[-(len(to) or 1):])
             for sl in self.slots.values():
                 sl.dirty = True  # radio.running or the open questions may have changed
             self._empty_state = 0.0  # and the no-cook State too
@@ -629,8 +637,12 @@ class Hub:
         if self.radio is None:
             raise LookupError("the radio is off")
         try:  # not under _mx: the relinker calls back into the hub while holding its own lock
-            return self.radio.answer_relink(body["accept"], str(ids["model"]), str(ids["old_id"]),
-                                            str(ids["new_id"]))
+            msg = self.radio.answer_relink(body["accept"], str(ids["model"]), str(ids["old_id"]),
+                                           str(ids["new_id"]))
+            with self._mx:   # its alarms stop on every screen (#507); a refused answer raised above
+                for n in self._asked.pop(_question(ids), ()):
+                    self._send_silence({"cook_id": n["cook_id"], "id": n["id"], "t": n["t"], "answered": True})
+            return msg
         finally:
             with self._mx:
                 for sl in self.slots.values():
@@ -1000,11 +1012,15 @@ class Hub:
         if not all(isinstance(v, str) and len(v) <= 200 for v in which.values()):
             raise ValueError("id, t and pull_alarm must be short text")
         with self._mx:
-            m = {"type": "silenced", "cook_id": cook_id, **which}
-            self._silences.append(m)
-            self._notices.append(m)   # in line with the notices, so that it cannot overtake its own alarm
+            self._send_silence({"cook_id": cook_id, **which})
         s = self.find(cook_id) if cook_id and "pull_alarm" in which else None   # last: a forecast may hold the cook's lock
         return s.silence_alarm(which["pull_alarm"]) if s else "alarm silenced"
+
+    def _send_silence(self, about: dict) -> None:
+        """Tell every screen, and the pages that connect later. The caller holds `_mx`."""
+        m = {"type": "silenced", **about}
+        self._silences.append(m)
+        self._notices.append(m)   # in line with the notices, so that it cannot overtake its own alarm
 
     def command(self, cmd: str, args: dict, t: datetime | None, cook_id: str | None = None) -> str:
         cid = self.resolve(cook_id)

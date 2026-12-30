@@ -1625,7 +1625,7 @@ def test_the_pull_takes_its_warnings_down_and_no_other(browser, live):   # #244
     page.close()
 
 
-@pytest.mark.parametrize("silenced", ["", "button", "relink"])
+@pytest.mark.parametrize("silenced", [False, True])
 def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live, silenced):
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
@@ -1645,10 +1645,8 @@ def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live,
     banner("Heat oven to")
     mark("sear", 50)
     banner("Sear time is up")
-    if silenced == "button":
+    if silenced:
         page.locator(".banner-alarm button", has_text="SILENCE").click()
-    elif silenced == "relink":
-        page.evaluate("import('/js/alerts.js').then(a => a.silence())")   # as an answered relink question does (commands.js)
     mark("undo")
     banner("Heat oven to")                    # one banner per cook: this one takes its place
     mark("sear", 51)                                      # corrected to earlier: the sear time is still up
@@ -1658,7 +1656,7 @@ def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live,
         assert page.locator(".banner-alarm").count() == 0
     else:
         banner("Sear time is up")
-    assert page.evaluate(SOUNDING) is not bool(silenced)
+    assert page.evaluate(SOUNDING) is not silenced
     assert "Sear time is up" in page.inner_text("#alarm") and "Heat oven to" not in page.inner_text("#alarm")
     mark("done")
     page.wait_for_function("!document.querySelector('.banner-alarm') && !document.querySelector('#alarm').textContent", timeout=20000)
@@ -1959,6 +1957,109 @@ def test_a_view_only_screen_hears_a_silence_and_sends_none(browser, live):   # #
             _quiet(two)
     assert not sent
     _close(control + view)
+
+
+def _ask_relink(hub, new="4000", old="3508", pid="air-a", model="Thermopro-TP11"):
+    """The radio asks about a new transmitter, as it does after a battery change."""
+    from collections import deque
+
+    from roastcmd.ingest.rtl433 import RelinkProposal
+    detail = {"probe_ids": [pid], "last_f": {pid: 240.0}, "new_f": {pid: 241.0}}
+    rl = hub.radio.relinker
+    with rl.lock:
+        rl.proposals[(model, new)] = RelinkProposal(model, old, new, detail, deque())
+        rl.on_propose(model, old, new, detail)
+
+
+def _answer(page, label, new="4000"):
+    page.locator(f"#alarm .relink-btn[data-new='{new}'], #relinkQ .relink-btn[data-new='{new}']", has_text=label).click()
+
+
+@pytest.mark.parametrize("label, first", [("Accept", ""), ("Not mine", "phone.html"), ("Accept", "cooks.html")])
+def test_an_answered_relink_question_stops_only_its_own_alarms(browser, live, label, first):   # #507
+    """A shared probe: each cook has its own notice of the question. One answer ends both, on every screen."""
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
+    b = post("/api/cook", {**LOIN, "probes": ["loin-1", "air-a"], "share": ["air-a"]})["cook_id"]
+    screens = _two_screens(browser, base, a, names=(first if first != "cooks.html" else "",)) + _two_screens(browser, base, b, names=("phone.html",))
+    one, two = screens[0][0], screens[1][0]
+    asker = one
+    if first == "cooks.html":   # the overview has the buttons too, and no alarms of its own
+        asker, problems = _live_page(browser)
+        asker.goto(f"{base}/cooks.html?key={LIVE_KEY}")
+        screens.append((asker, problems))
+    _overdue(post, a)
+    for page in (one, two):
+        _rings(page, CHECK)
+    _ask_relink(hub)                                       # takes that alarm's place on the first cook's banner
+    for page in (one, two):
+        page.wait_for_function("[...document.querySelectorAll('.banner-alarm')].filter(b => b.textContent.includes('transmitter 4000')).length === 2", timeout=20000)
+    _answer(asker, label)
+    for page in (one, two):
+        _rings(page, CHECK)                                # nobody answered this one: back, with its sound
+        page.wait_for_function("document.querySelectorAll('.banner-alarm').length === 1", timeout=10000)
+        assert "transmitter 4000" not in page.inner_text(".banners")
+    _press_silence(two)
+    for page in (one, two):
+        _quiet(page)
+    _ask_relink(hub, new="4001", old="4000" if label == "Accept" else "3508")   # a later question rings
+    for page in (one, two):
+        _rings(page, "transmitter 4001")
+    _answer(asker, label, new="4001")
+    for page in (one, two):
+        _quiet(page)
+        page.wait_for_timeout(1000)
+        assert page.locator(".banner-alarm").count() == 0  # the pull alarm was silenced: it stays quiet
+    _close(screens)
+
+
+def test_a_relink_answer_leaves_another_open_question_and_a_refused_one_stops_nothing(browser, live):   # #507
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
+    screens = _two_screens(browser, base, a)
+    (one, _), (two, _) = screens
+    _ask_relink(hub, new="3001")
+    for page, _ in screens:
+        _rings(page, "transmitter 3001")
+    _ask_relink(hub, new="3002")
+    for page, _ in screens:
+        _rings(page, "transmitter 3002")
+    _answer(one, "Not mine", new="3001")
+    one.wait_for_function("!document.querySelector(\".relink-btn[data-new='3001']\")", timeout=10000)
+    for page, _ in screens:
+        page.wait_for_timeout(1000)
+        _rings(page, "transmitter 3002")
+    hub.radio.relinker.proposals.clear()                   # its old id came back: the answer is refused
+    with one.expect_response("**/api/radio/relink") as r:
+        _answer(one, "Accept", new="3002")
+    assert r.value.status == 404
+    for page, _ in screens:
+        page.wait_for_timeout(1000)
+        _rings(page, "transmitter 3002")
+    _close(screens)
+
+
+def test_a_page_that_was_away_hears_of_the_relink_answer_when_it_reconnects(browser, live):   # #507
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
+    screens = _two_screens(browser, base, a)
+    (one, _), (two, _) = screens
+    _sear_overdue(post, a)
+    for page, _ in screens:
+        _rings(page, "Sear time is up")
+    _ask_relink(hub)
+    for page, _ in screens:
+        _rings(page, "transmitter 4000")
+    two.evaluate("window.__ws.onmessage = null")
+    _ask_relink(hub)                                       # asked again: only the first screen has the newer notice
+    one.wait_for_timeout(1000)
+    _answer(one, "Accept")
+    _rings(one, "Sear time is up")
+    _rings(two, "transmitter 4000")
+    two.evaluate("window.__ws.close()")                    # it reconnects
+    _rings(two, "Sear time is up")
+    assert "transmitter 4000" not in two.inner_text(".banners")
+    _close(screens)
 
 
 def test_the_overview_says_that_a_pull_is_due(browser, live):   # #195
