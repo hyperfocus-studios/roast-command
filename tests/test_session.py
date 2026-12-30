@@ -777,3 +777,18 @@ def test_the_final_rest_is_not_answered_as_a_pull_and_survives_a_resume(cook, m,
         clock.t = at(later)
         r.check_steps()
     assert got == [] and ("sear-in" in r.steps_up) is not final   # the sear step was due before the restart: still up, not sounded again
+
+
+@pytest.mark.parametrize("profile, roast", [("prime-rib-preheated", "low roast"), ("roast-chicken", "roast")])
+def test_replies_use_12_hour_times_and_plain_phase_names(tmp_path, profile, roast):   # #246
+    store, plan, clock = CookStore(tmp_path / "cooks"), plan_for(profile, low_oven_f=250), Clock(at(72))
+    s = CookSession(store, store.create(ROAST, plan, T0), CookEngine(ROAST, plan), clock=clock)
+    assert s.set_dinner(at(390)) == "dinner target Tue 6:30 PM"
+    assert s.phase_change(Phase.LOW_ROAST, at(72)) == [f"ok: {roast} at 1:12 PM, oven 250 F"]
+    assert s.set_setpoint(225, at(80)) == "ok: oven set to 225 F at 1:20 PM"
+    assert s.door(at(85)) == "ok: door opened at 1:25 PM"
+    s.add_reading("m", 60, at(90))
+    assert [s.undo() for _ in range(4)] == [
+        "removed reading manual-meat-1 60 F at 1:30 PM", "removed event: door opened at 1:25 PM",
+        "removed event: oven set to 225 F at 1:20 PM", f"removed event: {roast} at 1:12 PM"]
+    assert s.phase_change(Phase.DONE, at(95)) == ["ok: served at 1:35 PM"]

@@ -9,7 +9,7 @@
 Inside a cook, type `help` for commands. Quick reference:
     m 87        meat probe 1 reads 87 F           m2 84    meat probe 2
     o 205       oven (ambient probe) reads 205 F
-    ... @14:35  backdate any entry to 14:35       ... @-10  10 minutes ago
+    ... @14:35  backdate any entry (or @2:35 pm)  ... @-10  10 minutes ago
     in [250]    roast goes into the oven [at set point]. Cold start (Alton Brown):
                 type `in` when you TURN THE OVEN ON with the roast already inside
     sp 225      you changed the oven set point    door     you opened the oven door
@@ -39,6 +39,7 @@ from .physics import roast_geometry
 from .profiles import CUTS, DEFAULT_PROFILE, PROFILES, Profile, display_info, plan_for
 from .session import PROBES, CookSession, RadioError, fmt_t, now_local
 from .store import CookStore
+from .words import clock
 from .ingest.rtl433 import setup_logging
 
 DEFAULT_RTL433_EXE = r"C:\rtl_433\rtl_433.exe" if Path(r"C:\rtl_433\rtl_433.exe").exists() else "rtl_433"
@@ -71,8 +72,8 @@ def parse_clock(s: str, ref: datetime) -> datetime:
 
 
 def split_when(line: str, now: datetime) -> tuple[str, datetime]:
-    """Pull an '@14:35' / '@-10' token out of a command line."""
-    m = re.search(r"@\s*(\S+)", line)
+    """Pull an '@14:35' / '@2:35 pm' / '@-10' token out of a command line."""
+    m = re.search(r"@\s*(\S+(?:\s+[ap]m\b)?)", line, re.IGNORECASE)
     if not m:
         return line.strip(), now
     tok = m.group(1)
@@ -137,7 +138,7 @@ def format_prediction(p: Prediction, eng: CookEngine, now: datetime) -> str:
     L = []
     bar = "-" * 64
     L.append(bar)
-    L.append(f" {now:%H:%M}  phase: {phase.value.upper().replace('_', ' ')}")
+    L.append(f" {clock(now)}  phase: {phase.value.upper().replace('_', ' ')}")
     meat = {}
     amb = None
     for r in eng.readings:
@@ -299,7 +300,7 @@ class Session:
         items += [(e.t, f"EVENT {e.phase.value}{' sp=' + str(e.oven_setpoint_f) if e.oven_setpoint_f else ''} {e.note}")
                   for e in self.eng.events]
         for t, s in sorted(items, key=lambda x: x[0]):
-            print(f"   {t:%H:%M}  {s}")
+            print(f"   {clock(t):>8}  {s}")
 
     def show_plan(self, now: datetime) -> None:
         roast, plan = self.eng.roast, self.eng.plan
@@ -449,7 +450,7 @@ def create_interactive(store: CookStore) -> Session:
     if dinner_raw:
         dinner = parse_clock(dinner_raw, now)
         if dinner < now:
-            print(f"    note: {dinner:%H:%M} is earlier than now; using tomorrow")
+            print(f"    note: {clock(dinner)} is earlier than now; using tomorrow")
             dinner += timedelta(days=1)
     conv = ask_yes("Convection fan on?", profile.convection)
     uncovered = ask_yes("Rest uncovered (no foil)?", profile.rest_uncovered)

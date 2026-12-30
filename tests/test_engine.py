@@ -880,6 +880,9 @@ def test_cli_parsing():
     assert parse_clock("6p", now).hour == 18
     body, t = split_when("m 87 @14:35", now)
     assert body == "m 87" and t.minute == 35
+    for line in ("m 87 @2:35 PM", "m 87 @2:35pm", "@ 2:35 pm m 87"):   # as the replies write it: never 2:35 in the morning
+        body, t = split_when(line, now)
+        assert body == "m 87" and (t.hour, t.minute) == (14, 35), line
     body, t = split_when("m2 80 @-10", now)
     assert t == now - timedelta(minutes=10)
     with pytest.raises(ValueError):

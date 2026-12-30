@@ -2376,6 +2376,9 @@ def test_dashboard_probe_chip_and_log_use_the_phone_words(browser, site):
 
     ok, log = chip()
     assert "PROBES" in ok and "PROBE " not in ok.replace("PROBES", "") and "connected" in log
+    entries = [e.strip() for e in re.split(r"\s+·\s+(?=\d+:\d\d:\d\d)", log.replace("\xa0", " "))]   # #246: 12-hour times, plain phase names
+    assert len(entries) > 5 and all(re.match(r"(1[0-2]|[1-9]):\d\d:\d\d [AP]M [A-Z]", e) for e in entries), entries
+    assert "PHASE low roast" in log and "low_roast" not in log
     weak, log = chip(signal={"scale": "dbfs", "rssi_db": -12.0, "snr_db": 4.0, "noise_db": -16.0})
     assert "PROBE WEAK ×1" in weak and "weak" in log        # the old chip said all fine here
     lost, log = chip(stale=True)
