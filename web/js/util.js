@@ -173,6 +173,9 @@ export function phaseTimes(st) {
 // The roast is on its final rest: it is resting and the server says the sear stands (CookEngine.final_rest).
 export const finalRest = (st, pt) => st.phase === 'rest' && hasSear(st.plan || {}) && pt.actual.sear != null
   && pt.actual.sear <= T(st.now);   // not a sear marked a few minutes ahead
+// Words to put after an expected peak: it covers the rest only, so a cook with a sear ends hotter (#302). Not for a
+// cook marked done with no sear logged: it had none.
+export const peakLeavesOut = st => (hasSear(st.plan || {}) && (st.phase !== 'done' || phaseTimes(st).actual.sear != null) ? ' without the sear' : '');
 // The planned end of the sear. The schedule's done entry moves with the clock once the sear runs over (#387).
 export const searEnd = (st, pt) => (pt.t.sear == null ? null : pt.t.sear + ((st.plan || {}).sear_min ?? 10) * MIN);
 // When dinner is ready: the schedule's done entry (the actual time once served), else
