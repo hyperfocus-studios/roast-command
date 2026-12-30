@@ -97,6 +97,17 @@ probe (unchanged); the server says which cook holds each probe:
   simulated `fading` scenario goes to -34 dB, well past what can be received, so it makes the hint look more useful than it is.
   Each of our devices carries `probes`: `{probe_id, probe, label, role, cook_ids, temp_f, read_at}` for
   the probes mapped to it, with the cooks that hold them. Other devices carry `[]`. The Probes page and the Home card read this.
+  Each row also has `unnamed`: `[{probe, temp_f, read_at}]`, the probes of a supported model that are in no entry of the
+  probe map, for the control key only (`[]` without it). `temp_f` is null for an unplugged probe.
+* `POST /api/radio/name` gives one of those probes a new name, or moves an existing name to it (#114; the body and the codes are in
+  `docs/VIEW_STATE.md`). The change is saved in the probe map and used from the next packet, without a restart. It is refused, with
+  nothing changed, when the transmitter has been silent for 180 s, the probe is unplugged or already named, the name is taken,
+  or an active cook holds the name that would move: the pull alarm relies on that probe, so a running cook changes transmitter only
+  through the battery question. It is also refused while a battery question is open about that transmitter or name (answer it
+  first), and when the map file was changed since the radio started. Undoing an accepted battery question is not built.
+* **An empty probe map is a new setup, not an error.** Without `--probes`, a missing `data/probes.json` counts as empty too. The radio
+  starts, a notice says to name the probes on the Probes page, and the file is written when the first one is named. A path given with
+  `--probes` that does not exist, a damaged file, and a file with no `probes` list still stop the radio with a message that names the file.
 * `GET /api/about` gives `{version, source}`: this copy's version and the address of its source code (`SOURCE_URL` in
   `roastcmd/__init__.py`, which a fork changes to its own; a release image opens its own tag, from the `ROAST_SOURCE_TAG` environment variable that the release build sets). Settings shows it as "Source and license". Fixture: `web/fixtures/about.json`.
 * `GET /api/radio/models` lists the supported probe models (`roastcmd/device_models.py`): `[{transport, model, name, band,

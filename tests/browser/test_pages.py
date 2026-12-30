@@ -4693,7 +4693,7 @@ def test_probes_page_says_each_transmitters_health_in_words_and_keeps_neighbors_
     assert page.locator("#ours .tx").count() == len(ours)
     assert page.locator("#ours .tx.h-weak .st").inner_text().strip().endswith("weak")   # a word, not only a color
     assert "weaker than its best" in page.inner_text("#ours .tx.h-weak .hint")
-    assert page.locator("#others li").count() == len(fx["devices"]) - len(ours)       # the neighbors are not in our list
+    assert page.locator("#others > li").count() == len(fx["devices"]) - len(ours)       # the neighbors are not in our list
     assert "our transmitters" in page.inner_text("#oursH").lower() and "Meat 1" in page.inner_text("#ours")
     assert "Prime rib" in page.inner_text("#ours")                                    # the cook that holds the probe
     assert "not reported" in page.inner_text("#ours").lower()                         # no battery level is invented
@@ -7263,3 +7263,139 @@ def test_the_serving_temp_row_hides_once_the_roast_is_out(browser, site, phase, 
     page.wait_for_timeout(400)
     assert page.locator("#svRow").is_visible() == shown
     page.close()
+
+
+# --- naming a heard probe on the Probes page (#114) ---
+
+NAME_201 = "#others [data-jack*='201']"
+
+
+def _name_dialog(page):
+    page.click(NAME_201)
+    page.wait_for_selector("#npDlg[open]")
+
+
+@pytest.fixture
+def live_no_probes(tmp_path):
+    """A server whose probe list is still empty."""
+    yield from _serve(tmp_path, {"version": 1, "probes": []})
+
+
+def _hear_201(hub, temp_1_c=21.0, temp_2_c=4.0, dev=201):
+    from datetime import datetime
+    hub.radio._heard(json.dumps({"model": "Thermopro-TP12", "id": dev, "temperature_1_C": temp_1_c, "temperature_2_C": temp_2_c}),
+                     datetime.now().astimezone(), None)
+
+
+@pytest.mark.parametrize("w, h", [(1280, 900), (390, 844)])
+def test_a_new_setup_names_its_first_probe_on_the_probes_page(browser, live_no_probes, w, h):
+    base, hub, _ = live_no_probes
+    page = browser.new_page(viewport={"width": w, "height": h})
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.goto(f"{base}/probes.html?key={LIVE_KEY}")
+    page.wait_for_selector("#setup:not([hidden])")
+    assert "Switch on a transmitter" in page.inner_text("#setup") and page.locator("#ours").is_hidden()
+    _hear_201(hub)
+    page.wait_for_selector(NAME_201, timeout=8000)
+    assert "name its probes" in page.inner_text("#setup")
+    page.locator(NAME_201).first.focus()
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#npDlg[open]")
+    facts = page.inner_text("#npDlg .facts")
+    assert "Thermopro-TP12" in facts and "201" in facts and "69.8°F" in facts
+    assert page.evaluate("document.activeElement.id") == "npName" and page.locator("#npKind").is_hidden()
+    page.keyboard.type("<b>Center</b>")
+    assert page.is_disabled("#npSave")                       # not confirmed yet
+    page.keyboard.press("Enter")
+    assert hub.radio.roles() == {}
+    page.check("#npMine")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth && document.querySelector('#npDlg').scrollWidth <= document.querySelector('#npDlg').clientWidth")
+    page.click("#npSave")
+    page.wait_for_selector("#npDlg:not([open])", state="attached")
+    page.wait_for_selector("#ours .tx")
+    assert "<b>Center</b> now reads probe 1 of id 201." in page.inner_text("#msg")
+    assert "<b>Center</b>" in page.inner_text("#ours") and page.locator("#setup").is_hidden()
+    assert hub.radio.labels() == {"tp08s-1": "<b>Center</b>"}
+    assert page.locator("#ours [data-jack]").count() == 1    # probe 2 of the same transmitter is next
+    page.wait_for_function("document.activeElement.id === 'msg'")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_an_existing_name_moves_only_when_no_cook_holds_it(browser, live):
+    base, hub, post = live
+    post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})
+    _hear_201(hub)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/probes.html?key={LIVE_KEY}")
+    page.wait_for_selector(NAME_201)
+    _name_dialog(page)
+    assert "has gone quiet" in page.inner_text("#npQuiet")   # rib-1's own transmitter was never heard
+    page.check("#npOld")
+    assert page.evaluate("document.querySelector('#npPick option[value=rib-1]').disabled")
+    page.select_option("#npPick", "loin-1")
+    assert "stops reading probe 1 of id 57" in page.inner_text("#npEffect")
+    page.check("#npMine")
+    page.click("#npSave")
+    page.wait_for_function("document.querySelector('#msg').textContent.includes('now reads probe 1 of id 201')")
+    assert {a.probe_id: a.id for a in hub.radio.probe_map.assignments}["loin-1"] == "201"
+    page.close()
+
+
+def test_the_name_dialog_shows_the_servers_refusal_and_stays_open(browser, live):
+    base, hub, _ = live
+    _hear_201(hub)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/probes.html?key={LIVE_KEY}")
+    page.wait_for_selector(NAME_201)
+    _name_dialog(page)
+    page.fill("#npName", "LOIN-1")
+    page.check("#npMine")
+    page.click("#npSave")
+    page.wait_for_function("document.querySelector('#npErr').textContent.includes('already used')")
+    assert page.locator("#npDlg[open]").count() == 1 and page.is_enabled("#npSave")
+    page.close()
+
+
+def test_naming_is_only_for_the_control_link(browser, live_no_probes):
+    base, hub, _ = live_no_probes
+    _hear_201(hub)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/probes.html")
+    page.wait_for_selector("#setup:not([hidden])")
+    assert "control link" in page.inner_text("#setup") and page.locator("[data-jack]").count() == 0
+    page.close()
+
+
+def test_the_name_button_keeps_the_focus_through_a_refresh_and_after_cancel(browser, site):
+    first, second = _heard_fixture(), _heard_fixture()
+    second["devices"][2]["unnamed"][0]["temp_f"] = 75.0
+    page, problems, refresh = _probes_page_with_answers(browser, site, [first, second, first])
+    page.focus(NAME_201)
+    refresh()
+    assert "75.0" in page.inner_text("#others")
+    assert "201" in page.evaluate("document.activeElement.dataset.jack")
+    _name_dialog(page)
+    refresh()                                                # the button behind the dialog is replaced
+    assert "68.4°F" in page.inner_text("#npNow")
+    page.keyboard.press("Escape")
+    page.wait_for_function("(document.activeElement.dataset.jack || '').includes('201')")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_transmitter_that_goes_quiet_while_the_dialog_is_open_cannot_be_saved(browser, site):
+    first, second = _heard_fixture(), _heard_fixture()
+    second["devices"][2].update(seconds_since=200.0, status="lost")
+    page, problems, refresh = _probes_page_with_answers(browser, site, [first, second])
+    _name_dialog(page)
+    page.fill("#npName", "Center")
+    page.check("#npMine")
+    assert page.is_enabled("#npSave")
+    refresh()
+    assert page.is_disabled("#npSave") and "gone quiet" in page.inner_text("#npWhy")
+    page.keyboard.press("Escape")
+    assert page.locator("[data-jack]").count() == 0          # lost ones and unplugged probes offer no button
+    page.close()
+    assert not problems, "\n".join(problems)

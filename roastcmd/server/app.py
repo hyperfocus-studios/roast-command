@@ -35,7 +35,7 @@ from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_serve_temp, check_when
 from ..models import Cooker, CookPlan, Phase, Reading, Roast
 from ..probe_names import first_word
-from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
+from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, NameRefused, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict
 from ..words import skipped_readings
@@ -212,7 +212,7 @@ class Hub:
         if radio:
             self.radio = RadioService(radio["exe"], radio["probes"], radio.get("gain"), folder=self.radio_dir,
                                       notice=self._radio_notice, args=radio.get("args"),
-                                      max_restarts=radio.get("max_restarts"))
+                                      max_restarts=radio.get("max_restarts"), new_ok=radio.get("new_ok", False))
             self.assignments = ProbeAssignments(self.radio_dir / ASSIGNMENTS)
         self.slots: dict[str, Slot] = {}  # cook id -> Slot, in the order they were started
         self.driver = None  # demo / replay driver (has .stop())
@@ -597,6 +597,8 @@ class Hub:
             return d
         for d in rows:
             d["probes"] = []
+            # the probes on it without a name, for a page that may give them one
+            d["unnamed"] = r.unnamed(d["model"], d["device_id"]) if full else []
         for d in (*ours, *missing):
             with_probes(d)
         # worst first: a mapped transmitter never heard, then lost, weak, connected; among equals one with a hint
@@ -617,6 +619,31 @@ class Hub:
                             "worst": None if worst is None else {k: worst[k] for k in ("transport", "model", "device_id", "name", "status", "hint")}},
                 "unheard": missing,
                 "others": len(rows) - len(ours)}
+
+    def name_probe(self, body: dict) -> tuple[str, str]:
+        """Name a probe of a heard transmitter (#114): {model, device_id, probe, confirm: true} with either a new `name` and
+        `role`, or `probe_id` to give it an existing name. Returns (probe_id, message). ValueError for a bad body,
+        LookupError when the radio is off, NameRefused when it does not fit what is there now."""
+        model, dev, n = body.get("model"), body.get("device_id"), body.get("probe")
+        pid, name, role = body.get("probe_id"), body.get("name"), body.get("role")
+        if body.get("confirm") is not True:
+            raise ValueError("Confirm that this transmitter is yours.")
+        if not isinstance(model, str) or not isinstance(dev, str) or type(n) is not int:
+            raise ValueError("model (text), device_id (text) and probe (number) are required")
+        if not all(v is None or isinstance(v, str) for v in (pid, name, role)):
+            raise ValueError("probe_id, name and role must be text")
+        if self.radio is None:
+            raise LookupError("The radio is off.")
+
+        def held() -> dict[str, str]:
+            return {p: sl.name for cid, sl in self.slots.items() for p in self.assignments.probes_of(cid)}
+        pid, msg = self.radio.name_probe(model, dev, n, probe_id=pid, name=name or "", role=role, held=held, guard=self._mx)
+        with self._mx:
+            self.radio_last.pop(pid, None)   # read by the transmitter that had the name before
+            for sl in self.slots.values():
+                sl.dirty = True
+            self._empty_state = 0.0
+        return pid, msg
 
     def answer_relink(self, body: dict) -> str:
         """Answer the radio's question after a battery change: {model, old_id, new_id, accept}.
@@ -1480,6 +1507,20 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     @app.get("/api/about")
     async def get_about():
         return j({"version": __version__, "source": source_link()})
+
+    @app.post("/api/radio/name")
+    async def post_name(request: Request):
+        if not has_key(key_of(request)):
+            return j({"ok": False, "message": "control key required"}, 403)
+        try:
+            pid, msg = await asyncio.to_thread(hub.name_probe, await body_of(request))
+        except NameRefused as e:
+            return j({"ok": False, "message": str(e)}, 409)
+        except LookupError as e:
+            return j({"ok": False, "message": str(e.args[0]) if e.args else "The radio is off."}, 404)
+        except ValueError as e:
+            return j({"ok": False, "message": str(e)}, 400)
+        return j({"ok": True, "message": msg, "probe_id": pid})
 
     @app.post("/api/radio/relink")
     async def post_relink(request: Request):

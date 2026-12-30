@@ -31,10 +31,11 @@
   <div class="lost" id="lost" role="status" hidden>Can't reach the server · retrying</div>
   <h1 class="pageh">Probes</h1>
   <p class="lede" id="lede">What the radio hears, and which cook holds each probe.</p>
-  <p class="msg" id="msg" role="status"></p>
+  <p class="msg" id="msg" role="status" tabindex="-1"></p>
 
   <section aria-labelledby="oursH" id="oursSec">
     <h2 id="oursH">Our transmitters <small id="oursSum"></small></h2>
+    <p class="setup" id="setup" role="status" hidden></p>
     <div class="txs" id="ours"></div>
   </section>
 
@@ -48,6 +49,34 @@
     <div class="tablewrap" tabindex="0" role="region" aria-label="Supported models"><table class="models" id="models"></table></div>
   </section>
 </main>
+<dialog class="np" id="npDlg" aria-labelledby="npH">
+  <form id="npForm" autocomplete="off">
+    <h2 id="npH">Name probe</h2>
+    <dl class="facts">
+      <dt>Transmitter</dt><dd id="npModel"></dd>
+      <dt>Id</dt><dd id="npId"></dd>
+      <dt>Reading now</dt><dd id="npNow"></dd>
+    </dl>
+    <p class="hint np-hint" id="npQuiet" role="note"></p>
+    <fieldset id="npKind">
+      <legend>Name</legend>
+      <label><input type="radio" name="kind" id="npNew" checked> New name</label>
+      <label><input type="radio" name="kind" id="npOld"> Existing name</label>
+    </fieldset>
+    <div class="np-row" id="npNewBox">
+      <label>Probe name <input type="text" id="npName" maxlength="40" placeholder="Center of the roast"></label>
+      <label>Reads <select id="npRole"><option value="meat">meat</option><option value="ambient">oven air</option></select></label>
+    </div>
+    <div class="np-row" id="npOldBox" hidden>
+      <label>Existing name <select id="npPick"></select></label>
+      <p id="npEffect" role="status"></p>
+    </div>
+    <label class="np-mine"><input type="checkbox" id="npMine"> <span>This transmitter is mine. A neighbor's can show up here too.</span></label>
+    <p class="np-err" id="npWhy" role="status"></p>
+    <p class="np-err" id="npErr" role="alert"></p>
+    <div class="np-btns"><button type="button" class="quiet" id="npCancel">Cancel</button><button type="submit" class="btn pri" id="npSave" disabled>Save name</button></div>
+  </form>
+</dialog>
 <script type="module" src="js/probes.js"></script>
 <script type="module">import { mountNav } from "./js/nav.js"; mountNav("probes");</script>
 </body>
