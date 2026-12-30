@@ -167,6 +167,39 @@ def _notes(eng, minute):
     return eng.predict(T0 + timedelta(minutes=minute)).notes
 
 
+def _near_the_pull(rate, ends):
+    """A roast on the radio (every 12 s, steps of 0.18 F) that climbs `rate` F/min over its last 25 min and reaches the pull at `ends`."""
+    eng = _engine()
+    pull_f = eng.plan.pull_temp_f
+    first = pull_f - 25 * rate
+    _readings(eng, "tp08s-1", [(m, 40 + (first - 40) * m / (ends - 25)) for m in range(0, int(ends - 25), 3)])
+    _readings(eng, "tp08s-1", [(ends - k / 5, round((pull_f - rate * k / 5) / 0.18) * 0.18) for k in range(125, -1, -1)])
+    return eng
+
+
+@pytest.mark.parametrize("rate,ends", [(0.3, 120), (0.9, 120), (0.3, 200), (0.9, 200)])   # the model is early in some and late in others
+def test_the_forecast_ends_when_the_probe_reaches_the_pull(rate, ends):
+    eng = _near_the_pull(rate, ends)
+    for left in (4, 3, 2, 1):
+        now = T0 + timedelta(minutes=ends - left)
+        assert (eng.predict(now).pull_time - now).total_seconds() / 60 == pytest.approx(left, abs=0.5)
+
+
+def test_pull_reached_goes_by_the_coolest_probe_in_the_low_roast():
+    eng = _engine()
+    pull_f = eng.plan.pull_temp_f
+    at = T0 + timedelta(minutes=100)
+    assert not eng.pull_reached(at)
+    _readings(eng, "tp08s-1", [(100, pull_f)])
+    assert eng.pull_reached(at)
+    _readings(eng, "tp08s-2", [(100, pull_f - 0.1)])
+    assert not eng.pull_reached(at)
+    _readings(eng, "tp08s-2", [(100.2, pull_f)])
+    assert eng.pull_reached(T0 + timedelta(minutes=100.2))
+    eng.add_event(PhaseEvent(T0 + timedelta(minutes=101), Phase.REST))
+    assert not eng.pull_reached(T0 + timedelta(minutes=101))
+
+
 def test_old_typed_reading_does_not_hold_back_the_pull():   # #80
     eng = _engine()
     _readings(eng, "m1", [(20, 45)], "manual")

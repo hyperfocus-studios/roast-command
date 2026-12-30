@@ -3,7 +3,7 @@
 Shared by the CLI (`roastcmd.cli.Session`) and the web server (`roastcmd.server`). No printing:
 everything a UI needs to show is returned as text or sent to listeners as events:
 
-    {"type": "readings", "readings": [Reading, ...]}
+    {"type": "readings", "readings": [Reading, ...], "pull_reached": bool}   (pull_reached: from the radio only)
     {"type": "state", "reason": str}            # events / plan / prediction / probe health changed
     {"type": "notice", "id": str, "level": "info"|"warn"|"alarm", "text": str, "t": datetime}
 
@@ -148,8 +148,11 @@ class CookSession:
             back = bool(keep) and r.probe_id in self.radio_dropped
             if keep:
                 self.radio_dropped.discard(r.probe_id)
+            # the pull alarm comes from a forecast: ask for one now, not at the next turn up to 30 s later
+            due = self.prediction.fitted_params.get("pull_due") if self.prediction else None
+            reached = bool(keep) and not (due and due["reading"]) and self.eng.pull_reached(self.now())
         if keep:
-            self.emit({"type": "readings", "readings": keep})
+            self.emit({"type": "readings", "readings": keep, "pull_reached": reached})
         if spike is not None:
             self.notice(f"Ignored a bad reading from {spike.probe_id}: {spike.temp_f:.0f} F at "
                         f"{spike.t:%H:%M:%S}. The next one didn't back it up.")

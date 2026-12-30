@@ -802,6 +802,37 @@ def test_an_overdue_pull_says_so_and_never_on_track(browser, site, page_name, st
     page.close()
 
 
+@pytest.mark.parametrize("page_name,w", [("index.html", 1280), ("phone.html", 390), ("phone.html", 320)])
+def test_the_last_minute_to_the_pull_never_runs_out_or_jumps_back(browser, site, page_name, w):
+    """The clock ran out before the alarm, then jumped back to 10 or 20 seconds with the next forecast."""
+    page, problems = _open(browser, site, page_name, w, 844)
+
+    def shows(text, left_s, due=None):
+        page.evaluate("""async ([left, due]) => {
+          const s = await import('/js/state.js'), v = s.store.view, P = v.state.prediction;
+          P.pull_time = new Date(v.now() + left * 1000).toISOString();
+          P.fitted_params.pull_due = due;
+          s.localNotice('info', 'poke');
+        }""", [left_s, due])
+        page.wait_for_function("t => new RegExp(t).test(document.querySelector('#count').textContent)", arg=text)
+    shows(r"^0:01:1\d$", 80)
+    shows("^< 1 MIN$", 40)
+    shows("^< 1 MIN$", -20)   # the forecast has run out, and no reading is there yet
+    page.wait_for_timeout(1200)   # past a tick of the clock
+    shows("^< 1 MIN$", 20)
+    page.evaluate("async () => (await import('/js/state.js')).store.view.state.prediction.pull_time = new Date(0).toISOString()")
+    page.wait_for_timeout(1200)
+    assert page.locator("#count").text_content() == "< 1 MIN"
+    shows(r"^0:0[45]:\d\d$", 300)   # a forecast that really moved is shown
+    now = {"reading": True, "estimated": False, "doubt": False, "past_f": 0.1, "estimate_f": 119, "read_f": 118.1, "read_min": 0, "since": None}
+    shows("^NOW$", 0, now)
+    assert page.locator("#countL").text_content() == "Pull from oven"
+    shows("^0:00:00$", 0, {**now, "doubt": True})   # a probe that may have moved never says NOW
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not problems, problems
+    page.close()
+
+
 @pytest.mark.parametrize("page_name,status,w", [("index.html", "#status", 1512), ("phone.html", "#st", 390)])
 def test_status_line_gives_only_the_dinner_time(browser, site, page_name, status, w):
     page, problems = _open(browser, site, page_name, w, 860)

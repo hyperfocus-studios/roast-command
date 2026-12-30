@@ -67,6 +67,18 @@ export function noteLevel(n) {
 
 // The pull is due and the roast is still in (VIEW_STATE pull_due), or null.
 export const pullDue = P => (P && P.fitted_params && P.fitted_params.pull_due) || null;
+// A meat reading has reached the pull temperature, from a probe that can be trusted: this is when the alarm sounds.
+export const pullNow = P => { const due = pullDue(P); return !!due && due.reading && !due.doubt; };
+// The clock on the way to the pull. The alarm waits for a reading, and probes report every 12 s in steps of 0.18 F, so the
+// last minute has no seconds: they would run out before the alarm, then jump back up with the next forecast. For the same
+// reason a cook in its last minute stays there unless the forecast moves out by half a minute or more.
+let lastMinute = null;
+export function pullCount(cookId, P, seconds) {
+  if (pullNow(P)) return 'NOW';
+  if (seconds == null || isNaN(seconds) || pullDue(P)) return hms(seconds);
+  lastMinute = seconds < (lastMinute === cookId ? 90 : 60) ? cookId : null;
+  return lastMinute ? '< 1 MIN' : hms(seconds);
+}
 // The status in words when the roast is well past its pull: how far, not how many minutes behind dinner. A probe that may
 // have moved is no proof of that, so then it goes by the model, or says to check the probe. Else ''.
 export function pastPull(d) {

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from roastcmd import planner, profiles
 from roastcmd.engine import CookEngine
-from roastcmd.models import Phase, PhaseEvent, Roast
+from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
 from roastcmd.profiles import DEFAULT_PROFILE, catalog, plan_for
 from roastcmd.server.app import Hub, create_app, schedule_for
 from roastcmd.archive import export_cook, import_cook
@@ -710,6 +710,32 @@ def test_a_done_cook_keeps_predicting_while_its_rest_may_still_rise(tmp_path, pu
     sl.predict_now = False
     hub = Hub(CookStore(tmp_path / "hub"), mode="live", key=KEY)
     assert hub._predict_due(sl) is due
+
+
+def test_a_reading_that_reaches_the_pull_asks_for_a_forecast_at_once(tmp_path):
+    """The alarm comes from the forecast, so waiting for the next one held it back by up to 30 s."""
+    from roastcmd.server.app import Slot
+    from roastcmd.session import CookSession
+    roast, plan = Roast(5.0, 8.0, 15.5, start_temp_f=38), plan_for()
+    now = datetime.now().astimezone()
+    store = CookStore(tmp_path)
+    cid = store.create(roast, plan, now - timedelta(hours=3))
+    eng = CookEngine(roast, plan)
+    eng.add_event(PhaseEvent(now - timedelta(hours=3), Phase.LOW_ROAST, oven_setpoint_f=250))
+    s = CookSession(store, cid, eng)
+    sl = Slot(s)
+    hub = Hub(CookStore(tmp_path / "hub"), mode="live", key=KEY)
+    s.listeners.append(lambda ev: hub._on_event(sl, ev))
+
+    def asks(ago_s, under_f):
+        sl.predict_now = False
+        s.ingest_reading(Reading(now - timedelta(seconds=ago_s), "tp08s-1", ProbeRole.MEAT, plan.pull_temp_f - under_f, "rtl_433"))
+        return sl.predict_now
+    assert not asks(36, 0.2)
+    assert asks(24, 0)
+    s.predict(now)
+    assert s.prediction.fitted_params["pull_due"]["reading"]
+    assert not asks(12, -0.2)   # the alarm is up: back to a forecast every 30 s
 
 
 @pytest.mark.parametrize("name, raw", [
