@@ -139,10 +139,10 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 - The admin override is never used to merge past a red check, whatever the approval state.
 - An agent merges only a PR its maintainer has told it to merge.
 - When reviewing, check that CI is green on the current head, and do not repeat locally what it already ran.
-  Merge `master` into a scratch worktree, run `python scripts/check.py --quick` there (CI shows the repo rules
-  in a comment but does not enforce them), and spend the time on the PR's claims: run the tests that cover them, reproduce the bug, try the edge
-  cases. For engine changes, check the before and after backtest numbers: green CI does not show a loss of
-  accuracy. Check the claims rather than trusting the description, and say what you did not run.
+  Merge `master` into a scratch worktree, run `python scripts/check.py --quick` there (CI shows the repo rules in a
+  comment but does not enforce them), and spend the time on the PR's claims: run the tests that cover them, reproduce
+  the bug, try the edge cases. For engine changes, check the before and after backtest numbers: green CI does not show
+  a loss of accuracy. Check the claims rather than trusting the description, and say what you did not run.
 - Run a full suite locally only for what CI cannot answer, such as anything on macOS, browser tests on Windows, or a
   failure seen on one machine only. If `master` has changed the same area since CI last ran, ask the author to
   merge `master` into the PR branch before you approve, so that CI runs again.
