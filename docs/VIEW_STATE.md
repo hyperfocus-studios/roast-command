@@ -467,7 +467,9 @@ Other endpoints:
   advice within the plan's oven limits; without one, that the oven is left alone. `put_in_by` is planned from a wider,
   more cautious range, so it can't be worked out from these. `notes` has the engine's "NOT SAFE" warning when the
   pull temperature may never reach the cut's safe minimum, in the same words as `prediction.notes` once the cook runs. With a
-  `serve_temp_f` (refused if it is unsafe) it says when a low pull is safe to eat. Otherwise it is empty.
+  `serve_temp_f` (refused if it is unsafe) it says when a low pull is safe to eat. Otherwise it is empty. Every field is always there:
+  without a dinner time each `put_in_by` is null. Example: `web/fixtures/plan_preview.json`, a real answer for a pork rib roast with a
+  dinner time and a `serve_temp_f` of 145. No page reads it: in fixture mode the setup page shows its own rough estimate.
 
 ## Past cooks
 

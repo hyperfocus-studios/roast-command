@@ -3,6 +3,7 @@ import json
 import time
 from dataclasses import replace
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -362,6 +363,44 @@ def test_plan_preview(live):
     p50s = [r["p50"] for r in out["table"]]
     assert p50s == sorted(p50s, reverse=True)  # hotter oven, shorter cook
     assert c.get("/api/plan_preview", params={"weight_lb": 9}).status_code == 400
+
+
+def _field_types(x, path=""):
+    """{(field path, JSON type)}. The entries of a list share one path, and a time is not just any text."""
+    if isinstance(x, dict):
+        return {(path, "object")}.union(*(_field_types(v, f"{path}.{k}") for k, v in x.items()))
+    if isinstance(x, list):
+        return {(path, "list")}.union(*(_field_types(v, path + "[]") for v in x))
+    if isinstance(x, str):
+        try:
+            return {(path, "time" if datetime.fromisoformat(x).tzinfo else "time without a zone")}
+        except ValueError:
+            return {(path, "text")}
+    return {(path, "null" if x is None else "bool" if isinstance(x, bool) else "number")}
+
+
+def test_plan_preview_fixture_has_the_servers_fields(live):   # #273
+    """web/fixtures/plan_preview.json is the answer to the first request here. Only names and types are compared: the
+    numbers can differ between machines. If this fails, save the new answer there and update docs/VIEW_STATE.md."""
+    c, _ = live
+    fixture = json.loads((Path(__file__).resolve().parents[1] / "web/fixtures/plan_preview.json").read_text(encoding="utf-8"))
+    want = _field_types(fixture)
+    roast = dict(profile="pork-rib-roast", weight_lb=5, length_in=8, girth_in=15.5)
+    dinner = dict(dinner_time="2026-12-25T18:00:00-08:00")
+
+    def got(**kw):
+        r = c.get("/api/plan_preview", params={**roast, **kw})
+        assert r.status_code == 200, r.text
+        return _field_types(r.json())
+    assert got(**dinner, serve_temp_f=145) == want
+    # no field comes or goes with the request: `notes` can be empty, and without a dinner time `put_in_by` is null
+    no_notes = want - {(".notes[]", "text")}
+    assert len(no_notes) == len(want) - 1
+    assert got(**dinner) == no_notes
+    no_time = {(p, "null" if t == "time" else t) for p, t in want}
+    assert no_time - want == {(".put_in_by", "null"), (".table[].put_in_by", "null")}
+    assert got(serve_temp_f=145) == no_time
+    assert got(pull_temp_f=120) == no_time   # its note is the unsafe pull warning
 
 
 def test_plan_preview_range_counts_on_oven_advice_but_the_put_in_time_does_not(live):
