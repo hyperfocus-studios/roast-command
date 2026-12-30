@@ -37,7 +37,6 @@ body{margin:0;background:var(--rc-bg-page);color:var(--ink);font:16px/1.4 var(--
 .rec p{margin:4px 0;color:var(--ink2);font-size:15px}
 .rec .g{color:var(--ink2)}
 .rec button{width:100%;margin-top:8px;font:700 18px var(--font);min-height:52px;border-radius:8px;border:0;background:var(--warn);color:var(--rc-text-on-warn);cursor:pointer}
-button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .probes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .pr{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px}
 .pr .n{display:flex;align-items:center;gap:6px;color:var(--ink2);font-size:13px;font-weight:600}
@@ -59,7 +58,6 @@ svg text{font-family:var(--font)}
 .foot{color:var(--ink3);font-size:13px;text-align:center}
 /* live additions */
 .lost{background:var(--rc-status-crit-solid);color:var(--rc-text-on-crit);font-weight:700;text-align:center;border-radius:8px;padding:10px;letter-spacing:.06em}
-.lost[hidden],.nocook[hidden],[hidden]{display:none!important}
 .alarm{background:var(--rc-tint-crit);border:2px solid var(--rc-status-crit);border-radius:10px;padding:12px 14px;font-weight:700;font-size:20px}
 .pr.stale{border-color:var(--warn)}.pr.stale .t{color:var(--ink3)}
 .pr .x b{color:var(--rc-text-on-warn);background:var(--warn);border-radius:3px;padding:0 .3em}
