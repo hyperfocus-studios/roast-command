@@ -97,7 +97,10 @@ def add_debrief_routes(app: FastAPI, hub: Any, can_control: Callable[[Request], 
         except Exception:  # its files are there but hold something that does not load
             log.exception("debrief of %s failed", cook_id)  # details stay in the server log, not in the reply
             return reply({"ok": False, "message": "this cook's files could not be read; see the server window for details"}, 400)
-        return reply({**d, "can_control": can_control(request)})
+        control = can_control(request)
+        if control:   # only the form uses them; and `debrief()` runs for every cook in the Record, which must not read every roast.json
+            d["crew_names"] = await asyncio.to_thread(debrief.crew_names, hub.store)
+        return reply({**d, "can_control": control})
 
     @app.post("/api/cooks/{cook_id}/notes")
     async def post_notes(cook_id: str, request: Request):
@@ -138,7 +141,7 @@ def add_debrief_routes(app: FastAPI, hub: Any, can_control: Callable[[Request], 
             return reply({"ok": False, "message": str(e)}, 409 if type(e).__name__ == "CookBusy" else 400)
         except OSError as e:
             return reply({"ok": False, "message": f"the crew could not be saved: {e.strerror}"}, 500)
-        return reply({"ok": True, "message": "crew saved", "crew": [{"name": m.name, "role": m.role} for m in crew],
+        return reply({"ok": True, "message": "crew saved", "crew": [{"name": m.name} for m in crew],
                       "crew_names": await asyncio.to_thread(debrief.crew_names, hub.store)})
 
     @app.post("/api/cooks/{cook_id}/timed_notes")

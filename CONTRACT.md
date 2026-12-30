@@ -36,10 +36,11 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 
 ## Key interfaces
 
-- Crew (#221): `Roast.crew` is an optional tuple of `CrewMember(name, role)`, empty by default. `roast.json` has a `crew` list
-  only when it is not empty, so a cook saved before, or without one, is neither changed nor refused. A reader skips an entry it can't read;
-  an import (`archive`) and `limits.check_crew` refuse one. A name is a label the user typed, never an account. `Hub.set_crew` changes it on a finished
-  cook, and an export leaves it out with `names=False` (`?names=0`, `--no-names`). A person's record is not built yet: it would be worked out
+- Crew (#221): `Roast.crew` is an optional tuple of `CrewMember(name)`, empty by default. Names only: nothing reads a role, and one can be added later. `roast.json` has a `crew` list
+  only when it is not empty, so a cook saved before, or without one, is neither changed nor refused. A reader skips an entry it can't read and ignores a key it
+  doesn't know, and an import (`archive`) reads it the same way and stores the cleaned list, so a newer version's zip is never refused for its crew.
+  Only `limits.check_crew`, for a person typing or posting a list, refuses one. A name is a label the user typed, never an account. `Hub.set_crew` changes it on a finished
+  cook (one with a `done` event, an imported cook too), and an export leaves it out with `names=False` (`?names=0`, `--no-names`); names in notes and in the cook's name stay. A person's record is not built yet: it would be worked out
   from the cooks they were on, by `awards.py`, with the household's gates.
 - `Reading`, `Signal`, `PhaseEvent`, `Roast`, `Cooker`, `CookPlan`, `Prediction`, `Recommendation`: see `roastcmd/models.py`.
 - Cook profiles: `profiles.plan_for(profile_id, **changes)` makes a `CookPlan`. The values are copied into
@@ -85,6 +86,14 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
   `events.jsonl`, `predictions.jsonl`, `notices.jsonl` (the alerts raised during the cook, from #203), and `notes.txt` once someone writes a note (`timed-notes.jsonl` for notes with a time, #463; the engine never reads either). Every cook gets logged so it can be replayed in the backtester.
   `CookStore.load` skips a damaged line of `readings.jsonl` (`bad_readings` lists them, and a resume warns); damage to `roast.json`, `plan.json` or an event refuses the cook.
+  `plans.jsonl` (#132) holds how `plan.json` changed during the cook, one `{t, field, old, new, by}` per line, oldest first: `t` with its
+  time zone, `field` a `CookPlan` field, `old` and `new` as `plan.json` writes them (null for a value that is not set). `plan.json` stays the
+  current plan. `by` is `"cook"` for a change someone made, `"app"` for a pull temperature worked out from the serving temperature,
+  which is added for its first move and then only once it has moved 1 F since its last line, also across a restart (`session.PULL_LOG_F`). So an `old` pull can be up to 1 F from the `new` of the line before.
+  `CookSession` writes it after each save of the plan; a save that changes nothing adds no line. It is not in `events.jsonl` because the engine reads
+  every line there as a mark in the cook, and undo rewrites that file. The plan at a moment: for each field, the `old` of its first line after that
+  moment, or `plan.json` if there is none. A cook without the file never changed its plan or is from before it was kept.
+  Nothing reads the file yet, except export and import. A reader must skip damaged lines.
   `unlocks.json` in the cooks folder itself holds the looks the Record has unlocked (#258). A live server writes it the first time the
   Record or Settings is read after a look is earned, not at the moment the cook ends. A demo or replay server never reads or writes it.
   An unreadable file is kept as `unlocks.json.bad` and entries this version does not know are kept.

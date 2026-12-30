@@ -11,10 +11,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .limits import CREW_MAX, CREW_ROLES, clean_name
+from .limits import CREW_MAX, clean_name
 from .models import CookPlan, CrewMember, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Signal
 from .spikes import drop_spikes
 
+PLANS_FILE = "plans.jsonl"   # how plan.json changed during the cook; the format is in CONTRACT.md
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent / "data" / "cooks"
 
 
@@ -23,7 +24,7 @@ def _dt(s: str | None) -> datetime | None:
 
 
 def crew_to_list(crew: tuple[CrewMember, ...]) -> list[dict[str, str]]:
-    return [{"name": m.name, **({"role": m.role} if m.role else {})} for m in crew]
+    return [{"name": m.name} for m in crew]
 
 
 def roast_to_dict(r: Roast) -> dict[str, Any]:
@@ -35,14 +36,14 @@ def roast_to_dict(r: Roast) -> dict[str, Any]:
 
 
 def crew_from_list(v: Any) -> tuple[CrewMember, ...]:
-    """The crew in a saved roast.json. A hand-edited entry that can't be read is skipped, never refuses the cook."""
+    """The crew in a saved or imported roast.json. An entry that can't be read, and any key but `name` (a role from a newer
+    version, say), is skipped, so one never refuses the cook."""
     out: list[CrewMember] = []
     for p in v[:CREW_MAX * 4] if isinstance(v, list) else ():
         name = clean_name(p.get("name")) if isinstance(p, dict) else None
         if name is None or any(m.name.casefold() == name.casefold() for m in out) or len(out) >= CREW_MAX:
             continue
-        role = p.get("role")
-        out.append(CrewMember(name, role if role in CREW_ROLES else ""))
+        out.append(CrewMember(name))
     return tuple(out)
 
 
@@ -216,6 +217,33 @@ class CookStore:
         typed = {"pull_typed_at": pull_typed_at.isoformat()} if pull_typed_at else {}
         _write_whole(self.path(cid) / "plan.json", json.dumps(plan_to_dict(plan) | typed, indent=2))
 
+    def load_plan(self, cid: str) -> CookPlan:
+        return plan_from_dict(json.loads((self.path(cid) / "plan.json").read_text(encoding="utf-8")))
+
+    def last_logged_pull(self, cid: str) -> float | None:
+        """The pull temp in the last usable line about it in plans.jsonl, or None. Damaged lines are skipped."""
+        try:
+            lines = (self.path(cid) / PLANS_FILE).read_bytes().split(b"\n")
+        except OSError:   # no file: the plan never changed
+            return None
+        for line in reversed(lines):
+            try:
+                d = json.loads(line)
+                if d["field"] == "pull_temp_f" and math.isfinite(d["new"]):
+                    return float(d["new"])
+            except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
+                continue
+        return None
+
+    def append_plan_changes(self, cid: str, changes: list[dict[str, Any]]) -> None:
+        """Add lines to plans.jsonl. A last line cut short by a crash does not take the next one with it."""
+        with open(self.path(cid) / PLANS_FILE, "a+b") as f:   # every write goes to the end
+            if f.seek(0, os.SEEK_END):
+                f.seek(-1, os.SEEK_END)
+                if f.read(1) != b"\n":
+                    f.write(b"\n")
+            f.write("".join(json.dumps(c) + "\n" for c in changes).encode("utf-8"))
+
     def _append(self, cid: str, name: str, obj: dict[str, Any]) -> None:
         with open(self.path(cid) / name, "a", encoding="utf-8") as f:
             f.write(json.dumps(obj) + "\n")
@@ -275,7 +303,7 @@ class CookStore:
         if isinstance(raw, dict) and not isinstance(raw.get("cut", ""), str):
             raise ValueError(f"roast.json: cut must be text, not {raw['cut']!r}")
         roast = roast_from_dict(raw)
-        plan = plan_from_dict(json.loads((d / "plan.json").read_text(encoding="utf-8")))
+        plan = self.load_plan(cid)
         # cooks logged before the live filter existed can hold spikes
         readings = drop_spikes(self._read_readings(cid)[0])
         events = [event_from_dict(x) for x in self._read_jsonl(d / "events.jsonl")]

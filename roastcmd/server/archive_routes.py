@@ -28,7 +28,10 @@ def add_archive_routes(app: FastAPI, hub, may_control: Callable[[Request], bool]
         if not may_control(request):
             return j({"ok": False, "message": "control key required"}, 403)
         raw = request.query_params.get("raw", "").lower() in ("1", "true", "yes")
-        names = request.query_params.get("names", "").lower() not in ("0", "false", "no")   # ?names=0 leaves the crew out
+        want = request.query_params.get("names", "1").lower()   # ?names=0 leaves the crew out; a word we don't know is not a yes
+        if want not in ("1", "true", "yes", "0", "false", "no"):
+            return j({"ok": False, "message": "names must be 1 or 0"}, 400)
+        names = want in ("1", "true", "yes")
         try:
             data = await asyncio.to_thread(export, cook_id, raw, names)
         except (ArchiveError, OSError) as e:

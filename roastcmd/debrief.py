@@ -516,7 +516,6 @@ def debrief(store: CookStore, cid: str) -> dict[str, Any]:
         "manual_readings": sum(r.source == "manual" for r in eng.readings),
         "door_openings": sum(_is_door(e) for e in eng.events),
         "notes": read_notes(store.path(cid)),
-        "crew_names": crew_names(store),
         "alerts": alerts,
         "log": _log(eng, gaps, alerts, timed_notes.read(store.path(cid))),
         "problems": problems,

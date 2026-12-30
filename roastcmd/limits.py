@@ -29,9 +29,15 @@ PLAN_LIMITS = {"pull_temp_f": PULL_TEMP_F, "serve_temp_f": PULL_TEMP_F, "low_ove
                "sear_preheat_min": MINUTES, "sear_min": MINUTES, "buffer_min": MINUTES}
 COOKER_PHASES = (Phase.LOW_ROAST, Phase.SEAR_PREHEAT, Phase.SEAR)   # the phases that can name a cooker
 OPTIONAL = ("ribs", "start_temp_f", "serve_temp_f")
-CREW_ROLES = ("cook", "host", "guest cook", "probe watcher", "carver")   # a choice, not free text: nothing else about a person is kept
 CREW_MAX = 12
 NAME_MAX = 40
+
+
+JOINERS = "\u200c\u200d"   # zero-width non-joiner and joiner: Persian names and joined emoji need them
+
+
+def _bad_char(c: str) -> bool:
+    return unicodedata.category(c).startswith("C") and c not in JOINERS
 
 
 def clean_name(name: Any) -> str | None:
@@ -39,32 +45,29 @@ def clean_name(name: Any) -> str | None:
     if not isinstance(name, str):
         return None
     name = " ".join(name.split())
-    if not name or len(name) > NAME_MAX or any(unicodedata.category(c).startswith("C") for c in name):
+    if not name or len(name) > NAME_MAX or any(_bad_char(c) for c in name):
         return None
     return name
 
 
 def check_crew(crew: Any) -> tuple[CrewMember, ...]:
     """The crew a person or an import gives, as `CrewMember`s. ValueError, saying why, for anything else.
-    Names are labels only: no more than CREW_MAX of them, NAME_MAX characters each, once each (capital letters don't count)."""
+    Names are labels only: no more than CREW_MAX of them, NAME_MAX characters each, once each (capital letters don't count).
+    Only a person typing or posting a list is held to this; a saved or imported file is read by `store.crew_from_list`."""
     if not isinstance(crew, (list, tuple)):
         raise ValueError("crew must be a list of people")
     if len(crew) > CREW_MAX:
         raise ValueError(f"crew can have at most {CREW_MAX} people")
     out: list[CrewMember] = []
     for p in crew:
-        if not isinstance(p, dict) or not set(p) <= {"name", "role"}:
-            raise ValueError("each person needs a name, and may have a role")
-        name, role = clean_name(p.get("name")), p.get("role", "")
+        if not isinstance(p, dict) or not set(p) <= {"name"}:
+            raise ValueError("each person needs a name")
+        name = clean_name(p.get("name"))
         if name is None:
             raise ValueError(f"a name must be 1 to {NAME_MAX} characters of plain text")
-        if role is None or role == "":
-            role = ""
-        elif role not in CREW_ROLES:
-            raise ValueError(f"role must be one of: {', '.join(CREW_ROLES)}")
         if any(m.name.casefold() == name.casefold() for m in out):
             raise ValueError(f"{name} is listed twice")
-        out.append(CrewMember(name, role))
+        out.append(CrewMember(name))
     return tuple(out)
 
 

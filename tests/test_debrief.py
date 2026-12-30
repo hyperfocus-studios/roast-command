@@ -748,6 +748,79 @@ def test_a_safe_check_in_the_rest_clears_a_low_one_before_the_pull_and_stays_cle
     assert reached is True
 
 
+def reached_both(store, readings):
+    """Is the safe temperature reached? Asserts that the live page and the debrief agree."""
+    note, reached = both_say(store, readings)
+    assert reached_note(note) is bool(reached), (note, reached)
+    return bool(reached)
+
+
+def test_a_low_check_just_before_the_pull_is_not_forgotten_for_a_warmer_spot(store):
+    """#424: pork loin, safe at 145 F: 138 F a minute before the pull, 147 F a minute after it."""
+    cid = save(store, events=[ev(0, Phase.LOW_ROAST, 300), ev(70, Phase.REST), ev(95, Phase.DONE)], plan=plan_for("pork-loin"),
+               readings=[typed(69, 138), typed(71, 147)], roast=Roast(3.0, 9, 13, bone_in=False, cut="pork_loin"))
+    note = next(n for n in store.load_engine(cid).predict(at(72)).notes if "SAFE YET" in n or reached_note(n))
+    assert note.startswith("NOT SAFE YET: your hand check read 138 F at 1:09 PM, needs 145 F."), note
+    assert "again after 1:19 PM and enter it as Meat 1. Your 147 F at 1:11 PM did not count" in note
+    temps = db.debrief(store, cid)["temps"]
+    assert temps["reached_safe"] is False and temps["safe_skipped_f"] == []
+    assert temps["safe_why"].startswith("Meat 1 read 138 F at 1:09 PM, below 145 F.") and "147 F at 1:11 PM" in temps["safe_why"]
+
+
+@pytest.mark.parametrize("checks,safe", [
+    pytest.param([(69, 164), (72, 166)], True, id="slow rise across the pull"),
+    pytest.param([(62, 159), (66, 162), (70, 164), (74, 167)], True, id="slow rise over several checks"),
+    pytest.param([(69, 158), (79, 167)], True, id="rose 9 F in 10 min"),
+    pytest.param([(69, 150), (79, 167)], False, id="17 F in 10 min"),
+    pytest.param([(69, 150), (79.5, 167)], True, id="low check over 10 min old"),
+    pytest.param([(70, 158), (72, 167)], False, id="low check at the pull itself"),
+    pytest.param([(64, 150), (69, 167), (72, 168)], False, id="first of two checks before the pull was low"),
+    pytest.param([(64, 167), (69, 150), (72, 168)], False, id="second of two checks before the pull was low"),
+    pytest.param([(64, 150), (69, 167)], False, id="low, then a warmer spot, both before the pull"),
+    pytest.param([(69, 167), (72, 158)], False, id="early safe check, low in the rest"),
+    pytest.param([(69, 167), (71, 158), (73, 168)], False, id="early safe check, low then high in the rest"),
+    # the 140 F is too old at 71.5, but 158 F at 70.5 was another reading since: 168 F a minute later is too fast from it
+    pytest.param([(61, 140), (70.5, 158), (71.5, 168)], False, id="an expired check does not hide a low one in the rest"),
+])
+def test_hand_checks_on_both_sides_of_the_pull_are_judged_together(store, checks, safe):
+    assert reached_both(store, [typed(m, f) for m, f in checks]) is safe
+
+
+@pytest.mark.parametrize("first,safe,skipped", [(161, True, [161]), (150, False, [])])
+def test_a_low_check_repeated_in_the_rest_next_to_a_radio_probe(store, first, safe, skipped):
+    # the probe reads 159 at the check and reaches 165 in the rest: a check in line with it is left out, repeated or not
+    rs = [*radio(60, 84, 155), typed(68, first), typed(71, 168)]
+    assert reached_both(store, rs) is safe
+    assert chicken_temps(store, rs)["safe_skipped_f"] == skipped
+
+
+def test_a_check_at_the_pull_keeps_an_earlier_one_in_line_from_being_left_out(store):
+    # the probe reads 158 at 66 and 160 at the pull: both checks are in line, but the one at the pull always counts
+    assert reached_both(store, [*radio(60, 84, 155), typed(66, 157), typed(70, 162)]) is False
+
+
+def test_a_check_after_the_time_the_note_names_counts(store):
+    # the 150 F is too old after 1:19 PM, but the 158 F it kept from counting is not until 1:21 PM
+    rs = [typed(69, 150), typed(71, 158)]
+    (note,), _ = live_notes(store, rs, [72])
+    assert "again after 1:21 PM" in note, note
+    assert reached_both(store, [*rs, typed(79.5, 170)]) is False
+    assert reached_both(store, [*rs, typed(81.5, 170)]) is True
+
+
+def test_two_lines_with_a_low_check_do_not_clear_each_other(store):
+    rs = [f(m, t) for m, t in [(69, 150), (71, 167)] for f in (typed, lambda m, t: meat(m, t, "manual-meat-2", "manual"))]
+    assert reached_both(store, rs) is False
+
+
+@pytest.mark.parametrize("checks", [
+    pytest.param([(69, 166), (71, 195), (74, 150)], id="safe check, a jump, then low"),
+    pytest.param([(69, 150), (71, 166), (73, 195)], id="low check, a warmer spot, then a jump"),
+])
+def test_a_typed_in_line_that_jumped_is_not_cleared_by_a_check_before_the_pull(store, checks):
+    assert reached_both(store, [typed(m, f) for m, f in checks]) is False
+
+
 def test_marked_done_without_a_pull_does_not_flip_back_after_ten_minutes(store):
     events = [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE)]   # no rest event: nothing says when it was pulled
     notes, _ = live_notes(store, [typed(80, 166)], [85.5, 90, 100, 120], events)

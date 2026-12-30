@@ -55,6 +55,7 @@ MAX_WHAT_IFS_WAITING = 8           # one what-if runs at a time: anyone on the n
 READINGS_EVERY_S = 1.0
 STATE_HEARTBEAT_S = 60.0
 TICK_S = 0.2
+RECENT_S = 15 * 60.0              # how long a warning's banner stays on a page (EXPIRE_MS in web/js/banners.js)
 
 
 def jsonable(v: Any) -> Any:
@@ -215,6 +216,7 @@ class Hub:
         self.driver = None  # demo / replay driver (has .stop())
         self._mx = threading.RLock()
         self._notices: list[dict] = []
+        self._recent: list[tuple[float, dict]] = []   # notices sent in the last RECENT_S, with when: see send_recent
         self._notice_writer = notices_mod.NoticeWriter(store)   # saves alerts off the server loop
         self._roster_changed = True  # cooks added or closed: settle the sockets in the push loop
         self._empty_state = 0.0
@@ -284,6 +286,7 @@ class Hub:
                     self._cook_notice(sl, f"{sl.name} is done and was closed because another cook started. "
                                           "Resume it to see it again.")
                     self._drop(cid)
+            self._recent = [(at, n) for at, n in self._recent if n["cook_id"] != s.cid]   # from before it was closed
             sl = Slot(s)
             s.add_listener(lambda ev, sl=sl: self._on_event(sl, ev))  # before readings can be routed to it
             s.kitchen = lambda sl=sl: self._kitchen(sl)
@@ -338,10 +341,13 @@ class Hub:
             sl.attention = a = None
         return dict(a) if a else None
 
-    def _cook_notice(self, sl: Slot, text: str, level: str = "info", **extra: Any) -> None:
+    def _cook_notice(self, sl: Slot, text: str, level: str = "info", about: tuple[str, str] | None = None,
+                     **extra: Any) -> None:
         with self._mx:
             nid, now = f"{sl.cid}/h{time.monotonic_ns()}", self.now()     # one id and one time: the flag and the notice are the same event
             self._flag(sl, level, nid, now)
+            if about:
+                sl.session.notice_about[nid.partition("/")[2]] = about
             self._notices.append({"type": "notice", "id": nid, "level": level,
                                   "text": text, "t": now, "cook_id": sl.cid, "cook_name": sl.name,
                                   **extra})
@@ -536,7 +542,7 @@ class Hub:
         text = f"{pid} {where}. " + (f"{sl.name if sl else cid}'s pull no longer waits for that probe: check that spot "
                                     "by hand before you pull." if meat else "This cook no longer gets its readings.")
         if sl is not None:
-            self._cook_notice(sl, text, "warn" if meat else "info")
+            self._cook_notice(sl, text, "warn" if meat else "info", about=("lost", pid))
         return text
 
     def _on_event(self, sl: Slot, ev: dict) -> None:
@@ -621,10 +627,11 @@ class Hub:
                 for sl in self.slots.values():
                     sl.dirty = True  # the open questions in State changed
 
-    def notice(self, text: str, level: str = "info", cook_id: str | None = None) -> None:
+    def notice(self, text: str, level: str = "info", cook_id: str | None = None,
+               about: tuple[str, str] | None = None) -> None:
         s = self.find(cook_id) if cook_id else None
         if s is not None:
-            s.notice(text, level)
+            s.notice(text, level, about)
             return
         with self._mx:
             self._notices.append({"type": "notice", "id": f"h{time.monotonic_ns()}", "level": level,
@@ -784,6 +791,59 @@ class Hub:
             for kind in sorted(set(STEP_PHASES) - sl.session.steps_up):
                 c.q.put_nowait(dumps({"type": "alarm_over", "step_alert": kind, "cook_id": sl.cid}))
 
+    def _keep_recent(self, n: dict) -> None:
+        """Remember a notice that was just sent, for pages that connect later. The end of an alert forgets it."""
+        now = time.monotonic()
+        with self._mx:
+            for at, x in self._recent:
+                if now - at >= RECENT_S and x["cook_id"] in self.slots:   # too old to be sent again: forget what it depends on
+                    self.slots[x["cook_id"]].session.notice_about.pop(x["id"].partition("/")[2], None)
+            self._recent = [(at, x) for at, x in self._recent if now - at < RECENT_S]
+            if n["type"] == "notice":
+                self._recent.append((now, n))
+            else:
+                key = "pull_alarm" if "pull_alarm" in n else "step_alert"
+                self._recent = [(at, x) for at, x in self._recent
+                                if x["cook_id"] != n["cook_id"] or x.get(key) != n[key]]
+
+    def _still_holds(self, n: dict, st: dict[str, Any]) -> bool:
+        """Whether a cook's warning is still true, by the State its page was just sent."""
+        if n.get("step_alert"):
+            return n["step_alert"] in st["step_alerts"]
+        if n.get("moved_probe"):
+            return any(m["probe_id"] == n["moved_probe"] and m["t"] == jsonable(n["moved_at"]) for m in st["moved_probes"])
+        s = self.find(n["cook_id"])
+        kind, what = (s.notice_about.get(n["id"].partition("/")[2]) if s else None) or ("", "")
+        if kind == "quiet":
+            return any(p["probe_id"] == what and p["stale"] for p in st["probes"])
+        if kind == "lost":
+            return n["cook_id"] not in self.assignments.holders(what)
+        if kind == "once":
+            return False
+        return kind != "phase" or st["phase"] == what
+
+    def send_recent(self, c: Client, st: dict[str, Any], since: float) -> None:
+        """What a page that just connected has missed (#470). `st` is the State it was sent, `since` when that was asked for.
+
+        Notices sent since then came while the page was connecting: it gets them as every other page did. Of the older
+        ones it gets its own cook's warnings that still hold, each text once, with their age (`age_s`), so that the page
+        shows the banner for the time that is left and plays no sound. Called on the server loop right after the
+        socket joins `clients`, with no await between, so a tick sends a notice either before (it is here) or after."""
+        now, texts, out = time.monotonic(), set(), []
+        with self._mx:
+            recent = list(self._recent)
+        for at, n in reversed(recent):
+            if at >= since:
+                out.append(n)
+            elif (n["level"] == "warn" and st["cook_id"] and n["cook_id"] == st["cook_id"] and now - at < RECENT_S
+                  and n["text"] not in texts and self._still_holds(n, st)):
+                out.append({**n, "age_s": round(now - at, 1)})
+            else:
+                continue
+            texts.add(n["text"])
+        for n in reversed(out):
+            c.q.put_nowait(dumps(n))
+
     def _send_away(self, c: Client, ws, text: str, code: int) -> None:
         """Tell a socket which cooks there are, then close it."""
         m = dumps({"type": "cooks", "cook_ids": self.cook_ids(), "message": text})
@@ -858,7 +918,7 @@ class Hub:
         try:
             await asyncio.to_thread(sl.session.predict)
         except Exception as e:  # engine trouble must not kill the server
-            self.notice(f"prediction failed: {type(e).__name__}: {e}", "warn", sl.cid)
+            self.notice(f"prediction failed: {type(e).__name__}: {e}", "warn", sl.cid, about=("once", ""))
         finally:
             sl.predicting = False
 
@@ -870,6 +930,7 @@ class Hub:
         for n in notices:
             m = dumps(n)
             self.broadcast({False: m, True: m}, everyone=True)
+            self._keep_recent(n)
             if n["type"] == "notice":   # not `alarm_over`: that takes an alert down, it is not one
                 self._notice_writer.submit(n)   # kept for the debrief and the Notifications page, off this loop: a slow disk must not delay an alarm
         if roster:
@@ -976,15 +1037,19 @@ class Hub:
             return c
 
     def set_crew(self, cook_id: str, crew: Any) -> tuple[CrewMember, ...]:
-        """Say who was on a finished cook (#221), replacing the list. Only roast.json's `crew` changes. The hub lock keeps the
-        cook from being resumed in between."""
+        """Say who was on a finished cook (#221), replacing the list, imported cooks included. Only roast.json's `crew` changes.
+        The hub lock keeps the cook from being resumed in between."""
         crew = check_crew(crew)   # before anything is read
-        if cook_id not in own_cooks(self.store):
+        if cook_id not in self.store.list_cooks():   # an imported cook too: the crew is a label on this copy
             raise ValueError(f"there is no cook {cook_id!r} recorded on this computer")
         with self._mx:
             if cook_id in self.slots:
                 raise CookBusy(f"cook {cook_id} is open. Close it first")
-            if cook_id in unfinished_cooks(self.store, self.now()):
+            try:
+                events = self.store.load(cook_id)[3]
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+                raise ValueError(f"cook {cook_id} can't be read: {e}") from None
+            if not any(e.phase == Phase.DONE for e in events):   # not only the cooks of the last day
                 raise CookBusy(f"cook {cook_id} is not finished. Mark it served first")
             self.store.save_crew(cook_id, crew)
             return crew
@@ -1017,7 +1082,7 @@ class Hub:
         now = self.now()
         plan = plan_from_body(body.get("plan") or {}, now)
         p = profiles.get_profile(plan.profile)
-        roast = roast_from_dict({"cut": p.cut, "bone_in": p.bone_in, **(body.get("roast") or {})})
+        roast = roast_from_dict({"cut": p.cut, "bone_in": p.bone_in, **{k: v for k, v in (body.get("roast") or {}).items() if k != "crew"}})   # crew is added after a cook
         profiles.check_cut(roast.cut)
         check_cook(roast, plan, [c.id for c in self.cookers.list()] if plan.cookers else ())
         eng = CookEngine(roast, plan)  # rejects a bad roast, so build it before anything is on disk
@@ -1070,7 +1135,7 @@ class Hub:
         with _load_errors(cid):
             eng = self.store.load_engine(cid)
             bad = self.store.bad_readings(cid)
-        notes: list[str] = []
+        notes: dict[str, str] = {}   # probe id -> note
         with self._mx:
             with _load_errors(cid):   # before a probe is given: a cook that does not load must not hold any
                 eng.plan.cookers = self._saved_cookers(cid)   # set_cooks_of may have changed them since the load
@@ -1086,23 +1151,23 @@ class Hub:
                     held = [c for c in self.assignments.holders(pid) if c != cid and c in self.slots]
                     if held and roles.get(pid) != "ambient":  # a meat probe is in one cook only
                         self.assignments.set(pid, cid, False, now)
-                        notes.append(f"{pid} is in cook {held[0]} now, so this cook goes on without it. "
-                                     "Move it back if it belongs here.")
+                        notes[pid] = (f"{pid} is in cook {held[0]} now, so this cook goes on without it. "
+                                      "Move it back if it belongs here.")
                 for pid, t in self.assignments.released(cid).items():
                     held = [c for c in self.assignments.holders(pid) if c in self.slots]
-                    if held and not any(pid in n for n in notes):
-                        notes.append(f"{pid} is in cook {held[0]} now, so this cook goes on without it.")
+                    if held and pid not in notes:
+                        notes[pid] = f"{pid} is in cook {held[0]} now, so this cook goes on without it."
             s = CookSession(self.store, cid, eng, clock=self.clock)
             self._insert(s)
         self._settle_new(s)
-        for text in notes:
-            s.notice(text, "warn")
+        for pid, text in notes.items():
+            s.notice(text, "warn", about=("lost", pid))
         if bad:
             s.notice(skipped_readings([b.line for b in bad]), "warn")
             logging.getLogger("roastcmd.server").warning(
                 "cook %s: skipped %d damaged line(s) of readings.jsonl: %s%s", cid, len(bad),
                 "; ".join(f"line {b.line}: {b.why}" for b in bad[:5]), "; ..." if len(bad) > 5 else "")
-        return cid, notes
+        return cid, list(notes.values())
 
     def shutdown(self) -> None:
         self._notice_writer.flush(3.0)
@@ -1314,7 +1379,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
             return not_found(e)
         except (ValueError, KeyError, TypeError) as e:
             text = f"{cmd}: {e}"
-            hub.notice(f"command failed: {text}", "warn", cook_id)
+            hub.notice(f"command failed: {text}", "warn", cook_id, about=("once", ""))
             return j({"ok": False, "message": text})
         return j({"ok": True, "message": msg})
 
@@ -1506,6 +1571,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         await ws.accept()
         ctl = has_key(ws.query_params.get("key"))
         cook = ws.query_params.get("cook") or None
+        since = time.monotonic()
         try:
             st = await asyncio.to_thread(hub.state, True, cook)
         except CookLookupError as e:
@@ -1517,6 +1583,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         c = Client(ctl, cook)
         hub.clients[ws] = c
         hub.catch_up(c)
+        hub.send_recent(c, st, since)
         hub._roster_changed = True  # a cook may have started or closed since the snapshot
 
         async def sender():

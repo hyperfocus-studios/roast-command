@@ -81,7 +81,6 @@ class PhaseEvent:
 class CrewMember:
     """Someone who took part in a cook (#221). A label typed by the user: no account, login or contact details."""
     name: str
-    role: str = ""   # "" = not said, else one of limits.CREW_ROLES
 
 
 @dataclass

@@ -113,7 +113,7 @@ function renderDebrief(d) {
   const t = d.temps;
   $('temps').append(...t.probes.map(x => row(probeName(x.probe_id), deg(x.peak_f),
     x.why || `Highest in the rest, at ${ampm(T(x.peak_t))}${x.still_rising ? ' and still rising when it ended' : ''}. Read ${deg(x.at_pull_f)} at the pull: ${x.carryover_f >= 0 ? '+' : '−'}${f0(Math.abs(x.carryover_f))}°F.`)));
-  if (t.forecast_peak_f != null) $('temps').append(row('Forecast peak', deg(t.forecast_peak_f), 'The last forecast before the pull, for the coolest probe'));
+  if (t.forecast_peak_f != null) $('temps').append(row(hasSear(plan) && d.phases.some(x => x.phase === 'sear') ? 'Forecast peak without the sear' : 'Forecast peak', deg(t.forecast_peak_f), 'The last forecast before the pull, for the coolest probe'));
   if (t.safe_temp_f != null) $('temps').append(row(`Reached ${f0(t.safe_temp_f)}°F`, t.reached_safe == null ? null : t.reached_safe ? 'Yes' : 'No',
     t.safe_why || (t.reached_safe == null ? 'No meat readings around the pull or in the rest' : t.reached_safe ? 'At every meat probe, at the pull or in the rest' + skippedChecks(t.safe_skipped_f) : 'At least one meat probe never read that high at the pull or in the rest')));
   $('tempNote').textContent = t.why || (hasSear(plan) ? 'Sear readings are left out.' : '');
@@ -304,27 +304,24 @@ function timedNotes(d, entries, replace, reveal) {
 
 // ---------------------------------------------------------------- crew (#221)
 // Who took part. The names are the user's own text: they go in as text nodes and as input values only.
-const ROLES = ['cook', 'host', 'guest cook', 'probe watcher', 'carver'];
-const crewLine = p => p.role ? `${p.name} (${p.role})` : p.name;
 function crew(d) {
   const list = (d.roast && d.roast.crew) || [], msg = $('crewMsg');
-  const say = (text, err) => { msg.textContent = text; msg.className = err ? 'err' : ''; };
+  let unsaved = false;
+  const say = (text, err) => { msg.textContent = text; msg.className = err ? 'err' : ''; unsaved = text === 'Not saved' || !!err; };
   const show = people => {
-    $('crewText').textContent = people.length ? people.map(crewLine).join(', ') : 'No one is credited on this cook.' + (d.can_control ? '' : ' Open the control link to add people.');
+    $('crewText').textContent = people.length ? people.map(p => p.name).join(', ') : 'No one is credited on this cook.' + (d.can_control ? '' : ' Open the control link to add people.');
     $('crewText').classList.toggle('none', !people.length);
     $('crewText').hidden = false;
   };
   show(list);
-  if (!d.can_control) return;
+  if (!d.can_control || !d.finished) return;   // the server refuses a cook that was not served
   const rows = $('crewRows');
   const fill = names => $('crewNames').replaceChildren(...names.map(n => h('option', { value: n })));
-  const row = (p = { name: '', role: '' }) => {
+  const row = (p = { name: '' }) => {
     const name = h('input', { type: 'text', maxlength: '40', list: 'crewNames', 'aria-label': 'Name', autocomplete: 'off' });
     name.value = p.name;
-    const role = h('select', { 'aria-label': 'Role' }, h('option', { value: '' }, 'No role'), ...ROLES.map(r => h('option', { value: r }, r)));
-    role.value = p.role || '';
     const del = h('button', { type: 'button', class: 'plain' }, 'Remove');
-    const el = h('div', { class: 'crewrow' }, name, role, del);
+    const el = h('div', { class: 'crewrow' }, name, del);
     del.addEventListener('click', () => { el.remove(); say('Not saved'); });
     rows.append(el);
     return name;
@@ -332,12 +329,13 @@ function crew(d) {
   fill(d.crew_names || []);
   list.forEach(row);
   $('crewForm').hidden = false;
+  window.addEventListener('beforeunload', e => { if (unsaved) e.preventDefault(); });
   $('crewAdd').addEventListener('click', () => { if (rows.children.length < 12) row().focus(); say('Not saved'); });
   rows.addEventListener('input', () => say('Not saved'));
   $('crewForm').addEventListener('submit', async e => {
     e.preventDefault();
     if (FIXTURE) { say('Fixture mode: not saved'); return; }
-    const people = [...rows.children].map(r => ({ name: r.querySelector('input').value.trim(), role: r.querySelector('select').value })).filter(p => p.name);
+    const people = [...rows.children].map(r => ({ name: r.querySelector('input').value.trim() })).filter(p => p.name);
     $('crewSave').disabled = true; say('Saving…');
     try {
       const r = await fetch(`/api/cooks/${encodeURIComponent(d.id)}/crew`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Roast-Key': KEY }, body: JSON.stringify({ crew: people }) });
