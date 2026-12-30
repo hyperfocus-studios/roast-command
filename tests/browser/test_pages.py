@@ -6699,7 +6699,24 @@ def test_every_shared_header_page_uses_the_component_and_no_private_copy(browser
         page = browser.new_page(viewport={"width": 1280, "height": 800})
         page.goto(f"{site}/{name}?fixture=1")
         r = page.evaluate("""() => { const h = document.querySelector('header.rc-header'), l = h.querySelector(':scope > .rc-logo');
-            const hs = getComputedStyle(h), ls = getComputedStyle(l), sv = getComputedStyle(l.querySelector('svg'));
+            const hs = getComputedStyle(h), ls = getComputedStyle(l), sv = getComputedStyle(l, '::before');
             return [hs.display, hs.paddingTop, hs.flexWrap, ls.fontSize, ls.fontWeight, sv.width, sv.height, document.querySelectorAll('.logo').length]; }""")
         assert r[:3] == ["flex", "14px", "wrap"] and r[3:7] == ["22px", "700", "30px", "30px"] and r[7] == 0, (name, r)
         page.close()
+
+
+def test_every_page_logo_is_the_app_icon_from_one_rule(browser, site):   # the header logo is icons/favicon.svg, drawn by look.css
+    shared = (ROOT / "web/css/look.css").read_text(encoding="utf-8")
+    assert shared.count("url(../icons/favicon.svg)") == 1
+    for p in (ROOT / "web").glob("*.html"):
+        assert "lg-ring" not in p.read_text(encoding="utf-8"), p.name   # no page draws its own mark any more
+    for name, sel in [(n, "header.rc-header .rc-logo") for n in _pages_with_shared_header()] + [("index.html", "h1.logo"), ("phone.html", "h1.brand")]:
+        for theme in ("night", "day", "contrast", "mission"):
+            ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+            ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
+            page = ctx.new_page()
+            page.goto(f"{site}/{name}?fixture=1")
+            r = page.evaluate("""(sel) => { const l = document.querySelector(sel), b = getComputedStyle(l, '::before');
+                return [b.backgroundImage, b.width, l.querySelectorAll('svg').length]; }""", sel)
+            assert r[0].endswith('icons/favicon.svg")') and r[1] != "auto" and r[2] == 0, (name, theme, r)
+            ctx.close()
