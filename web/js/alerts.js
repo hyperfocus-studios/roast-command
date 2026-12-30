@@ -1,8 +1,9 @@
 // Sound for cook alerts (#51). The server raises notices; this plays them.
 //   warn  -> the chosen sound set's warning phrase
-//   alarm -> its alarm phrase, repeated, and a banner, until silenced here (or 3 min pass)
-// The server raises a missed pull alarm again every few minutes, with the same `pull_alarm` id (#196). SILENCE stops
-// that: this browser remembers the id, and a page with the control key also tells the server, for every screen.
+//   alarm -> its alarm phrase, repeated, and a banner, until silenced (or 3 min pass)
+// SILENCE on a page with the control key also tells the server, which stops that alarm on every screen (#487). Without
+// the key it is for this browser only. The server raises a missed pull alarm again every few minutes, with the same
+// `pull_alarm` id (#196): this browser remembers the id, so its repeats stay quiet too.
 // The sets are in soundsets.js; pick one on sounds.html.
 // Browsers only allow sound after a tap on the page, so the SOUND key has to be pressed once
 // per page load; turning it on plays a test chime. The choice is remembered per browser.
@@ -25,9 +26,9 @@ let ctx = null;
 let want = true;
 try { want = localStorage.getItem(PREF) !== 'off'; } catch (e) { /* storage blocked */ }
 let alarmTimer = null, alarmUntil = 0;
-const alarmIds = new Map();   // alarm banners up -> their alertKey() (or null): one per cook, so two roasts due together both show
+const alarmIds = new Map();   // alarm banners up -> their notice: one per cook, so two roasts due together both show
 const heard = new Set();
-const hushed = new Set();   // alarms silenced on this page, as nid()
+const hushed = new Set();   // alarms silenced, on this page or for every screen, as nid()
 const nid = n => n.id + '|' + n.t;   // ids restart with each server session, so id alone can repeat
 let keyEl = null;
 let canControl = () => false;
@@ -39,7 +40,16 @@ const readSilenced = () => { try { silenced = JSON.parse(localStorage.getItem(SI
 function silencePull(n) {
   silenced = [...readSilenced().filter(k => k !== pullAlarmKey(n)), pullAlarmKey(n)].slice(-20);
   try { localStorage.setItem(SILENCED, JSON.stringify(silenced)); } catch (e) { /* storage blocked */ }
-  if (n.cook_id && canControl() && !FIXTURE) silenceAlarm(n.cook_id, n.pull_alarm);
+}
+// Keep this alarm quiet from now on. `n` is its notice, or the server's `silenced` message about it.
+function hush(n) {
+  if (n.id) hushed.add(nid(n));
+  if (n.pull_alarm) silencePull(n);
+}
+// SILENCE was pressed on another screen. Only that alarm: this page's banner may be up for a newer one.
+function silencedElsewhere(m) {
+  hush(m);
+  for (const [id, n] of [...alarmIds]) if ((m.id && nid(n) === nid(m)) || (m.pull_alarm && alertKey(n) === alertKey(m))) silence(id);
 }
 let askAt = null;   // where the key shows while sound is wanted but still locked (nowhere else: Settings has the switch)
 
@@ -118,10 +128,11 @@ function setWant(v) {
 }
 
 function startAlarm(n, quiet = false) {
+  if (hushed.has(nid(n))) return;   // silenced on another screen while this page was away
   if (n.pull_alarm && readSilenced().includes(pullAlarmKey(n))) return;
   const id = 'alarm' + (n.cook_id ? '-' + n.cook_id : '');
-  alarmIds.set(id, alertKey(n));
-  showBanner({ id, level: 'alarm', text: noticeText(n), actions: [{ label: 'SILENCE', run: () => { silence(id); hushed.add(nid(n)); if (n.pull_alarm) silencePull(n); } }] });   // another cook's alarm starts with its name
+  alarmIds.set(id, n);
+  showBanner({ id, level: 'alarm', text: noticeText(n), actions: [{ label: 'SILENCE', run: () => { silence(id); hush(n); if (canControl() && !FIXTURE) silenceAlarm(n); } }] });   // another cook's alarm starts with its name
   if (quiet) return;   // put back by a seek: the banner only, the sound is for an alarm that just came
   alarmUntil = Date.now() + ALARM_FOR_MS;
   if (prefs.vibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
@@ -210,7 +221,8 @@ export function initAlerts(store, { mount, askMount = null, keyClass = '', group
   // notices already on screen when the page loads are not new
   store.subscribe((view, why) => {
     if (why === 'notice') onNotice(view);
-    else if (why === 'over') { for (const [id, key] of [...alarmIds]) if (key && view.over.has(key)) { silence(id); bringBack(view, id); } }
+    else if (why === 'over') { for (const [id, n] of [...alarmIds]) if (view.over.has(alertKey(n))) { silence(id); bringBack(view, id); } }
+    else if (why === 'silenced') silencedElsewhere(view.silenced);
     else if (why === 'seek') {
       // the demo's scrub bar moved the clock: the alarms up are those raised by then, dismissed ones included, without sound
       silence();

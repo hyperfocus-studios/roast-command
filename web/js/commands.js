@@ -87,9 +87,11 @@ export function bindRelinkButtons(el) {
     localNotice(j.ok ? 'info' : 'warn', j.message || (j.ok ? 'answered' : 'not answered'));
   });
 }
-// SILENCE on a pull alarm: the server stops repeating it, on every screen. It may be another cook's than this page's.
-export const silenceAlarm = (cookId, pullAlarm) =>
-  post(`/api/cooks/${encodeURIComponent(cookId)}/command`, { cmd: 'silence', args: { pull_alarm: pullAlarm }, t: null });
+// SILENCE on an alarm: the server stops it on every screen, and stops repeating a pull alarm. It may be another cook's
+// than this page's, or about no cook (the radio).
+export const silenceAlarm = n =>
+  post(n.cook_id ? `/api/cooks/${encodeURIComponent(n.cook_id)}/command` : '/api/command',
+    { cmd: 'silence', args: { id: n.id, t: n.t, ...(n.pull_alarm ? { pull_alarm: n.pull_alarm } : {}) }, t: null });
 // The cook checked a probe that may have moved: its position is right. It may be another cook's than this page's.
 export const confirmProbe = (cookId, probeId) =>
   post(`/api/cooks/${encodeURIComponent(cookId)}/command`, { cmd: 'confirm_probe', args: { probe_id: probeId }, t: null });
