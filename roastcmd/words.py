@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from .models import Phase
 from .profiles import safe_spot, safe_temp_f, two_spots
 
 CHECK_CENTER = "Check center with a thermometer and enter reading."
@@ -13,10 +14,17 @@ PULL = "Pull roast now and mark it pulled."
 SEAR = "Take meat probe out, put roast in oven, and mark the sear."
 RADIO_STOPPED = "Check that rtl_433 is installed, then restart the server."
 STALLED = "If the temperature stops rising before that, put the roast back in the oven."
+PHASE_NAMES = {Phase.SETUP: "setup", Phase.LOW_ROAST: "low roast", Phase.REST: "rest", Phase.SEAR_PREHEAT: "sear preheat",
+               Phase.SEAR: "sear", Phase.DONE: "served"}
 
 
 def clock(t: datetime) -> str:
     return f"{t:%I:%M %p}".lstrip("0")
+
+
+def phase_name(phase: Phase, sear: bool) -> str:
+    """A phase inside a sentence, as the pages name it (PHASE_NAME and roastName in web/js/util.js): a cook with no sear has a "roast"."""
+    return "roast" if phase == Phase.LOW_ROAST and not sear else PHASE_NAMES[phase]
 
 
 def after(condition: str, line: str) -> str:
@@ -26,6 +34,16 @@ def after(condition: str, line: str) -> str:
 
 def no_reading(minutes: float) -> str:
     return f"No meat reading for {max(1, round(minutes))} min."
+
+
+def skipped_readings(lines: list[int]) -> str:
+    """Damaged lines of a cook's readings.jsonl, told when the cook is resumed."""
+    if len(lines) == 1:
+        return f"Skipped line {lines[0]} of readings.jsonl: damaged reading."
+    if len(lines) <= 5:
+        comma = "," if len(lines) > 2 else ""
+        return f"Skipped lines {', '.join(map(str, lines[:-1]))}{comma} and {lines[-1]} of readings.jsonl: damaged readings."
+    return f"Skipped {len(lines)} damaged readings in readings.jsonl. The first is line {lines[0]}."
 
 
 def preheat(target_f: float) -> str:

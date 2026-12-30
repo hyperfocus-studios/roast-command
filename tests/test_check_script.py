@@ -33,6 +33,7 @@ def test_view_state_without_fixture_is_an_error():
     # the live state through a whole cook, so also after the pull, where state.json has nothing to change
     assert not _errors(["docs/VIEW_STATE.md", "web/fixtures/cook_timeline.json"])
     assert not _errors(["docs/VIEW_STATE.md", "web/fixtures/cookers.json"])
+    assert not _errors(["docs/VIEW_STATE.md", "web/fixtures/plan_preview.json"])   # GET /api/plan_preview (#273)
     assert _errors(["docs/VIEW_STATE.md", "web/fixtures/profiles.json"])   # some other fixture is not the one
 
 
