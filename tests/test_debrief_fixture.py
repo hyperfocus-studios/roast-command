@@ -27,24 +27,46 @@ def committed():
     return json.loads((FIXTURES / "debrief.json").read_text(encoding="utf-8"))
 
 
-def to_the_second(x):
-    """Times cut to the second: the last digits of a simulated time can differ between machines (#42)."""
-    if isinstance(x, dict):
-        return {k: to_the_second(v) for k, v in x.items()}
-    if isinstance(x, list):
-        return [to_the_second(v) for v in x]
-    return x[:19] if isinstance(x, str) and x[:2] == "20" and x[10:11] == "T" else x
+# What the engine forecast: it moves with every engine change, so only its fields are compared, not its values.
+FORECAST = {"accuracy", "forecast", "error_min", "forecast_peak_f"}
 
 
-def test_the_generator_still_makes_the_committed_debriefs(made, committed):
-    """Everything but the forecast numbers, which move with the engine and need not be regenerated each time."""
-    assert [c["id"] for c in made["cooks"]] == [c["id"] for c in committed["cooks"]]
-    assert list(made["debriefs"]) == list(committed["debriefs"])
-    for cid, new in made["debriefs"].items():
-        old = committed["debriefs"][cid]
-        assert set(new) == set(old), AGAIN
-        for part in ("roast", "plan", "alerts", "log", "notes"):
-            assert to_the_second(new[part]) == to_the_second(old[part]), f"{cid} {part}: {AGAIN}"
+def differences(new, old, at="", values=True):
+    """Where the two differ, as paths. Simulated numbers and times can differ in their last digits between machines
+    (#42), so times are compared to the second and numbers to 0.11."""
+    if isinstance(new, dict) and isinstance(old, dict):
+        out = [f"{at}.{k}" for k in set(new) ^ set(old)]
+        for k in set(new) & set(old):
+            out += differences(new[k], old[k], f"{at}.{k}", values and k not in FORECAST)
+        return out
+    if isinstance(new, list) and isinstance(old, list):
+        same = len(new) == len(old) or not values     # fewer forecasts here than in the file
+        return ([] if same else [at]) + [d for i, (a, b) in enumerate(zip(new, old)) for d in differences(a, b, f"{at}[{i}]", values)]
+    if (new is None) != (old is None):
+        return [at]
+    if not values:
+        return []
+    if type(new) in (int, float) and type(old) in (int, float):
+        return [] if abs(new - old) <= 0.11 else [at]
+    if isinstance(new, str) and isinstance(old, str) and new[:2] == "20" and new[10:11] == "T":
+        new, old = new[:19], old[:19]
+    return [] if new == old else [at]
+
+
+def test_the_generator_still_makes_the_committed_file(made, committed):
+    assert differences(made, committed) == [], AGAIN
+
+
+@pytest.mark.parametrize("path,value", [
+    (("cooks", 0, "weight_lb"), 1.0), (("cooks", 0, "setup"), None), (("debriefs", 0, "oven"), {}),
+    (("debriefs", 0, "phases"), []), (("debriefs", 0, "alerts"), []), (("debriefs", 0, "accuracy"), {})])
+def test_a_stale_part_of_the_file_is_noticed(committed, path, value):
+    stale = json.loads(json.dumps(committed))
+    top, i, key = path
+    part = stale[top][i] if top == "cooks" else list(stale[top].values())[i]
+    assert part[key] != value
+    part[key] = value
+    assert differences(committed, stale)
 
 
 def test_a_debrief_and_the_notifications_page_have_the_same_alerts(committed):
