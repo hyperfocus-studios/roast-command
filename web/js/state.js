@@ -1,7 +1,7 @@
 // Data layer: WebSocket /ws (or fixtures), reading history, local clock, subscribe API.
 //
 //   import { store } from './state.js';
-//   store.subscribe((view, why) => ...);   // why: 'snapshot'|'state'|'readings'|'notice'|'conn'
+//   store.subscribe((view, why) => ...);   // why: 'snapshot'|'state'|'readings'|'notice'|'over'|'silenced'|'conn'
 //   store.start();
 //
 // view = { state, series: {probe_id: [[ms, temp_f], ...]}, notices: [...], conn, mode,
@@ -43,6 +43,7 @@ const view = {
   key: KEY, cookId: COOK, overview: null, get canControl() { return !!(this.state && this.state.can_control); },
   player: null,      // SCRUB only: { t0, from, to, pos, seek(ms) }; the replay clock, the same place however it was reached
   over: new Set(),   // alerts that are over, as alertKey(): their notices are gone; alerts.js and banners.js take down the rest
+  silenced: null,    // the last `silenced` message: an alarm that a screen with the control key silenced (alerts.js)
   lastMsgAt: 0, lastReadingAt: 0,
   // server clock now, ticking locally at state.speed
   now() {
@@ -100,6 +101,7 @@ function handle(msg) {
     case 'readings': addReadings(msg.readings || []); emit('readings'); break;
     case 'cooks': sentAway = true; break;   // the socket closes next; see ws.onclose
     case 'alarm_over': endAlerts(n => alertKey(n) === alertKey(msg)); break;
+    case 'silenced': view.silenced = msg; emit('silenced'); break;   // the notice stays: the alarm was heard, not answered
     case 'notice':
       // age_s: a warning from before this page connected (#470). After a reconnect the page may have it already
       if (msg.age_s != null && view.notices.some(n => n.id === msg.id && n.t === msg.t)) break;

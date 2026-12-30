@@ -35,8 +35,25 @@ header.top .tbtn,header.top .snd{flex-shrink:0}
 }
 
 /* the Settings page (settings.html) */
-.setpage{max-width:760px}
-.setpage h2{margin:26px 0 4px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--rc-text-muted)}
+.setpage{max-width:980px}
+/* the sections (#511): a wide screen has the list beside the open section; a phone has the list as a page, then the section with a way back */
+.set-panels{min-width:0;container-type:inline-size}   /* the samples below look at this panel, not the window (a tablet shows the list beside it) */
+.set-panel[hidden]{display:none}
+.setpage h2{margin:0 0 6px;font-size:20px;font-weight:600;color:var(--rc-text-primary);outline:0}
+.setpage h3.set-sub{margin:26px 0 4px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--rc-text-muted)}
+.set-back{display:none;margin:0 0 10px;min-height:40px;align-items:center;color:var(--rc-text-secondary);text-decoration:none}
+.rc-navlist>a[aria-current=page]{color:var(--rc-text-hi)}
+@media (min-width:761px){
+  .setpage{display:grid;grid-template-columns:260px minmax(0,1fr);gap:28px;align-items:start}
+  .set-nav{position:sticky;top:12px}
+}
+@media (max-width:760px){
+  .setpage[data-view=list] .set-panels{display:none}
+  .setpage[data-view=section] .set-nav{display:none}
+  .setpage[data-view=section] .set-back{display:inline-flex}
+  .setpage .set-nav>a::after{content:"\203a";color:var(--rc-text-muted);font-size:22px}
+  .setpage .set-nav>a[aria-current=page]{background:none;box-shadow:none}
+}
 .setpage .set-note{margin:8px 0;color:var(--rc-text-muted);font-size:13px}
 .setpage input[type=checkbox],.setpage input[type=radio]{width:22px;height:22px;accent-color:var(--rc-accent-solid)}
 .setpage button{white-space:nowrap;font:inherit;min-height:40px;padding:0 14px;color:var(--rc-text-primary);background:var(--rc-bg-raised);border:1px solid var(--rc-line);border-radius:var(--rc-radius-md);cursor:pointer}
@@ -49,7 +66,7 @@ header.top .tbtn,header.top .snd{flex-shrink:0}
 .set-sw-one b{font:400 13px/1 var(--rc-font-numeric);margin-right:2px;white-space:nowrap}
 .set-sw-one i{flex:none;width:10px;height:10px;border-radius:50%;display:inline-block}
 .set-sw-one .g{background:var(--rc-status-good)}.set-sw-one .w{background:var(--rc-status-warn)}.set-sw-one .c{background:var(--rc-status-crit)}
-@media (max-width:600px){.set-sw-one b{display:none}.set-sw-one{padding:6px}}
+@container (max-width:560px){.set-sw-one b{display:none}.set-sw-one{padding:6px}}
 .setpage-lede,main>.lede{color:var(--rc-text-secondary);margin:0 0 10px;max-width:64ch}
 .set-ask{margin:6px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel2)}
 .set-ask[hidden]{display:none}

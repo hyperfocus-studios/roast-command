@@ -84,7 +84,7 @@ def test_it_opens_populated_at_the_chosen_frame_without_the_no_cook_overlay(brow
     assert page.get_attribute("#scrub-r", "aria-valuetext") == "3:07 PM"
     assert page.input_value("#scrub-r") == str(OPEN_MIN)
     assert page.inner_text(".scrub-l") == "Demo only: drag to move through a simulated cook"
-    assert look["banners"] == ["warn:tp08s-2 silent for 3 min (radio dropout?)"]
+    assert look["banners"] == ["warn:Meat 2 silent for 3 min (radio dropout?)"]
     assert not page.errors
     page.close()
 
