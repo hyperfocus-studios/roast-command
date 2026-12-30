@@ -362,7 +362,15 @@ In a Docker container the server prints `<this machine's address>` in place of t
 knows its own network address. Fill in your host's address, or set `ROAST_PUBLIC_URL` (for example
 `http://roast.home:8433`) to have the links printed whole.
 
-Open the control URL on the device you will command from (the laptop or your phone). Anyone
+Open the control URL on the device you will command from (the laptop or your phone). To move a running cook to your phone,
+open Home on the computer using the control link the server printed (not `localhost`: a phone cannot reach it, and the view link
+gives a code with no control) and press **Open on phone** on the cook's card: scan the code with the phone's camera. A code
+made by a controlling viewer carries the key in the address fragment (`phone.html?cook=<id>#key=<key>`). A fragment is not sent
+to the server, and the server's own log has no line with it, but the page then opens `/ws?key=...`, so a reverse proxy's access
+log can have the key, as it can for `?key=`. The page removes the key from the address bar after saving it for the tab, but the
+browser's history keeps the full link, as it does for `?key=`. On a phone, **Open on phone** opens the phone page directly. Treat that code like the control URL: anyone who scans or photographs it can command
+the cook. It is not shown in full screen (the page's own or the browser window's). A view-only viewer's code has no key. The pages also accept the key as `#key=`
+where they accept `?key=`. Anyone
 with the view URL sees everything but cannot change the cook. The key is new each run; pass
 `--key` to fix it, or set `ROAST_KEY` (`--key` wins; empty means a new key each run). Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
 `/debrief.html` (past cooks), `/record.html`, `/notifications.html`, `/probes.html`, `/cookers.html`, `/settings.html`, `/faq.html`, `/assets/...`.

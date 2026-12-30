@@ -63,7 +63,7 @@ BEST_AFTER = 5             # a personal best needs this many earlier scored cook
 # next to the cook folders, so it stays unlocked if a cook is later removed or cannot be read.
 UNLOCKS_FILE = "unlocks.json"
 _UNLOCKS_LOCK = threading.Lock()   # two first-time requests must not share one temporary file
-THEME_UNLOCKS = (("mission", "Mission Ops", "senior-cook"),)
+THEME_UNLOCKS = (("mission", "Mission Ops", "senior-cook"), ("ember", "Ember", "roast-officer"))
 
 # (id, name, cooks needed, kind of mark, how many marks). Bars for the first four, diamonds for the last three.
 RANKS = (
@@ -938,7 +938,7 @@ def _group_standing(trophies: list[dict], order: dict[str, int]) -> tuple[list[d
     return groups, platinum
 
 
-def evaluate(facts: list[Facts], today: date, reveal: bool = False, unlocked: Collection[str] = ()) -> dict:
+def evaluate(facts: list[Facts], today: date, reveal: bool = False, unlocked: Collection[str] = (), cook: str | None = None) -> dict:
     counted = sorted((f for f in facts if f["counted"]), key=lambda f: (f["done"], f["id"]))
     by_id = {f["id"]: f for f in counted}
     skipped = [{"cook_id": f["id"], "label": f.get("label"), "why": f["why_not"]} for f in facts if not f["counted"]]
@@ -1025,20 +1025,38 @@ def evaluate(facts: list[Facts], today: date, reveal: bool = False, unlocked: Co
     near = sorted((t for t in trophies if t["progress"] and t["progress"]["have"] > 0 and not (t["hidden"] and not t["earned"])),
                   key=lambda t: t["progress"]["need"] - t["progress"]["have"])
     groups, platinum = _group_standing(trophies, {f["id"]: i for i, f in enumerate(counted)})
-    return {"rules_version": RULES_VERSION, "counted_cooks": len(counted), "skipped": skipped, "custom_pull": custom, "rank": _rank(len(counted)),
-            "latest": earned_rows[:5], "groups": groups, "platinum": platinum, "trophies": trophies, "recurring": recurring, "seasonal": seasonal,
-            "in_progress": near[:3], "stats": stats(counted, today), "themes": _themes(len(counted), unlocked)}
+    res = {"rules_version": RULES_VERSION, "counted_cooks": len(counted), "skipped": skipped, "custom_pull": custom, "rank": _rank(len(counted)),
+           "latest": earned_rows[:5], "groups": groups, "platinum": platinum, "trophies": trophies, "recurring": recurring, "seasonal": seasonal,
+           "in_progress": near[:3], "stats": stats(counted, today), "themes": _themes(len(counted), unlocked)}
+    if cook is not None:
+        res["this_cook"] = _this_cook(cook, facts, by_id, earned_rows)
+    return res
 
 
-def awards(store: CookStore, allow_sim: bool = False, today: date | None = None, reveal: bool = False) -> dict:
+def _this_cook(cook: str, facts: list[Facts], by_id: dict[str, Facts], earned_rows: list[dict]) -> dict:
+    """What one cook earned, for its completion screen: the awards whose `cook_id` is this cook, and the rank as it stood before
+    and after it (counting the cooks up to it, so an older cook opened later does not show today's rank). A cook that did not
+    count earns nothing, and says why in words."""
+    mine = next((f for f in facts if f["id"] == cook), None)
+    counted = cook in by_id
+    n = list(by_id).index(cook) + 1 if counted else len(by_id)
+    after, before = _rank(n), _rank(n - 1 if counted else n)
+    return {"cook_id": cook, "counted": counted,
+            "why": None if counted else (mine["why_not"] if mine else "This cook is not in the Record."),
+            "earned": [r for r in earned_rows if r["cook_id"] == cook] if counted else [],
+            "rank_before": {"id": before["id"], "name": before["name"]},
+            "rank": after, "rank_up": counted and before["id"] != after["id"]}
+
+
+def awards(store: CookStore, allow_sim: bool = False, today: date | None = None, reveal: bool = False, cook: str | None = None) -> dict:
     """The Record. On a live server (not `allow_sim`) a look is saved the first time it is earned and then stays unlocked; a
     demo or replay server neither reads nor writes that file, so its simulated cooks can never unlock anything for real."""
     if allow_sim:
-        return evaluate(all_facts(store, allow_sim), today or date.today(), reveal)
+        return evaluate(all_facts(store, allow_sim), today or date.today(), reveal, cook=cook)
     path = store.root / UNLOCKS_FILE
     with _UNLOCKS_LOCK:
         kept, unknown, bad = _read_unlocks(path)
-        res = evaluate(all_facts(store, allow_sim), today or date.today(), reveal, kept)
+        res = evaluate(all_facts(store, allow_sim), today or date.today(), reveal, kept, cook)
         earned = {t["id"] for t in res["themes"] if t["unlocked"]}
         if earned - kept:
             try:

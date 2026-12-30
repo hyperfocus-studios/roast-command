@@ -79,6 +79,8 @@ CASES = [
     ("setup.html", 1280, 900),
     ("debrief.html", 1440, 900),
     ("debrief.html", 390, 844),
+    ("done.html", 1280, 900),
+    ("done.html", 390, 844),
     ("sounds.html", 1280, 900),
     ("probes.html", 1280, 900),
     ("probes.html", 390, 844),
@@ -101,6 +103,7 @@ _FIRST_DRAW = {
     "setup.html": "!document.querySelector('#profile').disabled",
     "cooks.html": "document.querySelector('#hdr').textContent.startsWith('Home ·')",
     "debrief.html": "!document.querySelector('#list').hidden",
+    "done.html": "(a => !!a && !a.textContent.includes('Loading'))(document.querySelector('#doneAcc'))",
     "record.html": "!document.querySelector('#rankSec').hidden",
     "notifications.html": "!document.querySelector('#infoWrap').hidden",
     "probes.html": "document.querySelector('#ours').childElementCount > 0",
@@ -191,14 +194,14 @@ def test_style_guide_shows_each_color_once(browser, site):
     # the swatches still follow the theme
     card = page.locator("#semantic div", has=page.get_by_text("bg-card", exact=True)).locator("span")
     drawn = set()
-    for theme in ("day", "contrast", "mission", "night"):
+    for theme in ("day", "contrast", "mission", "ember", "night"):
         page.select_option("#theme", theme)
         page.wait_for_timeout(100)   # the page redraws them in a timer
         now = page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--rc-bg-card').trim()")
         assert card.inner_text() == now, theme
         assert labels("semantic") == semantic, theme
         drawn.add(now)
-    assert len(drawn) == 4, "the theme did not change"
+    assert len(drawn) == 5, "the theme did not change"
     page.close()
 
 
@@ -1067,7 +1070,7 @@ def test_done_cook_that_is_not_safe_does_not_say_carve_and_enjoy(browser, site):
     assert not problems, problems
     page, _ = _fixture_cook(browser, site, 1512, 860, lambda st: _done_chicken(st, unsafe=False))
     text = page.inner_text(".banners")
-    assert "Mission complete" in text and "The cook is marked done." in text and "Carve and enjoy" not in text
+    assert "Cook complete" in text and "The cook is marked done." in text and "Carve and enjoy" not in text
     page.close()
 
 
@@ -1207,7 +1210,7 @@ def test_banners_leave_the_header_links_reachable(browser, site, w, h):
     page, problems = _fixture_cook(browser, site, w, h, _alarm_cook)
     _four_banners(page)
     page.locator("button.banner-more").click()   # the longest the overlay gets
-    hit = page.evaluate("""() => ['fsBtn'].map(id => {
+    hit = page.evaluate("""() => ['ctlBtn'].map(id => {
       const r = document.getElementById(id).getBoundingClientRect();
       const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
       return [id, e === document.getElementById(id)];
@@ -1294,11 +1297,16 @@ def test_overview_in_fixture_mode(browser, site, w, h):
     assert cards.count() == 2
     assert [cards.nth(i).locator("h3").text_content() for i in range(2)] == ["Prime rib, medium-rare", "Top loin, low and slow"]
     first = cards.nth(0).inner_text()
-    assert "85.7°F" in first and "245°F" in first and "On track" in first and "pull at 118°F" in first
+    assert "85.7°F" in first and "260°F" in first and "On track" in first and "pull at 118°F" in first
     assert cards.nth(0).locator("a", has_text="Dashboard").get_attribute("href") == "/?cook=2026-12-24_1340_xmas&fixture=1"
-    assert cards.nth(1).locator("a", has_text="Phone").get_attribute("href") == "/phone.html?cook=2026-12-24_1455_loin&fixture=1"
+    # one "Open on phone" replaces "Phone" (#512): a link to the phone page at phone width, a button for the code on a computer
+    assert page.get_by_text("Phone", exact=True).count() == 0
+    if w < 600:
+        assert cards.nth(1).get_by_role("link", name="Open Top loin, low and slow on phone").get_attribute("href") == "/phone.html?cook=2026-12-24_1455_loin&fixture=1"
+    else:
+        assert cards.nth(1).get_by_role("button", name="Open Top loin, low and slow on phone").count() == 1
+        assert cards.nth(1).locator("a", has_text="Open on phone").count() == 0
     # the links name their cook for screen readers
-    assert cards.nth(1).get_by_role("link", name="Phone page for Top loin, low and slow").count() == 1
     assert cards.nth(0).get_by_role("link", name="Dashboard for Prime rib, medium-rare").count() == 1
     assert page.locator("#res li").count() == 1 and page.locator("#res button", has_text="Resume").count() == 1
     assert page.locator("#probes .probe").count() == 7
@@ -1471,10 +1479,14 @@ def test_two_live_cooks_each_page_shows_its_own(browser, live):
     page.wait_for_function("document.querySelector('#cookName').textContent === 'Top loin, low and slow'")
     assert page.evaluate("import('/js/commands.js').then(c => c.command('door', {})).then(r => r.ok)")
     assert [e.note for e in hub.find(b).eng.events] == ["door"] and hub.find(a).eng.events == []
-    # without a cook id, with two cooks: the overview; an unknown cook too
-    for url in (f"{base}/", f"{base}/phone.html", f"{base}/?cook=20300101-0000-nope"):
+    # without a cook id, with two cooks: the overview
+    for url in (f"{base}/", f"{base}/phone.html"):
         page.goto(url)
         page.wait_for_url("**/cooks.html", timeout=10000)
+    # an unknown cook is said, not sent away (#512): the page stays and offers the overview
+    page.goto(f"{base}/?cook=20300101-0000-nope")
+    page.wait_for_selector("#nocook:not([hidden])", timeout=10000)
+    assert "Cook not found" in page.inner_text("#nocook") and "/cooks.html" not in page.url
     assert sessionStorage_key(page) == LIVE_KEY
     assert not problems, problems
     page.close()
@@ -3240,7 +3252,7 @@ def test_a_key_on_the_sound_switch_after_an_interruption_keeps_sound_on(browser,
     page.close()
 
 
-@pytest.mark.parametrize("w,button", [(1280, "#ctlBtn"), (1280, "#fsBtn"), (1100, "#bigBtn")])
+@pytest.mark.parametrize("w,button", [(1280, "#ctlBtn"), (1100, "#bigBtn")])
 def test_the_click_that_unlocks_sound_still_presses_the_button(browser, site, w, button):
     page = _locked(browser, site, "index.html", w, 720, "header.top .snd.snd-ask")
     page.wait_for_selector(button)
@@ -3254,8 +3266,7 @@ def test_the_click_that_unlocks_sound_still_presses_the_button(browser, site, w,
     page.mouse.up()
     page.wait_for_function("window.__hit === true", timeout=3000)
     page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
-    if button != "#fsBtn":   # full screen hides the menu, so the key stays
-        page.wait_for_selector("header.top .snd", state="detached", timeout=3000)
+    page.wait_for_selector("header.top .snd", state="detached", timeout=3000)
     page.close()
 
 
@@ -4725,7 +4736,7 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
     page.close()
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission", "ember"])
 def test_roast_figures_are_readable_over_the_2d_and_the_3d_view(browser, site, theme):
     """#285: the 3D view is black in every theme, while the 2D roast has the card's color behind it."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 720})
@@ -4870,7 +4881,7 @@ def test_the_setup_weight_box_points_at_the_first_faq_answer(browser, site):
     assert not problems, "\n".join(problems)
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission", "ember"])
 def test_faq_text_and_links_are_readable_in_every_theme(browser, site, theme):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
@@ -5018,7 +5029,7 @@ CONTRAST_CASES = {
 }
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission", "ember"])
 @pytest.mark.parametrize("page_name", sorted(CONTRAST_CASES))
 def test_alarm_and_status_text_is_readable_in_every_theme(browser, site, page_name, theme):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
@@ -5390,7 +5401,7 @@ DAY_PAGE = "b6c0a1"   # color.sage.300 in tokens.json, the Day page color
 def test_settings_theme_samples_keep_their_size(browser, site, w):
     page, problems = _open(browser, site, "settings.html#appearance", w, 900)
     dots = page.eval_on_selector_all(".set-sw-one i", "els => els.map(e => Math.round(e.getBoundingClientRect().width))")
-    assert len(dots) == 18 and set(dots) == {10}, dots   # the dots stay round, the label gives way instead
+    assert len(dots) == 21 and set(dots) == {10}, dots   # the dots stay round, the label gives way instead
     assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
     page.close()
     assert not problems, "\n".join(problems)
@@ -5404,7 +5415,7 @@ def test_settings_page_has_every_choice_and_the_saved_state_follows_the_browser(
     assert [t.lower() for t in page.locator(".set-panel h2").all_inner_texts()] == sections   # the list and the headings say the same
     for label in ("Match this device", "Night", "Day", "High contrast"):
         assert page.locator(f"input[aria-label='{label}']").count() == 1
-    assert page.locator(".set-sw-one").count() == 6   # a sample for Night and Day under Match this device, then each theme, Mission Ops included
+    assert page.locator(".set-sw-one").count() == 7   # a sample for Night and Day under Match this device, then each theme, Mission Ops and Ember included
     page.locator("input[aria-label='High contrast']").check()
     _section(page, "accessibility")
     page.locator("input[aria-label='Reduce motion']").check()
@@ -5666,6 +5677,180 @@ def test_the_full_screen_button_on_the_settings_page_leaves_full_screen_when_it_
     assert not problems, "\n".join(problems)
 
 
+_FS_STUB = """() => {
+    window.__fs = null; window.__calls = [];
+    Object.defineProperty(document, 'fullscreenElement', { get: () => window.__fs, configurable: true });
+    document.documentElement.requestFullscreen = () => { __calls.push('enter'); __fs = document.documentElement; document.dispatchEvent(new Event('fullscreenchange')); return Promise.resolve(); };
+    document.exitFullscreen = () => { __calls.push('exit'); __fs = null; document.dispatchEvent(new Event('fullscreenchange')); return Promise.resolve(); };
+}"""
+
+
+def test_the_cook_screen_has_no_full_button(browser, site):
+    page, problems = _open(browser, site, "index.html", 1280, 800)
+    assert page.locator("#fsBtn").count() == 0
+    assert page.locator("header.top button", has_text="FULL").count() == 0
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_settings_turns_full_screen_on_and_off_and_remembers_it(browser, site):
+    page, problems = _open(browser, site, "settings.html#display", 1280, 900)
+    page.evaluate(_FS_STUB)
+    page.locator("#settings button:text-is('Full screen')").click()
+    assert page.evaluate("localStorage.getItem('rc-fullscreen')") == "on"
+    page.locator("#settings button:text-is('Leave full screen')").click()
+    assert page.evaluate("localStorage.getItem('rc-fullscreen')") is None
+    page.close()
+    assert not problems, "\n".join(problems)
+
+def test_full_screen_hides_the_menu_on_the_dashboard_only(browser, site):
+    """The TV view (the dashboard) drops the menu in full screen; every other page, Home included, keeps it, so a person can still move around."""
+    for name, shown in (("index.html", False), ("cooks.html", True), ("settings.html", True), ("record.html", True)):
+        page, problems = _open(browser, site, name, 1280, 900)
+        page.wait_for_selector("nav.rail")
+        entered = page.evaluate("document.documentElement.requestFullscreen().then(() => true, () => false)")
+        if not entered:
+            page.close()
+            pytest.skip("this browser would not enter full screen")
+        page.wait_for_timeout(300)
+        assert page.locator("nav.rail").is_visible() is shown, name
+        page.close()
+        assert not problems, "\n".join(problems)
+
+
+
+def test_the_dashboard_menu_key_shows_the_menu_in_full_screen_and_hides_it_again(browser, site):
+    page, problems = _open(browser, site, "index.html", 1280, 900)
+    page.wait_for_selector("nav.rail")
+    if not page.evaluate("document.documentElement.requestFullscreen().then(() => true, () => false)"):
+        page.close()
+        pytest.skip("this browser would not enter full screen")
+    key = page.locator("header.top button:text-is('Menu')")
+    key.wait_for()
+    assert not page.locator("nav.rail").is_visible()
+    key.click()
+    assert page.locator("nav.rail").is_visible()
+    assert page.evaluate("!!document.fullscreenElement")          # still full screen
+    key.click()
+    assert not page.locator("nav.rail").is_visible()
+    page.evaluate("document.exitFullscreen()")
+    page.wait_for_function("!document.fullscreenElement")
+    key.wait_for(state="detached")   # fullscreenElement clears a moment before the fullscreenchange that removes the key
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def _real_full_screen_page(browser, site, name, touch=False):
+    """A page opened with the choice already on and the browser NOT in full screen, no stubs: the tap has to be a real one."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, has_touch=touch)
+    ctx.add_init_script("localStorage.setItem('rc-fullscreen', 'on')")
+    page = ctx.new_page()
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.goto(f"{site}/{name}?fixture=1")
+    page.wait_for_selector(".fs-hint")
+    return page, problems
+
+
+def test_a_finger_tap_enters_full_screen(browser, site):
+    """The browser counts a touch only when the finger lifts, so the hint must listen for the click, not the press."""
+    page, problems = _real_full_screen_page(browser, site, "notifications.html", touch=True)
+    page.touchscreen.tap(600, 450)
+    page.wait_for_function("!!document.fullscreenElement", timeout=3000)
+    assert page.locator(".fs-hint").count() == 0
+    page.context.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_esc_as_the_first_key_does_not_use_up_the_full_screen_hint(browser, site):
+    page, problems = _real_full_screen_page(browser, site, "notifications.html")
+    page.keyboard.press("Escape")
+    assert page.locator(".fs-hint").count() == 1
+    assert not page.evaluate("!!document.fullscreenElement")
+    page.mouse.click(600, 450)
+    page.wait_for_function("!!document.fullscreenElement", timeout=3000)
+    page.context.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_settings_button_turns_full_screen_on_when_the_choice_is_already_on(browser, site):
+    """On a new page with the choice saved, pressing Settings' Full screen button must enter, not enter and then leave again."""
+    page, problems = _real_full_screen_page(browser, site, "settings.html")
+    page.evaluate("location.hash = '#display'")   # the Full screen button lives in the Display section
+    page.locator("#settings button:text-is('Full screen')").click()
+    page.wait_for_function("!!document.fullscreenElement", timeout=3000)
+    page.wait_for_timeout(300)
+    assert page.evaluate("!!document.fullscreenElement")
+    assert page.evaluate("localStorage.getItem('rc-fullscreen')") == "on"
+    page.context.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_menu_link_press_does_not_spend_the_full_screen_hint(browser, site):
+    page, problems = _real_full_screen_page(browser, site, "notifications.html")
+    page.evaluate("document.querySelector('nav.rail a[href]').addEventListener('click', e => e.preventDefault())")
+    page.locator("nav.rail a[href]").first.click()
+    assert not page.evaluate("!!document.fullscreenElement")
+    assert page.locator(".fs-hint").count() == 1
+    page.context.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_first_press_on_a_dashboard_button_still_lands_after_entering_full_screen(browser, site):
+    """Entering full screen on the press moved the page before the release, so the click missed (1920 x 1080 CONTROL, Dismiss)."""
+    page, problems = _real_full_screen_page(browser, site, "index.html")
+    page.evaluate("window.__hit = 0; document.querySelector('header.top').insertAdjacentHTML('beforeend', '<button id=probe class=tbtn>Probe</button>'); probe.addEventListener('click', e => { __hit++; (window.__ev = window.__ev || []).push([e.detail, e.isTrusted]) })")
+    page.locator("#probe").click()
+    page.wait_for_function("!!document.fullscreenElement", timeout=3000)
+    assert page.evaluate("__hit") == 1, page.evaluate("__ev")
+    page.context.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_first_press_on_open_on_phone_shows_the_code_and_does_not_enter_full_screen(browser, site):
+    """With the choice saved, the page-wide hint listener must leave Home's Open on phone button alone, or the button and its code vanish."""
+    page, problems = _real_full_screen_page(browser, site, "cooks.html")
+    page.wait_for_selector('#cards [data-act="phone"]')
+    page.locator('#cards [data-act="phone"]').first.click()
+    page.wait_for_timeout(300)
+    assert page.locator("#cards .rc-qr-panel").count() == 1
+    assert not page.evaluate("!!document.fullscreenElement")
+    assert page.locator(".fs-hint").count() == 1   # the hint is still waiting for a press elsewhere
+    page.context.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_new_page_asks_for_a_tap_to_bring_full_screen_back(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 1280, 800)
+    page.evaluate("localStorage.setItem('rc-fullscreen', 'on')")
+    page.goto(f"{site}/notifications.html?fixture=1")   # the browser left full screen with the old page
+    page.evaluate(_FS_STUB)
+    page.wait_for_selector(".fs-hint")
+    assert "Tap anywhere to go full screen" in page.inner_text(".fs-hint")
+    page.mouse.click(600, 400)
+    page.wait_for_function("window.__calls.length === 1")
+    assert page.evaluate("__calls") == ["enter"]
+    assert page.locator(".fs-hint").count() == 0
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_there_is_no_full_screen_hint_when_it_is_off_or_on_a_phone(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.goto(f"{site}/cooks.html?fixture=1")
+    page.wait_for_selector("nav.rail")
+    assert page.locator(".fs-hint").count() == 0
+    page.evaluate("localStorage.setItem('rc-fullscreen', 'on')")
+    page.close()
+    page = browser.new_page(viewport={"width": 390, "height": 800})
+    page.goto(f"{site}/phone.html?fixture=1")
+    page.evaluate("localStorage.setItem('rc-fullscreen', 'on')")
+    page.goto(f"{site}/notifications.html?fixture=1")
+    page.wait_for_selector("nav.rail")
+    assert page.locator(".fs-hint").count() == 0
+    page.close()
+
+
 def test_the_settings_page_has_no_link_to_itself_left_over_from_the_popup(browser, site):
     page, problems = _open(browser, site, "settings.html", 1280, 900)
     assert page.get_by_text("All settings are on the").count() == 0
@@ -5674,7 +5859,7 @@ def test_the_settings_page_has_no_link_to_itself_left_over_from_the_popup(browse
     assert not problems, "\n".join(problems)
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission", "ember"])
 @pytest.mark.parametrize("w,h", [(1280, 900), (390, 844)])
 def test_settings_page_text_and_theme_samples_are_readable_and_fit(browser, site, theme, w, h):
     ctx = browser.new_context(viewport={"width": w, "height": h})
@@ -5807,6 +5992,24 @@ def test_a_locked_look_is_listed_with_how_to_earn_it_and_cannot_be_picked(browse
     # Night, Day and High contrast are never locked
     assert all(page.get_by_label(n, exact=True).is_enabled() for n in ("Night", "Day", "High contrast"))
     page.close()
+
+
+def test_ember_is_listed_with_its_rank_and_can_be_picked_once_unlocked(browser, site):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    page.goto(f"{site}/settings.html?fixture=1")                      # the fixture has Mission Ops open and Ember not yet
+    radio = page.get_by_label("Ember", exact=True)
+    page.wait_for_function("/Locked/.test(document.querySelector('main').innerText)")
+    assert radio.is_disabled() and not page.get_by_label("Mission Ops", exact=True).is_disabled()
+    assert "Reach the rank of Roast Officer: 15 counted cooks. 7 to go." in page.inner_text("main")
+    _unlock_mission(page, True)
+    page.goto(f"{site}/settings.html?fixture=1")
+    page.wait_for_function("!document.querySelector('input[aria-label=\"Ember\"]').disabled")
+    page.get_by_label("Ember", exact=True).check()
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "ember"
+    page.goto(f"{site}/index.html?fixture=1")
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "ember"
+    ctx.close()
 
 
 def test_the_record_page_follows_the_reveal_option_without_a_reload(browser, live):
@@ -6492,7 +6695,7 @@ def test_closing_the_controls_returns_focus_to_control(browser, site):   # #416 
     assert focused == "ctlBtn"
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission", "ember"])
 @pytest.mark.parametrize("w", [430, 390, 360, 320])
 def test_phone_core_temperature_keeps_its_unit_over_100f(browser, site, theme, w):
     # #337: the Core number was a fixed 52px, so "123.3°F" ran out of its card and the F was cut off
@@ -6522,7 +6725,7 @@ def test_phone_core_temperature_keeps_its_unit_over_100f(browser, site, theme, w
     ctx.close()
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission", "ember"])
 def test_header_status_chips_are_readable_in_every_theme(browser, site, theme):
     """#345: RADIO OFF and VIEW ONLY sat on a fixed dark background, so in Day their text was 1.9 to 1."""
     st = _state(radio={"enabled": False}, can_control=False)
@@ -7293,6 +7496,530 @@ def test_probes_page_says_not_known_for_a_bluetooth_thermometer_without_signal_o
     assert "no signal reading" in card and "Battery" in card and "not known" in card and "dBm" not in card
     page.close()
     assert not problems, "\n".join(problems)
+
+
+# ---------------------------------------------------------------- Open on phone (#512)
+_LAN = "http://roast.test"   # a name a phone could reach; the test server is on 127.0.0.1, which the panel refuses
+
+
+def _lan_page(browser, site, path, *, control=True, key=""):
+    """Open Home or the phone page under a non-loopback host name (the browser is sent to the test server)."""
+    port = site.rsplit(":", 1)[1]
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    ctx.route(f"{_LAN}:{port}/**", lambda r: r.continue_(url=r.request.url.replace("roast.test", "127.0.0.1")))
+    page = ctx.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    if not control:
+        overview = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))
+        page.route("**/fixtures/overview.json", lambda r: r.fulfill(json={**overview, "can_control": False}))
+    page.goto(f"{_LAN}:{port}/{path}" + (f"&key={key}" if key else ""))
+    return page, ctx, errors, f"{_LAN}:{port}"
+
+
+def _open_phone_panel(page):
+    page.wait_for_selector("#cards .card")
+    page.locator('#cards [data-act="phone"]').first.click()
+    return page.locator("#cards .rc-qr-panel").first
+
+
+def test_phone_url_builder_puts_the_key_after_the_hash_and_only_when_given(browser, site):
+    page = browser.new_page()
+    page.goto(f"{site}/faq.html")
+    got = page.evaluate("""import('/js/phone-link.js').then(m => [
+        m.phoneUrl('http://192.168.1.23:8433/cooks.html', 'tri tip-1'), m.phoneUrl('http://192.168.1.23:8433/cooks.html', 'tri tip-1', 'a&b=c#d'),
+        m.isLoopback('localhost'), m.isLoopback('127.0.0.1'), m.isLoopback('[::1]'), m.isLoopback('192.168.1.23'), m.isLoopback('roast.home'),
+        m.phoneUrl('https://x.github.io/roast-command/demo/cooks.html?fixture=1&play=1&speed=120&key=k', 'c1'),
+        m.phoneUrl('https://x.github.io/roast-command/demo/cooks.html?fixture=1&play=1&speed=120&key=k', 'c1', 'k')])""")
+    assert got[0] == "http://192.168.1.23:8433/phone.html?cook=tri%20tip-1"
+    assert got[1] == "http://192.168.1.23:8433/phone.html?cook=tri%20tip-1#key=a%26b%3Dc%23d"
+    assert got[2:7] == [True, True, True, False, False]
+    # the demo is under a sub-path and runs on fixtures: the link stays beside the page and keeps them, and never copies a key
+    assert got[7] == "https://x.github.io/roast-command/demo/phone.html?fixture=1&play=1&speed=120&cook=c1"
+    assert got[8] == got[7] + "#key=k"
+    page.close()
+
+
+def test_home_open_on_phone_code_carries_the_key_in_the_fragment_for_a_controller(browser, site):
+    page, ctx, errors, _ = _lan_page(browser, site, "cooks.html?fixture=1", key="s3cret")
+    base = page.evaluate("location.href")
+    panel = _open_phone_panel(page)
+    cook = page.evaluate("fetch('fixtures/overview.json').then(r => r.json()).then(o => o.cooks[0].cook_id)")
+    drawn = panel.locator("svg.rc-qr path").get_attribute("d")
+    expect = page.evaluate("([o, c]) => import('/js/phone-link.js').then(m => [m.qrSvg(m.phoneUrl(o, c, 's3cret'), 'x'), m.qrSvg(m.phoneUrl(o, c), 'x')])", [base, cook])
+    assert f'd="{drawn}"' in expect[0] and f'd="{drawn}"' not in expect[1]   # the code is the one for the link with the key
+    text = panel.inner_text()
+    assert "control key" in text and "s3cret" not in text and "#key" not in text   # the key is in the code, never in the words
+    link = panel.locator(".rc-qr-url a")   # the address is a link to the phone page, which opens it here
+    assert link.inner_text() == f"{base.split('cooks.html')[0]}phone.html?fixture=1&cook={cook}" and "/phone.html?cook=" in link.get_attribute("href")
+    assert page.evaluate("location.search.includes('key') || location.hash.includes('key')") is False
+    ctx.close()
+    assert not errors
+
+
+def test_home_open_on_phone_code_for_a_view_only_viewer_has_no_key(browser, site):
+    page, ctx, errors, _ = _lan_page(browser, site, "cooks.html?fixture=1", control=False, key="s3cret")
+    base = page.evaluate("location.href")
+    panel = _open_phone_panel(page)
+    cook = page.evaluate("fetch('fixtures/overview.json').then(r => r.json()).then(o => o.cooks[0].cook_id)")
+    drawn = panel.locator("svg.rc-qr path").get_attribute("d")
+    plain = page.evaluate("([o, c]) => import('/js/phone-link.js').then(m => m.qrSvg(m.phoneUrl(o, c), 'x'))", [base, cook])
+    assert f'd="{drawn}"' in plain   # the code is the one for the link without a key, though the tab holds a key
+    assert "view only" in panel.inner_text()
+    ctx.close()
+    assert not errors
+
+
+def test_home_open_on_phone_refuses_a_localhost_address_and_hides_in_full_screen(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{site}/cooks.html?fixture=1")
+    panel = _open_phone_panel(page)
+    assert panel.locator("svg").count() == 0
+    assert "Open the control link the server printed. A phone cannot reach localhost." in panel.inner_text()
+    page.close()
+    page, ctx, errors, _ = _lan_page(browser, site, "cooks.html?fixture=1", key="s3cret")
+    _open_phone_panel(page)
+    page.evaluate("document.documentElement.requestFullscreen()")
+    page.wait_for_function("!!document.fullscreenElement")
+    page.wait_for_function("document.querySelectorAll('#cards .rc-qr-panel, #cards [data-act=phone]').length === 0")
+    page.evaluate("document.exitFullscreen()")
+    page.wait_for_function("!document.fullscreenElement")
+    page.wait_for_selector('#cards [data-act="phone"]')
+    ctx.close()
+    assert not errors
+
+
+_FAKE_DISPLAY_MODE = """(() => {
+  const real = window.matchMedia.bind(window), ls = new Set(), mql = { matches: false, media: '(display-mode: fullscreen)',
+    addEventListener: (t, f) => ls.add(f), removeEventListener: (t, f) => ls.delete(f) };
+  window.matchMedia = q => (/display-mode:\\s*fullscreen/.test(q) ? mql : real(q));
+  window.__setWindowFullscreen = v => { mql.matches = v; ls.forEach(f => f({ matches: v })); };
+})()"""
+
+
+def test_home_open_on_phone_hides_when_the_browser_window_is_full_screen(browser, site):
+    """F11: document.fullscreenElement stays null, only (display-mode: fullscreen) is true (#512)."""
+    page, ctx, errors, _ = _lan_page(browser, site, "cooks.html?fixture=1", key="s3cret")
+    page.add_init_script(_FAKE_DISPLAY_MODE)
+    page.reload()
+    _open_phone_panel(page)
+    page.evaluate("window.__setWindowFullscreen(true)")
+    page.wait_for_function("document.querySelectorAll('#cards .rc-qr-panel, #cards [data-act=phone]').length === 0")
+    assert page.evaluate("document.fullscreenElement") is None
+    page.evaluate("window.__setWindowFullscreen(false)")
+    page.wait_for_selector('#cards [data-act="phone"]')
+    ctx.close()
+    assert not errors
+
+
+def test_the_key_in_the_address_fragment_is_saved_and_removed_and_the_query_key_still_works(browser, site):
+    for tail in ("#key=frag-key", "&key=query-key"):
+        page = browser.new_page()
+        page.goto(f"{site}/phone.html?fixture=1&cook=x{tail}")
+        _ready(page, settle=False)
+        assert page.evaluate("sessionStorage.getItem('roastKey')") == tail.split("=")[1]
+        assert page.evaluate("location.hash + location.search") == "?fixture=1&cook=x"
+        page.close()
+    page = browser.new_page()   # another fragment, such as a page anchor, is left alone
+    page.goto(f"{site}/phone.html?fixture=1#top")
+    _ready(page, settle=False)
+    assert page.evaluate("location.hash") == "#top"
+    page.close()
+
+
+def _live_phone(browser, site, *, can_control=True, close_code=None, cook="tri-tip"):
+    """The phone page against a pretend server: it gets the fixture's state, or the socket closes with `close_code`."""
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    state = json.loads((ROOT / "web" / "fixtures" / "state.json").read_text(encoding="utf-8"))
+    state["can_control"] = can_control
+
+    def server(ws):
+        if close_code:
+            ws.close(code=close_code, reason="")
+        else:
+            ws.send(json.dumps({"type": "snapshot", "state": state}))
+    page.route_web_socket("**/ws*", server)
+    page.route("**/api/overview", lambda r: r.fulfill(json={"cooks": [], "probes": [], "resumable": [], "can_control": can_control, "now": state["now"], "mode": "live"}))
+    page.goto(f"{site}/phone.html?cook={cook}")
+    return page
+
+
+def test_phone_says_view_only_when_there_is_no_key(browser, site):
+    page = _live_phone(browser, site, can_control=False)
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    note = page.locator("#access")
+    assert note.is_visible() and note.inner_text() == "View only. For control, scan the Open on phone code on Home."
+    page.close()
+    page = _live_phone(browser, site, can_control=True)
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    assert page.locator("#access").is_hidden()
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,box", [("phone.html", "#access"), ("index.html", "#nocook")])
+def test_a_page_says_when_the_cook_in_its_address_is_not_found(browser, site, page_name, box):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.route_web_socket("**/ws*", lambda ws: ws.close(code=4404, reason=""))
+    page.route("**/api/overview", lambda r: r.fulfill(json={"cooks": [], "probes": [], "resumable": [], "can_control": False, "now": "2026-01-01T00:00:00Z", "mode": "live"}))
+    page.goto(f"{site}/{page_name}?cook=nope")
+    page.wait_for_function(f"document.querySelector('{box}').textContent.includes('Cook not found')")
+    assert page.url.split("?")[0].endswith(page_name)   # it stayed, instead of going to the overview
+    assert page.locator(f"{box} a", has_text="Open all cooks").get_attribute("href") == "/cooks.html"
+    page.close()
+
+
+def test_a_control_link_opened_in_a_tab_already_on_the_phone_page_takes_effect(browser, site):
+    page = browser.new_page()
+    page.goto(f"{site}/phone.html?fixture=1&cook=x")
+    _ready(page, settle=False)
+    assert page.evaluate("sessionStorage.getItem('roastKey')") is None
+    with page.expect_navigation():   # only the fragment changes, as when a scanned code opens in the same tab
+        page.evaluate("location.hash = '#key=frag-key'")
+    _ready(page, settle=False)
+    assert page.evaluate("sessionStorage.getItem('roastKey')") == "frag-key"
+    assert page.evaluate("location.hash + location.search") == "?fixture=1&cook=x"   # the key is out of the address bar
+    page.close()
+
+
+def test_a_phone_page_left_open_when_its_cook_is_closed_stops_looking_live(browser, site):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    state = json.loads((ROOT / "web" / "fixtures" / "state.json").read_text(encoding="utf-8"))
+    state["can_control"] = True
+    socks = []
+
+    def server(ws):
+        socks.append(ws)
+        ws.send(json.dumps({"type": "snapshot", "state": state}))
+    page.route_web_socket("**/ws*", server)
+    page.route("**/api/overview", lambda r: r.fulfill(json={"cooks": [], "probes": [], "resumable": [], "can_control": True, "now": state["now"], "mode": "live"}))
+    page.goto(f"{site}/phone.html?cook=tri-tip")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    page.evaluate("""Promise.all([import('/js/banners.js'), import('/js/alerts.js')]).then(([b, a]) => {
+      b.showBanner({ id: 'alarm', level: 'alarm', text: 'Pull roast now', actions: [{ label: 'SILENCE', run: a.silence }] });
+      b.showBanner({ id: 'notice-1', level: 'warn', text: 'Oven is cool', actions: [] });
+    })""")
+    page.wait_for_selector(".banner-alarm")
+    assert "Live · control enabled" in page.inner_text("#foot") and page.locator("#plan").is_visible() and page.locator("#live").is_visible()
+    socks[0].close(code=4404, reason="")   # the cook is closed from Home while this page is open
+    page.wait_for_function("document.querySelector('#access').textContent.includes('Cook not found')")
+    assert page.locator(".banner").count() == 0   # the alarm banner and the warning are gone (silence() also ends the sound)
+    assert page.locator("#main").is_hidden() and page.locator("#plan").is_hidden() and page.locator("#live").is_hidden()
+    assert page.inner_text("#foot").strip() == "" and page.inner_text("#chip").strip() == "" and page.inner_text("#cookName").strip() == "" or page.locator("#cookName").is_hidden()
+    assert "Live" not in page.inner_text("body")
+    page.close()
+
+
+@pytest.mark.parametrize("page_name", ["phone.html", "index.html"])
+def test_closing_one_cook_leaves_another_cooks_alarm_up_on_the_page(browser, site, page_name):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    state = json.loads((ROOT / "web" / "fixtures" / "state.json").read_text(encoding="utf-8"))
+    state["can_control"] = True
+    socks = []
+
+    def server(ws):
+        socks.append(ws)
+        ws.send(json.dumps({"type": "snapshot", "state": state}))
+    page.route_web_socket("**/ws*", server)
+    page.route("**/api/overview", lambda r: r.fulfill(json={"cooks": [], "probes": [], "resumable": [], "can_control": True, "now": state["now"], "mode": "live"}))
+    page.goto(f"{site}/{page_name}?cook=tri-tip")
+    page.wait_for_function("document.querySelector('.app, #main') !== null")
+    page.wait_for_timeout(500)
+    now = page.evaluate("new Date().toISOString()")
+    for cook, text in (("tri-tip", "Pull the tri-tip now"), ("ribs", "Pull the ribs now")):
+        socks[0].send(json.dumps({"type": "notice", "id": "n-" + cook, "level": "alarm", "text": text, "cook_id": cook, "t": now}))
+    page.wait_for_function("document.querySelectorAll('.banner-alarm').length === 2")
+    socks[0].close(code=4404, reason="")   # cook A is closed from Home while this page is open
+    page.wait_for_function("document.querySelectorAll('.banner-alarm').length === 1")
+    assert "ribs" in page.locator(".banner-alarm").inner_text()   # B's alarm stays, and so does its sound
+    page.close()
+
+
+# ---------------------------------------------------------------- the completed-cook screen (#206)
+LOSS_WORDS = re.compile(r"\b(miss(ed|es)?|fail(ed|ure|s)?|lost|loss|worse|wrong|penalt\w*|late|early|behind|only|unfortunately)\b", re.I)
+
+
+def _results_fixture(browser, site, mutate=None, w=1280, h=900, settings=None, reduce=False, motion=None):
+    """done.html on the fixture cook, after `mutate(debrief)` has changed the debrief the page reads."""
+    ctx = browser.new_context(viewport={"width": w, "height": h}, timezone_id="America/Los_Angeles", reduced_motion="reduce" if reduce else "no-preference")
+    page = ctx.new_page()
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(str(e)))
+    if settings:
+        page.add_init_script(f"localStorage.setItem('rc-settings', {json.dumps(json.dumps(settings))})")
+    if motion:
+        page.add_init_script(f"localStorage.setItem('rc-motion', '{motion}')")
+
+    def serve(route):
+        j = json.loads((ROOT / "web/fixtures/debrief.json").read_text())
+        for d in j["debriefs"].values():
+            if mutate:
+                mutate(d)
+        route.fulfill(json=j)
+    page.route("**/fixtures/debrief.json", serve)
+    page.goto(f"{site}/done.html?fixture=1")
+    _ready(page, settle=False)
+    return page, problems
+
+
+def test_results_page_shows_the_result_the_stats_and_the_accomplishments(browser, site):
+    page, problems = _results_fixture(browser, site)
+    text = page.text_content("#doneRoot")
+    for want in ("Cook complete", "Served at 6:01 PM, 13 min before the 6:15 PM dinner target", "Target 118°F", "133°F", "3,044", "117 min",
+                 "Low roast", "Steady Month", "Pork Rib Roast Campaign Medal", "2 more counted cooks to Roast Officer"):
+        assert want in text, want
+    assert page.locator("h1#doneT").evaluate("e => document.activeElement === e")   # a screen reader starts at the title
+    assert page.get_by_role("link", name="Open the full debrief").get_attribute("href").startswith("/debrief.html?cook=")
+    assert not LOSS_WORDS.search(text), LOSS_WORDS.search(text).group(0)
+    assert not problems, problems
+    page.context.close()
+
+
+def test_results_say_what_is_missing_and_never_call_a_miss_a_loss(browser, site):
+    def bare(d):
+        d["pull"].update(t=None, reached=None, why="No pull was logged.")
+        d["dinner"].update(t="2026-11-26T18:55:00-08:00", late_min=40.0)
+        d["accuracy"].update(error_min=31.0, in_window=False)
+        d["oven"].update(longest_hold=None, hold_why="No set point had settled oven readings.")
+        d["temps"]["probes"] = []
+        d["temps"]["why"] = "No probe readings after the pull."
+        d["readings_received"] = None
+    page, _ = _results_fixture(browser, site, bare)
+    text = page.text_content("#doneRoot")
+    assert "No pull was logged." in text and "No set point had settled oven readings." in text and "No probe readings after the pull." in text
+    assert "40 min after the 6:15 PM dinner target" in text and "outside the 80% window" in text
+    assert not LOSS_WORDS.search(text), LOSS_WORDS.search(text).group(0)
+    page.context.close()
+
+
+@pytest.mark.parametrize("reached", [False, None], ids=["below it", "not confirmed"])
+def test_results_do_not_celebrate_a_cook_that_is_not_safe_yet(browser, site, reached):
+    def chicken(d):
+        d["temps"].update(safe_temp_f=165.0, reached_safe=reached, safe_why="The coolest probe peaked at 150°F.")
+    page, _ = _results_fixture(browser, site, chicken)
+    text = page.text_content("#doneRoot")
+    assert ("NOT SAFE YET" if reached is False else "Safe temperature not confirmed") in text
+    assert "165°F or higher" in text and "thermometer you trust" in text
+    assert "Cook complete" not in text and "Steady Month" not in text and page.locator("#doneSound").count() == 0
+    page.context.close()
+
+
+def test_results_motion_is_staged_but_the_finished_page_is_there_when_motion_is_reduced(browser, site):
+    page, _ = _results_fixture(browser, site)
+    assert page.locator(".tile").first.evaluate("e => getComputedStyle(e).animationName") != "none"
+    page.context.close()
+    for page, _ in (_results_fixture(browser, site, reduce=True), _results_fixture(browser, site, motion="reduce")):   # the device setting, and Settings > Comfort
+        assert page.locator(".tile").first.evaluate("e => getComputedStyle(e).animationName") == "none"
+        assert page.locator(".award").first.evaluate("e => getComputedStyle(e).animationName") == "none"
+        assert page.locator(".cnt").first.inner_text() == "3,044" and page.locator(".vh", has_text="3,044").count() == 0   # no count-up, no second copy
+        page.context.close()
+
+
+def test_the_count_up_leaves_one_copy_of_each_figure(browser, site):
+    page, _ = _results_fixture(browser, site)
+    page.wait_for_function("document.querySelectorAll('.cnt[aria-hidden]').length === 0", timeout=5000)
+    assert page.locator(".cnt").first.inner_text() == "3,044" and page.locator("#doneRoot .vh").count() == 0
+    page.context.close()
+
+
+@pytest.mark.parametrize("settings,played", [(None, True), ({"levels": {"complete": False}}, False), ({"volume": 0}, False)],
+                         ids=["on", "switch off", "volume 0"])
+def test_the_finish_sound_follows_the_sound_settings(browser, site, settings, played):
+    page, _ = _results_fixture(browser, site, settings=settings)
+    said = page.evaluate("import('/js/alerts.js').then(a => a.celebrate())")
+    assert (said != "off") is played, said   # 'locked' until the first tap in a browser that has not allowed sound; 'off' when switched off
+    assert (page.locator("#doneSound").count() == 1) is played
+    page.context.close()
+
+
+@pytest.mark.parametrize("w,h", [(390, 844), (1920, 1080)])
+def test_results_fit_the_screen_in_every_theme(browser, site, w, h):
+    for theme in ("night", "day", "contrast", "mission"):
+        page, _ = _results_fixture(browser, site, w=w, h=h, settings=None)
+        page.evaluate(f"document.documentElement.dataset.look = '{theme}'")
+        assert page.evaluate("document.documentElement.scrollWidth") <= w + 1, theme
+        assert page.locator("#doneRoot").bounding_box()["width"] <= w
+        page.context.close()
+
+
+def _open_results_from_the_banner(page):
+    page.get_by_role("button", name="See the results").click()
+    page.wait_for_selector(".results-screen[role=dialog] #doneT", timeout=10000)
+
+
+def test_results_open_over_the_dashboard_close_with_escape_and_give_focus_back(browser, site):
+    page, problems = _fixture_cook(browser, site, 1512, 860, lambda st: _done_chicken(st, unsafe=False))
+    inert_before = page.evaluate("[...document.body.children].filter(c => c.inert).length")   # the closed drawer is inert already
+    _open_results_from_the_banner(page)
+    assert page.locator(".results-screen").get_attribute("aria-modal") == "true"
+    assert page.evaluate("document.activeElement.id") == "doneT"
+    assert page.evaluate("[...document.body.children].filter(c => c.inert).length") > 0   # the page behind cannot be reached
+    page.wait_for_function("!document.querySelector('#doneAcc').textContent.includes('Loading')")
+    assert "Steady Month" in page.text_content(".results-screen")
+    page.keyboard.press("Escape")
+    assert page.locator(".results-screen").count() == 0
+    assert page.evaluate("[...document.body.children].filter(c => c.inert).length") == inert_before
+    _open = page.evaluate("import('/js/done.js').then(m => m.openDone('x'))")   # and it opens again, and Close works too
+    page.wait_for_selector(".results-screen #doneT")
+    page.get_by_role("dialog").get_by_role("button", name="Close").click()
+    assert page.locator(".results-screen").count() == 0
+    assert not problems, problems
+    page.close()
+
+
+def test_an_alarm_stays_above_the_results(browser, site):
+    page, _ = _fixture_cook(browser, site, 1512, 860, lambda st: _done_chicken(st, unsafe=False))
+    _open_results_from_the_banner(page)
+    page.evaluate("import('/js/banners.js').then(b => b.showBanner({ id: 'a', level: 'alarm', title: 'Alarm', text: 'Check the probe.', sticky: true }))")
+    page.wait_for_selector(".banner-alarm")
+    box = page.locator(".banner-alarm").bounding_box()
+    hit = page.evaluate("([x, y]) => !!document.elementFromPoint(x, y).closest('.banner-alarm')", [box["x"] + 20, box["y"] + box["height"] / 2])
+    assert hit, "the alarm is hidden behind the results"
+    page.close()
+
+
+_FEED = """async () => {
+  const { initBanners } = await import('/js/banners.js');
+  const { store } = await import('/js/state.js');
+  sessionStorage.clear();
+  let f;
+  initBanners({ subscribe: g => { f = g; } }, { overlay: true });
+  const base = JSON.parse(JSON.stringify(store.view.state));
+  window.__feed = (phase, { unsafe = false, agoMin = 1, why = 'state' } = {}) => {
+    const st = JSON.parse(JSON.stringify(base)), now = Date.parse(base.now);
+    st.phase = phase; st.profile.safe_temp_f = 165;
+    st.events = st.events.filter(e => e.phase !== 'done');
+    if (phase === 'done') st.events.push({ t: new Date(now - agoMin * 60000).toISOString(), phase: 'done', oven_setpoint_f: null, note: '' });
+    st.prediction.notes = (unsafe ? ['NOT SAFE YET: peak so far 150 F, needs 165 F.'] : []).concat(st.prediction.notes.filter(n => !/^NOT SAFE/i.test(n)));
+    f({ notices: [], state: st }, why);
+  };
+}"""
+
+
+def _results_open(page):
+    page.wait_for_selector(".results-screen[role=dialog] #doneT", timeout=10000)
+
+
+def _results_closed(page):
+    page.wait_for_function("!document.querySelector('.results-screen')", timeout=10000)
+
+
+def test_results_that_are_open_do_not_hide_the_not_safe_warning_when_the_cook_turns_unsafe(browser, site):
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    page.evaluate(_FEED)
+    page.evaluate("__feed('low_roast'); __feed('done')")
+    _results_open(page)
+    page.evaluate("__feed('done', { unsafe: true })")   # done and safe, then the note turns NOT SAFE
+    _results_closed(page)
+    assert "not safe yet" in page.inner_text(".banners").lower()
+    assert not problems, problems
+    page.close()
+
+
+def test_a_cook_that_is_undone_and_done_again_while_not_safe_gets_the_warning(browser, site):
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    page.evaluate(_FEED)
+    page.evaluate("__feed('low_roast'); __feed('done')")
+    _results_open(page)
+    page.evaluate("__feed('low_roast')")   # undone on another screen: the results close with it
+    _results_closed(page)
+    page.evaluate("__feed('done', { unsafe: true })")
+    page.wait_for_selector(".banner-warn")
+    assert "not safe yet" in page.inner_text(".banner-warn").lower() and page.locator(".results-screen").count() == 0
+    assert not problems, problems
+    page.close()
+
+
+def test_a_cook_that_is_undone_and_done_again_safe_opens_the_results_again(browser, site):
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    page.evaluate(_FEED)
+    page.evaluate("__feed('low_roast'); __feed('done')")
+    _results_open(page)
+    page.keyboard.press("Escape")
+    page.evaluate("__feed('low_roast'); __feed('done')")
+    _results_open(page)
+    assert page.locator(".banner-complete").count() == 0
+    assert not problems, problems
+    page.close()
+
+
+def test_a_cook_that_finished_hours_ago_does_not_open_the_results_when_a_snapshot_arrives(browser, site):
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    page.evaluate(_FEED)
+    page.evaluate("__feed('low_roast'); __feed('done', { agoMin: 9 * 60, why: 'snapshot' })")   # a laptop that slept through "done"
+    page.wait_for_timeout(500)
+    assert page.locator(".results-screen").count() == 0 and page.locator(".banner-complete").count() == 0
+    page.evaluate("__feed('low_roast'); __feed('done', { agoMin: 2, why: 'snapshot' })")   # a recent one still does
+    _results_open(page)
+    assert not problems, problems
+    page.close()
+
+
+def test_on_the_phone_an_alarm_over_the_results_can_be_silenced(browser, site):
+    page, problems = _open(browser, site, "phone.html", 390, 844)
+    page.evaluate(_FEED)
+    page.evaluate("__feed('low_roast'); __feed('done')")
+    _results_open(page)
+    page.evaluate("""import('/js/banners.js').then(b => b.showBanner({ id: 'a', level: 'alarm', title: 'Alarm', text: 'Check the probe.', sticky: true,
+      actions: [{ label: 'SILENCE', run: () => { window.__silenced = true; } }] }))""")
+    page.wait_for_selector(".banner-alarm")
+    box = page.locator(".banner-alarm").bounding_box()
+    assert page.evaluate("([x, y]) => !!document.elementFromPoint(x, y).closest('.banner-alarm')", [box["x"] + 20, box["y"] + box["height"] / 2]), \
+        "the alarm is hidden behind the results"
+    page.get_by_role("button", name="SILENCE").click(timeout=3000)
+    assert page.evaluate("window.__silenced") is True
+    page.keyboard.press("Escape")
+    _results_closed(page)
+    assert page.evaluate("document.querySelector('.banners').parentElement.className").startswith("ph")   # the banners went home
+    assert not problems, problems
+    page.close()
+
+
+def _finish(post, cook, ago_in=240, ago_pull=60):
+    now = datetime.now().astimezone()
+    for name, ago in (("in", ago_in), ("pull", ago_pull)):
+        assert post(f"/api/cooks/{cook}/command", {"cmd": name, "args": {}, "t": (now - timedelta(minutes=ago)).isoformat()})["ok"]
+
+
+def test_marking_a_cook_done_opens_the_results_and_they_stay_reachable(browser, live):
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    _finish(post, a)
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/?cook={a}&key={LIVE_KEY}")
+    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    assert page.locator(".results-screen").count() == 0
+    assert post(f"/api/cooks/{a}/command", {"cmd": "done", "args": {}})["ok"]
+    page.wait_for_selector(".results-screen[role=dialog] #doneT", timeout=20000)
+    page.wait_for_function("!document.querySelector('#doneAcc').textContent.includes('Loading')")
+    text = page.text_content(".results-screen")
+    assert "Cook complete" in text and "Served at" in text and "Pulled" in text and "Accomplishments" in text
+    assert "No new awards" in text or "not counted" in text or page.locator(".award").count()
+    assert page.locator(".banner-complete").count() == 0   # the dialog took the banner's place, once
+    page.keyboard.press("Escape")
+    assert page.locator(".results-screen").count() == 0
+    # Home and the debrief still lead back to it
+    page.goto(f"{base}/cooks.html?key={LIVE_KEY}")
+    page.get_by_role("link", name=re.compile("Results for")).click()
+    page.wait_for_selector("#doneRoot h1#doneT")
+    assert "Served at" in page.text_content("#doneRoot")
+    page.goto(f"{base}/debrief.html?cook={a}&key={LIVE_KEY}")
+    page.get_by_role("link", name="Results screen").click()
+    page.wait_for_selector("#doneRoot h1#doneT")
+    assert not problems, problems
+    page.close()
+
+
+def test_a_cook_that_was_already_done_does_not_open_the_results_by_itself(browser, live):
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    _finish(post, a)
+    assert post(f"/api/cooks/{a}/command", {"cmd": "done", "args": {}})["ok"]
+    page, _ = _live_page(browser)
+    page.goto(f"{base}/?cook={a}&key={LIVE_KEY}")
+    page.wait_for_selector(".banner-complete", timeout=20000)
+    assert page.locator(".results-screen").count() == 0
+    page.get_by_role("button", name="See the results").click()
+    page.wait_for_selector(".results-screen #doneT")
 
 
 # ---------------------------------------------------------------- shared text blocks: empty note, lede, section title (#420)

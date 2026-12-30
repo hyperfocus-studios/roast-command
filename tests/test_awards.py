@@ -126,12 +126,41 @@ def test_the_page_fixture_is_what_evaluate_returns_shape_wise():
     from pathlib import Path
     fx = json.loads((Path(__file__).resolve().parents[1] / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
     assert fx["rules_version"] == awards.RULES_VERSION
-    assert set(fx) == set(awards.evaluate([], TODAY))
+    assert set(fx) == set(awards.evaluate([], TODAY, cook="x"))   # the fixture also holds an example of ?cook=
+    assert set(awards.evaluate([], TODAY)) == set(fx) - {"this_cook"}
     assert {t["id"] for t in fx["trophies"]} == {t.id for t in awards.TROPHIES}
     assert {t["id"] for t in fx["recurring"]} == {t.id for t in awards.RECURRING}
     assert [g["id"] for g in fx["groups"]] == [g for g, _ in awards.GROUPS] and set(fx["platinum"]) == set(awards.evaluate([], TODAY)["platinum"])
     assert [set(g) for g in fx["groups"]] == [set(g) for g in awards.evaluate([], TODAY)["groups"]]
     assert {t["id"] for t in fx["seasonal"]} == {t.id for t in awards.SEASONAL} | {t.id for t in awards.LIMITED}
+
+
+def test_this_cook_lists_what_it_earned_and_the_rank_around_it():
+    facts = [cook(i, f"2026-12-{i + 1:02d}") for i in range(3)]       # the third counted cook makes a Cook
+    me = awards.evaluate(facts, TODAY, cook="c002")["this_cook"]
+    assert me["counted"] and me["why"] is None and me["rank_up"]
+    assert (me["rank_before"]["id"], me["rank"]["id"]) == ("cadet", "cook") and me["rank"]["next"]["have"] == 3
+    assert me["earned"] and all(r["cook_id"] == "c002" for r in me["earned"])
+    assert awards.evaluate(facts, TODAY)["latest"]          # the page without ?cook= is unchanged
+    assert "this_cook" not in awards.evaluate(facts, TODAY)
+    older = awards.evaluate(facts, TODAY, cook="c000")["this_cook"]    # an older cook is shown with the rank it had then
+    assert older["rank"]["id"] == "cadet" and not older["rank_up"]
+
+
+def test_a_cook_that_did_not_count_earns_nothing_and_says_why():
+    facts = [cook(0), cook(1, counted=False, why_not="Under 30 minutes from roast in to pull.")]
+    me = awards.evaluate(facts, TODAY, cook="c001")["this_cook"]
+    assert not me["counted"] and me["earned"] == [] and "30 minutes" in me["why"] and not me["rank_up"]
+    gone = awards.evaluate(facts, TODAY, cook="nope")["this_cook"]
+    assert not gone["counted"] and gone["earned"] == [] and gone["why"]
+
+
+def test_the_endpoint_takes_a_cook(tmp_path):
+    hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key="k")
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        assert "this_cook" not in c.get("/api/awards").json()
+        me = c.get("/api/awards?cook=20261229-1619-ble-cook").json()["this_cook"]
+        assert me["counted"] is False and me["earned"] == []
 
 
 def test_no_trophy_rewards_speed_or_a_low_pull():
@@ -957,6 +986,15 @@ def test_mission_ops_unlocks_at_senior_cook_and_a_later_rank_keeps_it_open():
     assert themes(at)["mission"]["unlocked"] and themes(at)["mission"]["left"] == 0
     more = awards.evaluate([cook(i, f"2026-02-{i:02d}") for i in range(1, need + 6)], TODAY)
     assert themes(more)["mission"]["unlocked"]
+
+
+def test_ember_unlocks_at_roast_officer_and_is_not_open_at_senior_cook():
+    need = next(r[2] for r in awards.RANKS if r[0] == "roast-officer")
+    senior = awards.evaluate([cook(i, f"2026-01-{i:02d}") for i in range(1, 9)], TODAY)
+    t = themes(senior)["ember"]
+    assert not t["unlocked"] and t["left"] == need - 8 and "Roast Officer" in t["how"] and themes(senior)["mission"]["unlocked"]
+    at = awards.evaluate([cook(i, f"2026-01-{i:02d}") for i in range(1, need + 1)], TODAY)
+    assert themes(at)["ember"]["unlocked"] and themes(at)["ember"]["left"] == 0
 
 
 def test_cooks_that_do_not_count_do_not_unlock_a_look():
