@@ -5813,9 +5813,11 @@ def test_header_status_chips_are_readable_in_every_theme(browser, site, theme):
     page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
     text = page.inner_text("#ann")
     assert "RADIO OFF" in text and "VIEW ONLY" in text
-    page.evaluate("document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class=\"a\">ALARM</span><span class=\"w\">WARN</span>')")
     page.add_style_tag(content=".ann span{animation:none!important}")   # the alarm chip blinks
-    chips = page.evaluate(CONTRAST_JS, "#ann")
+    # added and measured in one step: the page redraws the header at least every 10 s, which takes the added chips away
+    chips = page.evaluate("""() => {
+      document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class="a">ALARM</span><span class="w">WARN</span>');
+      return (""" + CONTRAST_JS + """)('#ann'); }""")
     ctx.close()
     names = [c[1] for c in chips]
     assert {"RADIO OFF", "VIEW ONLY", "ALARM", "WARN", "FIXTURE"} <= set(names), names
