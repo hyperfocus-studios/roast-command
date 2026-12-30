@@ -67,6 +67,11 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 
 - Work on a branch and open a PR against `master`. Do not push to `master`.
 - Keep a PR to one change. If it depends on another open PR, say which one.
+- **Leftovers go in an issue, not in the PR.** An improvement you notice on the way, or a problem the PR did not cause,
+  gets its own issue, so the PR does not need another review round. Fix it in the PR only if the PR caused it or it is
+  a food-safety problem.
+- **When a PR finishes only part of an issue**, write "Part of #N": "Closes #N" closes the whole issue, whatever the rest
+  of the sentence says. Once it merges, update the issue's title and checklist to what is left.
 - Commit subjects are imperative and 80 characters or fewer ("Add oven recovery model"), with
   the reason in the body when it is not obvious.
 - Describe what changed, how it was tested, and what was not tested.
@@ -88,6 +93,8 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 - Labels: one `area:` label (`engine`, `server`, `dashboard`, `radio`, `3d`), plus one of `bug`,
   `enhancement`, `accuracy`, `security`, `tests`, `ci`, `dependencies` or `documentation`. `scenario`
   marks the cooking stories.
+- On an issue, use `feature` (something new a cook can do) or `improvement` (something we have, made better) instead of
+  `enhancement`. A PR for either keeps `enhancement`, because the release script reads it to choose the version.
 - Milestones group work by release, from `v0.1 Christmas cook` to `v1.0 Public release`.
 
 ## Reviewing and merging
@@ -113,7 +120,8 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
   since the approval are the changes the reviewer asked for. Ask for a new review if a conflict was in any other code
   or on-screen text, or touches anything in the list above, such as food safety or `docs/VIEW_STATE.md`.
 - **Keep reviews short.** List everything that must change, then at most three optional suggestions. Leave out smaller
-  remarks. Still say what you did not run, and file an issue for a real problem outside the PR.
+  remarks. Still say what you did not run, and file an issue for a real problem outside the PR instead of asking for it
+  in the PR, unless it is a food-safety problem.
 - **No fixture needed.** If a `docs/VIEW_STATE.md` change alters nothing that a fixture holds (wording, timing, or a
   WebSocket message), the author says why in the PR. `check.py` still reports it; do not hold the approval for that
   unless you disagree with the reason.
