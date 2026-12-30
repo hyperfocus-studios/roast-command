@@ -59,6 +59,7 @@ export const cssVar = n => getComputedStyle(document.documentElement).getPropert
 export function noteLevel(n) {
   const s = String(n);
   if (/^(PULL|CHECK) NOW/i.test(s)) return 'alarm';
+  if (/ is the slower spot \(.*: the pull waits for it\.$/.test(s)) return 'info';   // has probe labels in it, which can say "hot side"
   if (/^Check |^Oven runs /.test(s)) return 'warn';   // a note that asks for something
   if (/^NOT SAFE|off-center|\bhot(ter)?\b|\bcold(er)?\b(?!\s*(oven|start))/i.test(s)) return 'warn';
   return 'info';
@@ -173,6 +174,9 @@ export function phaseTimes(st) {
 // The roast is on its final rest: it is resting and the server says the sear stands (CookEngine.final_rest).
 export const finalRest = (st, pt) => st.phase === 'rest' && hasSear(st.plan || {}) && pt.actual.sear != null
   && pt.actual.sear <= T(st.now);   // not a sear marked a few minutes ahead
+// Words to put after an expected peak: it covers the rest only, so a cook with a sear ends hotter (#302). Not for a
+// cook marked done with no sear logged: it had none.
+export const peakLeavesOut = st => (hasSear(st.plan || {}) && (st.phase !== 'done' || phaseTimes(st).actual.sear != null) ? ' without the sear' : '');
 // The planned end of the sear. The schedule's done entry moves with the clock once the sear runs over (#387).
 export const searEnd = (st, pt) => (pt.t.sear == null ? null : pt.t.sear + ((st.plan || {}).sear_min ?? 10) * MIN);
 // When dinner is ready: the schedule's done entry (the actual time once served), else
@@ -234,5 +238,5 @@ export function withKey(href) {
   const u = new URL(href, location.href);
   const q = new URLSearchParams(location.search);
   for (const p of ['fixture', 'play', 'speed']) if (q.has(p)) u.searchParams.set(p, q.get(p));
-  return u.pathname + u.search;
+  return u.pathname + u.search + u.hash;   // a link to a part of a page (faq.html#weight, settings.html#sound) keeps it
 }
