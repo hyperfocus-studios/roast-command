@@ -56,10 +56,11 @@ def rules(files: set[str], untracked: set[str] = frozenset()) -> list[Finding]:
                                     "models.py is the shared contract; update both."))
     fixtures = ("web/fixtures/state.json", "web/fixtures/overview.json", "web/fixtures/debrief.json",
                 "web/fixtures/awards.json", "web/fixtures/cook_timeline.json", "web/fixtures/cookers.json",
-                "web/fixtures/plan_preview.json")
+                "web/fixtures/cooker_test.json", "web/fixtures/plan_preview.json")
     if "docs/VIEW_STATE.md" in files and not any(f in files for f in fixtures):
         out.append(Finding("error", "docs/VIEW_STATE.md changed but no fixture did (state.json, overview.json, "
-                                    "debrief.json, awards.json, cook_timeline.json, cookers.json or plan_preview.json, whichever "
+                                    "debrief.json, awards.json, cook_timeline.json, cookers.json, cooker_test.json or "
+                                    "plan_preview.json, whichever "
                                     "the change describes). Update it in the same change."))
     vendored = sorted(f for f in files if f.startswith("web/vendor/") and f != "web/vendor/README.md")
     if vendored:

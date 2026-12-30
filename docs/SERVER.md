@@ -178,7 +178,7 @@ A 500 (a full disk) says how many were saved: send it again.
 A run in a `profile.json` stays with that cooker, whatever its cook names: change the file to move or remove it.
 
 A cooker's folder can also hold `profile.json`, `{runs: [...], forecast: [...]}` in the same format, for runs that are not cooks
-(an empty-oven test), cooks that needed a correction, and all forecast scores. A cook listed there is not measured again. The
+(an empty-oven test, below), cooks that needed a correction, and all forecast scores. A cook listed there is not measured again. The
 whole file is ignored, with a warning in the server's log, if any part is not in this format or a run is listed twice.
 
 Minutes are from the run's first reading unless a row says otherwise. Every `air` is `[[minutes, F], ...]`, thinned.
@@ -213,6 +213,46 @@ After a restart, `--resume A B` (or `--ask-resume`, which offers every unfinishe
 A damaged line in a cook's `readings.jsonl` does not stop a resume, here or through `POST /api/cook/resume` (#448): that reading is
 skipped and stays in the file, the cook gets a `warn` notice that names the file and the line, and the server log says what was wrong
 with it. Damage to `roast.json`, `plan.json` or an event still refuses the cook.
+
+### Empty-oven test
+
+A person can measure an oven without a roast (#432, `roastcmd/cooker_test.py`): the Cookers page walks them through it with an oven probe
+in the empty oven. The app only records. It cannot turn the oven on or off. One test runs at a time, for ovens only.
+
+The steps, in order: `on`, `preheated`, `door`, `door_closed`, `off`, then save. `door` (with `door_closed`) and `off` can be skipped.
+The page asks for 45 min of holding before `door`, 15 min before `off` and 30 min before saving; the server does not enforce them.
+
+`GET /api/cookers/test` (no key) returns `{now, test}`. `test` is null when none is running, or:
+
+| Field | Meaning |
+|---|---|
+| `id`, `cooker_id`, `cooker_name` | The test, and the oven it is in |
+| `setpoint_f`, `started` | What the oven is set to, and when the test started |
+| `steps` | `[{step, t, skipped}]`, the steps marked so far |
+| `next` | The step to mark next, or `save` |
+| `since`, `wait_min`, `can_skip` | When the last step was marked (or the test started), how long to wait from then (null: no wait), and whether `next` can be skipped |
+| `recording` | False once the oven has cooled for 60 min after `off`, when `off` was skipped, or 12 hours after the start |
+| `last_seen`, `last_temp_f`, `air` | The newest reading, and all of them as `[[minutes, F], ...]`, thinned |
+| `probe_id`, `probe_label`, `cook`, `radio` | The oven probe, the name of a running cook that has taken it since (or null), and whether the radio is running |
+
+`POST /api/cookers/{id}/test` (control key) returns `{ok, message, now, test}`, with the test as it is now also when `ok` is false:
+
+| `do` | Also send | |
+|---|---|---|
+| `start` | `probe_id`, `setpoint_f` (200 to 500) | Refused when the radio is off, the probe is not an oven probe or is in a running cook, it has not been heard in the last 2 min, or it reads over 120 F |
+| `mark` | `test`, `step`, `ago_min` | Marks `next`, `ago_min` minutes ago (default 0), never before the step before it |
+| `skip` | `test`, `step` | |
+| `undo` | `test`, `step` | Takes back the last step |
+| `cancel` | `test` | Ends the test and saves no run. Its folder stays |
+| `save` | `test` | Measures the test and adds the run to `profile.json` |
+
+400 says what is wrong, 404 when there is no such cooker, and 409 when another test is running or this one has moved on (another screen marked
+it first). A cooker cannot be deleted while a test runs in it.
+
+`data/cookers/<id>/tests/<test id>/` holds `test.json` (the steps), `readings.jsonl` (every reading, unfiltered, written as it arrives)
+and, once saved, `measured.jsonl` and `measured.events.jsonl`: the log that `cooker_profile.measure` reads, as for a cook. So a server
+restart goes on with the test, and a run can be measured again. Saving adds one run and keeps everything else in `profile.json`; a damaged
+file is left as it is, and the test stays open until the file is fixed.
 
 ### Two roasts in two ovens
 

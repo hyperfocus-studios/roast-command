@@ -186,6 +186,12 @@ export const getModels = () => getJson('/api/radio/models', 'fixtures/models.jso
 export const getAbout = () => getJson('/api/about', 'fixtures/about.json');
 // GET /api/cookers/profiles (fixture: fixtures/cookers.json): every saved cooker with its measured runs (#135)
 export const getCookerProfiles = () => getJson('/api/cookers/profiles', 'fixtures/cookers.json');
+// GET /api/cookers/test (fixture: fixtures/cooker_test.json, one state per step, picked with ?test=<step>): the empty-oven test (#432)
+export async function getCookerTest() {
+  if (!FIXTURE) return getJson('/api/cookers/test');
+  const step = new URLSearchParams(location.search).get('test');
+  return (step && (await getJson('', 'fixtures/cooker_test.json'))[step]) || { now: new Date().toISOString(), test: null };
+}
 // Keep view.overview fresh (for the "all cooks" link and cook names); emits 'cooks'.
 let watching = false;
 export function watchCooks(everyMs = 30000) {

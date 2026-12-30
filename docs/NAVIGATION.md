@@ -19,7 +19,7 @@ you meant, and the dashboard lost its way around.
 | `record.html` | **Record**: rank, trophies and totals | Record |
 | `notifications.html` | **Notifications**: the alerts kept for each cook | Notifications |
 | `probes.html` | **Probes**: what the radio hears | Probes (not on a phone) |
-| `cookers.html` | **Cookers**: add and edit your ovens, smokers and grills, choose which past cooks were in each, and see how each behaves from its own runs | Cookers (not on a phone) |
+| `cookers.html` | **Cookers**: add and edit your ovens, smokers and grills, choose which past cooks were in each, test an empty oven, and see how each behaves from its own runs | Cookers (not on a phone) |
 | `settings.html` | **Settings**: every option of this browser, in sections with their own addresses (`settings.html#sound`; see below) | the cog at the foot of the menu (a link; the word "Settings" on a phone) |
 | `faq.html` | **FAQ**: short answers about measuring, probes and the forecast, each with its own link (`faq.html#weight`) | FAQ (not on a phone) |
 | `sounds.html` | Linked from nowhere; sound sets are chosen in Settings | none, and it does not draw the menu |

@@ -6,6 +6,7 @@ import { getCookerProfiles, getOverview } from './state.js';
 import { addCooker, editCooker, deleteCooker, moveCooker, getCookerCooks, setCookerCooks, cookerError } from './commands.js';
 import { $, esc } from './util.js';
 import { choice } from './choice.js';
+import { cookerTestPanel } from './cookertest.js';
 
 const RETRY_MS = 5000, ROOM_F = 70, NEAR_F = 10;
 const C = { view: 'var(--view)', cmp: 'var(--compare)', model: 'var(--model)', plain: 'var(--ink3)' };
@@ -314,7 +315,7 @@ function chooser() {
 
 function draw() {
   if (!here) return;
-  hideTip();
+  hideTip(); testing.draw();
   const c = cooker(here), any = has(here);
   $('name').textContent = c.name; $('lede').textContent = SAY.lede();
   $('state').hidden = !any; $('state').className = 'ck-state' + (c.status.ready ? '' : ' learning');
@@ -344,7 +345,7 @@ function charts() {
 
 function open(id) {
   if (editing) form(null);                // it was for the cooker left behind, and so was the list
-  closeCooks(); $('cooksSaid').textContent = '';
+  closeCooks(); $('cooksSaid').textContent = ''; testing.closeStart(); testing.clear();
   if (id === cmp) cmp = here && has(here) ? here : '';
   here = id; run = null; band = bandBefore = 0;
   test = Math.max(0, tests().length - 1); when = 0;
@@ -387,7 +388,7 @@ addEventListener('hashchange', () => { const id = fromHash(); if (id && id !== h
 // ---------------------------------------------------------------- adding, editing and deleting a cooker
 let editing = null;                    // the form is open for: a cooker's id, '' for a new one, or null when closed
 function form(id) {
-  if (id !== null) closeCooks();
+  if (id !== null) { closeCooks(); testing.closeStart(); }
   editing = id;
   $('form').hidden = id === null;
   $('addBtn').setAttribute('aria-expanded', id === ''); $('editBtn').setAttribute('aria-expanded', !!id);
@@ -468,7 +469,7 @@ function cookRow(c, i) {
     `<div>${PARTS.filter(([ph]) => ph === 'low_roast' || c.seared || c.cookers.sear).map(box).join('')}</div></div>`;
 }
 async function openCooks(added = false) {
-  form(null); closeCooks();
+  form(null); closeCooks(); testing.closeStart();
   const mine = asked;
   let got;
   $('cooksSaid').textContent = '';
@@ -527,6 +528,13 @@ $('lostL').onclick = async e => {
   $('name').scrollIntoView({ block: 'center' }); $('editBtn').focus();
 };
 
+// The empty-oven test (cookertest.js)
+const testing = cookerTestPanel({
+  cooker: () => (here ? cooker(here) : null), can: () => can,
+  busy: () => { closeCooks(); if (editing !== null) form(null); },
+  reload: async id => { if (id) history.replaceState(null, '', '#' + id); await load(); },
+});
+
 let watching = false;
 async function load() {
   try {
@@ -550,6 +558,6 @@ async function load() {
 load();
 // a view-only link is not offered buttons the server would refuse
 async function controls() {
-  try { can = !!(await getOverview()).can_control; $('addBtn').hidden = $('editBtn').hidden = $('cooksBtn').hidden = !can; lost(); } catch (e) { setTimeout(controls, RETRY_MS); }
+  try { can = !!(await getOverview()).can_control; $('addBtn').hidden = $('editBtn').hidden = $('cooksBtn').hidden = !can; lost(); testing.draw(); } catch (e) { setTimeout(controls, RETRY_MS); }
 }
 controls();

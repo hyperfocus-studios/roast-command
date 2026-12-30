@@ -22,7 +22,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `roastcmd/ingest/` | ingest agent | `rtl_433` reader → `Reading` objects |
 | `assets/` | blender agent | 3D models, their build scripts and the spec (`ROAST_MODEL.md`) |
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
-| `roastcmd/cookers.py`, `roastcmd/cooker_runs.py`, `roastcmd/cooker_profile.py`, `roastcmd/session.py`, `roastcmd/alerts.py`, `roastcmd/radio.py`, `roastcmd/heard.py`, `roastcmd/device_models.py`, `roastcmd/radio_survey.py`, `roastcmd/ble_survey.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session, alert rules and radio (CLI + server), supported probe models, cook export and import, local web server, demo mode |
+| `roastcmd/cookers.py`, `roastcmd/cooker_runs.py`, `roastcmd/cooker_test.py`, `roastcmd/cooker_profile.py`, `roastcmd/session.py`, `roastcmd/alerts.py`, `roastcmd/radio.py`, `roastcmd/heard.py`, `roastcmd/device_models.py`, `roastcmd/radio_survey.py`, `roastcmd/ble_survey.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session, alert rules and radio (CLI + server), supported probe models, cook export and import, local web server, demo mode |
 | `roastcmd/debrief.py`, `roastcmd/timed_notes.py`, `roastcmd/server/debrief_routes.py` | server agent | Past cooks: list, debrief computed from a saved cook, notes with and without a time |
 | `roastcmd/notices.py`, `roastcmd/server/notices_routes.py` | server agent | Kept alerts: `notices.jsonl` per cook, `app-notices.jsonl`, `GET /api/notices` (`docs/VIEW_STATE.md` "Alerts") |
 | `roastcmd/awards.py`, `roastcmd/server/awards_routes.py` | server agent | Rank and trophies (`GET /api/awards`), computed from finished cooks; rules in `docs/VIEW_STATE.md` "Awards" |
@@ -54,7 +54,8 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   `cookers`, and cooks do not share a cooker's set point or readings. #22 builds the rest. An id means something only on
   the computer that saved it: do not match an imported cook's to a local oven. A deleted cooker keeps its data and can be moved
   to a saved one: `CookerStore.homes()` says which cooker an id means now. A finished cook's `cookers` can be changed later
-  (`Hub.set_cooks_of`), never those of an open one, whose session rewrites `plan.json`.
+  (`Hub.set_cooks_of`), never those of an open one, whose session rewrites `plan.json`. `cooker_test.CookerTests` runs a guided
+  empty-oven test (#432) outside any cook: one at a time, kept in the cooker's folder, and saved as a run in its `profile.json`.
 - Engine entry point (engine agent defines it, everyone else consumes it):
   `CookEngine(roast, plan)`, `.add_reading(r)`, `.add_event(e)`, `.predict(now) -> Prediction`.
 - Ingest sources yield `Reading`s; any source must be pluggable into `CookEngine.add_reading`.

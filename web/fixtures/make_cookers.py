@@ -1,4 +1,5 @@
-"""Build web/fixtures/cookers.json, what GET /api/cookers/profiles returns, from made-up ovens.
+"""Build web/fixtures/cookers.json, what GET /api/cookers/profiles returns, from made-up ovens, and cooker_test.json, what
+GET /api/cookers/test returns in each step of an empty-oven test.
 
     python web/fixtures/make_cookers.py        (from the project root)
 
@@ -20,10 +21,14 @@ sys.path.insert(0, str(ROOT))
 
 from roastcmd.cooker_profile import load_run  # noqa: E402
 from roastcmd.cooker_runs import CookerRuns, run_data  # noqa: E402
+from roastcmd.cooker_test import CookerTests  # noqa: E402
 from roastcmd.cookers import CookerStore  # noqa: E402
+from roastcmd.models import ProbeRole, Reading  # noqa: E402
+from roastcmd.server.app import dumps  # noqa: E402
 from roastcmd.store import CookStore  # noqa: E402
 
 OUT = Path(__file__).resolve().parent / "cookers.json"
+TEST_OUT = OUT.with_name("cooker_test.json")
 TZ = timezone(timedelta(hours=-8))
 ROOM = 70.0
 # rate: F/min while heating. over: how far a change sails past the set point. swing: half a thermostat cycle.
@@ -109,6 +114,35 @@ def forecast(run: dict, good: float, plain: float, seed: int) -> dict:
             **{k: round(float(np.mean([p[e] for p in points])), 1) for k, e in (("with_f", "with_err_f"), ("without_f", "without_err_f"))}}
 
 
+def test_states(cookers: CookerStore, oven_id: str) -> dict:
+    """The view of a test while it waits for each step, by that step, and with the signal or the radio gone."""
+    t0, probe = datetime(2026, 11, 28, 9, 0, tzinfo=TZ), {"probe_label": "Oven air", "cook": None, "radio": True}
+    marks = [("on", 1, 3), ("preheated", 17, 11), ("door", 63, 30), ("door_closed", 64, 63.4), ("off", 79, 72), ("save", 112, 95)]   # when it is marked, when it is shown
+    m, f = air(OVENS[oven_id], [(1, "setpoint", 350), (63, "door", 350), (79, "off", None)], 112, 8)
+    tests, out, last = CookerTests(cookers), {}, 0.0
+    tests.start(oven_id, Reading(t0, "tp07s-1", ProbeRole.AMBIENT, 70.2, "sim"), 350, t0)
+    tid = tests._test.id
+
+    def feed(until: float) -> None:
+        nonlocal last
+        for a, b in zip(m, f):
+            if last < a <= until:
+                tests.feed(Reading(t0 + timedelta(minutes=float(a)), "tp07s-1", ProbeRole.AMBIENT, round(float(b), 1), "sim"))
+        last = until
+    for step, done, shown in marks:
+        shown = min(shown, done)
+        feed(shown)
+        out[step] = tests.view(t0 + timedelta(minutes=shown), lambda _: probe)
+        if step == "door":
+            out["quiet"] = tests.view(t0 + timedelta(minutes=shown + 4), lambda _: probe)
+            out["radio_off"] = tests.view(t0 + timedelta(minutes=shown + 4), lambda _: {**probe, "radio": False})
+            out["in_cook"] = tests.view(t0 + timedelta(minutes=shown), lambda _: {**probe, "cook": "Prime rib"})
+        feed(done)
+        if step != "save":
+            tests.mark(oven_id, tid, step, t0 + timedelta(minutes=done))
+    return json.loads(dumps(out))
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         data = Path(tmp)
@@ -131,6 +165,8 @@ def main() -> None:
             (cookers.root / cid / "profile.json").write_text(json.dumps(
                 {"runs": extra, "forecast": [forecast(r, *sizes, seed=i) for i, r in enumerate(scored)]}), encoding="utf-8")
         got = runs.catalog()
+        states = test_states(cookers, "kitchen-oven")
+    TEST_OUT.write_text(json.dumps(states, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
     OUT.write_text(json.dumps(got, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
     for c in got["cookers"]:
         print(c["name"], c["status"], [(r["name"], len(r["changes"]), len(r["holds"]), len(r["doors"]), len(r["cooldowns"])) for r in c["runs"]],

@@ -23,7 +23,7 @@
 .ck-fields label:first-child{flex:1 1 220px;max-width:420px}
 .ck-form input{font:18px var(--font);min-height:48px;width:100%;padding:0 12px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:5px}
 .ck-acts{display:flex;flex-wrap:wrap;gap:10px}
-.ck .ck-acts [type=submit]{background:var(--rc-accent-solid);border-color:var(--p1);color:var(--rc-text-on-accent)}
+.ck .ck-acts [type=submit],.ck .ck-acts .ck-do{background:var(--rc-accent-solid);border-color:var(--p1);color:var(--rc-text-on-accent)}
 #fAsk{margin-bottom:10px}.ck .ck-acts .danger{color:var(--rc-status-crit)}
 #fToL{display:flex;flex-direction:column;gap:6px;color:var(--ink2);max-width:420px;margin-bottom:14px}
 .ck-moves{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;border-top:1px solid var(--line);padding:12px 0}
@@ -102,3 +102,20 @@ html:has(#sel:not([hidden])){scroll-padding-top:76px}
   .ck th,.ck td{padding:7px 5px;font-size:14px}
   #whenT{min-height:4.5em}.ck .rc-choice>button{padding:0 10px}.ck h2{letter-spacing:.12em}
 }
+/* the empty-oven test: what to do on the left, what the probe sees on the right; stacked when narrow */
+.ck-test{display:grid;grid-template-columns:1fr 1fr;gap:10px 32px}
+#testF,#testP{margin-bottom:20px}
+.ck-test>div{min-width:0}
+.ck-test .ck-acts{align-items:flex-end;margin-top:14px}
+.ck-test .ck-acts label{display:flex;flex-direction:column;gap:6px;color:var(--ink2)}
+.ck .ck-test [hidden]{display:none}
+.ck-wait{display:flex;align-items:center;gap:12px;font-family:var(--rc-font-numeric)}
+.ck-wait progress{flex:1;height:10px;accent-color:var(--p1)}
+#testSig.bad{color:var(--rc-status-warn)}
+#testAir{height:120px}
+#testAir path{fill:none;vector-effect:non-scaling-stroke;stroke:var(--view);stroke-width:2}
+#testAir .sp{stroke:var(--ink3);stroke-width:1;stroke-dasharray:5 5}#testAir .st{stroke:var(--line);stroke-width:1}
+.ck-steps{list-style:none;margin:14px 0 0;padding:0}
+.ck-steps li{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line);color:var(--ink3)}
+.ck-steps .done{color:var(--ink)}
+@container (max-width:700px){.ck-test{grid-template-columns:1fr}}
