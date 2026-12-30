@@ -923,14 +923,21 @@ def test_the_countdown_reaches_zero_with_the_pull_alarm(browser, site, page_name
 
 
 @pytest.mark.parametrize("page_name,status,w", [("index.html", "#status", 1512), ("phone.html", "#st", 390)])
-def test_status_line_gives_only_the_dinner_time(browser, site, page_name, status, w):
+def test_status_line_gives_the_dinner_time_and_the_buffer_until_the_pull(browser, site, page_name, status, w):
     page, problems = _open(browser, site, page_name, w, 860)
-    page.wait_for_function("s => /^Dinner at \\d+:\\d\\d [AP]M$/.test(document.querySelector(s + ' span').textContent)", arg=status)
-    page.evaluate("""async () => {
+    page.wait_for_function("s => /^Dinner at \\d+:\\d\\d [AP]M · 20 min buffer$/.test(document.querySelector(s + ' span').textContent)", arg=status)
+    change = """async ([phase, buffer]) => {
       const s = await import('/js/state.js');
-      s.store.view.state.phase = 'done';
+      s.store.view.state.phase = phase;
+      s.store.view.state.plan.buffer_min = buffer;
       s.localNotice('info', 'poke');
-    }""")
+    }"""
+    for phase, buffer in (("low_roast", 0), ("rest", 20)):   # no buffer in the plan, or the pull is over
+        page.evaluate(change, ["low_roast", 45])
+        page.wait_for_function("s => / · 45 min buffer$/.test(document.querySelector(s + ' span').textContent)", arg=status)
+        page.evaluate(change, [phase, buffer])
+        page.wait_for_function("s => /^Dinner at \\d+:\\d\\d [AP]M$/.test(document.querySelector(s + ' span').textContent)", arg=status)
+    page.evaluate(change, ["done", 20])
     page.wait_for_function("s => /^Served \\d+:\\d\\d [AP]M$/.test(document.querySelector(s + ' span').textContent)", arg=status)
     assert not problems, problems
     page.close()
@@ -1271,7 +1278,7 @@ def test_overview_in_fixture_mode(browser, site, w, h):
     assert cards.count() == 2
     assert [cards.nth(i).locator("h3").text_content() for i in range(2)] == ["Prime rib, medium-rare", "Top loin, low and slow"]
     first = cards.nth(0).inner_text()
-    assert "85.7°F" in first and "245°F" in first and "Ahead" in first and "pull at 118°F" in first
+    assert "85.7°F" in first and "245°F" in first and "On track" in first and "pull at 118°F" in first
     assert cards.nth(0).locator("a", has_text="Dashboard").get_attribute("href") == "/?cook=2026-12-24_1340_xmas&fixture=1"
     assert cards.nth(1).locator("a", has_text="Phone").get_attribute("href") == "/phone.html?cook=2026-12-24_1455_loin&fixture=1"
     # the links name their cook for screen readers
@@ -2924,7 +2931,7 @@ def test_the_menu_says_what_its_dots_and_badge_mean_without_color(browser, site)
     page, _ = _open(browser, site, "setup.html", 1280, 900)
     _rail(page)
     names = page.evaluate("[...document.querySelectorAll('nav.rail a')].map(a => a.textContent.replace(/\\s+/g, ' ').trim())")
-    assert any("ahead" in n for n in names) and any("behind" in n for n in names)
+    assert any("on track" in n for n in names) and any("behind" in n for n in names)
     assert any(n.startswith("Home") and "2 running" in n for n in names)
     assert page.get_attribute("nav.rail .fold", "aria-keyshortcuts") == "["
     page.close()

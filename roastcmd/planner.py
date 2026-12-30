@@ -90,15 +90,15 @@ def status_tolerance_min(remaining_min: float) -> float:
 
 
 def classify(minutes_vs_target: float | None, remaining_min: float, enough_data: bool, buffer_min: float = 0.0) -> Status:
-    """``minutes_vs_target`` is against the dinner time. ``buffer_min``: the buffer still to keep, 0 from the pull on. A
-    roast that `recommend` calls late for its plan is never ahead: "Ahead" beside "Raise oven" would contradict it."""
+    """``minutes_vs_target`` is against the dinner time. Ahead is earlier than the plan's own buffer, behind is late for
+    dinner itself, each by more than the band: a cook that goes to plan is on track, before and after the pull (#262)."""
     if not enough_data:
         return Status.INSUFFICIENT_DATA
     if minutes_vs_target is None:
         return Status.ON_TRACK
     tol = status_tolerance_min(remaining_min)
-    if minutes_vs_target > tol:
-        return Status.AHEAD if minutes_vs_target - buffer_min >= -tol else Status.ON_TRACK
+    if minutes_vs_target > tol + buffer_min:
+        return Status.AHEAD
     if minutes_vs_target < -tol:
         return Status.BEHIND
     return Status.ON_TRACK

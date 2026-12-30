@@ -184,11 +184,14 @@ export function readyTime(st) {
   const d = (st.schedule || []).find(s => s.phase === 'done');
   return d ? T(d.start) : T((st.prediction || {}).dinner_ready_time);
 }
-// The line under the status word: the dinner time the cook set, or when it was served. The forecast time is left
-// out because the two times together were misread; it is in the cook plan row and the phone's steps.
+// The line under the status word: the dinner time the cook set, with the plan's buffer until the pull, or when it was
+// served. The forecast time is left out because the two times together were misread; it is in the cook plan row and the
+// phone's steps.
 export function dinnerLine(st, dinner) {
   if (st.phase === 'done') return `Served ${ampm(readyTime(st))}`;
-  return dinner != null ? `Dinner at ${ampm(dinner)}` : 'No dinner time set';
+  if (dinner == null) return 'No dinner time set';
+  const buffer = ['setup', 'low_roast'].includes(st.phase) ? Math.round((st.plan || {}).buffer_min || 0) : 0;
+  return `Dinner at ${ampm(dinner)}` + (buffer ? ` · ${buffer} min buffer` : '');
 }
 // Rest end = pull + rest_min (the sear preheat may overlap the rest).
 export function restEnd(st, pt) {

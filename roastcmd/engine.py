@@ -581,8 +581,6 @@ class CookEngine:
             minutes=0.0 if self._surely_late else planner.status_tolerance_min(float(p10))))
         can_advise = settled or self._surely_late
         status = planner.classify(mvt, float(p50), can_advise, plan.buffer_min)
-        if status == Status.AHEAD and not settled:   # advice this early is only for a roast late for its plan
-            status = Status.ON_TRACK
 
         pull_due = None
         well_past = False
@@ -608,7 +606,8 @@ class CookEngine:
         else:
             self._was_due = self._was_due and coolest is not None and coolest.temp_f >= plan.pull_temp_f - PAST_CLEAR_F
         self._well_past = well_past
-        if self._was_due and status == Status.AHEAD:   # the roast is ready now: no time in hand, however late dinner is
+        # the roast is ready now: no time in hand, however late dinner is
+        if self._was_due and status in (Status.AHEAD, Status.ON_TRACK) and mvt is not None and mvt > 0:
             status, mvt = Status.ON_TRACK, None
 
         # recommendation
@@ -1124,10 +1123,9 @@ class CookEngine:
         mvt = None
         status = Status.ON_TRACK
         if plan.dinner_time:
-            # + = ahead, as in the low roast, but of the dinner time itself: the buffer is slack for the
-            # roast, and that is over (#243)
+            # + = before the dinner time, buffer not included, as in the low roast (#243, #262)
             mvt = (plan.dinner_time - ready).total_seconds() / 60.0
-            status = planner.classify(mvt, 0.0, True)
+            status = planner.classify(mvt, 0.0, True, plan.buffer_min)
         if meat:
             peak = max(r.temp_f for r in meat)
             notes.append(f"Meat peak since pull: {peak:.0f} F.")
