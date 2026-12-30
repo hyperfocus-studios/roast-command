@@ -124,7 +124,7 @@ def add_debrief_routes(app: FastAPI, hub: Any, can_control: Callable[[Request], 
 
     @app.post("/api/cooks/{cook_id}/crew")
     async def post_crew(cook_id: str, request: Request):
-        """Say who was on a finished cook (#221): `{crew: [{name, role?}]}` replaces the list; `[]` clears it."""
+        """Say who was on a finished cook (#221): `{crew: [{name}]}` replaces the list; `[]` clears it."""
         if not can_control(request):
             return reply({"ok": False, "message": "control key required"}, 403)
         raw = b""

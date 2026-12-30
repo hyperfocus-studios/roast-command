@@ -51,7 +51,7 @@ def clean_name(name: Any) -> str | None:
 
 
 def check_crew(crew: Any) -> tuple[CrewMember, ...]:
-    """The crew a person or an import gives, as `CrewMember`s. ValueError, saying why, for anything else.
+    """The crew a person gives, as `CrewMember`s. ValueError, saying why, for anything else.
     Names are labels only: no more than CREW_MAX of them, NAME_MAX characters each, once each (capital letters don't count).
     Only a person typing or posting a list is held to this; a saved or imported file is read by `store.crew_from_list`."""
     if not isinstance(crew, (list, tuple)):
