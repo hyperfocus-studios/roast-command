@@ -254,8 +254,9 @@ export function initBanners(store, { mount, after, overlay } = {}) {
     const justDone = !!prev && prev.cook === st.cook_id && prev.phase !== 'done' && st.phase === 'done' && recent;
     const unsafeNote = ((st.prediction && st.prediction.notes) || []).find(n => /^NOT SAFE/i.test(n)) || '';
     const unsafeNow = !!unsafeNote;
-    const turnedUnsafe = !!prev && prev.cook === st.cook_id && prev.phase === 'done' && !prev.unsafe && unsafeNow;
-    prev = { cook: st.cook_id, phase: st.phase, unsafe: unsafeNow };
+    const same = !!prev && prev.cook === st.cook_id;
+    const turnedUnsafe = same && prev.phase === 'done' && prev.unsafe === false && unsafeNow;
+    prev = { cook: st.cook_id, phase: st.phase, unsafe: st.prediction ? unsafeNow : same ? prev.unsafe : null };   // null: no forecast has said yet
     if (items.has('complete') && items.get('complete').cook !== st.cook_id) removeBanner('complete');   // another cook's
     // no forecast yet (the server has just restarted) says nothing about the food: a warning, or its dismissal, stays as it is
     if (st.phase === 'done' && !st.prediction && ((items.get('complete') || {}).level === 'warn' || seen() === unsafeMark(st.cook_id))) return;

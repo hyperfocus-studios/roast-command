@@ -8001,17 +8001,22 @@ def test_results_that_are_open_do_not_hide_the_not_safe_warning_when_the_cook_tu
 
 
 def _hold(page, pattern):
-    """Requests for `pattern` wait until the returned function is called; it can also fail them."""
+    """Requests for `pattern` wait until `release()`, which can also fail them; `asked()` returns once there is one."""
     held = []
     page.route(pattern, held.append)
 
+    def asked():
+        for _ in range(200):
+            if held:
+                return
+            page.wait_for_timeout(50)
+        raise AssertionError(f"nothing asked for {pattern}")
+
     def release(fail=False):
-        page.wait_for_timeout(100)
-        assert held, f"nothing asked for {pattern}"
         for r in held:
             r.abort() if fail else r.continue_()
         page.unroute(pattern)
-    return release
+    return asked, release
 
 
 def _banner(page, level):
@@ -8067,19 +8072,20 @@ def test_a_dismissed_not_safe_warning_stays_away_until_the_cook_was_safe_in_betw
 
 @pytest.mark.parametrize("by_hand", [False, True], ids=["on its own", "from the button"])
 @pytest.mark.parametrize("held", ["**/js/done.js", "**/fixtures/debrief.json"], ids=["script", "debrief"])
-@pytest.mark.parametrize("change", ["unsafe", "undone", "other cook"])
+@pytest.mark.parametrize("change", ["unsafe", "undone", "other cook", "gone"])
 def test_results_do_not_open_for_a_cook_that_changed_while_they_loaded(browser, site, change, held, by_hand):
     page, problems = _open(browser, site, "index.html", 1512, 860)
     page.evaluate(_FEED)
-    release = _hold(page, held)
+    asked, release = _hold(page, held)
     if by_hand:
         page.evaluate("__feed('done')")
         page.get_by_role("button", name="See the results").click()
     else:
         page.evaluate("__feed('low_roast'); __feed('done')")
-    page.wait_for_timeout(300)
+    asked()
     page.evaluate({"unsafe": "__feed('done', { unsafe: true })", "undone": "__feed('low_roast')",
-                   "other cook": "__feed('low_roast', { cook: 'another' })"}[change])
+                   "other cook": "__feed('low_roast', { cook: 'another' })",
+                   "gone": "__feed('done', { why: 'missing' })"}[change])
     release()   # only now does the script or the debrief arrive (#557)
     page.wait_for_timeout(500)
     assert page.locator(".results-screen").count() == 0
@@ -8096,12 +8102,36 @@ def test_results_do_not_open_for_a_cook_that_changed_while_they_loaded(browser, 
     page.close()
 
 
+def test_open_results_close_when_the_page_moves_to_another_cook(browser, site):
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    page.evaluate(_FEED)
+    page.evaluate("__feed('low_roast'); __feed('done')")
+    _results_open(page)
+    page.evaluate("__feed('done', { cook: 'another', unsafe: true })")
+    _results_closed(page)
+    assert "not safe yet" in _banner(page, "warn")
+    assert not problems, problems
+    page.close()
+
+
+def test_an_old_cook_that_was_never_safe_here_is_not_news_when_its_first_forecast_arrives(browser, site):
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    page.evaluate(_FEED)
+    page.evaluate("__feed('done', { agoMin: 9 * 60, prediction: null }); __feed('done', { agoMin: 9 * 60, unsafe: true })")
+    assert page.locator(".banner").count() == 0
+    page.evaluate("__feed('done', { agoMin: 9 * 60 }); __feed('done', { agoMin: 9 * 60, prediction: null }); __feed('done', { agoMin: 9 * 60, unsafe: true })")
+    assert "not safe yet" in _banner(page, "warn")   # it was safe on this screen, and is not any more
+    assert not problems, problems
+    page.close()
+
+
 @pytest.mark.parametrize("unsafe", [False, True], ids=["safe", "not safe"])
 def test_results_that_cannot_load_leave_the_banner_that_fits_the_cook(browser, site, unsafe):
     page, _ = _open(browser, site, "index.html", 1512, 860)
     page.evaluate(_FEED)
-    release = _hold(page, "**/js/done.js")
+    asked, release = _hold(page, "**/js/done.js")
     page.evaluate("__feed('low_roast'); __feed('done')")
+    asked()
     if unsafe:
         page.evaluate("__feed('done', { unsafe: true })")
     release(fail=True)
