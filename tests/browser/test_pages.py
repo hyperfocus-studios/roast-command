@@ -3620,6 +3620,33 @@ def test_record_page_shows_rank_trophies_and_how_a_cook_counts(browser, site):
     assert not problems, "\n".join(problems)
 
 
+def test_record_page_shows_each_groups_tier_and_what_is_left(browser, site):
+    fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
+    for width in (1280, 390):
+        page, problems = _open(browser, site, "record.html", width, 900)
+        rows = page.locator("#groups li")
+        assert rows.count() == len(fx["groups"]) == 5
+        for g, row in zip(fx["groups"], [rows.nth(i) for i in range(5)]):
+            text = row.inner_text()
+            assert g["name"] in text and f"{g['levels_earned']} of {g['levels_total']} levels" in text    # the share is in words, not only a bar
+            low = text.lower()   # the tier tag is drawn in capitals by CSS, and inner_text follows that
+            assert (g["tier"]["name"].lower() in low) if g["tier"] else all(f"{t['name'].lower()} " not in low.replace("to " + t["name"].lower(), "") for t in g["tiers"])
+            if g["next"]:
+                assert f"to {g['next']['name']}." in text
+            if g["tier"]:   # a screen reader reads the text, not the look: the tier is a separate word
+                assert f"{g['name']} {g['tier']['name']}" in row.locator("b").text_content()
+            if g["levels_earned"] < g["levels_total"] and not g["next"]:
+                assert "All levels earned" not in text
+        assert page.locator("#groups .meter[role=img]").count() == 5
+        assert fx["platinum"]["rule_text"] in page.inner_text("#platinum") and f"{fx['platinum']['groups_gold']} of 5 groups at Gold" in page.inner_text("#platinum")
+        assert page.locator(".trophy").count() == len(fx["trophies"]) + len(fx["recurring"]) + len(fx["seasonal"])   # the new rows are not trophies
+        assert page.evaluate("document.documentElement.scrollWidth") <= width + 1
+        text = page.inner_text("#groupSec").lower()
+        assert not any(w in text for w in ("missed", "lost", "broken", "behind", "safe", "certified", "approved"))
+        page.close()
+        assert not problems, "\n".join(problems)
+
+
 def test_record_page_lists_custom_pull_cooks_once_and_hides_the_block_when_there_are_none(browser, site):
     fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
     assert len(fx["custom_pull"]) >= 1
