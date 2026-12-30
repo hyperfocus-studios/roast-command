@@ -90,8 +90,7 @@ One file draws it, so no page links to a different set of pages. A mock-up is in
 - **Full screen hides it on the dashboard only** (the TV view, `index.html`); every other page, Home (`cooks.html`) included, keeps the menu so a person can still move between pages. The sound key and a **Menu** key show in the dashboard header then; Menu shows the menu again without leaving full screen. Full screen belongs to the whole app and is switched only in Settings. The choice is saved in this
   browser (`rc-fullscreen` in `localStorage`). A browser leaves full screen when the page changes and enters it
   only from a tap or key press, so each page, while the choice is on, shows "Tap anywhere to go full screen" and
-  enters on the first tap or key. Esc leaves and turns the choice off. There is no web manifest yet; an installed
-  app with `"display": "fullscreen"` would stay full screen across pages with no tap, and belongs to the install work (#55).
+  enters on the first tap or key. Esc leaves and turns the choice off.
 - It follows the server: the overview is polled every 10 s, and a failed poll keeps what was drawn.
 
 ### Not jumping between pages
