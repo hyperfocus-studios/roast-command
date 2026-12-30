@@ -441,8 +441,8 @@ def test_after_the_confirmation_the_pull_alarm_is_the_normal_one(tmp_path):
     s.predict(at(91))
     s.silence_alarm(next(a.id for a in s.pull_alarms.values()))    # silencing "Time to pull?" must not silence the real one
     said.clear()
-    assert s.confirm_probe(P1) == "Correct probe position confirmed: tp08s-1 at 5:31 PM."
-    assert said == [("info", "Correct probe position confirmed: tp08s-1 at 5:31 PM.")]
+    assert s.confirm_probe(P1) == "Correct probe position confirmed: tp08s-1 at 5:31 PM. Recalculating forecast for this position."
+    assert said == [("info", "Correct probe position confirmed: tp08s-1 at 5:31 PM. Recalculating forecast for this position.")]
     s.clock.m = 92
     s.ingest_reading(rd(92, 148))
     p = s.predict(at(92))

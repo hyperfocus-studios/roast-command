@@ -267,7 +267,7 @@ class CookSession:
             if due and due["doubt"]:
                 self._confirmed_in_alarm = True
             self.add_event(self.eng.phase_at(now), now, None, note=confirm_note(probe_id))
-        text = f"Correct probe position confirmed: {probe_id} at {clock(now)}."
+        text = f"Correct probe position confirmed: {probe_id} at {clock(now)}. Recalculating forecast for this position."
         self.notice(text, confirmed_probe=probe_id)
         return text
 
