@@ -689,8 +689,17 @@ $('fsBtn').onclick = () => { if (document.fullscreenElement) document.exitFullsc
 $('setupLink').href = withKey('setup.html'); $('setupLink2').href = withKey('setup.html'); $('pastLink').href = withKey('debrief.html');
 bindControlVisibility();
 // keep the TV awake
-async function wake() { try { if (navigator.wakeLock && document.visibilityState === 'visible') await navigator.wakeLock.request('screen'); } catch (e) { /* not allowed */ } }
+let wakeLock = null;
+async function wake() {
+  try {
+    if (navigator.wakeLock && !V.missing && !wakeLock && document.visibilityState === 'visible') {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch (e) { /* not allowed */ }
+}
 document.addEventListener('visibilitychange', wake); wake();
+store.subscribe((v, why) => { if (why === 'missing' && wakeLock) wakeLock.release().catch(() => {}); });   // a closed cook does not keep the TV awake
 
 renderLegend();
 mountNav('cook:' + COOK);

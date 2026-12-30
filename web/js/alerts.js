@@ -233,7 +233,7 @@ export function initAlerts(store, { mount, askMount = null, keyClass = '', group
       last.forEach(n => startAlarm(n, true));
     }
     else if (why === 'snapshot') view.notices.forEach(n => heard.add(nid(n)));
-    else if (why === 'missing') silence();   // the cook is gone: no alarm banner, no sound
+    else if (why === 'missing') for (const id of ['alarm', 'alarm-' + view.cookId]) silence(id);   // this cook is gone: its alarm ends, another cook's goes on
   });
   render();
 }

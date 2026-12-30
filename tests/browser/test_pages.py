@@ -7205,3 +7205,28 @@ def test_a_phone_page_left_open_when_its_cook_is_closed_stops_looking_live(brows
     assert page.inner_text("#foot").strip() == "" and page.inner_text("#chip").strip() == "" and page.inner_text("#cookName").strip() == "" or page.locator("#cookName").is_hidden()
     assert "Live" not in page.inner_text("body")
     page.close()
+
+
+@pytest.mark.parametrize("page_name", ["phone.html", "index.html"])
+def test_closing_one_cook_leaves_another_cooks_alarm_up_on_the_page(browser, site, page_name):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    state = json.loads((ROOT / "web" / "fixtures" / "state.json").read_text(encoding="utf-8"))
+    state["can_control"] = True
+    socks = []
+
+    def server(ws):
+        socks.append(ws)
+        ws.send(json.dumps({"type": "snapshot", "state": state}))
+    page.route_web_socket("**/ws*", server)
+    page.route("**/api/overview", lambda r: r.fulfill(json={"cooks": [], "probes": [], "resumable": [], "can_control": True, "now": state["now"], "mode": "live"}))
+    page.goto(f"{site}/{page_name}?cook=tri-tip")
+    page.wait_for_function("document.querySelector('.app, #main') !== null")
+    page.wait_for_timeout(500)
+    now = page.evaluate("new Date().toISOString()")
+    for cook, text in (("tri-tip", "Pull the tri-tip now"), ("ribs", "Pull the ribs now")):
+        socks[0].send(json.dumps({"type": "notice", "id": "n-" + cook, "level": "alarm", "text": text, "cook_id": cook, "t": now}))
+    page.wait_for_function("document.querySelectorAll('.banner-alarm').length === 2")
+    socks[0].close(code=4404, reason="")   # cook A is closed from Home while this page is open
+    page.wait_for_function("document.querySelectorAll('.banner-alarm').length === 1")
+    assert "ribs" in page.locator(".banner-alarm").inner_text()   # B's alarm stays, and so does its sound
+    page.close()
