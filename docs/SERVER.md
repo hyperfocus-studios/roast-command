@@ -246,11 +246,11 @@ The page asks for 45 min of holding before `door`, 15 min before `off` and 30 mi
 | `cancel` | `test` | Ends the test and saves no run. Its folder stays |
 | `save` | `test` | Measures the test and adds the run to `profile.json` |
 
-400 says what is wrong, 404 when there is no such cooker, and 409 when another test is running or this one has moved on (another screen marked
-it first). A cooker cannot be deleted while a test runs in it.
+400 says what is wrong, 404 when `start` names no saved cooker, and 409 when another test is running or this one has moved on (another
+screen marked it first). A cooker cannot be deleted while a test runs in it.
 
 `data/cookers/<id>/tests/<test id>/` holds `test.json` (the steps), `readings.jsonl` (every reading, unfiltered, written as it arrives)
-and, once saved, `measured.jsonl` and `measured.events.jsonl`: the log that `cooker_profile.measure` reads, as for a cook. So a server
+and, once a save was tried, `measured.jsonl` and `measured.events.jsonl`: the log that `cooker_profile.measure` reads, as for a cook. So a server
 restart goes on with the test, and a run can be measured again. Saving adds one run and keeps everything else in `profile.json`; a damaged
 file is left as it is, and the test stays open until the file is fixed.
 

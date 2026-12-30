@@ -6286,7 +6286,9 @@ def test_each_step_of_an_empty_oven_test(browser, site, step, title, do, wait, s
     assert not _bad_numbers(page)
     assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
     page.click("#testCancel")                                            # asks first, and Keep testing changes nothing
-    assert page.is_hidden("#testDo") and ("Turn oven off" in page.inner_text("#testAskT")) == hot
+    assert page.is_hidden("#testDo")
+    ask = page.inner_text("#testAskT")                                   # before "Oven is on" is tapped, it may be on already
+    assert ("Turn oven off." in ask, "If oven is on, turn it off." in ask) == (hot, step == "on")
     page.click("#testKeep")
     assert page.is_visible("#testDo") and page.evaluate("document.activeElement.id") == "testCancel"
     page.click("#t-upper-oven")                                          # the other cookers say where it runs
@@ -6298,11 +6300,23 @@ def test_each_step_of_an_empty_oven_test(browser, site, step, title, do, wait, s
 
 
 @pytest.mark.parametrize("state,says", [
-    ("quiet", "No signal from Oven air for 4 min."), ("radio_off", "Radio is off"), ("in_cook", "Oven air is also in use by Prime rib.")])
+    ("quiet", "Check Oven air: plug, distance, and batteries. No reading for 4 min."), ("radio_off", "Radio is off"), ("in_cook", "Oven air is also in use by Prime rib.")])
 def test_an_empty_oven_test_says_what_is_wrong_and_goes_on(browser, site, state, says):
     page, problems = _cookers(browser, site, hash_=f"&test={state}")
     page.wait_for_selector("#testP")
     assert page.inner_text("#testSig").startswith(says) and page.is_enabled("#testDo")
+    assert not problems, problems
+    page.close()
+
+
+def test_skipping_the_cooling_never_says_the_oven_is_cool(browser, site):
+    page, problems = _cookers(browser, site, hash_="&test=skipped")
+    page.wait_for_selector("#testP")
+    assert page.inner_text("#testSig") == "Cooling is skipped. Recording has stopped."
+    assert "Turn oven off now" in page.inner_text("#testT") and "cannot turn oven off" in page.inner_text("#testOff")
+    assert page.is_hidden("#testWait") and page.inner_text("#testDo") == "Save run"
+    page.click("#testCancel")
+    assert "Turn oven off." in page.inner_text("#testAskT")
     assert not problems, problems
     page.close()
 

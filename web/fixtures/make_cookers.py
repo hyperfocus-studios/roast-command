@@ -138,6 +138,10 @@ def test_states(cookers: CookerStore, oven_id: str) -> dict:
             out["radio_off"] = tests.view(t0 + timedelta(minutes=shown + 4), lambda _: {**probe, "radio": False})
             out["in_cook"] = tests.view(t0 + timedelta(minutes=shown), lambda _: {**probe, "cook": "Prime rib"})
         feed(done)
+        if step == "off":
+            tests.mark(oven_id, tid, step, t0 + timedelta(minutes=done), skip=True)
+            out["skipped"] = tests.view(t0 + timedelta(minutes=done), lambda _: probe)
+            tests.undo(oven_id, tid, step)
         if step != "save":
             tests.mark(oven_id, tid, step, t0 + timedelta(minutes=done))
     return json.loads(dumps(out))

@@ -21,6 +21,8 @@ const STAGE = {
 const skipped = (t, step) => t.steps.some(s => s.step === step && s.skipped);
 const maybeOn = t => t.steps.some(s => s.step === 'on') && !t.steps.some(s => s.step === 'off' && !s.skipped);
 const OFF = 'This app cannot turn oven off.';
+// Said when a test ends: it may have been turned on before "Oven is on" was tapped
+const turnOff = t => (maybeOn(t) ? ` Turn oven off. ${OFF}` : t.next === 'on' ? ` If oven is on, turn it off. ${OFF}` : '');
 
 // `page`: { cooker(): the cooker on show or null, can(): may this page change things, busy(): close the page's other forms,
 //           reload(cooker id): load the runs again and show that cooker }
@@ -32,12 +34,13 @@ export function cookerTestPanel(page) {
   const probeName = () => test.probe_label || 'Oven probe';
 
   function signal() {
-    const seen = T(test.last_seen), quiet = Math.floor((now() - seen) / MIN), done = test.steps.some(s => s.step === 'off');
+    const seen = T(test.last_seen), quiet = Math.floor((now() - seen) / MIN);
     if (off) return ['Server cannot be reached. Check that it is running. Retrying.', true];
     if (test.cook) return [`${probeName()} is also in use by ${test.cook}. Cancel the test if that roast is in this oven.`, true];
-    if (!test.recording) return done ? ['Oven has cooled long enough. Save the run.', false] : ['This test is over 12 hours old. Cancel it, or skip the steps left and save.', true];
+    if (!test.recording) return skipped(test, 'off') ? ['Cooling is skipped. Recording has stopped.', false]
+      : test.next === 'save' ? ['Oven has cooled long enough. Save the run.', false] : ['This test is over 12 hours old. Cancel it, or skip the steps left and save.', true];
     if (!test.radio) return ['Radio is off, so no readings arrive. Restart the server with the radio on.', true];
-    if (seen == null || quiet >= QUIET_MIN) return [`No signal from ${probeName()} for ${quiet} min. Check its battery and move the receiver closer. The test goes on.`, true];
+    if (seen == null || quiet >= QUIET_MIN) return [`Check ${probeName()}: plug, distance, and batteries. No reading for ${quiet} min. The test goes on.`, true];
     return [`${probeName()}: ${f0(test.last_temp_f)}°F at ${ampm(seen)}`, false];
   }
 
@@ -85,10 +88,10 @@ export function cookerTestPanel(page) {
     const last = test.steps.at(-1);
     $('testUndo').hidden = !last; $('testUndo').textContent = last ? `Undo "${NAME[last.step]}"` : '';
     // rebuilt only when it differs, so an open list is not closed by the next poll
-    const agos = step === 'save' ? [] : AGO.filter(m => m <= (now() - T(test.since)) / MIN), key = step + agos;
+    const agos = step === 'save' ? [] : AGO.filter(m => m <= (now() - T(test.since)) / MIN), key = `${step}:${agos}`;
     $('testAgoL').hidden = !agos.length;
     if ($('testAgo').dataset.key !== key) {
-      const same = ($('testAgo').dataset.key || '').startsWith(step), was = $('testAgo').value;
+      const same = ($('testAgo').dataset.key || '').startsWith(step + ':'), was = $('testAgo').value;
       $('testAgo').dataset.key = key;
       $('testAgo').innerHTML = '<option value="0">Now</option>' + agos.map(m => `<option value="${m}">${m} min ago</option>`).join('');
       $('testAgo').value = same && was ? was : '0';
@@ -151,17 +154,17 @@ export function cookerTestPanel(page) {
     const r = await send({ do: 'save' }, 'Not saved');
     if (!r) return;
     await page.reload(was.cooker_id);
-    say(`${r.message}.${maybeOn(was) ? ` Turn oven off. ${OFF}` : ''}`);
+    say(`${r.message}.${turnOff(was)}`);
     $('testBtn').focus();
   };
   $('testSkip').onclick = () => send({ do: 'skip', step: test.next }, 'Not skipped');
   $('testUndo').onclick = () => send({ do: 'undo', step: test.steps.at(-1).step }, 'Not undone');
   const ask = on => { $('testAsk').hidden = !on; draw(); $(on ? 'testKeep' : 'testCancel').focus(); };
-  $('testCancel').onclick = () => { $('testAskT').textContent = `Cancel this test? No run is saved.${maybeOn(test) ? ` Turn oven off. ${OFF}` : ''}`; ask(true); };
+  $('testCancel').onclick = () => { $('testAskT').textContent = `Cancel this test? No run is saved.${turnOff(test)}`; ask(true); };
   $('testKeep').onclick = () => ask(false);
   $('testSure').onclick = async () => {
-    const on = maybeOn(test), r = await send({ do: 'cancel' }, 'Not canceled');
-    if (r) { say(`${r.message}.${on ? ` Turn oven off. ${OFF}` : ''}`); $('testBtn').focus(); }
+    const was = test, r = await send({ do: 'cancel' }, 'Not canceled');
+    if (r) { say(`${r.message}.${turnOff(was)}`); $('testBtn').focus(); }
   };
 
   poll();

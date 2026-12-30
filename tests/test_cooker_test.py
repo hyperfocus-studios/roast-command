@@ -314,3 +314,12 @@ def test_no_radio_and_unknown_requests(site):
     site.hub.radio = None
     r = site.do("start", probe_id="oven-air", setpoint_f=350)
     assert r.status_code == 400 and r.json()["message"] == "the radio is off"
+
+
+def test_the_chart_ends_at_the_newest_reading(oven):
+    tests, tid = begin(oven)
+    tests.mark("top-oven", tid, "on", at(1))
+    for i in range(1, 631):
+        tests.feed(reading(i / 5, 70 + i / 5))
+    air = tests.view(at(126), lambda _: {})["test"]["air"]
+    assert air[0][0] == 0 and air[-1] == [126, 196] and len(air) < 300

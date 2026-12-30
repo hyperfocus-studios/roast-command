@@ -22,8 +22,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from .cooker_profile import load_run
-from .cooker_runs import RUN_POINTS, add_run, run_data
+from .cooker_runs import RUN_POINTS, _thin, add_run, run_data
 from .cookers import CookerStore, NoCooker
 from .models import CookerKind, Reading
 from .spikes import drop_spikes
@@ -287,12 +289,12 @@ class CookerTests:
                 return {"now": now, "test": None}
             step, readings = t.next, drop_spikes(t.readings)
             since = t.steps[-1]["t"] if t.steps else t.started
-            pick = range(0, len(readings), max(1, len(readings) // RUN_POINTS))
+            minutes = np.array([(r.t - t.started).total_seconds() / 60 for r in readings])
             last = t.readings[-1] if t.readings else None
             c = self.cookers.get(t.cooker_id)
             out = {"id": t.id, "cooker_id": t.cooker_id, "cooker_name": c.name if c else "", "setpoint_f": t.setpoint_f, "started": t.started,
                    "steps": t.steps, "next": step, "since": since, "wait_min": WAIT_MIN.get(step), "can_skip": step in SKIPPABLE,
                    "recording": t.records(now), "last_seen": last.t if last else None, "last_temp_f": last.temp_f if last else None,
-                   "air": [[round((readings[i].t - t.started).total_seconds() / 60, 1), round(readings[i].temp_f, 1)] for i in pick]}
+                   "air": _thin(minutes, np.array([r.temp_f for r in readings]), RUN_POINTS)}
             pid = t.probe_id
         return {"now": now, "test": {**out, "probe_id": pid, **probe(pid)}}   # outside the lock: the hub takes its own
