@@ -722,9 +722,27 @@ def test_a_cook_that_goes_to_plan_does_not_jump_at_the_pull():   # #262
     eng, now, p = _cook_at(170, 20, buffer=20)
     assert p.status == Status.AHEAD and p.minutes_vs_target == pytest.approx(20, abs=0.1)
     assert p.recommendation.action.startswith("Keep")
+    eng.add_reading(Reading(p.pull_time, "m1", ProbeRole.MEAT, 118.0, "manual"))
+    due = eng.predict(p.pull_time)
+    assert (due.status, due.minutes_vs_target) == (Status.ON_TRACK, None)    # the pull is due: no minutes until it is logged
     eng.add_event(PhaseEvent(p.pull_time, Phase.REST))
     q = eng.predict(p.pull_time)
-    assert (q.status, q.minutes_vs_target) == (p.status, p.minutes_vs_target)
+    assert q.status == Status.AHEAD and q.minutes_vs_target == pytest.approx(20, abs=0.1)
+
+
+@pytest.mark.parametrize("pull_due,care", [(False, "Don't pull early."), (True, "The pull is about due, so go by the thermometer.")])
+@pytest.mark.parametrize("buffer", [0, 10, 45])
+def test_a_late_roast_without_a_sear_is_always_told_not_to_pull_early(buffer, pull_due, care):   # food safety (#262)
+    plan = plan_for("roast-chicken", dinner_time=T0 + timedelta(hours=8), buffer_min=buffer)
+    planned = planner.target_pull_time(plan)
+    for late in (11, 17, 19, 25, 60):      # min late for the plan
+        for left, oven, gain in ((20, plan.oven_max_f - 50, 0.0), (90, plan.oven_max_f, 0.0), (90, plan.oven_max_f - 50, 0.1)):
+            def out(sp):
+                return planner.SetpointOutcome(sp, planned + timedelta(minutes=late - gain * (sp - oven)), 0.5)
+            r = planner.recommend(plan, T0, oven, out(oven).pull, left, out, None, True, pull_due=pull_due)
+            hottest = out(r.oven_setpoint_f).pull - planned     # what the advice leads to
+            if hottest > timedelta(minutes=planner.status_tolerance_min(left)):
+                assert r.reason.count(care) == 1, (late, left, r.reason)
 
 
 def test_before_put_in_the_minutes_are_of_the_dinner_time():   # #262

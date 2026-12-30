@@ -384,9 +384,10 @@ Notes for page builders:
   If only a probe that may have moved says that the pull is due, it is `insufficient_data`: pages say "Check the probe".
 * `prediction.minutes_vs_target`: + is ahead, - is behind, null without a dinner time. In every phase it is the dinner time
   minus `dinner_ready_time`, and `status` and the text of `recommendation` follow it. `plan.buffer_min` is not in it (#243,
-  #262), so a cook with a 20 min buffer that goes exactly to plan reads 20 before and after the pull. Until the pull the
+  #262), so a cook with a 20 min buffer that goes exactly to plan reads 20 before and after the pull (and null while the pull
+  is due, see `status` above). Until the pull the
   buffer still guides the oven: `recommendation` aims to have dinner ready that much early, so it can say to raise the oven
-  while `status` is `on_track`, and its reason then names the buffer. `status` is never `ahead` while the forecast is late
+  while `status` is `on_track`; its reason names the buffer when dinner itself is not late. `status` is never `ahead` while the forecast is late
   for that plan by more than the on-track band, or before the forecast has settled.
 * In the `setup` phase the last note compares the oven probe with the start the plan assumes (`oven.oven_check`). It
   is a warning when a cold-start oven is already hot, or a preheated one is holding away from its set point (and has

@@ -2924,7 +2924,7 @@ def test_the_menu_says_what_its_dots_and_badge_mean_without_color(browser, site)
     page, _ = _open(browser, site, "setup.html", 1280, 900)
     _rail(page)
     names = page.evaluate("[...document.querySelectorAll('nav.rail a')].map(a => a.textContent.replace(/\\s+/g, ' ').trim())")
-    assert any("on track" in n for n in names) and any("behind" in n for n in names)
+    assert any("ahead" in n for n in names) and any("behind" in n for n in names)
     assert any(n.startswith("Home") and "2 running" in n for n in names)
     assert page.get_attribute("nav.rail .fold", "aria-keyshortcuts") == "["
     page.close()

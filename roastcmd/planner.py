@@ -142,9 +142,9 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     hold = Recommendation(oven_setpoint_f=current_sp, action=f"Keep oven at {current_sp:.0f} F",
                           reason=_diff_text(vs_dinner) + ".")
     sear = has_sear(plan)
-    catch_up = ("When you pull, start the sear preheat and shorten the rest." if sear
-                else "Dinner will be a little late. The pull is about due, so go by the thermometer." if pull_due
-                else "Dinner will be a little late. Don't pull early.")
+    # food safety: without a sear to finish the cooking, a roast late for its plan always gets this, also when dinner is on track
+    care = "" if sear else " The pull is about due, so go by the thermometer." if pull_due else " Don't pull early."
+    catch_up = "When you pull, start the sear preheat and shorten the rest." if sear else f"Dinner will be a little late.{care}"
     ahead_tol = tol + AHEAD_SLACK_MIN
     if -tol <= diff <= ahead_tol:
         return hold
@@ -153,13 +153,13 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
         said += f", short of your {plan.buffer_min:.0f} min buffer"
     dinner_late = vs_dinner < -tol      # as `classify` has it; else only the buffer is at stake, and dinner is on track
     todo = (f"Rest roast longer after the pull, up to {90 if sear else 30} min. Roast is {vs_dinner:.0f} min early." if diff > 0
-            else catch_up if dinner_late else f"{said}.")
+            else catch_up if dinner_late else f"{said}.{care}")
     too_late = replace(hold, reason=f"{todo} Too late for an oven change to help.")
     if remaining_min < MIN_REMAINING_FOR_CHANGE_MIN:
         return too_late
     lo, hi = plan.oven_min_f, plan.oven_max_f
     if diff < 0 and current_sp >= hi:
-        hold.reason = f"{said}. The oven is already as hot as the plan allows." + (f" {catch_up}" if dinner_late else "")
+        hold.reason = f"{said}. The oven is already as hot as the plan allows." + (f" {catch_up}" if dinner_late else care)
         return hold
     # The oven can be set outside the plan's limits, so the limits alone could lower it for a late cook
     # or raise it for an early one.
@@ -186,8 +186,9 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     reason = said
     if new_diff is not None:
         reason += f"; at {sp:.0f} F: {_diff_text(new_diff + plan.buffer_min).lower().replace('projected ', '')}"
-    if sp >= hi and diff < 0 and new_diff is not None and new_diff + plan.buffer_min < -tol:
-        reason += ". " + catch_up.rstrip(".")
+    if sp >= hi and diff < 0 and new_diff is not None and new_diff < -tol:
+        after = f" {catch_up}" if new_diff + plan.buffer_min < -tol else care
+        reason += ("." + after).rstrip(".")
     if sp <= lo and diff > 0 and (new_diff or 0) > tol:
         reason += ". Still early at the minimum: plan a longer rest"
     return Recommendation(oven_setpoint_f=sp, action=f"{verb} oven to {sp:.0f} F now",
