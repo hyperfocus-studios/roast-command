@@ -295,7 +295,7 @@
   },
   "notes": [
    "Expected rise in the rest: 1 F.",
-   "Check that tp08s-2 is in center. It reads 6 F hotter than tp08s-1.",
+   "Check that Meat 2 is in center. It reads 6 F hotter than Meat 1.",
    "Oven probe reads 16 F hot. Forecast allows for it."
   ]
  },

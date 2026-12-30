@@ -184,3 +184,21 @@ def test_engine_no_note_beside_pull_now():
     p = e.predict(T0 + mins(102))
     assert any(n.startswith(("PULL NOW", "CHECK NOW")) for n in p.notes)
     assert not _dial_notes(p)
+
+
+def test_engine_no_note_beside_check_now_when_the_meat_probe_is_silent():
+    # the meat probe goes quiet and the model says the roast is due: CHECK NOW, not PULL NOW
+    e = CookEngine(ROAST, CookPlan(dinner_time=T0 + timedelta(hours=7)))
+    e.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=220))
+    for t, f in sched(220, delta=15.0, minutes=200).ambient:
+        e.add_reading(Reading(t, "o", ProbeRole.AMBIENT, round(f, 1), "manual"))
+    for m in range(0, 60, 5):
+        e.add_reading(Reading(T0 + mins(m), "m1", ProbeRole.MEAT, 40.0 + m * 0.9, "manual"))
+    shown = []
+    for m in range(60, 200, 2):
+        p = e.predict(T0 + mins(m))
+        checks = any(n.startswith("CHECK NOW") for n in p.notes)
+        shown.append((m, checks, bool(_dial_notes(p))))
+    assert any(c for _, c, _ in shown), shown
+    assert any(d for _, c, d in shown if not c), shown   # the note does come on while the roast is not due
+    assert not any(c and d for _, c, d in shown), shown
