@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -28,6 +28,15 @@ COOL_TAU_MIN = 60.0              # passive cooling toward room with door closed
 DOOR_DIP_FRAC = 0.30             # fraction of (oven - room) lost when door is opened ~30 s
 MAX_OFFSET_F = 60.0
 OFFSET_WINDOW_MIN = 45.0         # several thermostat cycles (they run 5 to 20 min)
+OFFSET_DROP_F = 30.0             # a reading this far below nominal is a door dip, or the oven is off (#392): not an offset
+# The oven note (dial_note): shown from 10 F off the dial, cleared below 5 F, so it does not flicker at the edge. Quiet for
+# 30 min after the roast goes in (the preheat transient: the offset read +41 F on the Dec 29 cook) and after each set
+# point change, while the oven settles. A dial turns in steps of about 5 F.
+DIAL_NOTE_ON_F = 10.0
+DIAL_NOTE_OFF_F = 5.0
+DIAL_SETTLE_MIN = 30.0
+DIAL_STEP_F = 5.0
+DIAL_OFF_LOOK_MIN = 15.0         # recent readings checked for an oven that is off
 # Cold start (roast in a cold oven, then switched on): air climbs ~15 F/min (70 -> 250 F in
 # ~12 min) but the walls, which supply about half the heat by radiation, lag behind.
 COLD_HEAT_RATE_F_PER_MIN = 15.0
@@ -148,11 +157,41 @@ def ambient_offset(s: OvenSchedule, nominal: np.ndarray, dt_s: float = 60.0, rec
         d = f - nominal[i]
         if (t - s.t_in).total_seconds() < 30 * 60 and not s.preheated:
             continue           # still ramping from cold: handled by cold_ramp_rate
-        if d > -30.0:          # big negative = door open / probe touching something cold
+        if d > -OFFSET_DROP_F:  # big negative = door open / probe touching something cold / oven off
             diffs.append(d)
     if not diffs:
         return None
     return float(np.clip(np.median(diffs), -MAX_OFFSET_F, MAX_OFFSET_F))
+
+
+def dial_note(s: OvenSchedule, now: datetime, shown: bool, dt_s: float = 60.0) -> tuple[str | None, bool]:
+    """(note, shown) for an oven air probe that reads away from the set point, with what to set the dial to.
+
+    The offset is the probe's own (``ambient_offset`` over the readings up to ``now``), not oven_offset_f, which also holds
+    the fit's term. ``shown`` is whether the note was on at the last forecast: it comes on at DIAL_NOTE_ON_F, and goes off
+    below DIAL_NOTE_OFF_F. No note, and ``shown`` False, while the oven settles (DIAL_SETTLE_MIN after the roast goes in or
+    the set point changes), with no oven probe reading lately, or when a recent reading is OFFSET_DROP_F or more below
+    what the set point gives: that is a door or an oven that is off (#392), not a dial that is out.
+    """
+    quiet_from = max([s.t_in] + [t for t, _ in s.setpoints if s.t_in < t <= now])
+    amb = [a for a in s.ambient if a[0] <= now]
+    if not amb or now < quiet_from + timedelta(minutes=DIAL_SETTLE_MIN):
+        return None, False
+    if now - amb[-1][0] > timedelta(minutes=OFFSET_WINDOW_MIN):
+        return None, False
+    steps = int((now - s.t_in).total_seconds() // dt_s) + 2
+    nominal = nominal_air(s, steps, dt_s, heat_rate=cold_ramp_rate(s, dt_s))
+    for t, f in amb:
+        if now - t <= timedelta(minutes=DIAL_OFF_LOOK_MIN) and t >= s.t_in:
+            if f - nominal[min(int((t - s.t_in).total_seconds() // dt_s), len(nominal) - 1)] <= -OFFSET_DROP_F:
+                return None, False
+    off = ambient_offset(replace(s, ambient=amb), nominal, dt_s)
+    if off is None or abs(off) < (DIAL_NOTE_OFF_F if shown else DIAL_NOTE_ON_F):
+        return None, False
+    sp = s.setpoint_at(now)
+    dial = round((sp - off) / DIAL_STEP_F) * DIAL_STEP_F
+    return (f"Oven air probe reads {abs(off):.0f} F {'hot' if off > 0 else 'cool'}. "
+            f"Set the dial to {dial:.0f} F for a true {sp:.0f} F."), True
 
 
 def cold_ramp_rate(s: OvenSchedule, dt_s: float = 60.0) -> float | None:

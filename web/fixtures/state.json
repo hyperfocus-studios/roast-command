@@ -284,7 +284,7 @@
    "pull_probe_rho": 0.65,
    "n_points": 62,
    "chi2_red": 0.19,
-   "oven_offset_f": 0.1,
+   "oven_offset_f": 15.2,
    "oven_setpoint_f": 250.0,
    "carryover_f": -6.6,
    "peak_temp_f": 119.3,
@@ -295,7 +295,8 @@
   },
   "notes": [
    "Expected rise in the rest: 1 F.",
-   "Check that tp08s-2 is in center. It reads 6 F hotter than tp08s-1."
+   "Check that tp08s-2 is in center. It reads 6 F hotter than tp08s-1.",
+   "Oven air probe reads 15 F hot. Set the dial to 235 F for a true 250 F."
   ]
  },
  "prediction_history": [
