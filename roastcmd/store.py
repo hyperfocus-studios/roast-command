@@ -11,7 +11,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Signal
+from .limits import CREW_MAX, clean_name
+from .models import CookPlan, CrewMember, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Signal
 from .spikes import drop_spikes
 
 PLANS_FILE = "plans.jsonl"   # how plan.json changed during the cook; the format is in CONTRACT.md
@@ -22,13 +23,33 @@ def _dt(s: str | None) -> datetime | None:
     return None if s in (None, "") else datetime.fromisoformat(s)
 
 
+def crew_to_list(crew: tuple[CrewMember, ...]) -> list[dict[str, str]]:
+    return [{"name": m.name} for m in crew]
+
+
 def roast_to_dict(r: Roast) -> dict[str, Any]:
-    return asdict(r)
+    d = asdict(r)
+    d["crew"] = crew_to_list(r.crew)
+    if not d["crew"]:
+        del d["crew"]  # a roast with no crew is saved as before
+    return d
+
+
+def crew_from_list(v: Any) -> tuple[CrewMember, ...]:
+    """The crew in a saved or imported roast.json. An entry that can't be read, and any key but `name` (a role from a newer
+    version, say), is skipped, so one never refuses the cook."""
+    out: list[CrewMember] = []
+    for p in v[:CREW_MAX * 4] if isinstance(v, list) else ():
+        name = clean_name(p.get("name")) if isinstance(p, dict) else None
+        if name is None or any(m.name.casefold() == name.casefold() for m in out) or len(out) >= CREW_MAX:
+            continue
+        out.append(CrewMember(name))
+    return tuple(out)
 
 
 def roast_from_dict(d: dict[str, Any]) -> Roast:
-    names = {f.name for f in fields(Roast)}
-    return Roast(**{k: v for k, v in d.items() if k in names})
+    names = {f.name for f in fields(Roast)} - {"crew"}
+    return Roast(**{k: v for k, v in d.items() if k in names}, crew=crew_from_list(d.get("crew")))
 
 
 def plan_to_dict(p: CookPlan) -> dict[str, Any]:
@@ -235,6 +256,17 @@ class CookStore:
 
     def save_roast(self, cid: str, roast: Roast) -> None:
         _write_whole(self.path(cid) / "roast.json", json.dumps(roast_to_dict(roast), indent=2))
+
+    def save_crew(self, cid: str, crew: tuple[CrewMember, ...]) -> None:
+        """Set only the crew of a saved roast.json, leaving every other key as it is. Not for a cook that is open."""
+        path = self.path(cid) / "roast.json"
+        d = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(d, dict):
+            raise ValueError("roast.json is not a JSON object")
+        d.pop("crew", None)
+        if crew:
+            d["crew"] = crew_to_list(crew)
+        _write_whole(path, json.dumps(d, indent=2))
 
     def save_plan(self, cid: str, plan: CookPlan, pull_typed_at: datetime | None = None) -> None:
         """``pull_typed_at``: when the pull temperature was typed during the roast (CookEngine.pull_typed_at)."""

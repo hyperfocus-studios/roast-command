@@ -442,6 +442,9 @@ Other endpoints:
   probes is a 400. `plan.profile` is the
   profile id (default: the first profile); its defaults, from `roastcmd/profiles.py`, fill in any plan
   field left out, plus `roast.cut` and `roast.bone_in`. An unknown id is a 400.
+  `roast.cut_quality` is `"unstated"` (left out, and what every cook saved before it reads as), `"budget"` (budget or tough), `"typical"` or `"premium"`: the
+  cook's own word about the cut, saved in `roast.json` and sent in `state.roast`. Anything else is a 400. The planner, the engine and every alarm
+  ignore it, and `plan_preview` does not take it. Only the Record reads it (Made It Work, below).
 * `POST /api/probes/assign` (control key) with `{"probe_id": str, "cook_id": str | null, "action": "move" |
   "share" | "remove"}` changes one probe during a cook. `move` (the default) gives it to that cook only,
   `share` adds that cook (`ambient` probes only, while another cook holds it), `remove` takes it from that cook
@@ -480,7 +483,7 @@ Other endpoints:
   gets the same as `warn` notices. An unknown id, or nothing to resume, is a 404. A cook whose files are there but damaged (not JSON, the wrong shape, a time or phase that makes no sense)
   is a 400 with `{ok, message}`, and the traceback goes in the server log.
 * `GET /api/cooks/{cook_id}/export` returns the cook as a zip (`application/zip`). `?raw=1` adds the raw radio
-  log: every nearby thermometer heard during the cook, not only yours, with their ids. Needs the control key. Errors are `{ok, message}`: 404 for an
+  log: every nearby thermometer heard during the cook, not only yours, with their ids. Names are included by default; `?names=0` leaves out the names of the cook's crew (`roast.crew`). Names in the notes (`notes.txt`, timed notes, event notes) and in the cook's name (the cook id and the zip's file name) stay. Any other value of `names` is a 400. Needs the control key. Errors are `{ok, message}`: 404 for an
   unknown cook, 413 if it is too big.
 * `POST /api/cooks/import` takes such a zip as the raw request body (not a form) and returns
   `{ok, message, cook_id, original_id}`. `cook_id` differs from `original_id` when that id was taken;
@@ -569,6 +572,14 @@ missing or can't be read is a 400 (and listed with a `problem`).
 * `POST /api/cooks/{cook_id}/notes` (control key) takes `{"text": str}`, at most 10,000 characters, and
   replaces the note in the cook's `notes.txt`. It returns `{ok, message, notes}` with the text as saved.
   Too long is a 400, or a 413 when the request is over 64 KB.
+* `roast.crew` (State and the debrief) is `[{name}]` and is left out when empty. It says who took part in the cook (#221): a name
+  the user typed, at most 40 characters, with no control characters. At most 12 people, each once. It is a label: no login, contact details or sync.
+  A reader skips an entry it can't read and ignores other keys (a role from a newer version, say), so an import is never refused for its crew. The debrief has
+  `crew_names` only when the request has the control key: every name on any cook here, once each, for the page to suggest; nothing is saved for it.
+  Names are untrusted text: show them as text.
+* `POST /api/cooks/{cook_id}/crew` (control key) takes `{"crew": [{name}]}` and replaces the crew of a finished cook, an imported one too, `[]` to clear it. It changes only the
+  `crew` of `roast.json`. It returns `{ok, message, crew, crew_names}`. A refused list is a 400 naming why; a cook that is open, or has no `done` event
+  however old it is, is a 409; the request is limited to 8 KB. The page shows the form only when the debrief's `finished` is true.
 * Notes with a time are the `note` entries of `log`. They are kept in the cook's `timed-notes.jsonl`, one `{id, t, text}` per
   line (`roastcmd/timed_notes.py`), and never reach the engine. A damaged line is skipped when reading and kept when saving. Both
   requests need the control key and return `{ok, message, timed_notes}`, with every note as a `log` entry, oldest first:
@@ -691,6 +702,10 @@ is 0 and the page shows only the best with no warning. `current` does not count 
 The permanent trophy `weekly-streak` (service) has levels at 2, 4, 8, 12, 26 and 52 weeks. Hidden trophies, from #268: Operation Whole Hog (50 lb), Heavy Ordnance (full method, 20 lb), Light Duty
 (full method, under 2 lb), Second Helping (the same cut on two different days of one week; two roasts in the oven together on one day do not count), Bullseye (all three checks within 2 minutes), Intercalary Service (February 29),
 Ill-Omened Service (Friday the 13th) and Long Weekend Campaign (three days in a row), besides On the Minute and Full Muster.
+Made It Work (craft, hidden, one level) is a full-method cook with `roast.cut_quality` `budget`, pulled within 5 minutes after the coolest probe reached the
+pull temperature (the Prompt Pull rule). The halfway forecast is not part of it: that is the Forecast Accuracy Commendation's job. Typical and premium earn nothing. The flag is the cook's own word, so it
+unlocks only this trophy: it adds no count, level, record or rank anywhere else. A cook without it, and any cook saved before it, reads as
+`unstated` and does not earn it. The facts have `budget_cut`.
 
 Permanent trophies added in rules version 8, each from a counted cook (full method where it says so):
 Wireless Duty (completion: a Bluetooth meat probe used between roast in and the pull, judged by readings with a signal in dBm, since a Bluetooth
@@ -728,7 +743,7 @@ true). Anything else for `reveal` is ignored. The Record page asks for it only w
 (`revealHidden` in `rc-settings`, off by default, turned on only after an inline spoiler question) is on. A revealed trophy never appears in
 `in_progress`. The Record page fetches the awards again on the `rc-prefs` event when that option changes, so turning it on or off
 changes the page without a reload. A veiled trophy's `id` is not hidden: it is the trophy's key in the page and in this fixture, and it
-is only a short name for the trophy, but anyone reading the API can see which ids exist. `rules_version` is 9.
+is only a short name for the trophy, but anyone reading the API can see which ids exist. `rules_version` is 10.
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
 `completion`, `craft`, `discipline` (and `season` for editions in `latest`). A holiday is judged on the cook's own calendar date.

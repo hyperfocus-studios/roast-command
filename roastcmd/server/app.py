@@ -32,12 +32,12 @@ from ..cli import PHASE_CMDS, parse_clock
 from ..cooker_runs import CookerRuns, cooks_with_cookers, set_cooker
 from ..cookers import CookerExists, CookerStore, NoCooker, cooker_to_dict, cookers_dir
 from ..engine import CookEngine, unsafe_pull_note
-from ..limits import check_cook, check_serve_temp, check_when
-from ..models import Cooker, CookPlan, Phase, Reading, Roast
+from ..limits import check_cook, check_crew, check_serve_temp, check_when
+from ..models import Cooker, CrewMember, CookPlan, Phase, Reading, Roast
 from ..probe_names import first_word
 from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
-from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict
+from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict, roast_to_dict
 from ..words import skipped_readings
 from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
@@ -679,7 +679,7 @@ class Hub:
             base.update(
                 now=now, cook_id=s.cid, cook_name=sl.name, phase=phase.value,
                 oven_setpoint_f=self._setpoint(eng, now, phase),
-                roast=asdict(eng.roast), plan=plan_to_dict(eng.plan),
+                roast=roast_to_dict(eng.roast), plan=plan_to_dict(eng.plan),
                 profile=profiles.display_info(eng.roast, eng.plan),
                 events=[event_to_dict(e) for e in eng.events],
                 prediction=pred.to_dict() if pred else None,
@@ -1070,6 +1070,24 @@ class Hub:
                 self.cookers.move(cooker_id, move_to)
             return c
 
+    def set_crew(self, cook_id: str, crew: Any) -> tuple[CrewMember, ...]:
+        """Say who was on a finished cook (#221), replacing the list, imported cooks included. Only roast.json's `crew` changes.
+        The hub lock keeps the cook from being resumed in between."""
+        crew = check_crew(crew)   # before anything is read
+        if cook_id not in self.store.list_cooks():   # an imported cook too: the crew is a label on this copy
+            raise ValueError(f"there is no cook {cook_id!r} recorded on this computer")
+        with self._mx:
+            if cook_id in self.slots:
+                raise CookBusy(f"cook {cook_id} is open. Close it first")
+            try:
+                events = self.store.load(cook_id)[3]
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+                raise ValueError(f"cook {cook_id} can't be read: {e}") from None
+            if not any(e.phase == Phase.DONE for e in events):   # not only the cooks of the last day
+                raise CookBusy(f"cook {cook_id} is not finished. Mark it served first")
+            self.store.save_crew(cook_id, crew)
+            return crew
+
     def set_cooks_of(self, cooker_id: str, cooks: Any) -> Cooker:
         """Record a cooker on finished cooks, or take it off: `{cook id: {"low_roast"?: bool, "sear"?: bool}}`. All of them or,
         when one is refused, none. The hub lock keeps a cook from being resumed, and the cooker from being deleted, in between."""
@@ -1098,7 +1116,7 @@ class Hub:
         now = self.now()
         plan = plan_from_body(body.get("plan") or {}, now)
         p = profiles.get_profile(plan.profile)
-        roast = roast_from_dict({"cut": p.cut, "bone_in": p.bone_in, **(body.get("roast") or {})})
+        roast = roast_from_dict({"cut": p.cut, "bone_in": p.bone_in, **{k: v for k, v in (body.get("roast") or {}).items() if k != "crew"}})   # crew is added after a cook
         profiles.check_cut(roast.cut)
         check_cook(roast, plan, [c.id for c in self.cookers.list()] if plan.cookers else ())
         eng = CookEngine(roast, plan)  # rejects a bad roast, so build it before anything is on disk

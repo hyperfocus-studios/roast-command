@@ -100,7 +100,16 @@
     "bone_in": true,
     "ribs": 4,
     "start_temp_f": 38.0,
-    "cut": "prime_rib"
+    "cut": "prime_rib",
+    "crew": [
+     {
+      "name": "Sam"
+     },
+     {
+      "name": "Alex"
+     }
+    ],
+    "cut_quality": "unstated"
    },
    "plan": {
     "pull_temp_f": 118.0,
@@ -701,6 +710,10 @@
     }
    ],
    "problems": [],
+   "crew_names": [
+    "Alex",
+    "Sam"
+   ],
    "can_control": true
   },
   "20261114-1410-simulated-stop": {
@@ -731,7 +744,8 @@
     "bone_in": true,
     "ribs": 4,
     "start_temp_f": 36.0,
-    "cut": "prime_rib"
+    "cut": "prime_rib",
+    "cut_quality": "unstated"
    },
    "plan": {
     "pull_temp_f": 118.0,
@@ -971,6 +985,10 @@
     }
    ],
    "problems": [],
+   "crew_names": [
+    "Alex",
+    "Sam"
+   ],
    "can_control": true
   },
   "20261027-1410": {
@@ -1001,7 +1019,8 @@
     "bone_in": true,
     "ribs": 4,
     "start_temp_f": 36.0,
-    "cut": "prime_rib"
+    "cut": "prime_rib",
+    "cut_quality": "unstated"
    },
    "plan": {
     "pull_temp_f": 118.0,
@@ -1084,6 +1103,10 @@
    "alerts": [],
    "log": [],
    "problems": [],
+   "crew_names": [
+    "Alex",
+    "Sam"
+   ],
    "can_control": true
   }
  }

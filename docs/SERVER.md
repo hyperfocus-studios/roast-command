@@ -317,7 +317,7 @@ as in `--replay`. It reads the cook and writes only to a temp folder.
 ## Copying a cook to another machine
 
 ```
-python -m roastcmd.archive export COOK_ID [-o FILE] [--raw]     # writes cook-COOK_ID.zip
+python -m roastcmd.archive export COOK_ID [-o FILE] [--raw] [--no-names]     # writes cook-COOK_ID.zip
 python -m roastcmd.archive import FILE
 ```
 
@@ -327,6 +327,9 @@ control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
 * The raw radio log is left out unless you ask for it (`--raw`, `?raw=1`), because it holds every nearby
   thermometer heard during the cook, not only yours, with their ids, so look before you share it. It comes from `data/radio/`, cut to the cook's time span (from 5 min before its first
   reading or event to 5 min after its last), or from the cook's folder for a cook from before. Nothing needs it unless the cook has no radio readings in `readings.jsonl`.
+* The names of the people on the cook (`roast.crew`, #221) are included by default. Leave them out with `--no-names` or `?names=0`. What
+  stays: names in the notes (`notes.txt`, timed notes, event notes) and in the cook's name, which is in the cook id and the zip's file name.
+  An import keeps the names it can read and drops the rest, never refusing the cook for them.
 * The cook's notes from the past cooks page (`notes.txt`, and `timed-notes.jsonl` for the ones with a time) and its kept alerts
   (`notices.jsonl`) go with it, and so does the history of its plan (`plans.jsonl`, `CONTRACT.md` "Cook storage"). A version from before
   alerts, timed notes or the plan history were exported refuses a zip that has them.
