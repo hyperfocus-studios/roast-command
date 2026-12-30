@@ -238,5 +238,5 @@ export function withKey(href) {
   const u = new URL(href, location.href);
   const q = new URLSearchParams(location.search);
   for (const p of ['fixture', 'play', 'speed']) if (q.has(p)) u.searchParams.set(p, q.get(p));
-  return u.pathname + u.search;
+  return u.pathname + u.search + u.hash;   // a link to a part of a page (faq.html#weight, settings.html#sound) keeps it
 }
