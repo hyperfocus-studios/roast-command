@@ -6694,7 +6694,7 @@ def test_base_rules_reach_every_page(browser, site, page_name):
         page.wait_for_selector("#debrief:not([hidden])")
     page.keyboard.press("Tab")   # keyboard use, so :focus-visible applies to a script focus
     got = page.evaluate("""() => {
-      const b = [...document.querySelectorAll('button')].find(e => e.offsetParent && !e.disabled && !e.closest('[hidden],nav,.banner,.setpage,.seg'));
+      const b = [...document.querySelectorAll('button')].find(e => e.offsetParent && !e.disabled && !e.closest('[hidden],nav,.banner,.setpage,.seg,.rc-choice'));
       b.focus();
       const s = getComputedStyle(b);
       const probe = document.body.appendChild(document.createElement('i'));
