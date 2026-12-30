@@ -48,6 +48,12 @@ WALLS_HOLD_MIN = 15.0
 # 25 F span for 10 min. The drift is fitted over 20 min so that thermostat cycles (5 to 20 min) mostly average out.
 HOLDING_SLOPE_F_PER_MIN = 0.75
 HOLDING_SLOPE_WINDOW_MIN = 20.0
+# An oven settling toward its set point slows down as it gets close, so near the band it drifts slower than the
+# limit above and is still not holding (#113). At its present pace it would arrive in about its own time constant:
+# 60 min in the model (COOL_TAU_MIN). Twice that leaves room for slower ovens. A drift that would take longer
+# counts as holding. A judgment value, not fitted to any cook.
+CLOSING_MAX_MIN = 120.0
+CLOSING_PARTS = 4                # 5 min each in a full window: a thermostat cycle nearly always turns back between them
 COLD_MAX_F = 100.0               # a cold start from warmer than this heats the roast sooner than forecast
 OFF_TARGET_MIN = 10.0            # holding this long outside the band: it will not get there by waiting
 CHECK_STALE_MIN = {"manual": 10.0}   # a typed-in reading counts for longer than a radio one
@@ -234,8 +240,9 @@ def oven_check(plan: CookPlan, readings: list[Reading], now: datetime) -> tuple[
                            f"(now {last.temp_f:.0f} F). The walls heat more slowly, so give them about {wait:.0f} "
                            "more min before the roast goes in.")
     temps = [r.temp_f for r in recent]
+    window = [r for r in amb if _min(last.t - r.t) <= HOLDING_SLOPE_WINDOW_MIN]
     steady = (_min(last.t - recent[0].t) >= 0.8 * OFF_TARGET_MIN and max(temps) - min(temps) <= READY_BAND_F
-              and abs(_slope([r for r in amb if _min(last.t - r.t) <= HOLDING_SLOPE_WINDOW_MIN])) < HOLDING_SLOPE_F_PER_MIN)
+              and abs(_slope(window)) < HOLDING_SLOPE_F_PER_MIN and not _closing_in(window, sp))
     side = {t > sp for t in temps}
     if steady and len(side) == 1 and min(abs(t - sp) for t in temps) > READY_BAND_F and last.temp_f > COLD_MAX_F:
         mean = float(np.mean(temps))
@@ -275,6 +282,24 @@ def oven_ready_notice(state: str, text: str, fired: set[str]) -> str | None:
         fired.add("oven-ready")
         return text
     return None
+
+
+def _closing_in(rs: list[Reading], sp: float) -> bool:
+    """Do the readings (sorted by time) move steadily toward `sp`, fast enough to arrive within CLOSING_MAX_MIN?
+
+    The fitted drift alone cannot tell: part of a thermostat cycle fits a drift as large as a cooling oven's. So
+    the average of each part of the window must also be closer to `sp` than the one before, by at least a
+    quarter of the average step."""
+    pace = _slope(rs)
+    gap = sp - rs[-1].temp_f
+    if pace * gap <= 0 or abs(gap) > CLOSING_MAX_MIN * abs(pace):
+        return False
+    span = _min(rs[-1].t - rs[0].t)
+    parts: list[list[float]] = [[] for _ in range(CLOSING_PARTS)]
+    for r in rs:
+        parts[min(CLOSING_PARTS - 1, int(CLOSING_PARTS * _min(r.t - rs[0].t) / span))].append(r.temp_f)
+    steps = np.diff([np.mean(p) for p in parts if p]) * math.copysign(1.0, gap)
+    return bool(steps.min() >= 0.25 * steps.mean() > 0)
 
 
 def _slope(rs: list[Reading]) -> float:

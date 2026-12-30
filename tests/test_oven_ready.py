@@ -1,5 +1,6 @@
 """Is the oven what the plan assumes before the roast goes in (#49)?"""
 import math
+import random
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -85,6 +86,58 @@ def test_an_oven_cooling_to_a_lower_set_point_is_not_called_off_target():
 def test_an_oven_cycling_away_from_the_set_point_warns(swing, period):
     rs = air(lambda m: 160 + swing * math.sin(2 * math.pi * m / period), 60)
     assert all(state(HOT, rs, m) == "off_target" for m in range(20, 61))
+
+
+@pytest.mark.parametrize("side", [60, -60])
+@pytest.mark.parametrize("tau", [20, 45, 60, 90])
+def test_an_oven_settling_slowly_toward_the_set_point_is_not_called_off_target(tau, side):
+    """#113: from either side it slows down as it gets close, in whole degrees as the probes send them."""
+    end = round(tau * math.log(60 / 25)) + 20
+    rs = air(lambda m: round(200 + side * math.exp(-m / tau)), end)
+    seen = [oven_check(HOT, rs, at(m)) for m in range(end + 1)]
+    assert "off_target" not in [s for s, _ in seen] and seen[-1][0] == "ready"
+    assert not any(WARN.search(text) for _, text in seen)
+
+
+@pytest.mark.parametrize("start", [20, 28, 40])
+def test_settling_is_seen_when_the_probe_starts_late(start):
+    rs = air(lambda m: round(200 + 60 * math.exp(-m / 60)), 75, start=start)
+    assert "off_target" not in [state(HOT, rs, m) for m in range(start, 76)]
+
+
+def test_settling_is_seen_through_a_jittery_probe():
+    rng = random.Random(113)
+    rs = air(lambda m: round(200 + 60 * math.exp(-m / 60) + rng.gauss(0, 1)), 80)
+    assert "off_target" not in [state(HOT, rs, m) for m in range(81)]
+
+
+@pytest.mark.parametrize("every", [3, 5, 8, 10])
+def test_settling_is_seen_in_readings_typed_in_by_hand(every):
+    end = 80 // every * every
+    rs = air(lambda m: round(200 + 60 * math.exp(-m / 60)), end, every=every, source="manual")
+    assert "off_target" not in [state(HOT, rs, m) for m in range(end + 1)]
+
+
+@pytest.mark.parametrize("off", [-40, 40])
+@pytest.mark.parametrize("swing, period", [(4, 10), (8, 10), (4, 14), (8, 14), (4, 20), (8, 20)])
+def test_holding_off_target_warns_wherever_the_thermostat_cycle_starts(off, swing, period):
+    """Half a cycle moves toward the set point, but it turns back. No later than one 20 min window."""
+    for part in range(8):
+        rs = air(lambda m: round(200 + off + swing * math.sin(2 * math.pi * (m / period + part / 8))), 60)
+        assert all(state(HOT, rs, m) == "off_target" for m in range(20, 61)), part
+
+
+@pytest.mark.parametrize("temp", [lambda m: 230 + 0.3 * m, lambda m: 170 - 0.3 * m])
+def test_drifting_away_from_the_set_point_warns(temp):
+    rs = air(temp, 40)
+    assert all(state(HOT, rs, m) == "off_target" for m in range(8, 41))
+
+
+def test_an_oven_that_settles_at_the_wrong_temperature_still_warns():
+    """The dial was turned down, but to 240 F: it cools as nominal_air does, then holds there."""
+    rs = air(lambda m: round(max(240.0, 70 + 230 * math.exp(-m / COOL_TAU_MIN))), 60)
+    reach = COOL_TAU_MIN * math.log(230 / 170)
+    assert all(state(HOT, rs, m) == "off_target" for m in range(math.ceil(reach) + 20, 61))
 
 
 def test_holding_off_target_with_a_slight_drift_still_warns():
