@@ -56,6 +56,16 @@
   <section class="p" aria-labelledby="tempH"><h2 class="rc-title" id="tempH">Meat temperatures</h2><dl id="temps"></dl><p class="why" id="tempNote"></p></section>
   <section class="p" aria-labelledby="ovenH"><h2 class="rc-title" id="ovenH">The oven</h2><dl id="oven"></dl><p class="why" id="ovenNote"></p></section>
   <section class="p" aria-labelledby="probeH"><h2 class="rc-title" id="probeH">Probes and readings</h2><dl id="probes"></dl><p class="why" id="probeNote"></p></section>
+  <section class="p wide2" aria-labelledby="crewH">
+    <h2 class="rc-title" id="crewH">Who was on this cook?</h2>
+    <p class="notes" id="crewText" hidden></p>
+    <form id="crewForm" hidden>
+      <p class="why">Exports include these names unless you leave them out. Names in notes and in the cook&rsquo;s name stay.</p>
+      <div id="crewRows"></div>
+      <datalist id="crewNames"></datalist>
+      <div class="go"><button type="button" class="plain" id="crewAdd">Add a person</button><button type="submit" id="crewSave">Save crew</button><span id="crewMsg" role="status"></span></div>
+    </form>
+  </section>
   <section class="p wide2" aria-labelledby="notesH">
     <h2 class="rc-title" id="notesH">Notes</h2>
     <p class="notes" id="notesText" hidden></p>

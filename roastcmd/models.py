@@ -80,6 +80,12 @@ class PhaseEvent:
     note: str = ""
 
 
+@dataclass(frozen=True)
+class CrewMember:
+    """Someone who took part in a cook (#221). A label typed by the user: no account, login or contact details."""
+    name: str
+
+
 @dataclass
 class Roast:
     weight_lb: float
@@ -89,6 +95,9 @@ class Roast:
     ribs: int | None = None
     start_temp_f: float | None = None  # core temp when it goes in the oven
     cut: str = "prime_rib"
+    # Who took part (#221). Optional: a cook saved before has none, and roast.json leaves the key out when empty.
+    # A tuple so a roast stays hashable.
+    crew: tuple[CrewMember, ...] = ()
     # What the cook says about the cut: "unstated" (also every cook saved before this), "budget" (budget or tough), "typical" or "premium". The planner, the
     # engine and every alarm ignore it; only the Record reads it (awards.py).
     cut_quality: str = "unstated"

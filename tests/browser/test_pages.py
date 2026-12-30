@@ -354,6 +354,41 @@ def test_debrief_planned_pull_with_and_without_a_buffer(browser, site, buffer, s
     assert not problems, "\n".join(problems)
 
 
+def test_debrief_shows_who_was_on_the_cook_as_text(browser, site):   # #221
+    page, problems = _open(browser, site, "debrief.html", 1440, 900)
+
+    def crewed(fixture):
+        for d in fixture["debriefs"].values():
+            d["roast"]["crew"] = [{"name": "Mike"}, {"name": "<img src=x onerror=alert(1)>"}]
+        return fixture
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=crewed(r.fetch().json())))
+    page.reload()
+    page.locator("#list a").first.click()
+    page.wait_for_selector("#debrief:not([hidden])")
+    assert page.inner_text("#crewText") == "Mike, <img src=x onerror=alert(1)>"
+    assert page.locator("#crewText img").count() == 0 and page.locator("#crewRows img").count() == 0
+    assert page.locator("#crewRows input").evaluate_all("els => els.map(e => e.value)") == ["Mike", "<img src=x onerror=alert(1)>"]
+    assert page.locator("#crewRows select").count() == 0   # names only
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_debrief_shows_no_crew_form_for_a_cook_that_was_not_served(browser, site):   # #221
+    page, problems = _open(browser, site, "debrief.html", 1440, 900)
+
+    def unserved(fixture):
+        for d in fixture["debriefs"].values():
+            d["finished"] = False
+        return fixture
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=unserved(r.fetch().json())))
+    page.reload()
+    page.locator("#list a").first.click()
+    page.wait_for_selector("#debrief:not([hidden])")
+    assert page.locator("#crewForm").is_hidden() and page.locator("#crewText").is_visible()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_debrief_says_why_a_moved_probe_does_not_count(browser, site):
     page, problems = _open(browser, site, "debrief.html", 1440, 900)
     page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=_moved_probe(r.fetch().json())))
