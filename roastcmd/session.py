@@ -271,6 +271,7 @@ class CookSession:
             cleared = self.eng.plan.serve_temp_f is not None
             self.eng.plan.pull_temp_f = float(f)
             self.eng.plan.serve_temp_f = None   # a typed pull temp is meant to stay
+            self.eng.pull_typed_at = self.now()
             self._save_plan()
         return f"pull temp {float(f):.0f} F" + (" (no longer planned from a serving temperature)" if cleared else "")
 
