@@ -648,7 +648,7 @@ _NO_CENTER = {"never_reaches_pull": "The forecast never reaches the pull tempera
               "after_pull": "After the pull the app forecasts only the peak, not the center at the end of the rest."}
 
 
-def _center(end: dict[str, Any]) -> dict[str, Any]:
+def _center(end: dict[str, Any], sear: bool) -> dict[str, Any]:
     f, rise, rest = _num(end.get("temp_f")), _num(end.get("rise_f")), _num(end.get("rest_min"), 0)
     if f is None:
         if end.get("why_not") == "rule_of_thumb":
@@ -657,13 +657,14 @@ def _center(end: dict[str, Any]) -> dict[str, Any]:
         return {"not_known": _NO_CENTER.get(str(end.get("why_not")), "The server gave no number.")}
     if end.get("kind") == "counted":
         return _drop({"value": f, "rise_f": rise, "kind": "counted, not predicted: the plan counts on this rise by the time it is "
-                                                          "served, sear included, to reach the serving temperature"})
-    return _drop({"value": f, "rise_f": rise, "after_rest_min": rest, "kind": "modeled, before any sear", "range": "not known"})
+                                                          f"served{', sear included,' if sear else ''} to reach the serving temperature"})
+    return _drop({"value": f, "rise_f": rise, "after_rest_min": rest, "kind": "modeled, before the sear" if sear else "modeled", "range": "not known"})
 
 
 def _what_if_side(side: dict[str, Any], state: dict[str, Any], out: dict[str, Any], now: datetime | None) -> dict[str, Any]:
     """One side of a what-if, without its safety notes and oven advice: what those are for depends on the side."""
     p, plan, phase = _d(side.get("prediction")), _d(side.get("plan")), out.get("phase")
+    sear = (_num(plan.get("sear_min")) or 0) > 0
     edge, bare = _num(side.get("gray_band_in"), 2), plan.get("rest_uncovered")
     return _drop({
         "plan": _drop({"oven_set_to_f": _num(plan.get("oven_f")), "pull_temp_f": _num(plan.get("pull_temp_f")),
@@ -671,9 +672,9 @@ def _what_if_side(side: dict[str, Any], state: dict[str, Any], out: dict[str, An
                        "rest_min": _num(plan.get("rest_min")), "rest": None if bare is None else "uncovered" if bare else "tented"}),
         "forecast": _forecast({"prediction": p, "phase": phase, "peak_temp_f": _d(p.get("fitted_params")).get("peak_temp_f"),
                                "schedule": state.get("schedule")}, now),
-        "center_at_end_of_rest_f": _center(_d(side.get("end_of_rest"))),
+        "center_at_end_of_rest_f": _center(_d(side.get("end_of_rest")), sear),
         "overcooked_edge": None if edge is None else {"depth_in": edge, "about": "Modeled depth from the surface that gets hotter than "
-                                                                                 "145 F by the pull. The sear adds to it."},
+                                                                                 "145 F by the pull." + (" The sear adds to it." if sear else "")},
         "app_notes": [_app_text(n) for n in _split_notes(p.get("notes"))[1]]})
 
 
@@ -708,7 +709,9 @@ def what_if(api: Api, cook_id: str | None = None, **changes: Any) -> dict[str, A
     was, new = _d(out.get("current")), _d(out.get("changed"))
     safety, safety_new = (_split_notes(_d(s.get("prediction")).get("notes"))[0] for s in (was, new))
     current, changed = (_what_if_side(s, st, out, now) for s in (was, new))
-    unsafe = [n for n in safety_new if n.upper().startswith("NOT SAFE") and n not in safety]
+    unsafe = [n for n in safety_new if n.upper().startswith("NOT SAFE")]
+    warning = ("The changed plan is NOT SAFE. Do not suggest it." if any(n not in safety for n in unsafe) else
+               "NOT SAFE applies to both plans: this change does not fix it.") + " The app says: " + " ".join(unsafe) if unsafe else None
     moved, buffer = _moved(st), _num(_d(was.get("plan")).get("buffer_min"), 0)
     doubts = [f"{p.get('probe')}: {w}" if isinstance(p.get("probe"), str) else w
               for p in (_probe(_d(x), now, moved) for x in _l(st.get("probes"))) for w in _l(p.get("warnings"))]
@@ -716,14 +719,14 @@ def what_if(api: Api, cook_id: str | None = None, **changes: Any) -> dict[str, A
              "and at the oven."]
     if phase == "setup":
         about.append("The roast is not in the oven yet: the times are an estimate from its size, as if it went in now.")
-    elif phase == "low_roast" and buffer:
+    elif phase == "low_roast" and buffer and any("versus_dinner_time" in _d(s.get("forecast")) for s in (current, changed)):
         about.append(f"versus_dinner_time is against the plan, which has dinner ready {buffer:g} min before the dinner time.")
     elif phase != "low_roast" and "rest_uncovered" in changes:
         about.append("The model counts the whole rest as uncovered or tented, not only the part from now on.")
     asked = {k: _num(v) if k not in ("dinner_time", "rest_uncovered") else v for k, v in _d(out.get("changes")).items()}
     return {**_live_origin(st), **_drop({"now": _at(now), "cook_id": cid, "name": st.get("cook_name"), "phase": phase}),
             "safety_notes": safety,
-            **_drop({"warning": "The changed plan is NOT SAFE. Do not suggest it. The app says: " + " ".join(unsafe) if unsafe else None}),
+            **_drop({"warning": warning}),
             "about": " ".join(about), **_safe_temp(_d(st.get("profile"))),
             **_drop({"probe_warnings": doubts, "asked": asked, "difference": _moves(current, changed),
                      "current_plan": _drop({**current, "oven_advice": _advice(was)}),

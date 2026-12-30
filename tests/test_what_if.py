@@ -144,6 +144,23 @@ def test_a_silent_probe_and_no_readings_give_a_shorter_answer():
     assert out["end_of_rest"] == {"why_not": "no_recent_reading"}
 
 
+def test_no_center_from_a_silent_or_moved_probe_before_the_pull_is_due():
+    e, now = at()
+    assert "temp_f" in compare(e, now, Changes(rest_min=40))["changed"]["end_of_rest"]
+    late = now + timedelta(minutes=5)
+    side = compare(e, late, Changes(rest_min=40))["changed"]
+    assert side["prediction"]["fitted_params"]["pull_due"] is None and side["end_of_rest"] == {"why_not": "no_recent_reading"}
+    e.readings = [replace(r, source="manual") for r in e.readings]      # hand checks are minutes apart
+    assert "temp_f" in compare(e, late, Changes(rest_min=40))["changed"]["end_of_rest"]
+    e, now = at()
+    for m in (1, 2):
+        e.add_reading(Reading(now + timedelta(minutes=m), "sim-meat-1", ProbeRole.MEAT, 95.0 + m / 4, "rtl_433"))
+    now += timedelta(minutes=2)
+    assert e.probe_moves(now)[1]
+    side = compare(e, now, Changes(rest_min=40))["changed"]
+    assert side["prediction"]["fitted_params"]["pull_due"] is None and side["end_of_rest"] == {"why_not": "probe_in_doubt"}
+
+
 def test_what_can_change_in_each_phase():
     e, now = at()
     before = CookEngine(e.roast, replace(e.plan))

@@ -53,7 +53,8 @@ which links to each cook's pages. The setup page lets you pick the new cook's pr
   `plan`, `prediction` (as in `docs/VIEW_STATE.md`, but with only four `fitted_params`), `end_of_rest` and `gray_band_in` (inches at the pull, before a sear;
   null where the app does not show it). The `notes` in `changed` are about that plan, not about the roast in the oven.
 * `end_of_rest` is the center when the rest ends, `{temp_f, rise_f, rest_min, kind}`. `kind` is `modeled`, or `counted` with a serving
-  temperature: the rise the plan counts on up to the plate, sear included. Else it has `why_not`.
+  temperature: the rise the plan counts on up to the plate, with the sear if there is one. Else it has `why_not`, for example when the meat probe is silent
+  or may have moved.
 * A forecast that never reaches the pull temperature has no times.
 * 400 with a `message` for a bad value or a change that comes too late, 404 for a cook that is not running. One question is worked out at a
   time, and more than 8 at once get a 503.

@@ -1451,27 +1451,32 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         """The forecast as it is and with some changes (what_if.py). Read only, so it needs no key."""
         nonlocal what_ifs
 
-        def answer() -> dict[str, Any]:
+        def answer():
+            with s.lock:        # only the copy: an alarm never waits for the forecasts
+                now, eng = s.now(), what_if.copy_engine(s.eng)
+            try:
+                what_if.check(eng, now, changes)
+            except ValueError as e:
+                return j({"ok": False, "message": str(e)}, 400)
+            return j({"cook_id": cook_id, **what_if.compare(eng, now, changes)})
+        try:
             hub.resolve(cook_id)
             s = hub.find(cook_id)
             if s is None:       # closed a moment ago
                 raise CookLookupError(f"no active cook {cook_id!r}", hub.cook_ids(), 404)
-            with s.lock:        # only the copy: an alarm never waits for the forecasts
-                now, eng = s.now(), what_if.copy_engine(s.eng)
-            return {"cook_id": cook_id, **what_if.compare(eng, now, what_if_changes(dict(request.query_params), now))}
+            changes = what_if_changes(dict(request.query_params), s.now())
+        except CookLookupError as e:
+            return not_found(e)
+        except (ValueError, TypeError, OverflowError) as e:
+            return j({"ok": False, "message": str(e)}, 400)
         if what_ifs >= MAX_WHAT_IFS_WAITING:
             return j({"ok": False, "message": "too many what-if questions at once. Try again in a few seconds"}, 503)
         what_ifs += 1
         try:
             async with what_if_slot:
-                out = await asyncio.to_thread(answer)
-        except CookLookupError as e:
-            return not_found(e)
-        except (ValueError, TypeError, OverflowError) as e:
-            return j({"ok": False, "message": str(e)}, 400)
+                return await asyncio.to_thread(answer)
         finally:
             what_ifs -= 1
-        return j(out)
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket):

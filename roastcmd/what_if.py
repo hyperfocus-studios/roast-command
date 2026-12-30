@@ -3,6 +3,7 @@
 `copy_engine` under the cook's lock, then `compare` outside it. Everything runs on copies: `CookEngine.predict` writes to
 its engine (the pull temperature of a serving temperature, the warm start, the last oven advice), so the forecast of the
 plan as it is can't run on the live one either. Nothing here logs, saves or alerts.
+`_gray_band` also uses the engine's `_build` and `_outcome_fn`, because `predict` does not return the depth.
 """
 from __future__ import annotations
 
@@ -12,9 +13,9 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from . import planner
-from .engine import CookEngine, unsafe_pull_note
+from .engine import STALE_AFTER, CookEngine, unsafe_pull_note
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number, check_serve_temp
-from .models import Phase, PhaseEvent, Prediction
+from .models import Phase, PhaseEvent, Prediction, ProbeRole
 from .profiles import fixed_carryover_f
 
 MAX_DINNER_AHEAD = timedelta(days=7)
@@ -123,24 +124,27 @@ def _side(eng: CookEngine, now: datetime) -> dict[str, Any]:
             "recommendation": rec and {"oven_setpoint_f": rec.oven_setpoint_f, "action": rec.action,
                                        "reason": "" if never else rec.reason, "gray_band_note": rec.gray_band_note},
             "fitted_params": {k: fitted.get(k) for k in ("phase", "pull_due", "peak_temp_f", "coolest_f")}, "notes": notes},
-        "end_of_rest": _end_of_rest(eng, p, never) if phase == Phase.LOW_ROAST else {"why_not": "after_pull" if phase != Phase.SETUP
+        "end_of_rest": _end_of_rest(eng, now, p, never) if phase == Phase.LOW_ROAST else {"why_not": "after_pull" if phase != Phase.SETUP
                                                                                    else "not_in_oven"},
         "gray_band_in": _gray_band(eng, now) if phase == Phase.LOW_ROAST and not never else None,
     }
 
 
-def _end_of_rest(eng: CookEngine, p: Prediction, never: bool) -> dict[str, Any]:
+def _end_of_rest(eng: CookEngine, now: datetime, p: Prediction, never: bool) -> dict[str, Any]:
     """The center when the rest ends. `kind`: "modeled", or "counted" for a serving temperature (the rise the plan counts on
-    up to the plate, sear included). Else `why_not`; "rule_of_thumb" has only the `rise_f` that the app uses for that cut."""
+    up to the plate, with any sear). Else `why_not`; "rule_of_thumb" has only the `rise_f` that the app uses for that cut."""
     plan, cut, fitted = eng.plan, eng.roast.cut, p.fitted_params
     serve, due, rise = planner.serve_target_f(plan, cut), fitted.get("pull_due"), fitted["carryover_f"]
     if never:
         return {"why_not": "never_reaches_pull"}
     if serve is None and fixed_carryover_f(cut) is not None:
         return {"why_not": "rule_of_thumb", "rise_f": rise}
-    if due and due["doubt"]:
+    if (due and due["doubt"]) or eng.probe_moves(now)[1]:
         return {"why_not": "probe_in_doubt"}
-    if fitted.get("coolest_f") is None or (due and not due["reading"]):
+    last = max((r for r in eng._readings_in_cook(now) if r.role == ProbeRole.MEAT), key=lambda r: r.t, default=None)
+    # hand checks are far apart by nature; a radio probe that stopped may hide anything
+    silent = last is None or (last.source != "manual" and now - last.t > STALE_AFTER)
+    if silent or fitted.get("coolest_f") is None or (due and not due["reading"]):
         return {"why_not": "no_recent_reading"}
     at_pull = plan.pull_temp_f + max(0.0, due["past_f"] if due else 0.0)     # already past it: the rise starts from there
     return {"temp_f": round(at_pull + rise, 1), "rise_f": rise, "kind": "modeled" if serve is None else "counted",

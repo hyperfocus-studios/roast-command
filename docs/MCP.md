@@ -76,7 +76,7 @@ has the phases, forecasts and alerts.
 - `safety_notes`: the app's safety notes, unchanged. An empty list does not mean that the food is safe.
 - `measured_at` and `age_min` for each reading, with `silent` and `may_have_moved` for its probe.
 - `pull_time_80pct_range` for a forecast: the pull falls inside it about 8 times in 10.
-- `warning` from `what_if`: the changed plan is NOT SAFE. `safety_notes` are about the real cook, and `safety_notes_for_this_plan_only` and
+- `warning` from `what_if`: the changed plan is NOT SAFE, and whether the plan as it is has the same problem. `safety_notes` are about the real cook, and `safety_notes_for_this_plan_only` and
   `oven_advice_for_this_plan_only` are about the changed plan: do not act on those unless you have made the change.
 - `center_at_end_of_rest_f` from `what_if` says if the number is modeled, or the rise that a serving temperature counts on. Some cuts have only a
   rule of thumb, and then there is no number for the center.

@@ -323,6 +323,25 @@ def test_the_changed_plans_safety_notes_are_kept_apart(live):
     assert list(out).index("warning") < list(out).index("current_plan")
 
 
+def test_a_change_that_leaves_the_plan_unsafe_says_so(live):
+    cid = live.cook(pull_temp_f=120)
+    live.roast(cid)
+    out = tools.what_if(live.api, cid, oven_f=275)
+    assert out["safety_notes"][0].startswith("NOT SAFE: pulling at 120 F") and out["safety_notes"][0] in out["warning"]
+    assert out["warning"].startswith("NOT SAFE applies to both plans: this change does not fix it.")
+
+
+def test_a_what_if_mentions_the_sear_only_when_there_is_one():
+    fake = Fake()
+    said = json.dumps(tools.what_if(fake, fake.cid, oven_f=220))
+    assert "modeled, before the sear" in said and "The sear adds to it" in said
+    for s in ("current", "changed"):
+        fake.what_if[s]["plan"]["sear_min"] = 0
+        fake.what_if[s]["end_of_rest"]["kind"] = "counted"
+        fake.what_if[s]["prediction"] = prediction(recommendation=None)
+    assert "sear" not in json.dumps(tools.what_if(fake, fake.cid, oven_f=220)["changed_plan"])
+
+
 def test_a_what_if_says_what_is_in_doubt_or_too_late(live):
     assert "No cook is running" in tools.what_if(live.api, oven_f=250)["message"]
     cid = live.cook()
