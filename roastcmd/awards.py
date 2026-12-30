@@ -769,7 +769,9 @@ def _facts(store: CookStore, cid: str, allow_sim: bool) -> dict:
     elif (_mins(start, pull) or 0) < MIN_PULL_MIN:
         why = "Under 30 minutes from roast in to pull."
     elif safe_f is not None and (temps.get("reached_safe") is not True or not f["rest_safe_all"]):
-        why = "The safe temperature was not confirmed on every probe. This cook earns nothing."
+        why = ("Not every probe read the safe temperature in the rest. This cook earns nothing."
+               if temps.get("reached_safe") is True else
+               "The safe temperature was not confirmed on every probe. This cook earns nothing.")
     f["why_not"] = why
     f["counted"] = why is None
     if f["counted"]:
