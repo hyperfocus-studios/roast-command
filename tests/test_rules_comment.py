@@ -29,6 +29,7 @@ FAILED = RULES + "   ERROR: a rule\n\nFAILED: repo rules\n"
     (1, RULES, "Traceback (most recent call last):\nRuntimeError: git", "crashed"),   # a crash also exits 1
     (1, "", "SyntaxError: invalid syntax", "crashed"),
     (0, "", "", "crashed"),
+    (1, RULES + "   ok\n\n== ruff\n   not installed\n\nFAILED: ruff (not installed)\n", "", "crashed"),
     (0, "No origin/master or master to compare with: skipping the repo rules.\n\nAll checks passed.\n", "", "crashed"),
     (None, CLEAN, "Stopped after 300 seconds.", "crashed"),
     (-9, CLEAN, "", "crashed"),
@@ -112,7 +113,7 @@ class GitHub:
             return ""
         if "/pulls/" in path:
             return self.head + "\n"
-        return "".join(json.dumps(c) + "\n" for c in self.comments)
+        return "".join(json.dumps(c, ensure_ascii=False) + "\n" for c in self.comments)
 
 
 def _publish(monkeypatch, github, state):
@@ -136,6 +137,11 @@ def test_our_comment_is_updated_whatever_the_result(monkeypatch, state):
 def test_a_comment_that_only_quotes_the_marker_is_left_alone(monkeypatch):
     github = GitHub([QUOTED, OTHER_BOT, GHOST])
     assert _publish(monkeypatch, github, "failed") == [("POST", "repos/o/r/issues/7/comments")]
+
+
+def test_an_odd_line_break_in_a_comment_does_not_stop_the_search(monkeypatch):
+    odd = {"id": 5, "login": "someone", "body": "pasted\x85text\u2028here"}
+    assert _publish(monkeypatch, GitHub([odd, OURS]), "clean") == [("PATCH", "repos/o/r/issues/comments/3")]
 
 
 def test_a_clean_pull_request_gets_no_first_comment(monkeypatch):

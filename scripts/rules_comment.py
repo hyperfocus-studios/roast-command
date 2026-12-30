@@ -39,8 +39,10 @@ def judge(code: int | None, stdout: str, stderr: str) -> Result:
     output = stdout.rstrip() + ("\n\n" + stderr.strip() if stderr.strip() else "")
     lines = stdout.rstrip().split("\n")
     finished = (code == 0 and lines[-1] == "All checks passed.") or (code == 1 and lines[-1].startswith("FAILED: "))
-    # Without a base branch the check skips the rules and still says that all passed
-    if not finished or not any(line.startswith("== Repo rules") for line in lines):
+    # Without a base branch the check skips the rules and still says that all passed,
+    # and without ruff it is this job's install that failed, not something in the pull request.
+    if (not finished or not any(line.startswith("== Repo rules") for line in lines)
+            or lines[-1].endswith("ruff (not installed)")):
         return Result("crashed", output)
     if code == 1:
         return Result("failed", output)
@@ -74,7 +76,7 @@ def redact(text: str, emails: set[str]) -> str:
     for email in sorted(emails, key=len, reverse=True):
         if "@" in email:
             text = re.sub(re.escape(email), HIDDEN, text, flags=re.I)
-    return re.sub(r"[\w.+%'-]+@[\w-]+(?:\.[\w-]+)+", HIDDEN, text)
+    return re.sub(r"(?<![\w.+%'-])[\w.+%'-]+@[\w-]+(?:\.[\w-]+)+", HIDDEN, text)
 
 
 def code_block(text: str) -> str:
@@ -116,7 +118,9 @@ def find_comment(repo: str, number: int) -> int | None:
     """Our comment on the pull request. A person's comment that quotes the marker is not ours."""
     out = gh(f"repos/{repo}/issues/{number}/comments?per_page=100", "--paginate",
              "--jq", ".[] | {id, login: .user.login, body}")
-    for line in out.splitlines():
+    for line in out.split("\n"):   # not splitlines(): it also splits on characters that a comment may contain
+        if not line:
+            continue
         c = json.loads(line)
         if c["login"] == BOT and (c["body"] or "").startswith(MARKER):
             return c["id"]
@@ -153,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         print(publish(os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"]), os.environ["HEAD_SHA"],
                       result, emails))
-    except (RuntimeError, OSError) as e:   # GitHub or the network: worth a warning, not a red check on the PR
+    except (RuntimeError, OSError, ValueError) as e:   # GitHub or the network: worth a warning, not a red check on the PR
         print("::warning::Could not post the repo rules comment: " + " ".join(str(e).split()))
     return 0
 
