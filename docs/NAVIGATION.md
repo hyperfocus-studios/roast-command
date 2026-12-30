@@ -16,6 +16,7 @@ you meant, and the dashboard lost its way around.
 | `phone.html?cook=<id>` | The cook's phone page | none; opened from the cook's card on Home (its Open on phone button: at phone width it opens this page, on a computer it shows a code to scan) |
 | `setup.html` | Start or resume a cook | Start a cook (control link only) |
 | `debrief.html` | Past cooks and each cook's debrief | Past cooks |
+| `done.html` | The completed-cook screen: a finished cook's result, stats and accomplishments | none; opened by itself over the dashboard when a cook is marked done, and from the **Results** button on Home and **Results screen** on the debrief |
 | `record.html` | **Record**: rank, trophies and totals | Record |
 | `notifications.html` | **Notifications**: the alerts kept for each cook | Notifications |
 | `probes.html` | **Probes**: what the radio hears | Probes (not on a phone) |
@@ -119,7 +120,7 @@ overview.
 2. **The overview is the cook switcher:** the running cooks are listed in the menu, so chips on each page are
    not needed.
 3. **"Past cooks,"** the name the page already uses.
-4. **The menu is on every page** (except the unlinked `sounds.html` and `styleguide.html`), and hidden only on the dashboard in full screen.
+4. **The menu is on every page** (except the unlinked `sounds.html` and `styleguide.html`, and the full-screen `done.html`), and hidden only on the dashboard in full screen.
 
 ## Not built
 

@@ -170,7 +170,12 @@ function noticeBanner(n, canControl) {
 // Take down the warnings about moved probes for which settled(moved) is true.
 function endMoved(settled) { for (const b of [...items.values()]) if (b.moved && settled(b.moved)) removeBanner(b.id); }
 
-const SEEN = 'rc-complete-seen';
+function showComplete(st) {
+  showBanner({ id: 'complete', key: '', level: 'complete', title: 'Cook complete', text: 'The cook is marked done.', facts: completeFacts(st) });
+}
+
+const SEEN = 'rc-complete-seen';       // the banner for this cook was dismissed
+const OPENED = 'rc-complete-opened';   // the results were shown for this cook; that does not hide a "not safe yet" warning
 const RECENT_MS = 6 * 3600000;   // an old finished cook opened later is not news
 
 export function initBanners(store, { mount, after, overlay } = {}) {
@@ -187,10 +192,17 @@ export function initBanners(store, { mount, after, overlay } = {}) {
     }
   }
   else if (after) after.after(h); else if (mount) mount.prepend(h);
-  const seen = () => { try { return sessionStorage.getItem(SEEN) || ''; } catch (e) { return ''; } };
-  const markSeen = id => { try { sessionStorage.setItem(SEEN, id); } catch (e) { /* storage blocked */ } };
+  const get = k => { try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; } };
+  const put = (k, id) => { try { sessionStorage.setItem(k, id); } catch (e) { /* storage blocked */ } };
+  const seen = () => get(SEEN), markSeen = id => put(SEEN, id);
+  const opened = () => get(OPENED), markOpened = id => put(OPENED, id);
+  const forget = id => { for (const k of [SEEN, OPENED]) if (get(k) === id) { try { sessionStorage.removeItem(k); } catch (e) { /* storage blocked */ } } };
+  let results = null;   // done.js, once it has been loaded here
+  const closeResults = id => { if (results && results.isOpen() && results.openCook() === id) results.closeDone(); };
+  let prev = null;   // the cook and phase last drawn, to tell a cook marked done from one that was already done when the page opened
   store.subscribe((view, why) => {
     if (why === 'seek') {
+      prev = null;
       // a seek (the demo's scrub bar) rebuilds the banners from the notices up to the new position: they come at
       // their time, a warning goes after its 15 minutes, and a dismissed one is back. Alarms are alerts.js's.
       for (const id of [...items.keys()]) if (id === 'complete' || id.startsWith('notice-')) { items.delete(id); nodes.delete(id); }
@@ -220,21 +232,36 @@ export function initBanners(store, { mount, after, overlay } = {}) {
     if (!st || (why !== 'state' && why !== 'snapshot')) return;
     // settled another way: a hand check agreed, or the sear began
     if (st.moved_probes) endMoved(m => m.cook === st.cook_id && !st.moved_probes.some(x => x.probe_id === m.probe && T(x.t) === m.at));
+    const doneEv = (st.events || []).find(e => e.phase === 'done');
+    const recent = !!doneEv && (T(st.now) ?? Date.now()) - T(doneEv.t) < RECENT_MS;   // a laptop that slept through "done" is not news when it wakes
+    const justDone = !!prev && prev.cook === st.cook_id && prev.phase !== 'done' && st.phase === 'done' && recent;
+    prev = { cook: st.cook_id, phase: st.phase };
+    const unsafeNote = ((st.prediction && st.prediction.notes) || []).find(n => /^NOT SAFE/i.test(n)) || '';
+    const unsafeNow = !!unsafeNote;
+    if (st.phase !== 'done') { forget(st.cook_id); closeResults(st.cook_id); }   // undone: the next "done" is news again, and the results no longer fit
+    else if (unsafeNow) closeResults(st.cook_id);   // the cook is not safe: the warning replaces the results
+    if (justDone && !unsafeNow && seen() !== st.cook_id && opened() !== st.cook_id && ![...items.values()].some(b => b.level === 'alarm')) {
+      // marked done on this screen: the results open on their own, with the finish sound. An alarm that is up, or a cook
+      // that is not safe yet, keeps the plain banner instead (it stays on top of the results anyway).
+      markOpened(st.cook_id);
+      removeBanner('complete');
+      import('./done.js').then(m => { results = m; return m.openDone(st.cook_id, { sound: true }); }).catch(() => showComplete(st));
+      return;
+    }
     if (st.phase === 'done' && st.cook_id) {
-      const done = (st.events || []).find(e => e.phase === 'done');
-      const recent = done && (T(st.now) ?? Date.now()) - T(done.t) < RECENT_MS;
-      if (recent && seen() !== st.cook_id) {
-        // a cook marked done before its food is safe must not read as good news
-        const unsafe = ((st.prediction && st.prediction.notes) || []).find(n => /^NOT SAFE/i.test(n)) || '';
+      // a cook marked done before its food is safe must not read as good news, even if its results were shown while it was safe
+      const unsafe = unsafeNote;
+      if (recent && seen() !== st.cook_id && (unsafe || opened() !== st.cook_id)) {
         const cur = items.get('complete');
         if (cur && unsafe && cur.level === 'warn' && cur.key !== unsafe) {
           // "peak so far N F" moved: change the words in place instead of announcing a new banner
           updateBanner('complete', { key: unsafe, text: unsafe });
         } else if (!cur || cur.key !== unsafe) {
           const actions = [{ label: 'Dismiss', run: () => markSeen(st.cook_id) }];
+          if (!unsafe) actions.unshift({ label: 'See the results', run: () => { markOpened(st.cook_id); import('./done.js').then(m => { results = m; return m.openDone(st.cook_id); }); } });
           showBanner(unsafe
             ? { id: 'complete', key: unsafe, sticky: true, quiet: true, level: 'warn', title: 'Cook marked done, but not safe yet', text: unsafe, actions }
-            : { id: 'complete', key: unsafe, level: 'complete', title: 'Mission complete', text: 'The cook is marked done.', facts: completeFacts(st), actions });
+            : { id: 'complete', key: unsafe, level: 'complete', title: 'Cook complete', text: 'The cook is marked done.', facts: completeFacts(st), actions });
         }
       }
     } else if (items.has('complete')) removeBanner('complete');   // undone, or another cook

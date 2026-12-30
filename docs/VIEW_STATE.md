@@ -15,6 +15,7 @@ Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones ca
 | `/setup.html` | New-cook setup and planner (mock-up `setup.html`). With `?from=<id>`, that past cook's settings are filled in. |
 | `/phone.html` | Phone status view (mock-up `mobile.html`). |
 | `/debrief.html` | Past cooks. With `?cook=<id>`, that cook's debrief. Its fixture is `web/fixtures/debrief.json`. |
+| `/done.html` | The completed-cook screen (`?cook=<id>`): result, stats and accomplishments of one finished cook, from the debrief and `GET /api/awards?cook=<id>`. The dashboard and phone pages open the same screen over themselves when a cook is marked done (`web/js/done.js`, opened by `banners.js`). Its fixtures are `web/fixtures/debrief.json` (the first finished cook) and the `this_cook` example in `web/fixtures/awards.json`. |
 | `/notifications.html` | Kept alerts of every cook and of the app (`GET /api/notices`). With `?cook=<id>`, just that cook's. An alert of a running cook (from the overview) links to its live screen, any other to its debrief. Its fixture is `web/fixtures/notices.json`. |
 | `/record.html` | Rank and trophies (`GET /api/awards`). Its fixture is `web/fixtures/awards.json`. |
 | `/probes.html` | Every device the radio hears and the supported models (`GET /api/radio/heard`, `GET /api/radio/models`, both in `docs/SERVER.md`). Its fixtures are `web/fixtures/heard.json` and `web/fixtures/models.json`. |
@@ -316,7 +317,15 @@ Notes for page builders:
 * `prediction.notes` are plain strings. A note starting with "PULL NOW" (a meat reading is at the pull
   temperature) or "CHECK NOW" (only the model says so with no fresh meat reading, or the reading is from a probe that may have
   moved) is an alarm. To tell these apart, use `pull_due` below, not the words. Notes starting with "NOT SAFE" (poultry or pork below
-  its safe temperature), "Check " or "Oven runs ", and ones that mention "hot" or "cold", are warnings (`noteLevel` in `web/js/util.js`). Pages must always show a "NOT SAFE" note, whatever else they cap.
+  its safe temperature), "Check " or "Oven probe reads ", and ones that mention "hot" or "cold", are warnings (`noteLevel` in `web/js/util.js`). Pages must always show a "NOT SAFE" note, whatever else they cap.
+* The oven probe note, "Oven probe reads 15 F hot. Forecast allows for it.", uses the oven probe's own reading alone (its
+  median offset from the set point's air over the last 45 min). It does not match `fitted_params.oven_offset_f`, which adds
+  the fit's own term. It says nothing about the dial: the forecast already counts the offset, so a dial instruction would
+  disagree with the oven advice. It comes on at 10 F or more and stays until the offset is under 5 F. Only readings from
+  after the settling time count: 30 min after the roast goes in or the set point changes, and the note waits until they
+  span 20 min. It is left out with no oven probe reading in 45 min, when an oven probe reading in the last 15 min is 30 F
+  or more below the set point's air (an oven that is off, or a door: a known gap, see #392), and when the pull is due
+  (PULL NOW or CHECK NOW). It is a note only: `recommendation` does not use it.
 * The coolest meat probe decides "PULL NOW", but only among probes heard within 3 minutes of the newest
   meat reading, the same limit as `probes[].stale`, or within 10 minutes
   for a typed-in reading. A note (a warning: "Check the meat at ...") names a probe left out.
@@ -515,12 +524,13 @@ missing or can't be read is a 400 (and listed with a `problem`).
 | `pull`, `dinner` | `t` (actual), `target`, `late_min`. The pull also has `reached`: when the coolest meat probe first read the pull temperature |
 | `phases`, `rest` | Time in each phase. `rest.minutes` is the whole time from the pull to the sear, or to done without one |
 | `temps` | For each meat probe `at_pull_f`, the highest reading in the rest `peak_f`, and `carryover_f` between them. `still_rising`: the rest ended before it peaked. `forecast_peak_f` is a prediction, not a reading. `reached_safe`: every probe that counts reached `safe_temp_f`; null when that is not known. `safe_why`: set when a probe that may have moved, with no hand check, is the reason, or when `reached_safe` is false: the probe that read lowest, what it read and when. `safe_skipped_f`: per typed-in line, the hand check before the pull that was below `safe_temp_f` and would have kept `reached_safe` false, but was left out. That takes every check on that line in the 10 min before the pull to read no more than 2 F below a probe that went on to reach it in the rest without a jump first. Each is compared with the probe's readings on both sides of it, the nearest within 10 min, and its warmest in the 30 min before |
-| `oven` | Set point against the middle (median) probe reading for each `periods` entry, once settled and without the readings from the recovery after each logged door opening (the model's recovery time, about 4.5 min at 250 F, 11 min at 500 F); `offset_f` over all of them; `heatup_min` for a cold start; the hottest reading for the sear. A period with only recovery readings has the `why` "Every settled oven reading was just after a door opening." |
+| `oven` | Set point against the middle (median) probe reading for each `periods` entry, once settled and without the readings from the recovery after each logged door opening (the model's recovery time, about 4.5 min at 250 F, 11 min at 500 F); `offset_f` over all of them; `heatup_min` for a cold start; the hottest reading for the sear. A period with only recovery readings has the `why` "Every settled oven reading was just after a door opening." `longest_hold` (the completed-cook screen calls it "Longest steady oven temperature", because it is not time at the set point): the longest stretch where the oven probe stayed within `within_f` (10 F) of its own settled median (`read_f`) at one set point (`setpoint_f`), as `{start, end, minutes, setpoint_f, read_f, within_f}`, or null with the reason in `hold_why`. It is measured from the oven's own reading, so an oven that reads 19 F high still holds. A logged door opening, a set point change, a silence longer than the stale limit or a reading outside the band ends a stretch, and the recovery readings after a door opening are not counted. |
 | `gaps` | Radio probes silent for longer than the stale limit, until the sear (meat) or done (oven); a cook never marked done ends at its last reading or button press |
 | `alerts` | The notices the server raised during the cook, oldest first: `[{id, level, text, t, cook_id, cook_name, pull_alarm?}]` (see "Alerts"). A cook from before alerts were kept has `[]` |
 | `log` | What happened, as one list, oldest first (below) |
 | `profile`, `roast`, `plan` | As in State |
 | `stale_after_min`, `radio_probes`, `manual_readings`, `door_openings` | The stale limit in minutes, and counts: radio probes with readings, typed-in readings, logged door openings |
+| `readings_received` | How many readings the radio gave this cook (every reading that was not typed in). The completed-cook screen shows it |
 | `notes`, `problems`, `can_control` | The free-text note; files that could not be read; whether this request had the control key |
 
   `setup` is what a new cook can copy: `profile` (its id), `bone_in`, `pull_temp_f`, `serve_temp_f`, `cold_start`, `low_oven_f`,
@@ -632,7 +642,7 @@ or any one note with a time that has at least 10 characters; short notes are not
              editions: [{label, year, earned_on, cook_id}]}],                          // every edition earned, kept
  recurring: [{id, name, group, period: {kind: "month"|"quarter"|"year", key, label}, rule_text, top,
               this_period: {level, earned, detail}, history: [{key, label, level, earned_on, cook_id}], periods_earned}],
- themes: [{id, name, unlocked, rank_id, rank_name, need, left, how}],   // looks the Record unlocks (Mission Ops at Senior Cook)
+ themes: [{id, name, unlocked, rank_id, rank_name, need, left, how}],   // looks the Record unlocks (Mission Ops at Senior Cook, Ember at Roast Officer)
  in_progress: [trophy, ...],                                                       // closest to the next level, at most 3
  stats: {totals: {cooks, hours, pounds},                                           // counted cooks only; hours = roast in to pull
          by_cut: [{cut, name, cooks, pounds, avg_error_min, forecast_cooks}],      // most cooks first; the average miss is full-method cooks only, null with none
@@ -669,8 +679,15 @@ palette only; every text pair passes 4.5:1 (`tests/test_tokens.py`), and alarm w
 when `counted_cooks` reaches the rank's `need`. A live server saves that the first time it is earned, in `unlocks.json` in the cooks
 folder (not inside a cook), and reads it back, so a look stays unlocked if a cook is later removed or cannot be read; a demo or replay
 server neither reads nor writes it. Settings lists every look, shows a locked one with `how` and how many are left, and cannot pick it.
-The browser only keeps which look is chosen (`rc-theme`: auto, night, day, contrast or mission), and Settings never changes a saved
+The browser only keeps which look is chosen (`rc-theme`: auto, night, day, contrast, mission or ember), and Settings never changes a saved
 look, even when the server says it is locked.
+
+`GET /api/awards?cook=<id>` adds `this_cook` for the completed-cook screen: `{cook_id, counted, why, earned, rank_before, rank, rank_up}`.
+`earned` is the rows of `latest`-shaped awards (`id, name, group, level, levels, earned_on, cook_id, period?`) whose `cook_id` is this cook,
+and `[]` when it did not count; `counted` is false with the reason in `why` (the same words as `skipped`). `rank_before` and `rank` are the
+rank (`id, name, insignia, next`) just before and just after this cook, at its place among the counted cooks, so the screen can show
+the rank it was promoted to (`rank_up`) and the progress to `rank.next`. Without `?cook`, `this_cook` is absent. The fixture
+(`web/fixtures/awards.json`) has one example; the screen ignores which cook it names.
 
 `GET /api/awards?reveal=hidden` returns the name, rule and progress of hidden trophies that are not earned yet (`veiled` is false, `hidden` stays
 true). Anything else for `reveal` is ignored. The Record page asks for it only when the Settings option "Reveal hidden trophies"
