@@ -3,7 +3,7 @@
 Shared by the CLI (`roastcmd.cli.Session`) and the web server (`roastcmd.server`). No printing:
 everything a UI needs to show is returned as text or sent to listeners as events:
 
-    {"type": "readings", "readings": [Reading, ...]}
+    {"type": "readings", "readings": [Reading, ...], "pull_reached": bool}   (pull_reached: from the radio only)
     {"type": "state", "reason": str}            # events / plan / prediction / probe health changed
     {"type": "notice", "id": str, "level": "info"|"warn"|"alarm", "text": str, "t": datetime}
 
@@ -30,7 +30,7 @@ from .planner import has_sear
 from .radio import RadioError  # noqa: F401  (was defined here; the radio itself is in radio.py)
 from .spikes import ProbeMove, SpikeFilter, confirm_note, confirmed_probe
 from .store import CookStore, _dt, signal_to_dict
-from .words import carve_check, clock
+from .words import carve_check, clock, phase_name
 
 PROBES = {
     "m": ("manual-meat-1", ProbeRole.MEAT), "m1": ("manual-meat-1", ProbeRole.MEAT),
@@ -51,7 +51,7 @@ def now_local() -> datetime:
 
 
 def fmt_t(t: datetime | None) -> str:
-    return "--:--" if t is None else t.strftime("%H:%M")
+    return "--:--" if t is None else clock(t)
 
 
 class RealClock:
@@ -148,11 +148,14 @@ class CookSession:
             back = bool(keep) and r.probe_id in self.radio_dropped
             if keep:
                 self.radio_dropped.discard(r.probe_id)
+            # the pull alarm comes from a forecast: ask for one now, not at the next turn up to 30 s later
+            due = self.prediction.fitted_params.get("pull_due") if self.prediction else None
+            reached = bool(keep) and not (due and due["reading"]) and self.eng.pull_reached(self.now())
         if keep:
-            self.emit({"type": "readings", "readings": keep})
+            self.emit({"type": "readings", "readings": keep, "pull_reached": reached})
         if spike is not None:
             self.notice(f"Ignored a bad reading from {spike.probe_id}: {spike.temp_f:.0f} F at "
-                        f"{spike.t:%H:%M:%S}. The next one didn't back it up.")
+                        f"{clock(spike.t)}. The next one didn't back it up.")
         if back:
             self.notice(f"{r.probe_id} is back: {r.temp_f:.1f} F")
             self.changed("probe")
@@ -203,7 +206,7 @@ class CookSession:
             if phase == Phase.SEAR_PREHEAT and sp is None:
                 sp = self.eng.plan.sear_oven_f
             self.add_event(phase, t, sp)
-            out = [f"ok: {phase.value} at {fmt_t(t)}" + (f", oven {sp:.0f} F" if sp else "")]
+            out = [f"ok: {phase_name(phase, has_sear(self.eng.plan))} at {fmt_t(t)}" + (f", oven {sp:.0f} F" if sp else "")]
             if phase == Phase.REST and self.eng.final_rest(t):
                 out = [f"ok: out of the sear at {clock(t)}. {carve_check(self.eng.roast.cut) or 'Carve when you are ready.'}"]
             elif phase == Phase.REST:
@@ -219,7 +222,7 @@ class CookSession:
             ph = self.eng.phase_at(t)
             if ph == Phase.SETUP:
                 self.eng.plan.low_oven_f = sp
-                self.store.save_plan(self.cid, self.eng.plan)
+                self.store.save_plan(self.cid, self.eng.plan, self.eng.pull_typed_at)
                 self.changed("plan")
                 return f"planned low-oven set point now {sp:.0f} F"
             self.add_event(ph, t, sp, note="setpoint")
@@ -255,7 +258,7 @@ class CookSession:
         return text
 
     def _save_plan(self) -> None:
-        self.store.save_plan(self.cid, self.eng.plan)
+        self.store.save_plan(self.cid, self.eng.plan, self.eng.pull_typed_at)
         self._saved_pull_f = self.eng.plan.pull_temp_f
         self.changed("plan")
 
@@ -263,7 +266,7 @@ class CookSession:
         with self.lock:
             self.eng.plan.dinner_time = dt
             self._save_plan()
-        return f"dinner target {dt:%a %H:%M}"
+        return f"dinner target {dt:%a} {clock(dt)}"
 
     def set_pull_temp(self, f: float) -> str:
         check_number("pull temp", f, PULL_TEMP_F)
@@ -271,6 +274,7 @@ class CookSession:
             cleared = self.eng.plan.serve_temp_f is not None
             self.eng.plan.pull_temp_f = float(f)
             self.eng.plan.serve_temp_f = None   # a typed pull temp is meant to stay
+            self.eng.pull_typed_at = self.now()
             self._save_plan()
         return f"pull temp {float(f):.0f} F" + (" (no longer planned from a serving temperature)" if cleared else "")
 
@@ -299,6 +303,15 @@ class CookSession:
             self.eng.plan.rest_min = float(m)
             self._save_plan()
 
+    def _event_text(self, e: PhaseEvent) -> str:
+        if pid := confirmed_probe(e.note):
+            return f"confirmed position of {pid}"
+        if e.note == "door":
+            return "event: door opened"
+        if e.note == "setpoint" and e.oven_setpoint_f is not None:
+            return f"event: oven set to {e.oven_setpoint_f:.0f} F"
+        return f"event: {phase_name(e.phase, has_sear(self.eng.plan))}"
+
     def undo(self) -> str:
         with self.lock:
             if not self.undo_stack:
@@ -313,13 +326,12 @@ class CookSession:
                         self.probe_last[obj.probe_id] = prev[-1]
                     else:
                         del self.probe_last[obj.probe_id]
-                msg = f"removed reading {obj.probe_id} {obj.temp_f:.0f} F @ {fmt_t(obj.t)}"
+                msg = f"removed reading {obj.probe_id} {obj.temp_f:.0f} F at {fmt_t(obj.t)}"
             else:
                 self.eng.events.remove(obj)
                 self.store.rewrite_events(self.cid, self.eng.events)
                 self.eng._warm = None
-                msg = (f"removed confirmed position of {pid} @ {fmt_t(obj.t)}" if (pid := confirmed_probe(obj.note)) else
-                       f"removed event {obj.phase.value} {obj.note} @ {fmt_t(obj.t)}")
+                msg = f"removed {self._event_text(obj)} at {fmt_t(obj.t)}"
         self.changed("undo")
         return msg
 
@@ -437,7 +449,7 @@ class CookSession:
         moved = abs(self.eng.plan.pull_temp_f - self._saved_pull_f)
         if moved >= PULL_SAVE_F or (moved and self.eng.phase_at(now) not in (Phase.SETUP, Phase.LOW_ROAST)):
             try:
-                self.store.save_plan(self.cid, self.eng.plan)
+                self.store.save_plan(self.cid, self.eng.plan, self.eng.pull_typed_at)
                 self._saved_pull_f = self.eng.plan.pull_temp_f
             except OSError:  # tried again after the next prediction
                 pass

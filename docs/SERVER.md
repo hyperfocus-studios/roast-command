@@ -42,6 +42,23 @@ The dashboard and phone pages take a cook id (`/?cook=<id>`, `/phone.html?cook=<
 one they work as before while one cook is active; with two they go to the overview, `/cooks.html`,
 which links to each cook's pages. The setup page lets you pick the new cook's probes.
 
+### What if the plan changed
+
+`GET /api/cooks/{id}/what_if` answers what a change would do to a running cook. It changes and saves nothing, so it needs no control key.
+
+* The changes, at least one: `oven_f` (the set point from now on), `dinner_time` (`18:30` or ISO 8601), `pull_temp_f` or `serve_temp_f`,
+  `rest_min`, `rest_uncovered` (`true` or `false`). After the pull only the rest and the dinner time can change, and from the sear on only the
+  dinner time.
+* The answer is `{cook_id, now, phase, changes, current, changed}`. `current` and `changed` have the same shape, both forecast at `now`:
+  `plan`, `prediction` (as in `docs/VIEW_STATE.md`, but with only four `fitted_params`), `end_of_rest` and `gray_band_in` (inches at the pull, before a sear;
+  null where the app does not show it). The `notes` in `changed` are about that plan, not about the roast in the oven.
+* `end_of_rest` is the center when the rest ends, `{temp_f, rise_f, rest_min, kind}`. `kind` is `modeled`, or `counted` with a serving
+  temperature: the rise the plan counts on up to the plate, with the sear if there is one. Else it has `why_not`, for example when the meat probe is silent
+  or may have moved.
+* A forecast that never reaches the pull temperature has no times.
+* 400 with a `message` for a bad value or a change that comes too late, 404 for a cook that is not running. One question is worked out at a
+  time, and more than 8 at once get a 503.
+
 ### One radio, probes assigned to cooks
 
 The server runs one rtl_433 for every cook. `data/probes.json` says which transmitter is which
@@ -192,6 +209,10 @@ every probe, and also writes its raw log to `data/radio/`.
 
 After a restart, `--resume A B` (or `--ask-resume`, which offers every unfinished cook from the last
 24 h) brings back several cooks.
+
+A damaged line in a cook's `readings.jsonl` does not stop a resume, here or through `POST /api/cook/resume` (#448): that reading is
+skipped and stays in the file, the cook gets a `warn` notice that names the file and the line, and the server log says what was wrong
+with it. Damage to `roast.json`, `plan.json` or an event still refuses the cook.
 
 ### Two roasts in two ovens
 
@@ -390,7 +411,7 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
 ## Behavior notes
 
 * Predictions, for each cook on its own: live, at most every 30 s, or right after a command, a typed
-  reading or an alert in the rest. Demo and replay, every
+  reading, a radio reading that reaches the pull temperature, or an alert in the rest. Demo and replay, every
   virtual minute. `prediction_history` keeps one point per 5 (virtual) minutes. Resuming a cook
   refills it from `predictions.jsonl`. Nothing is added once the cook is done.
 * Readings go out in batches, at most once a second. `state` goes out on every change and at

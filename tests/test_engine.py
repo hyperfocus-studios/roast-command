@@ -15,7 +15,7 @@ from roastcmd.engine import CookEngine
 from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast, Status
 from roastcmd.oven import OvenSchedule, ambient_offset, nominal_air
 from roastcmd.physics import (c2f, default_params, estimate_cook_minutes, f2c, first_crossing,
-                              simulate, simulate_cn, temp_at, with_fit)
+                              simulate, simulate_cn, temp_at, with_fit, roast_geometry)
 from roastcmd.profiles import CUTS, DEFAULT_PROFILE, PROFILES, Cut, display_info, get_profile, plan_for
 from roastcmd.session import CookSession
 from roastcmd.sim import make_cook
@@ -165,6 +165,59 @@ def _readings(eng, probe, points, source="rtl_433"):
 
 def _notes(eng, minute):
     return eng.predict(T0 + timedelta(minutes=minute)).notes
+
+
+def _near_the_pull(rate, ends):
+    """A roast on the radio (every 12 s, steps of 0.18 F) that climbs `rate` F/min over its last 25 min and reaches the pull at `ends`."""
+    eng = _engine()
+    pull_f = eng.plan.pull_temp_f
+    first = pull_f - 25 * rate
+    _readings(eng, "tp08s-1", [(m, 40 + (first - 40) * m / (ends - 25)) for m in range(0, int(ends - 25), 3)])
+    _readings(eng, "tp08s-1", [(ends - k / 5, round((pull_f - rate * k / 5) / 0.18) * 0.18) for k in range(125, -1, -1)])
+    return eng
+
+
+@pytest.mark.parametrize("rate,ends", [(0.3, 120), (0.9, 120), (0.3, 200), (0.9, 200)])   # the model is early in some and late in others
+def test_the_forecast_ends_when_the_probe_reaches_the_pull(rate, ends):
+    eng = _near_the_pull(rate, ends)
+    for left in (4, 3, 2, 1):
+        now = T0 + timedelta(minutes=ends - left)
+        assert (eng.predict(now).pull_time - now).total_seconds() / 60 == pytest.approx(left, abs=0.5)
+
+
+@pytest.mark.parametrize("rate,ends", [(0.3, 120), (0.9, 120), (0.3, 200), (0.9, 200)])
+def test_a_radio_gap_near_the_pull_does_not_bring_the_model_back(rate, ends):
+    eng = _near_the_pull(rate, ends)
+    eng.readings = [r for r in eng.readings if not 1.6 < ends - (r.t - T0).total_seconds() / 60 < 4.6]
+    now = T0 + timedelta(minutes=ends - 1.5)
+    assert (eng.predict(now).pull_time - now).total_seconds() / 60 == pytest.approx(1.5, abs=0.5)
+
+
+def test_a_probe_that_may_have_moved_does_not_lead_the_forecast(monkeypatch):
+    eng = _engine()
+    pull_f = eng.plan.pull_temp_f
+    _readings(eng, "tp08s-1", [(m, 40 + 40 * m / 89) for m in range(90)])
+    _readings(eng, "tp08s-1", [(90 + k / 5, pull_f - 8 + 0.2 * k) for k in range(35)])   # slipped, and now heating fast
+    now = T0 + timedelta(minutes=96.8)
+    assert "tp08s-1" in eng.probe_moves(now)[1]
+    pull = eng.predict(now).pull_time
+    monkeypatch.setattr(CookEngine, "_near_shift", lambda *a: 0.0)
+    assert abs((pull - eng.predict(now).pull_time).total_seconds()) < 1
+
+
+def test_pull_reached_goes_by_the_coolest_probe_in_the_low_roast():
+    eng = _engine()
+    pull_f = eng.plan.pull_temp_f
+    at = T0 + timedelta(minutes=100)
+    assert not eng.pull_reached(at)
+    _readings(eng, "tp08s-1", [(100, pull_f)])
+    assert eng.pull_reached(at)
+    _readings(eng, "tp08s-2", [(100, pull_f - 0.1)])
+    assert not eng.pull_reached(at)
+    _readings(eng, "tp08s-2", [(100.2, pull_f)])
+    assert eng.pull_reached(T0 + timedelta(minutes=100.2))
+    eng.add_event(PhaseEvent(T0 + timedelta(minutes=101), Phase.REST))
+    assert not eng.pull_reached(T0 + timedelta(minutes=101))
 
 
 def test_old_typed_reading_does_not_hold_back_the_pull():   # #80
@@ -617,6 +670,7 @@ def test_the_buffer_counts_until_the_pull():
         early = (eng.plan.dinner_time - p.dinner_ready_time).total_seconds() / 60
         assert p.minutes_vs_target == pytest.approx(early - buffer, abs=0.1)
         text = format_prediction(p, eng, now)
+        assert f"{T0 + timedelta(hours=2):%I:%M %p}".lstrip("0") + "  phase: " in text
         assert "min vs target" in text and ("incl. 20 min buffer" in text) == (buffer == 20)
 
 
@@ -652,6 +706,73 @@ def test_advice_never_goes_the_wrong_way_outside_the_plan_limits(current, late):
     r = planner.recommend(plan, T0, current, pull, 200.0, out, None, True)
     assert r.oven_setpoint_f == current and r.action.startswith("Keep")
     assert ("already as hot as the plan allows" in r.reason) == late
+
+
+def _advice(pulls_at, minutes_left, last=None):
+    """The advice for a cook at 250 F whose pull, in minutes from the target, at each oven is `pulls_at(sp)`."""
+    plan = CookPlan(dinner_time=T0 + timedelta(hours=8), oven_min_f=200, oven_max_f=300)
+    target = planner.target_pull_time(plan)
+    out = lambda sp: planner.SetpointOutcome(sp, target + timedelta(minutes=pulls_at(sp)), 0.5)
+    return planner.recommend(plan, T0, 250.0, out(250.0).pull, minutes_left, out, last, True)
+
+
+@pytest.mark.scenario(163, 166)
+def test_oven_advice_holds_then_says_it_is_too_late():
+    """#198: as an early roast nears its pull, the oven moves it less. The advice went 200, 210, 220, 230, 240, Keep."""
+    last, said = None, []
+    for left, gain in [(86, 7), (75, 5), (66, 3), (62, 2.2), (58, 1.5), (55, 0.8), (51, 1.2), (47, 0.4)]:
+        r = _advice(lambda sp: -68 + gain * (250 - sp) / 50, left, last)
+        last = None if r.action.startswith("Keep") else r.oven_setpoint_f
+        said.append(r.oven_setpoint_f)
+    assert said == [200] * 5 + [250] * 3   # and a gain that wobbles back over a minute does not bring it back
+    assert "Too late for an oven change to help." in r.reason and "Rest roast longer" in r.reason
+
+
+@pytest.mark.scenario(163)
+def test_standing_oven_advice_gives_way_to_one_that_is_clearly_better():
+    late = lambda sp: 30 - 0.5 * (sp - 250)
+    assert _advice(late, 200, last=270.0).oven_setpoint_f == 300          # 20 min late at 270 F, 5 at 300 F
+    assert _advice(late, 200, last=300.0).oven_setpoint_f == 300
+    assert _advice(late, 200, last=200.0).oven_setpoint_f == 300          # advice for an early cook, now late
+    # standing advice short of the limit is judged by its own gain, not by what a bigger change would gain
+    r = _advice(lambda sp: -68 + 0.03 * (250 - sp), 60, last=240.0)       # 0.3 min at 240 F, 1.5 at 200 F
+    assert r.action.startswith("Keep") and "Too late for an oven change" in r.reason
+    assert _advice(lambda sp: -68 + 0.05 * (250 - sp), 60, last=225.0).oven_setpoint_f == 225
+    r = _advice(lambda sp: 30 - 0.02 * (sp - 250), 200)
+    assert r.action.startswith("Keep") and "Too late for an oven change" in r.reason
+
+
+LOW_PULL = "Check pull temperature or set a serving temperature"
+
+
+@pytest.mark.scenario(163)
+@pytest.mark.parametrize("oven, serve, warned", [(200, None, True), (None, None, False), (245, None, False),
+                                                 (300, None, False), (200, 130.0, False)])
+def test_a_typed_pull_is_questioned_after_the_oven_is_turned_well_down(oven, serve, warned):
+    """#198: 118 F was picked for a 250 F oven. At 200 F the roast rises less after the pull. The pull itself stays."""
+    plan = CookPlan(pull_temp_f=118, low_oven_f=250, sear_min=0, sear_preheat_min=0, rest_min=30, serve_temp_f=serve,
+                    dinner_time=T0 + timedelta(hours=4))
+    eng = CookEngine(ROAST, plan)
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=250))
+    _readings(eng, "m1", [(m, 40 + 45 * (m / 120) ** 1.5) for m in range(0, 121, 5)])
+    now = T0 + timedelta(minutes=121)
+    if oven:
+        eng.add_event(PhaseEvent(T0 + timedelta(minutes=120), Phase.LOW_ROAST, oven_setpoint_f=oven, note="setpoint"))
+    p = eng.predict(now)
+    assert any(n.startswith(LOW_PULL) for n in p.notes) == warned
+    assert serve or plan.pull_temp_f == 118
+
+
+def test_a_pull_below_a_cuts_safe_minimum_is_not_blamed_on_the_oven():
+    """Pork pulled at 135 F is too low in any oven: that has its own note, and 10 F less in the oven hardly matters."""
+    plan = CookPlan(pull_temp_f=135, low_oven_f=250, sear_min=0, sear_preheat_min=0, rest_min=30,
+                    dinner_time=T0 + timedelta(hours=4))
+    eng = CookEngine(replace(ROAST, cut="pork_loin"), plan)
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=250))
+    _readings(eng, "m1", [(m, 40 + 45 * (m / 120) ** 1.5) for m in range(0, 121, 5)])
+    eng.add_event(PhaseEvent(T0 + timedelta(minutes=120), Phase.LOW_ROAST, oven_setpoint_f=240, note="setpoint"))
+    notes = eng.predict(T0 + timedelta(minutes=121)).notes
+    assert any(n.startswith("NOT SAFE") for n in notes) and not any(n.startswith(LOW_PULL) for n in notes)
 
 
 def test_status_classification():
@@ -880,6 +1001,10 @@ def test_cli_parsing():
     assert parse_clock("6p", now).hour == 18
     body, t = split_when("m 87 @14:35", now)
     assert body == "m 87" and t.minute == 35
+    for line in ("m 87 @2:35 PM", "m 87 @2:35pm", "@ 2:35 pm m 87", "m 87 @2:35 p", "m 87 @2:35 p.m."):   # as the replies write it: never 2:35 in the morning
+        body, t = split_when(line, now)
+        assert body == "m 87" and (t.hour, t.minute) == (14, 35), line
+    assert split_when("in @2:35 preheated", now)[0] == "in  preheated"   # not a "p"
     body, t = split_when("m2 80 @-10", now)
     assert t == now - timedelta(minutes=10)
     with pytest.raises(ValueError):
@@ -899,6 +1024,9 @@ def test_cli_session_commands(tmp_path, capsys):
     assert {r.probe_id for r in rs} == {"manual-meat-1", "manual-meat-2", "manual-ambient-1"}
     assert [r.temp_f for r in rs if r.probe_id == "manual-meat-1"] == [40, 45, 60]
     assert any(e.note == "setpoint" and e.oven_setpoint_f == 225 for e in es)
+    assert s.handle("hist")
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) > 5 and all(re.match(r" +(1[0-2]|[1-9]):\d\d [AP]M  \S", x) for x in lines), lines
     assert s.handle("q") is False
 
 
@@ -1044,6 +1172,18 @@ def test_new_cook_defaults(tmp_path, monkeypatch, capsys):
     assert roast == Roast(9.2, 8, 22, bone_in=True, ribs=4, start_temp_f=38, cut="prime_rib")
     out = capsys.readouterr().out
     assert DEFAULT_PROFILE.name in out and "4 ribs" in out
+
+
+def test_new_cook_dinner_earlier_than_now_is_tomorrow(tmp_path, monkeypatch, capsys):
+    now = datetime(2026, 12, 13, 15, 0).astimezone()
+    monkeypatch.setattr("roastcmd.cli.PROFILES", (DEFAULT_PROFILE,))
+    monkeypatch.setattr("roastcmd.cli.now_local", lambda: now)
+    _, plan = _new_cook(
+        tmp_path, monkeypatch, ("Weight", "9.2"), ("Number of ribs", ""), ("Length", "8"), ("Girth", "22"),
+        ("Bone-in", ""), ("Core temp", ""), ("Pull temp", ""), ("Cold oven", ""), ("Low-oven", ""),
+        ("Dinner", "2:05 PM"), ("Convection", ""), ("Rest uncovered", ""), ("Rest 30 min", ""), ("Label", ""))
+    assert plan.dinner_time == datetime(2026, 12, 14, 14, 5).astimezone()
+    assert "note: 2:05 PM is earlier than now; using tomorrow" in capsys.readouterr().out
 
 
 def test_new_cook_changed_values(tmp_path, monkeypatch):
@@ -1605,11 +1745,57 @@ def _tri_tip(**changes):
 @pytest.mark.scenario(175)
 def test_tri_tip_estimate_range_covers_published_times():
     # at 250 F, pulled at 110-115 F: about 40-55 min for a typical tri-tip (BBQGuys, Running to the Kitchen). The p50
-    # (about 70 min) is slower than that, outside the guide's rule: the piece is flatter than the model's cylinder
-    # (roundness 0.42), so the engine sizes it from the girth alone. The 80% range only reaches the slow end of the
-    # published times. Two real ones (3 and 3.25 lb, 2026-12-22) took 77-79 min to 115 F, at 220 F and then 300 F.
+    # (about 65 min) is slower than that, outside the guide's rule: the default surface heat follows logged roasts. The
+    # 80% range only reaches the slow end of the published times.
+    # Two real ones (3 and 3.25 lb, 2026-12-22) took 77-79 min to 115 F, at 220 F and then 300 F.
     p10, _, p90 = planner.prior_cook_minutes(TRI_TIP, plan_for("tri-tip"), 250)
     assert p10 <= 55 <= p90
+
+
+# (size, minutes to the pull in profile_check's 3D simulation at 250 F, 2026-12-29)
+@pytest.mark.parametrize("size, simulated_min", [((2.0, 11.0, 12.0), 54), ((2.5, 11.0, 13.5), 62), ((3.25, 13.0, 13.0), 74)])
+def test_tri_tip_time_is_near_the_simulated_time(size, simulated_min):
+    # sized from the girth alone these gave 60, 70 and 67 min: 12% late, 14% late and 9% early (#158).
+    # This checks the cylinder against the 3D shape. Both use Cut.taper, so only the logged roasts (below) back its value.
+    roast = Roast(*size, bone_in=False, start_temp_f=38, cut="tri_tip")
+    _, p50, _ = planner.prior_cook_minutes(roast, plan_for("tri-tip"), 250)
+    assert p50 == pytest.approx(simulated_min, rel=0.08)
+
+
+def test_tri_tip_with_the_same_girth_takes_longer_when_it_is_heavier():
+    light, heavy = (planner.prior_cook_minutes(replace(TRI_TIP, weight_lb=w), plan_for("tri-tip"), 250)[1] for w in (2.0, 3.0))
+    assert heavy > light + 10
+
+
+def _known_oven_minutes(roast, start_f, air_f, pull_f):
+    """Minutes to the pull from the default model and an oven whose air was measured."""
+    core = c2f(simulate(default_params(roast), f2c(start_f), f2c(np.asarray(air_f, float)))[:, 0])
+    return float(np.argmax(core >= pull_f))
+
+
+def test_logged_tri_tips_are_timed_by_their_thickness():
+    # The oven air of each cook in steps, not its log. Two pairs, thick and thin for their girth. From the girth alone
+    # these steps put the thick pair 8-10 min early and the thin one 5-9 min late. The Dec 22 pull is the cook's corrected
+    # time, 77 min; Rest was tapped later, so the log shows a later one.
+    dec22 = np.r_[np.full(42, 231.0), np.full(200, 306.0)]   # in at 220 F, 300 F after 42 min
+    dec27 = np.full(300, 235.0)
+    late = [_known_oven_minutes(Roast(w, n, g, bone_in=False, cut="tri_tip"), start, air, pull) - real
+            for w, n, g, start, air, pull, real in (
+                (3.25, 13, 13, 44, dec22, 116.2, 77), (3.0, 13, 13, 44, dec22, 113.5, 77),
+                (2.44, 13, 12, 38, dec27, 115.7, 64), (2.06, 12, 12, 38, dec27, 116.6, 61))]
+    assert max(map(abs, late)) < 11 and np.mean(np.abs(late)) < 6
+
+
+def test_only_a_tapered_cut_is_sized_flatter_than_the_floor():
+    flat = Roast(2.0, 13.0, 14.0, bone_in=False, cut="top_loin")
+    def share(roast):
+        g = roast_geometry(roast)
+        return g.radius_m / g.girth_radius_m
+    assert share(flat) == pytest.approx(0.62)
+    assert 0.4 < share(replace(flat, cut="tri_tip")) < 0.62
+    assert share(replace(flat, cut="tri_tip", weight_lb=0.5)) == pytest.approx(0.4)     # a wrong weight stays sane
+    assert share(replace(flat, cut="tri_tip", weight_lb=20.0)) == pytest.approx(1.0)
+    assert {c.id for c in CUTS.values() if c.taper != 1} == {"tri_tip"}
 
 
 def test_tri_tip_is_experimental_and_not_changed_by_default():

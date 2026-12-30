@@ -32,10 +32,10 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from . import archive, debrief, profiles
+from . import archive, debrief, profiles, timed_notes
 from .store import CookStore, _write_whole
 
-RULES_VERSION = 6
+RULES_VERSION = 7
 MIN_PULL_MIN = 30.0        # roast in to pull: shorter is a test click, not a cook
 FORECAST_WITHIN_MIN = 10.0
 PROMPT_PULL_MIN = 5.0
@@ -643,8 +643,9 @@ def _facts(store: CookStore, cid: str, allow_sim: bool) -> dict:
     f["weight_lb"] = d["roast"].get("weight_lb")
     f["roast_min"] = _mins(start, pull)
     f["rest_min"] = d["rest"].get("minutes")
-    notes = d.get("notes") or ""
-    f["notes_len"] = len(notes.strip())
+    # the longest one note, not their sum: the free-text note or any note with a time (#471)
+    timed = [x["text"] for x in d.get("log") or [] if x["kind"] == "note"]
+    f["notes_len"] = max(len(n.strip()) for n in (d.get("notes") or "", *timed))
     probes = temps.get("probes") or []
     f["n_probes"] = len(probes)
     f["all_probes_safe"] = bool(safe_f is not None and probes and all(
@@ -706,7 +707,8 @@ def _pull_temp_allowed(plan: dict, prof) -> bool:
 def _stamp(folder) -> tuple[Any, ...]:
     """What the facts are built from: every file that can change them, by modification time and size."""
     key: list[Any] = []
-    for name in ("roast.json", "plan.json", "events.jsonl", "predictions.jsonl", "readings.jsonl", "notes.txt", archive.IMPORTED):
+    for name in ("roast.json", "plan.json", "events.jsonl", "predictions.jsonl", "readings.jsonl", "notes.txt",
+                 timed_notes.TIMED_NOTES_FILE, archive.IMPORTED):
         try:
             st = (folder / name).stat()
             key.append((st.st_mtime_ns, st.st_size))

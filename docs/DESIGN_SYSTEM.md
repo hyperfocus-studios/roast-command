@@ -13,6 +13,7 @@ The words on the pages have their own guide: [COPY_STYLE.md](COPY_STYLE.md).
 | The file for Tokens Studio, Penpot and Figma | `web/tokens/tokens.studio.json`, generated |
 | Shared effects (scanlines, brackets, tags) | `web/css/look.css` |
 | Base rules the dashboard pages share (the button focus ring, `[hidden]`); link it after `look.css` | `web/css/base.css` |
+| Shared parts (the segmented choice so far) | `web/css/components.css`, with `web/js/choice.js` for the behavior |
 | Icons (interface icons and cuts) | `web/js/icons.js` (the one place to edit), `web/css/icons.css` |
 | App icon and favicon | `web/icons/` |
 | Fonts (B612 Mono for the large page titles and cook names, Share Tech Mono for everything else; both OFL 1.1) | `web/fonts/` |
@@ -31,6 +32,18 @@ the generated files are out of date, and `tests/test_tokens.py` makes the same c
 
 The old names (`--bg`, `--panel`, `--ink`, `--p1`, `--warn` and so on) are still defined as aliases of the new ones, so
 older CSS keeps working. New CSS should use the `--rc-*` names.
+
+## Segmented choice (#420)
+
+A row of buttons where one is chosen (weight unit, bone-in or boneless, the set-point bands). The structure is in
+`web/css/components.css`; a page adds only its own font, color and padding. Markup: a `<div class="rc-choice">` of
+`<button>`s, named by a visible label that is not a `<label>` (a `<label>` around the group would name the first
+button). Add `wrap` where the buttons may wrap to a second line.
+
+For a choice of one value call `choice(group, on)` from `web/js/choice.js`, where `on(button)` says which button is
+chosen. One call does everything and is safe after every redraw: radio roles, one Tab stop, and the arrow keys, Home and
+End (keys held with Alt, Ctrl or Meta are left to the browser). A row of toggle buttons that keeps `aria-pressed`, such
+as the pull temperature, takes the class only. Tabs keep their own keys.
 
 ## Night, Day and High contrast
 
@@ -62,6 +75,18 @@ screen in some states (an alarm, a battery-change question, a tooltip), so `test
 in `tests/browser/test_pages.py` puts the real markup for each state in the page and measures the text against what is
 behind it, in every theme. axe-core also runs clean on every page in Night and Day (run by hand, not part of CI).
 
+### Chart line colors
+
+* **Named colors** say what a line is: `series.probe1` to `series.probe3`, `series.oven` and `series.pull`. Use them when a line
+  is a probe, the oven or the pull line of a cook. Each keeps its color on every page, whatever order the lines are drawn in.
+* **General colors** only tell lines apart: `series.1` (orange), `series.2` (cyan) and `series.3` (violet). Use them, in that
+  order, when the lines are just the first, second and third in a comparison, such as two cookers on the Cookers page.
+  A line keeps its color when another one is not shown: a learned curve there is `series.3` with or without a second cooker.
+
+Do not borrow a named color for a line that is something else. The general colors have the same values as the oven, second
+probe and third probe today, but each has its own value in `tokens.json`, so one set can change without the other.
+Add a fourth color only when a chart needs it.
+
 ## Type and figures
 
 * **Share Tech Mono** (regular only) is the face of the interface and of every number: countdowns, temperatures, clocks,
@@ -90,16 +115,29 @@ style guide shows all of them. The cuts are named by the cut ids in `roastcmd/pr
 * Each state has its own shape, because a color is never the only signal.
 * Icons are hidden from screen readers. Put the word next to an icon, or an `aria-label` on a button that has only an icon.
 
-To add an icon, add its paths to `ICONS`; there is no build step. The PNG and ICO files in `web/icons/` are pictures of the SVG
-files beside them.
-The SVG files there cannot read the tokens, so their colors are typed in. When a color token they use changes, `tests/test_icons.py`
-fails. Run `python scripts/build_icons.py`: it puts the token values in the SVG files, then redraws the PNG and ICO files from them.
+To add an icon, add its paths to `ICONS`; there is no build step.
+
+**App icon and favicon.** The browser tab, the home screen, the landing page and the selfh.st listing show the same roast and countdown
+ring, in two drawings:
+
+* **96 px and up:** the full drawing, [`docs/brand/selfhst/roast-command.svg`](brand/selfhst/README.md). `scripts/build_icons.py` makes
+  `app-icon.svg` and `app-icon-maskable.svg` from it, so do not edit those two. The maskable one, also used for the Apple touch icon,
+  has the ground to the edges and the ring inside the middle 80%, because phones crop the icon or fill clear corners with black.
+* **16 to 64 px:** `web/icons/favicon.svg`, drawn by hand: 8 ring segments in place of 12, a larger roast, one string and no shadow. The
+  full drawing turns to dots at 16 px. If the full drawing changes, look at whether this one should too.
+
+The PNG and ICO files in `web/icons/` are pictures of the SVG files beside them.
+The SVG files there cannot read the tokens, so their colors are typed in. Two are tokens: the green of the time left (`phosphor.500`)
+and the meat (`red.700`). The others belong to the drawing and are not tokens; `ARTWORK` in the script lists them, and any other color
+stops it. When a token or the full drawing changes, `tests/test_icons.py` or `tests/test_build_icons.py`
+fails. Run `python scripts/build_icons.py`: it writes the SVG files, then redraws the PNG and ICO files from them.
 It draws with Chromium through Playwright, so it needs `requirements-browser.txt` and `python -m playwright install chromium`, not
-`requirements.txt`. Run it only when a token changes; it is not part of any build. `python scripts/build_icons.py --check` exits 1
-when an SVG color is not its token's. `tests/test_build_icons.py` checks that the SVG, PNG and ICO colors match the tokens.
-Every cut except the tri-tip is traced from a FLUX.2 klein 4B drawing (Apache 2.0 weights); the prime rib is also in the app
-icon. The rest is drawn by hand.
-The icon for the selfh.st listing is separate, in [`docs/brand/selfhst/`](brand/selfhst/README.md); the app does not use it.
+`requirements.txt`. Run it only after such a change; it is not part of any build. `python scripts/build_icons.py --check` exits 1
+when an SVG file is not what the script makes. The script does not write to `docs/brand/selfhst/`: after a token change, recolor those files by
+hand, or the listing and the app no longer match. `tests/test_build_icons.py` checks the colors in the SVG, PNG and ICO files.
+
+Every cut except the tri-tip is traced from a FLUX.2 klein 4B drawing (Apache 2.0 weights); the roast
+in the app icon is traced from another one. The rest is drawn by hand.
 
 ## Relation to Material 3
 

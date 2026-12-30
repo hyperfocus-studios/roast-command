@@ -103,9 +103,9 @@
    "pull_temp_f": 118.0,
    "serve_temp_f": null,
    "status": "on_track",
-   "pull_time": "2026-12-24T18:00:02.167576-08:00",
+   "pull_time": "2026-12-24T18:01:15.921243-08:00",
    "pull_due": null,
-   "dinner_ready_time": "2026-12-24T18:40:02.167576-08:00",
+   "dinner_ready_time": "2026-12-24T18:41:15.921243-08:00",
    "probe_ids": [
     "tp08s-1",
     "tp08s-2",
@@ -144,7 +144,7 @@
    ],
    "attention": {
     "level": "warn",
-    "id": "2026-12-24_1700_loin/n7",
+    "id": "2026-12-24_1455_loin/n7",
     "t": "2026-12-24T16:05:00-08:00"
    }
   }
