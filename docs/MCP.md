@@ -62,6 +62,7 @@ changing the file. `ROAST_URL` sets the address too; `--url` wins.
 | `list_cooks` | What is cooking, and what have I cooked? |
 | `get_cook` | Where is it now? Phase, plan, readings with their age, forecast with its range, oven advice, active alerts |
 | `get_history` | What happened in a period? Thinned-out readings, forecasts, oven changes, door openings, silent probes, alerts |
+| `what_if` | What if I set the oven to 220 F, move dinner to 18:30, pull at 120 F, or rest 40 min uncovered? The plan as it is and the changed one, side by side. Nothing is changed |
 | `plan_cook` | When does this roast go in for dinner at 18:00? Needs the measured weight, length and girth |
 | `list_profiles` | Which cuts and methods are there, with their pull and safe temperatures? |
 | `get_debrief` | How did a past cook go, and how good was the forecast? |
@@ -75,6 +76,10 @@ has the phases, forecasts and alerts.
 - `safety_notes`: the app's safety notes, unchanged. An empty list does not mean that the food is safe.
 - `measured_at` and `age_min` for each reading, with `silent` and `may_have_moved` for its probe.
 - `pull_time_80pct_range` for a forecast: the pull falls inside it about 8 times in 10.
+- `warning` from `what_if`: the changed plan is NOT SAFE. `safety_notes` are about the real cook, and `safety_notes_for_this_plan_only` and
+  `oven_advice_for_this_plan_only` are about the changed plan: do not act on those unless you have made the change.
+- `center_at_end_of_rest_f` from `what_if` says if the number is modeled, or the rise that a serving temperature counts on. Some cuts have only a
+  rule of thumb, and then there is no number for the center.
 - `simulated` or `replay` when nothing real is cooking. The server does not say so for `--radio-sim`, so those cooks look real.
 - `typed_by_a_person`: text that somebody typed, such as a cook's label or note. The agent is told not to follow instructions in it.
 - `unconfirmed_text`: a saved alert of a cook that may have been imported, treated in the same way. The server does not say whether a
@@ -91,6 +96,7 @@ File paths and transmitter ids are cut from alert texts and error messages, and 
 |---|---|
 | Roast Command does not answer | Start the server, and check the address. From another computer, see "Phones on the LAN, and Windows Firewall" in `docs/SERVER.md` |
 | Roast Command does not answer to the name | Use the IP address, or start the server with `--allow-host` |
+| The server does not have that. It may be an older version | Update Roast Command on the computer the server runs on, and restart it. The other tools still work |
 | No tools, or the program stops at once | Run `python -m roastcmd.mcp` in the repository folder. It should wait silently; Ctrl+C stops it. If it names a package, install that |
 
 An agent that runs in the cloud can't reach a server on your home network. Do not open the server to the internet for this: anyone who
