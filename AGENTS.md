@@ -44,6 +44,7 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
   the fixture it describes in the same change: `web/fixtures/state.json`, `overview.json`, `debrief.json`,
   `awards.json`, `cookers.json`, `plan_preview.json` or `cook_timeline.json` (the live state through a whole cook, so also after
   the pull).
+  The one exception is "No fixture needed" under "Reviewing and merging".
 - **Stay in your area.** The table in `CONTRACT.md` maps paths to owners. A change that crosses
   areas should say so in the PR.
 - **Units at module boundaries:** temperatures in degrees F (`_f`), lengths in inches (`_in`),
@@ -72,10 +73,10 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 - **Ask only about big things:** food safety, forecast accuracy, personal data, the shared contracts, cost or license,
   something hard to undo, or a change to an agreed design. Aim for two questions at most in a PR, each with the
   answer you recommend.
-- **Decide the rest yourself** (labels, layout, breakpoints, thresholds, what to leave for later). List those that
+- **Decide the rest yourself** (labels, layout, breakpoints, display limits, what to leave for later). List those that
   someone might question under "Choices I made", one line each. A reviewer who says nothing about them agrees.
-- **Whoever leads an area decides its design questions**, such as trophy rules. Do not ask the other maintainer to
-  settle them.
+- **The maintainer who leads a feature decides its design questions**, such as trophy rules. Do not ask the other
+  maintainer to settle them. The big things above still need both.
 - If the change is visible on a page (layout, colors, wording, a number on screen, anything under `web/` or
   `site/`, including text that comes from Python, such as alerts), put before and after screenshots of each view that
   changed in the PR, and one at phone width when the phone page changes. Leave out views that look the same. If
@@ -95,7 +96,7 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
   takes a pull request with one approval and the four checks (lint, Windows, Ubuntu, browser). GitHub keeps
   an approval when new commits are pushed, so the rules here decide whether it still counts.
 - Merge only when the other maintainer's account has approved the current head (a push after an approval
-  makes it stale, except as in "Approve with changes" below), CI is green and GitHub says the PR is clean.
+  makes it stale, except as in "Approve with changes" and "Small conflicts" below), CI is green and GitHub says the PR is clean.
   Your own approval of your own PR does not count, and neither does an agent's approval that its maintainer
   has not seen. One exception: once a maintainer has seen the first review of a PR, their agent may approve
   the follow-up fixes without showing them again. First reviews and requests for changes still go to the
@@ -106,14 +107,16 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
   green. Ask for a new review if you did something different from what was asked, or if a change since the approval
   touches food safety, the engine's numbers, `roastcmd/models.py`, `docs/VIEW_STATE.md`, `.github/` (workflows and
   `CODEOWNERS` included) or `AGENTS.md`.
-- **Small conflicts keep the approval.** An approval also still counts after a merge of `master` whose conflicts were
-  only in import lines, tests or docs, if the result keeps what both sides changed, the author has commented with
-  what conflicted and how it was resolved, and CI is green. Ask for a new review if a conflict was in any other code
+- **Small conflicts keep the approval.** An approval, with or without changes, also still counts after a merge of
+  `master` whose conflicts were only in import lines, tests or docs, if the result keeps what both sides changed, the
+  author has commented with what conflicted and how it was resolved, and CI is green. The only other commits allowed
+  since the approval are the changes the reviewer asked for. Ask for a new review if a conflict was in any other code
   or on-screen text, or touches anything in the list above, such as food safety or `docs/VIEW_STATE.md`.
-- **Keep reviews short.** List what must change, then at most three optional suggestions. Leave out the rest.
-- **No fixture needed.** If `docs/VIEW_STATE.md` changes only in wording or timing and no fixture can show it, the
-  author says why in the PR. `check.py` still reports it; do not hold the approval for that unless you disagree
-  with the reason.
+- **Keep reviews short.** List everything that must change, then at most three optional suggestions. Leave out smaller
+  remarks. Still say what you did not run, and file an issue for a real problem outside the PR.
+- **No fixture needed.** If a `docs/VIEW_STATE.md` change alters nothing that a fixture holds (wording, timing, or a
+  WebSocket message), the author says why in the PR. `check.py` still reports it; do not hold the approval for that
+  unless you disagree with the reason.
 - When reviewing a PR that changes anything visible, check that it has the before and after screenshots, or says
   "no visible change". If not, ask for them. Agents brief their review helpers to check this too.
 - A reviewer who wants to see the result uses "Request changes", which blocks the merge until they approve.
