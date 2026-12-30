@@ -1796,6 +1796,171 @@ def test_a_view_only_screen_silences_only_itself(browser, live):
         page.close()
 
 
+def _two_screens(browser, base, cook, names=("", "phone.html"), key=True):
+    """Two screens on one cook, each with its own storage, connected and with sound on. With the 2D roast: with no
+    graphics card (CI) drawing the 3D one can freeze a page for 10 s, longer than these tests wait."""
+    out = []
+    for name in names:
+        page, problems = _live_page(browser)
+        page.route("**/roast3d/roast3d.js", lambda route: route.abort())
+        page.add_init_script("const W = WebSocket; window.WebSocket = class extends W { constructor(...a) { super(...a); window.__ws = this; } }")
+        q = "&".join(([f"cook={cook}"] if cook else []) + ([f"key={LIVE_KEY}"] if key else []))
+        page.goto(f"{base}/{name}?{q}")
+        page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live' && !!s.store.view.state)")
+        page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
+        out.append((page, problems))
+    return out
+
+
+def _close(screens):
+    for page, problems in screens:
+        assert not problems, problems
+        page.close()
+
+
+def _rings(page, text):
+    page.wait_for_function("t => [...document.querySelectorAll('.banner-alarm')].some(b => b.textContent.includes(t))", arg=text, timeout=20000)
+    assert page.evaluate(SOUNDING) is True
+
+
+def _quiet(page):
+    page.wait_for_function("!document.querySelector('.banner-alarm')", timeout=10000)
+    assert page.evaluate(SOUNDING) is False
+
+
+def _press_silence(page, text=""):
+    page.locator(".banner-alarm", has_text=text).locator("button", has_text="SILENCE").click()
+
+
+def test_silence_stops_a_step_alarm_on_every_screen(browser, live):   # #487
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    screens = _two_screens(browser, base, a)
+    (one, _), (two, _) = screens
+    _sear_overdue(post, a)
+    for page, _ in screens:
+        _rings(page, "Sear time is up")
+    _press_silence(one)
+    _quiet(one)
+    _quiet(two)
+    s = hub.find(a)
+    assert "sear-out" in s.steps_up and s.eng.phase_at(s.now()).value == "sear"     # heard, not done
+    for page, _ in screens:
+        assert "Sear time is up" in page.inner_text("#alarm")                       # and still on the page
+    assert any("Sear time is up" in n["text"] for n in one.evaluate("fetch('/api/notices').then(r => r.json())")["cooks"])
+    s.notice("Take roast out now. Sear time is up.", "alarm", step_alert="sear-out")   # raised again: it sounds again
+    for page, _ in screens:
+        _rings(page, "Sear time is up")
+    _close(screens)
+
+
+def test_silence_stops_a_pull_alarm_that_is_ringing_on_another_screen(browser, live):   # #487
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    screens = _two_screens(browser, base, a)
+    (one, _), (two, _) = screens
+    _overdue(post, a)
+    for page, _ in screens:
+        _rings(page, CHECK)
+    s = hub.find(a)
+    alarm = s.pull_alarms["check"]
+    _press_silence(two)
+    _quiet(two)
+    _quiet(one)
+    assert alarm.silenced
+    s.notice("Is the roast still in?", "alarm", pull_alarm=alarm.id)                # a repeat already on its way
+    for page, _ in screens:
+        page.wait_for_function("document.querySelector('#alarm').textContent.includes('Is the roast still in?')", timeout=10000)
+        assert page.locator(".banner-alarm").count() == 0
+    s.notice("Pull roast now", "alarm", pull_alarm="another")
+    for page, _ in screens:
+        _rings(page, "Pull roast now")
+    _close(screens)
+
+
+@pytest.mark.parametrize("cooks", [0, 2])
+def test_silence_stops_an_alarm_of_no_cook_and_leaves_a_cooks_own(browser, live, cooks):   # #487
+    base, hub, post = live
+    ids = [post("/api/cook", {**x, "probes": []})["cook_id"] for x in (RIB, LOIN)[:cooks]]
+    screens = _two_screens(browser, base, ids[0] if ids else None, names=("", ""))
+    (one, _), (two, _) = screens
+    hub._radio_notice("Radio has stopped", "alarm")
+    for cid, text in zip(ids, ("First cook's alarm", "Second cook's alarm")):
+        hub.notice(text, "alarm", cid)
+    for page, _ in screens:
+        page.wait_for_function(f"document.querySelectorAll('.banner-alarm, .banner-more').length === {3 if cooks else 1}", timeout=20000)
+        if cooks:
+            page.click(".banner-more")   # two show at once: the radio's, the oldest, is in the full list
+        _rings(page, "Radio has stopped")
+    _press_silence(one, "Radio has stopped")
+    for page, _ in screens:
+        page.wait_for_function(f"document.querySelectorAll('.banner-alarm').length === {cooks}", timeout=10000)
+        assert "Radio has stopped" not in page.inner_text(".banners")
+        assert page.evaluate(SOUNDING) is bool(cooks)
+    if cooks:
+        _press_silence(two, "Second cook's alarm")
+        one.wait_for_function("document.querySelectorAll('.banner-alarm').length === 1", timeout=10000)
+        _rings(one, "First cook's alarm")
+    _close(screens)
+
+
+def test_an_old_pages_silence_leaves_a_newer_alarm(browser, live):   # #487
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    screens = _two_screens(browser, base, a)
+    (one, _), (two, _) = screens
+    hub.notice("Older alarm", "alarm", a)
+    for page, _ in screens:
+        _rings(page, "Older alarm")
+    one.evaluate("window.__ws.onmessage = null")           # its connection hangs
+    hub.notice("Newer alarm", "alarm", a)
+    _rings(two, "Newer alarm")
+    _press_silence(one)
+    _quiet(one)
+    two.wait_for_timeout(1500)
+    _rings(two, "Newer alarm")
+    _close(screens)
+
+
+def test_a_page_that_was_away_hears_of_the_silence_when_it_reconnects(browser, live):   # #487
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    screens = _two_screens(browser, base, a)
+    (one, _), (two, _) = screens
+    hub.notice("Check the oven", "alarm", a)
+    for page, _ in screens:
+        _rings(page, "Check the oven")
+    two.evaluate("window.__ws.onmessage = null")
+    _press_silence(one)
+    two.wait_for_timeout(1000)
+    _rings(two, "Check the oven")
+    two.evaluate("window.__ws.close()")                    # it reconnects
+    _quiet(two)
+    _close(screens)
+
+
+def test_a_view_only_screen_hears_a_silence_and_sends_none(browser, live):   # #487
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    control, view = _two_screens(browser, base, a, names=("",)), _two_screens(browser, base, a, names=("phone.html",), key=False)
+    (one, _), (two, _) = control[0], view[0]
+    sent = []
+    two.on("request", lambda r: sent.append(r.url) if r.method == "POST" else None)
+    for text, press, other in (("First", two, one), ("Second", one, two)):
+        hub.notice(text, "alarm", a)
+        for page in (one, two):
+            _rings(page, text)
+        _press_silence(press)
+        _quiet(press)
+        if other is one:
+            one.wait_for_timeout(1000)
+            _rings(one, text)
+        else:
+            _quiet(two)
+    assert not sent
+    _close(control + view)
+
+
 def test_the_overview_says_that_a_pull_is_due(browser, live):   # #195
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]

@@ -11,6 +11,7 @@ import os
 import secrets
 import threading
 import time
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import asdict, fields, is_dataclass
 from datetime import datetime, timedelta
@@ -217,6 +218,7 @@ class Hub:
         self.driver = None  # demo / replay driver (has .stop())
         self._mx = threading.RLock()
         self._notices: list[dict] = []
+        self._silences: deque[dict] = deque(maxlen=20)   # the newest `silenced` messages, for a page that was away
         self._recent: list[tuple[float, dict]] = []   # notices sent in the last RECENT_S, with when: see send_recent
         self._notice_writer = notices_mod.NoticeWriter(store)   # saves alerts off the server loop
         self._roster_changed = True  # cooks added or closed: settle the sockets in the push loop
@@ -798,6 +800,13 @@ class Hub:
             for kind in sorted(set(STEP_PHASES) - sl.session.steps_up):
                 c.q.put_nowait(dumps({"type": "alarm_over", "step_alert": kind, "cook_id": sl.cid}))
 
+    def tell_silences(self, c: Client) -> None:
+        """A page that reconnects may still ring for an alarm that was silenced while it was away."""
+        with self._mx:
+            silences = list(self._silences)
+        for m in silences:
+            c.q.put_nowait(dumps(m))
+
     def _keep_recent(self, n: dict) -> None:
         """Remember a notice that was just sent, for pages that connect later. The end of an alert forgets it."""
         now = time.monotonic()
@@ -937,8 +946,9 @@ class Hub:
         for n in notices:
             m = dumps(n)
             self.broadcast({False: m, True: m}, everyone=True)
-            self._keep_recent(n)
-            if n["type"] == "notice":   # not `alarm_over`: that takes an alert down, it is not one
+            if n["type"] != "silenced":   # that ends no alert, and may name none
+                self._keep_recent(n)
+            if n["type"] == "notice":   # not `alarm_over` or `silenced`: they are about an alert, not one themselves
                 self._notice_writer.submit(n)   # kept for the debrief and the Notifications page, off this loop: a slow disk must not delay an alarm
         if roster:
             self._settle_roster()
@@ -979,6 +989,23 @@ class Hub:
                 print(f"  ! push loop: {type(e).__name__}: {e}")
 
     # ------------------------------------------------------------------ commands
+    def silence(self, args: dict, cook_id: str | None) -> str:
+        """Stop one alarm on every screen: the notice with this `id` and `t`, and every repeat of its `pull_alarm`.
+
+        `cook_id` is the cook of the alarm: None for one about no cook, and it may have been closed since. The server
+        does not look the notice up: pages stop only an alarm that matches, so an old or unknown one changes nothing."""
+        which = {k: args[k] for k in ("id", "t", "pull_alarm") if args.get(k) is not None}
+        if not ("pull_alarm" in which or {"id", "t"} <= set(which)):
+            raise ValueError("name the alarm: its notice's id and t, or its pull_alarm")
+        if not all(isinstance(v, str) and len(v) <= 200 for v in which.values()):
+            raise ValueError("id, t and pull_alarm must be short text")
+        with self._mx:
+            m = {"type": "silenced", "cook_id": cook_id, **which}
+            self._silences.append(m)
+            self._notices.append(m)   # in line with the notices, so that it cannot overtake its own alarm
+        s = self.find(cook_id) if cook_id and "pull_alarm" in which else None   # last: a forecast may hold the cook's lock
+        return s.silence_alarm(which["pull_alarm"]) if s else "alarm silenced"
+
     def command(self, cmd: str, args: dict, t: datetime | None, cook_id: str | None = None) -> str:
         cid = self.resolve(cook_id)
         s = self.find(cid) if cid else None
@@ -1021,7 +1048,7 @@ class Hub:
         if cmd == "undo":
             return s.undo()
         if cmd == "silence":
-            return s.silence_alarm(str(args["pull_alarm"]))
+            return self.silence(args, cid)
         raise ValueError(f"unknown command {cmd!r}")
 
     def last_cooker(self) -> str | None:
@@ -1356,15 +1383,20 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     async def command_response(request: Request, cook_id: str | None) -> Response:
         if not has_key(key_of(request)):
             return j({"ok": False, "message": "control key required"}, 403)
-        try:
-            cook_id = hub.resolve(cook_id)
-        except CookLookupError as e:
-            return not_found(e)
         b = await body_of(request)
         cmd = str(b.get("cmd", "")).strip().lower()
+        args = b.get("args") or {}
+        # an alarm named by its notice may be about no cook, or about one that was closed since; a pull alarm has a cook
+        one_notice = cmd == "silence" and isinstance(args, dict) and "id" in args and (cook_id or not args.get("pull_alarm"))
         try:
+            cook_id = cook_id if one_notice else hub.resolve(cook_id)
+        except CookLookupError as e:
+            return not_found(e)
+        try:
+            if one_notice:
+                return j({"ok": True, "message": await asyncio.to_thread(hub.silence, args, cook_id)})
             t = datetime.fromisoformat(b["t"]) if b.get("t") else None
-            msg = await asyncio.to_thread(hub.command, cmd, b.get("args") or {}, t, cook_id)
+            msg = await asyncio.to_thread(hub.command, cmd, args, t, cook_id)
         except CookLookupError as e:  # closed while the command waited
             return not_found(e)
         except (ValueError, KeyError, TypeError) as e:
@@ -1573,6 +1605,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         c = Client(ctl, cook)
         hub.clients[ws] = c
         hub.catch_up(c)
+        hub.tell_silences(c)
         hub.send_recent(c, st, since)
         hub._roster_changed = True  # a cook may have started or closed since the snapshot
 

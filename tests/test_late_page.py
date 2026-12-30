@@ -222,3 +222,14 @@ def test_a_notice_raised_while_a_page_connects_comes_once_and_as_new(tmp_path, m
     assert [m["text"] for m in got] == ["Take it out"] and "age_s" not in got[0]
     assert hub._notice_writer.flush()
     hub.shutdown()
+
+
+def test_a_silenced_alarm_holds_up_no_notice_and_forgets_no_warning(live):   # #487: the message names no alert to end
+    c, hub = live
+    a = start(c)
+    hub.notice("Check rib-1", "warn", a)
+    sent(hub)
+    with hub._mx:   # one tick sends both
+        hub.silence({"id": "n1", "t": "2030-01-01T18:30:00-08:00"}, a)
+        hub.notice("Check rib-2", "warn", a)
+    assert [n["text"] for n in notices_on_connect(c, hub, f"/ws?cook={a}")] == ["Check rib-1", "Check rib-2"]
