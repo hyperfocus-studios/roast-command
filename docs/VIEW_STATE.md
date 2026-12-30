@@ -392,18 +392,23 @@ Notes for page builders:
 * `prediction.status`: `insufficient_data` | `ahead` | `on_track` | `behind`. It stays `insufficient_data`, with no
   `recommendation`, until the coolest meat probe is a fifth of the way from its start to the pull temp;
   a note says at what temperature advice starts. The exception is a cook that is clearly late: from 20 min in, if
-  even `pull_time_lo` misses the target pull by more than the on-track band (10-20 min), it is `behind` and can have a
-  `recommendation` (never to lower the oven). It goes back to `insufficient_data` once `pull_time_lo` no longer
-  misses the target, for example after the oven is raised. Once the roast is 5 F or more past its pull temperature
+  even `pull_time_lo` misses the planned pull (`plan.buffer_min` before the latest one) by more than the on-track band
+  (10-20 min), it can have a `recommendation` (never to lower the oven) and is `behind`, or `on_track` if only the buffer is
+  at stake. It goes back to `insufficient_data` once `pull_time_lo` no longer misses the planned pull, for example after
+  the oven is raised. Once the roast is 5 F or more past its pull temperature
   (`pull_due.past_f`) and still in, it is `behind` with `minutes_vs_target` null, whatever the dinner time (#196), and
   `pull_due.well_past` is true. Both stay until it is less than 3 F past, so a wobble does not flip them. From the pull temperature on
-  it is never `ahead`: a roast that is ready long before dinner is `on_track` with `minutes_vs_target` null, until the coolest
+  it is never `ahead`: a roast that is ready before dinner is `on_track` with `minutes_vs_target` null, until the coolest
   reading is more than 2 F below the pull. A server restart forgets these margins and starts from the reading.
   If only a probe that may have moved says that the pull is due, it is `insufficient_data`: pages say "Check the probe".
-* `prediction.minutes_vs_target`: + is ahead, - is behind, null without a dinner time. Until the pull it compares the
-  forecast pull with the planned one, which is `plan.buffer_min` before the latest pull. From the pull on (rest, sear
-  preheat, sear, done) the buffer no longer counts: it is the dinner time minus `dinner_ready_time`, and `status` follows
-  it. So a cook with a buffer that is pulled exactly on plan goes from on track to ahead by the buffer (#243).
+* `prediction.minutes_vs_target`: + is ahead, - is behind, null without a dinner time. In every phase it is the dinner time
+  minus `dinner_ready_time`, and `status` and the text of `recommendation` follow it. `plan.buffer_min` is not in it (#243,
+  #262), so a cook with a 20 min buffer that goes exactly to plan reads 20 before and after the pull (and null while the pull
+  is due, see `status` above). `ahead` is more than `plan.buffer_min` plus the on-track band before dinner, `behind` is more than
+  the band after it, and anything between is `on_track`, so that cook is `on_track` in every phase.
+  Until the pull the pages show the buffer beside the dinner time, and it still guides the oven: `recommendation` aims to
+  have dinner ready that much early, so it can say to raise the oven while `status` is `on_track`; its reason names the
+  buffer when dinner itself is not late. `status` is never `ahead` while the forecast is late for that plan.
 * In the `setup` phase the last note compares the oven probe with the start the plan assumes (`oven.oven_check`). It
   is a warning when a cold-start oven is already hot, or a preheated one is holding away from its set point (and has
   stopped climbing or cooling). A preheated oven whose air has held near the set point for 5 min gets a note that the

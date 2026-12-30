@@ -298,13 +298,14 @@ def test_a_past_cook_says_if_it_was_simulated_or_imported(live, source, marker, 
 
 
 def test_a_what_if_puts_both_plans_side_by_side(live):
-    cid = live.cook(dinner_time=(live.now + timedelta(hours=4)).isoformat())
+    cid = live.cook(dinner_time=(live.now + timedelta(hours=4)).isoformat(), buffer_min=20)
     live.roast(cid)
     out = tools.what_if(live.api, oven_f=300, rest_min=40, rest_uncovered=True)
     was, new = out["current_plan"], out["changed_plan"]
     assert out["cook_id"] == cid and out["asked"] == {"oven_f": 300, "rest_min": 40, "rest_uncovered": True}
     assert new["plan"].items() >= {"oven_set_to_f": 300, "rest_min": 40, "rest": "uncovered"}.items() and was["plan"]["rest"] == "tented"
     assert out["difference"]["pull"].endswith("min earlier") and "Nothing was changed" in out["about"] and "warning" not in out
+    assert live.hub.find(cid).eng.plan.buffer_min == 20 and "against the plan" not in out["about"]   # versus_dinner_time is of dinner (#262)
     for side in (was, new):
         assert side["forecast"]["pull_time_80pct_range"] and side["forecast"]["dinner_ready"] and side["forecast"]["versus_dinner_time"]
         assert "rule of thumb" in side["center_at_end_of_rest_f"]["not_known"]

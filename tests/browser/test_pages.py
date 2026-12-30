@@ -983,14 +983,21 @@ def test_the_countdown_reaches_zero_with_the_pull_alarm(browser, site, page_name
 
 
 @pytest.mark.parametrize("page_name,status,w", [("index.html", "#status", 1512), ("phone.html", "#st", 390)])
-def test_status_line_gives_only_the_dinner_time(browser, site, page_name, status, w):
+def test_status_line_gives_the_dinner_time_and_the_buffer_until_the_pull(browser, site, page_name, status, w):
     page, problems = _open(browser, site, page_name, w, 860)
-    page.wait_for_function("s => /^Dinner at \\d+:\\d\\d [AP]M$/.test(document.querySelector(s + ' span').textContent)", arg=status)
-    page.evaluate("""async () => {
+    page.wait_for_function("s => /^Dinner at \\d+:\\d\\d [AP]M · 20 min buffer$/.test(document.querySelector(s + ' span').textContent)", arg=status)
+    change = """async ([phase, buffer]) => {
       const s = await import('/js/state.js');
-      s.store.view.state.phase = 'done';
+      s.store.view.state.phase = phase;
+      s.store.view.state.plan.buffer_min = buffer;
       s.localNotice('info', 'poke');
-    }""")
+    }"""
+    for phase, buffer in (("low_roast", 0), ("rest", 20)):   # no buffer in the plan, or the pull is over
+        page.evaluate(change, ["low_roast", 45])
+        page.wait_for_function("s => / · 45 min buffer$/.test(document.querySelector(s + ' span').textContent)", arg=status)
+        page.evaluate(change, [phase, buffer])
+        page.wait_for_function("s => /^Dinner at \\d+:\\d\\d [AP]M$/.test(document.querySelector(s + ' span').textContent)", arg=status)
+    page.evaluate(change, ["done", 20])
     page.wait_for_function("s => /^Served \\d+:\\d\\d [AP]M$/.test(document.querySelector(s + ' span').textContent)", arg=status)
     assert not problems, problems
     page.close()

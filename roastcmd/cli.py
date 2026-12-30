@@ -166,9 +166,7 @@ def format_prediction(p: Prediction, eng: CookEngine, now: datetime) -> str:
           Status.INSUFFICIENT_DATA: "EARLY (not enough data yet)"}[p.status]
     vs = ""
     if p.minutes_vs_target is not None:
-        # the engine counts the buffer only until the pull
-        buffer = f" incl. {plan.buffer_min:.0f} min buffer" if plan.buffer_min and phase in (Phase.SETUP, Phase.LOW_ROAST) else ""
-        vs = f"  ({'+' if p.minutes_vs_target >= 0 else ''}{p.minutes_vs_target:.0f} min vs target{buffer})"
+        vs = f"  ({'+' if p.minutes_vs_target >= 0 else ''}{p.minutes_vs_target:.0f} min vs target)"
     due = p.fitted_params.get("pull_due")
     if due and due["well_past"]:
         guess = due["estimated"] or due["doubt"]
