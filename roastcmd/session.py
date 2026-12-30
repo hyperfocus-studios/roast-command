@@ -204,7 +204,9 @@ class CookSession:
                 sp = self.eng.plan.sear_oven_f
             self.add_event(phase, t, sp)
             out = [f"ok: {phase.value} at {fmt_t(t)}" + (f", oven {sp:.0f} F" if sp else "")]
-            if phase == Phase.REST:
+            if phase == Phase.REST and self.eng.final_rest(t):
+                out = [f"ok: out of the sear at {clock(t)}. {carve_check(self.eng.roast.cut) or 'Carve when you are ready.'}"]
+            elif phase == Phase.REST:
                 rest = "Rest roast uncovered in a warm spot" if self.eng.plan.rest_uncovered else "Tent loosely with foil"
                 out = [f"ok: pulled at {clock(t)}. {rest} and leave meat probe in."]
                 if not has_sear(self.eng.plan) and (check := carve_check(self.eng.roast.cut)):

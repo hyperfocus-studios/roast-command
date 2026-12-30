@@ -3,7 +3,7 @@
 // a run is added only when a cook is closed.
 // The page's text is worked out from the numbers. Names are typed by people, so they are escaped or set as text.
 import { getCookerProfiles, getOverview } from './state.js';
-import { addCooker, editCooker, deleteCooker, moveCooker, cookerError } from './commands.js';
+import { addCooker, editCooker, deleteCooker, moveCooker, getCookerCooks, setCookerCooks, cookerError } from './commands.js';
 import { $, esc } from './util.js';
 import { choice } from './choice.js';
 
@@ -343,7 +343,8 @@ function charts() {
 }
 
 function open(id) {
-  if (editing) form(null);                // it was for the cooker left behind
+  if (editing) form(null);                // it was for the cooker left behind, and so was the list
+  closeCooks(); $('cooksSaid').textContent = '';
   if (id === cmp) cmp = here && has(here) ? here : '';
   here = id; run = null; band = bandBefore = 0;
   test = Math.max(0, tests().length - 1); when = 0;
@@ -386,6 +387,7 @@ addEventListener('hashchange', () => { const id = fromHash(); if (id && id !== h
 // ---------------------------------------------------------------- adding, editing and deleting a cooker
 let editing = null;                    // the form is open for: a cooker's id, '' for a new one, or null when closed
 function form(id) {
+  if (id !== null) closeCooks();
   editing = id;
   $('form').hidden = id === null;
   $('addBtn').setAttribute('aria-expanded', id === ''); $('editBtn').setAttribute('aria-expanded', !!id);
@@ -413,7 +415,7 @@ function ask(on) {
   $('fTo').innerHTML = '<option value="">No cooker for now</option>' + others.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
   $('fKeep').focus();
 }
-async function change(send, then, failed = 'Not saved') {
+async function change(send, then, failed = 'Not saved', done = null) {   // done: what to do instead of giving the focus back
   const b = [...$('form').querySelectorAll('button')], from = document.activeElement;
   b.forEach(x => { x.disabled = true; });
   const r = await send();
@@ -426,6 +428,7 @@ async function change(send, then, failed = 'Not saved') {
   form(null);
   history.replaceState(null, '', then(r.cooker) || location.pathname + location.search);
   await load();
+  if (done) return done();
   $($('editBtn').offsetParent ? 'editBtn' : 'addBtn').focus();
 }
 $('addBtn').onclick = () => (editing === '' ? closeForm() : form(''));
@@ -436,12 +439,75 @@ $('form').onsubmit = e => {
   e.preventDefault();
   if ($('fActs').hidden) return;       // Enter in a field while the delete question is open
   const id = editing, name = $('fName').value, kind = $('fKind').value;
-  change(() => (id ? editCooker(id, name, kind) : addCooker(name, kind)), c => '#' + c.id);
+  change(() => (id ? editCooker(id, name, kind) : addCooker(name, kind)), c => '#' + c.id, 'Not saved', id ? null : () => openCooks(true));
 };
 $('fDelete').onclick = () => ask(true);
 $('fKeep').onclick = () => { ask(false); $('fDelete').focus(); };
 $('fSure').onclick = () => { const id = editing, to = $('fTo').value || null; change(() => deleteCooker(id, to), () => (to ? '#' + to : ''), 'Not deleted'); };
 $('fMoved').onclick = e => { const id = e.target.dataset.out, back = editing; if (id) change(() => moveCooker(id, null), () => '#' + back, 'Not taken out'); };
+
+// ---------------------------------------------------------------- the past cooks that were in this cooker
+// Offered after adding a cooker, and by its button. Only the boxes that were changed are sent, so a cook in another cooker,
+// or a sear nobody answered for, stays as it is.
+let past = [], asked = 0;              // asked: a slow answer for a list that was closed or replaced is dropped
+const PARTS = [['low_roast', 'Roast'], ['sear', 'Sear']];
+const closeCooks = () => { asked++; $('cooksF').hidden = true; $('cooksBtn').setAttribute('aria-expanded', false); };
+const when1 = c => (c.start ? new Date(c.start.slice(0, 16)).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');   // the clock where it was cooked
+function cookRow(c, i) {
+  const mine = ph => c.cookers[ph]?.id === here, by = new Map();
+  for (const [ph, t] of PARTS) if (c.cookers[ph] && !mine(ph)) by.set(c.cookers[ph].name, [...(by.get(c.cookers[ph].name) || []), t.toLowerCase()]);
+  const notes = [
+    c.busy === 'running' ? 'Still open. Close the cook first.' : c.busy ? 'Not finished. Mark it served first.' : '',
+    by.size ? `Recorded: ${[...by].map(([n, t]) => `${t.join(' and ')} in ${n}`).join(', ')}.` : '',
+    ...[...new Set(c.saved_runs.map(r => `${r.cooker} already has a run from that day: ${r.run}.`))],
+    c.run || c.busy === 'running' ? '' : 'Adds no run: no usable oven air readings.',
+  ].filter(Boolean);
+  const name = `${c.name}${c.start ? ', ' + when1(c) : ''}`;
+  const box = ([ph, t]) => `<label><input type="checkbox" data-i="${i}" data-ph="${ph}" aria-label="${t}: ${esc(name)}" aria-describedby="cn${i}"${mine(ph) ? ' checked' : ''}${c.busy ? ' disabled' : ''}>${t}</label>`;
+  return `<div class="ck-cook${c.busy ? ' busy' : ''}"><span>${esc(name)}<span id="cn${i}">${notes.map(n => `<small>${esc(n)}</small>`).join('')}</span></span>` +
+    `<div>${PARTS.filter(([ph]) => ph === 'low_roast' || c.seared || c.cookers.sear).map(box).join('')}</div></div>`;
+}
+async function openCooks(added = false) {
+  form(null); closeCooks();
+  const mine = asked;
+  let got;
+  $('cooksSaid').textContent = '';
+  $('cooksBtn').disabled = true;       // measuring every cook the first time can take a moment
+  try { got = (await getCookerCooks()).cooks; } catch (e) { got = null; }
+  $('cooksBtn').disabled = false;
+  if (mine !== asked) return;
+  if (added && !got?.length) { $('editBtn').focus(); return; }   // nothing to offer yet
+  past = got || [];
+  $('cooksH').textContent = `Which cooks were in ${nameOf(here)}?`;
+  $('cooksS').textContent = !got ? 'Could not load the past cooks. Check that the server is running, then try again.'
+    : !past.length ? 'No past cooks yet. Finished cooks are listed here.'
+      : past.some(c => c.seared || c.cookers.sear) ? 'Tick Sear only if the sear was in this cooker too.' : '';
+  $('cooksL').innerHTML = past.map(cookRow).join('');
+  $('cooksSave').hidden = !past.length; $('cooksX').textContent = past.length ? 'Cancel' : 'Close';
+  $('cooksMsg').textContent = '';
+  $('cooksF').hidden = false; $('cooksBtn').setAttribute('aria-expanded', true);
+  $('cooksH').focus();
+}
+$('cooksBtn').onclick = () => ($('cooksF').hidden ? openCooks() : ($('cooksX').onclick()));
+$('cooksX').onclick = () => { closeCooks(); $('cooksBtn').focus(); };
+$('cooksF').onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); $('cooksX').onclick(); } };
+$('cooksF').onsubmit = async e => {
+  e.preventDefault();
+  const boxes = [...$('cooksL').querySelectorAll('input')].filter(b => b.checked !== b.defaultChecked), send = {};
+  for (const b of boxes) (send[past[b.dataset.i].id] ??= {})[b.dataset.ph] = b.checked;
+  const n = Object.keys(send).length, id = here;
+  if (!n) { $('cooksX').onclick(); return; }
+  $('cooksSave').disabled = true;
+  const r = await setCookerCooks(id, send);
+  $('cooksSave').disabled = false;
+  if (!r.ok || !r.cooker) { $('cooksMsg').textContent = `Not saved: ${cookerError(r)}`; $('cooksSave').focus(); return; }
+  const none = boxes.filter(b => b.dataset.ph === 'low_roast' && b.checked && !past[b.dataset.i].run).length;
+  if (here === id) history.replaceState(null, '', '#' + id);
+  await load();
+  if (here !== id) return;             // another cooker was opened meanwhile
+  $('cooksSaid').textContent = `Saved ${count(n, 'cook')}.` + (none ? ` ${none} without a run: no usable oven air readings.` : '');
+  $('cooksBtn').focus();
+};
 
 // The runs of deleted cookers, at the foot of the page until they are moved
 function lost() {
@@ -484,6 +550,6 @@ async function load() {
 load();
 // a view-only link is not offered buttons the server would refuse
 async function controls() {
-  try { can = !!(await getOverview()).can_control; $('addBtn').hidden = $('editBtn').hidden = !can; lost(); } catch (e) { setTimeout(controls, RETRY_MS); }
+  try { can = !!(await getOverview()).can_control; $('addBtn').hidden = $('editBtn').hidden = $('cooksBtn').hidden = !can; lost(); } catch (e) { setTimeout(controls, RETRY_MS); }
 }
 controls();

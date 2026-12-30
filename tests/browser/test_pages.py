@@ -1845,6 +1845,23 @@ def test_setup_plans_without_a_buffer_unless_one_is_set(browser, site):   # #243
     assert not problems, problems
 
 
+def test_setup_keeps_the_starting_temperature_under_advanced(browser, site):
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    page.wait_for_function("document.querySelector('#ans').innerText !== '--'")
+    assert page.is_hidden("#start") and page.input_value("#start") == "38"   # the plan uses it while it is closed
+    # where the probe goes is not advanced: it shows for each cut with the section closed
+    for profile, spot in (("roast-chicken", "deep in the thickest part of the breast"), ("prime-rib-cold-start", "in the center of the thickest part")):
+        page.select_option("#profile", profile)
+        page.wait_for_function("s => document.querySelector('#probeHint').innerText.startsWith('Insert it ' + s)", arg=spot)
+        assert page.is_visible("#probeHint") and page.is_hidden("#start")
+    put_in = page.inner_text("#ansP")
+    page.click("details summary")
+    page.fill("#start", "60")                          # still part of the plan
+    page.wait_for_function("t => document.querySelector('#ansP').innerText !== t", arg=put_in)
+    page.close()
+    assert not problems, problems
+
+
 # ---------------------------------------------------------------- the back-planned schedule on setup (#126)
 def _schedule(page) -> list[dict]:
     """The entries of the schedule: the time, the entry's classes, and each event's name, detail and own class."""
@@ -2200,7 +2217,7 @@ def test_setup_saves_an_oven_and_records_it_with_the_cook(browser, live_one_oven
     page.wait_for_function("document.querySelector('#cooker').value === 'top-oven'")
     assert page.is_hidden("#cookerAdd") and page.inner_text("#msg") == ""
     with page.expect_response(lambda r: "/api/plan_preview" in r.url) as got:   # the plan still works with an oven chosen
-        page.fill("#start", "39")
+        page.fill("#length", "9")
     assert got.value.ok
     start()
     assert bodies[-1]["plan"]["cookers"] == {"low_roast": "top-oven", "sear": "top-oven"}
@@ -5358,6 +5375,97 @@ def test_deleting_a_cooker_with_runs_keeps_them_and_moves_them(browser, live_one
     page.close()
 
 
+def _finished_cook(hub, cid, sear=False, every=1, plan=None):
+    """A finished cook of two hours at 225 F, a reading a minute from a radio probe in the air, or one every `every` minutes."""
+    folder, t0 = hub.store.path(cid), datetime.strptime(cid[:13], "%Y%m%d-%H%M").replace(tzinfo=timezone(timedelta(hours=-8)))
+    folder.mkdir(parents=True)
+    at = lambda m: (t0 + timedelta(minutes=m)).isoformat()   # noqa: E731
+    events = [(1, "low_roast", 225), (110, "rest", None), *([(120, "sear", 500)] if sear else []), (130, "done", None)]
+    (folder / "plan.json").write_text(json.dumps(plan or {"cold_start": True}), encoding="utf-8")
+    (folder / "roast.json").write_text('{"cut": "pork_loin"}', encoding="utf-8")
+    (folder / "events.jsonl").write_text("".join(json.dumps({"t": at(m), "phase": p, "oven_setpoint_f": f}) + "\n" for m, p, f in events), encoding="utf-8")
+    (folder / "readings.jsonl").write_text("".join(json.dumps(
+        {"t": at(m), "probe_id": "air", "role": "ambient", "source": "rtl_433", "temp_f": min(70 + 12 * m, 225 + m % 9)}) + "\n" for m in range(0, 130, every)), encoding="utf-8")
+
+
+@pytest.mark.parametrize("w, h", [(1280, 900), (390, 844)])
+def test_a_new_cooker_gets_runs_from_past_cooks(browser, live_one_oven, w, h):
+    base, hub, post = live_one_oven
+    hub.cookers.add("Bottom")
+    both = {"cold_start": True, "cookers": {"low_roast": "bottom-oven", "sear": "bottom-oven"}}
+    _finished_cook(hub, "20261001-1200-first")
+    _finished_cook(hub, "20261002-1200-typed", every=15)
+    _finished_cook(hub, "20261003-1200", sear=True, plan=both)
+    plan = lambda cid: json.loads((hub.store.path(cid) / "plan.json").read_text(encoding="utf-8")).get("cookers")   # noqa: E731
+    page, problems = _live_page(browser, w, h)
+    page.goto(f"{base}/cookers.html?key={LIVE_KEY}")
+    page.click("#addBtn")
+    page.fill("#fName", "<i>Top</i>")
+    page.click("#fSave")
+    page.wait_for_selector("#cooksF")                                    # offered right after adding one
+    assert page.inner_text("#cooksH").lower() == "which cooks were in <i>top</i>?" and page.evaluate("document.activeElement.id") == "cooksH"
+    rows = page.locator(".ck-cook")
+    assert [t.split("\n")[0] for t in rows.all_inner_texts()] == [
+        "Boneless pork loin roast, Oct 3, 2026, 12:01 PM", "Typed, Oct 2, 2026, 12:01 PM", "First, Oct 1, 2026, 12:01 PM"]
+    assert "Recorded: roast and sear in Bottom." in rows.nth(0).inner_text() and "Adds no run" not in rows.nth(0).inner_text()
+    assert "Adds no run: no usable oven air readings." in rows.nth(1).inner_text()
+    assert page.locator("#cooksL input:checked").count() == 0 and page.locator("#cooksL input").count() == 4      # one sear
+    assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    for i in range(3):
+        rows.nth(i).get_by_text("Roast", exact=True).click()
+    page.click("#cooksSave")
+    page.wait_for_function("document.querySelector('#cooksSaid').textContent !== ''")
+    assert page.inner_text("#cooksSaid") == "Saved 3 cooks. 1 without a run: no usable oven air readings."
+    assert page.is_hidden("#cooksF") and page.inner_text("#state").startswith("Still learning: 2 runs")
+    assert plan("20261003-1200") == {"low_roast": "i-top-i-oven", "sear": "bottom-oven"}                         # the sear was not named
+
+    page.click("#cooksBtn")                                              # later, to correct it
+    page.wait_for_selector("#cooksF")
+    assert page.locator("#cooksL input:checked").count() == 3 and "Recorded: sear in Bottom." in rows.nth(0).inner_text()
+    rows.nth(0).get_by_text("Sear", exact=True).click()
+    rows.nth(2).get_by_text("Roast", exact=True).click()
+    page.click("#cooksSave")
+    page.wait_for_function("document.querySelector('#cooksSaid').textContent === 'Saved 2 cooks.'")
+    assert plan("20261003-1200") == {"low_roast": "i-top-i-oven", "sear": "i-top-i-oven"} and plan("20261001-1200-first") is None
+    page.click("#cooksBtn")
+    page.wait_for_selector("#cooksF")
+    page.keyboard.press("Escape")
+    assert page.is_hidden("#cooksF") and page.evaluate("document.activeElement.id") == "cooksBtn"
+    assert not problems, problems
+    page.close()
+
+
+def test_an_open_cook_cannot_be_chosen_and_a_refusal_keeps_the_ticks(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    hub.cookers.add("Top")
+    page, _ = _live_page(browser)                                        # the 409 is a console error on purpose
+    page.goto(f"{base}/cookers.html?key={LIVE_KEY}")
+    page.click("#cooksBtn")
+    page.wait_for_selector("#cooksF")
+    assert "No past cooks yet" in page.inner_text("#cooksS") and page.is_hidden("#cooksSave")
+    page.click("#cooksX")
+    _finished_cook(hub, "20261001-1200-first")
+    _finished_cook(hub, "20261002-1200-second")
+    (hub.store.path("20261002-1200-second") / "roast.json").write_text('{"weight_lb": 5, "length_in": 9, "girth_in": 14}', encoding="utf-8")
+    hub.resume("20261002-1200-second")
+    page.click("#cooksBtn")
+    page.wait_for_selector(".ck-cook")
+    assert "Still open. Close the cook first." in page.locator(".ck-cook").nth(0).inner_text()
+    assert page.locator(".ck-cook").nth(0).locator("input").is_disabled()
+    page.locator(".ck-cook input").nth(1).check()
+    (hub.store.path("20261001-1200-first") / "plan.json").write_text("{", encoding="utf-8")
+    page.click("#cooksSave")
+    page.wait_for_function("document.querySelector('#cooksMsg').textContent.startsWith('Not saved: cook 20261001-1200-first could not be read')")
+    assert page.locator(".ck-cook input").nth(1).is_checked() and page.is_enabled("#cooksSave")
+    page.close()
+    page, _ = _live_page(browser)                                        # no key: nothing to press
+    page.goto(f"{base}/cookers.html")
+    page.wait_for_selector("#noRuns")
+    page.wait_for_load_state("networkidle")
+    assert page.is_hidden("#cooksBtn")
+    page.close()
+
+
 def test_the_phone_reaches_cookers_from_home(browser, site):
     page, problems = _open(browser, site, "cooks.html", 360, 800)
     assert not page.locator("nav.rail a[data-section=cookers]").is_visible()
@@ -5619,6 +5727,36 @@ def test_a_retaken_sear_does_not_show_the_false_start_on_the_pages(browser, site
     page.close()
 
 
+@pytest.mark.parametrize("page_name,w,h,sel", [("phone.html", 390, 844, "#rec"), ("index.html", 1512, 860, "#pullat")])
+def test_the_pages_in_a_sear_that_runs_over_and_on_the_final_rest(browser, site, page_name, w, h, sel):   # #387, #361
+    page = _open_state(browser, site, page_name, w, h, _state(), sel)
+    marks = """
+        const now = new Date(st.now).getTime(), at = m => new Date(now + m * 60000).toISOString(), sear = st.plan.sear_min;
+        const put = (phase, m, estimated) => st.schedule.push({phase, start: at(m), estimated});
+        st.phase = 'sear'; st.rest_oven = null; st.can_control = true; st.peak_temp_f = 130.2;
+        st.events = st.events.filter(e => !['rest', 'sear_preheat', 'sear', 'done'].includes(e.phase));
+        for (const [phase, m] of [['rest', -60], ['sear_preheat', -50], ['sear', -sear - 5]]) st.events.push({t: at(m), phase, oven_setpoint_f: null, note: ''});
+        st.schedule = st.schedule.filter(s => !['rest', 'sear_preheat', 'sear', 'done'].includes(s.phase));
+        put('rest', -60, false); put('sear_preheat', -50, false); put('sear', -sear - 5, false);
+    """
+    _change(page, marks + "put('done', 0, true);")
+    assert page.inner_text("#countL").lower() == "sear time is up"
+    if page_name == "phone.html":
+        assert "Take roast out now" in page.inner_text(sel) and "Out at" not in page.inner_text(sel)
+    _change(page, marks + "st.phase = 'rest'; st.events.push({t: at(-5), phase: 'rest', oven_setpoint_f: null, note: ''}); put('done', -5, true);")
+    assert page.inner_text("#countL").lower() == "sear is done"
+    shown = page.inner_text(sel)
+    assert "expected peak" not in page.inner_text("body").lower()
+    out = page.evaluate("import('/js/util.js').then(u => import('/js/state.js').then(s => u.probeOutExpected(s.store.view.state, {role: 'meat'})))")
+    assert out is True   # taken out for the sear, so not "lost"
+    assert "Carve when you are ready" in shown and "reheat" not in shown and "Oven on for the sear" not in shown, shown
+    # an earlier rest: the server says the sear is still to come
+    _change(page, marks + "st.phase = 'rest'; st.schedule.pop(); put('sear', 5, true); put('done', 5 + sear, true); "
+                          "st.rest_oven = {step: 'in', rest_over: true, marked: true, target_f: 550, oven_f: 545};")
+    assert "Sear now" in page.inner_text(sel)
+    page.close()
+
+
 def _past_cook(hub, label, events=(), **plan):
     """A pulled pork loin in the server's store, with `events` between the roast going in and the pull."""
     from roastcmd.models import Phase, PhaseEvent, Roast
@@ -5656,11 +5794,12 @@ def test_setup_copies_a_past_cooks_settings(browser, live_one_oven):
     page.close()
 
 
-def test_copying_a_past_cook_ends_planning_from_a_serving_temperature(browser, live_one_oven):
-    """Only the pull is copied, also from a cook that was planned from a serving temperature: the one typed for the new
-    roast must not stay on, unseen, and be sent with the copied settings."""
+def test_copying_a_past_cook_copies_how_it_was_planned(browser, live_one_oven):   # #407
+    """Planned from a serving temperature: so is the new cook, which gets its own pull. Planned from a pull: that is
+    copied, and a serving temperature on the page before the copy must not stay on, unseen."""
     base, hub, _ = live_one_oven
-    cid = _past_cook(hub, "planned from serving", pull_temp_f=143.4, serve_temp_f=150, low_oven_f=310)
+    served = _past_cook(hub, "planned from serving", pull_temp_f=137.4, serve_temp_f=150, low_oven_f=310)
+    pulled = _past_cook(hub, "planned from pull", pull_temp_f=143, low_oven_f=300)
     page, problems = _live_page(browser, 1280, 900)
     bodies = _cook_posts(page)
     page.goto(f"{base}/setup.html?key={LIVE_KEY}")
@@ -5668,15 +5807,53 @@ def test_copying_a_past_cook_ends_planning_from_a_serving_temperature(browser, l
     page.select_option("#profile", "pork-loin")
     page.click('#by button[data-v="serve"]')
     page.fill("#serveIn", "155")
-    page.select_option("#copyFrom", cid)
+    page.select_option("#copyFrom", pulled)
     assert page.is_hidden("#serveFld") and page.is_visible("#pullFld") and page.input_value("#pullIn") == "143"
+    assert page.inner_text("#copyHint").startswith("Copied the pull temperature, oven")
     page.click('#by button[data-v="serve"]')
     assert page.input_value("#serveIn") == ""                       # the 155 was for the settings before the copy
-    page.click('#by button[data-v="pull"]')
+
+    page.select_option("#copyFrom", served)
+    assert page.is_visible("#serveFld") and page.is_hidden("#pullFld") and page.input_value("#serveIn") == "150"
+    assert page.get_attribute('#by button[data-v="serve"]', "aria-pressed") == "true"
+    assert page.inner_text("#copyHint").startswith("Copied the serving temperature, oven")
+    page.wait_for_function("/Pull at 1[34]\\d°F, serve at 150°F/.test(document.querySelector('#serveHint').textContent)")
+    page.click('#by button[data-v="pull"]')                         # the past roast's pull, checked like a typed one
+    page.wait_for_function("document.querySelector('#pullWarn').textContent.startsWith('NOT SAFE: pulling at 137 F')")
+    page.select_option("#copyFrom", "")
+    assert page.is_hidden("#serveFld") and page.is_hidden("#pullCustom")
+    page.click('#by button[data-v="serve"]')
+    assert page.input_value("#serveIn") == ""
+    page.select_option("#copyFrom", served)
+    page.select_option("#profile", "roast-chicken")                 # a bird can't have a serving temperature
+    assert page.is_hidden("#byFld") and page.is_hidden("#serveFld") and page.is_visible("#pullFld")
+
+    page.select_option("#profile", "pork-loin")
+    assert page.is_hidden("#serveFld")
+    page.select_option("#copyFrom", served)
     page.wait_for_selector("#startBtn:not([disabled])")
     page.click("#startBtn")
     page.wait_for_url("**/?cook=*", timeout=15000)
-    assert bodies[0]["plan"]["pull_temp_f"] == 143 and "serve_temp_f" not in bodies[0]["plan"]
+    assert bodies[0]["plan"]["serve_temp_f"] == 150 and "pull_temp_f" not in bodies[0]["plan"]
+    assert not problems, problems
+    page.close()
+
+
+def test_cook_this_again_copies_a_serving_temperature_and_checks_it(browser, live_one_oven):   # #407
+    base, hub, _ = live_one_oven
+    ok = _past_cook(hub, "good one", pull_temp_f=143.4, serve_temp_f=150, low_oven_f=310)
+    low = _past_cook(hub, "edited file", pull_temp_f=135, serve_temp_f=140, low_oven_f=310)   # the server refuses 140 for pork
+    page, problems = _live_page(browser, 390, 844)
+    page.goto(f"{base}/debrief.html?cook={ok}&key={LIVE_KEY}")
+    page.click("#againLink")
+    page.wait_for_function("id => document.getElementById('copyFrom')?.value === id", arg=ok)
+    assert page.is_visible("#serveFld") and page.input_value("#serveIn") == "150"
+    assert page.evaluate("document.documentElement.scrollWidth") <= 391
+    page.wait_for_selector("#startBtn:not([disabled])")
+    page.goto(f"{base}/setup.html?from={low}&key={LIVE_KEY}")
+    page.wait_for_function("id => document.getElementById('copyFrom').value === id", arg=low)
+    page.wait_for_function("document.querySelector('#serveWarn').textContent.includes('must reach 145°F')")
+    assert page.input_value("#serveIn") == "140" and page.is_disabled("#startBtn")
     assert not problems, problems
     page.close()
 

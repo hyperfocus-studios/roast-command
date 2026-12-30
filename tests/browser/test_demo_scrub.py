@@ -119,12 +119,19 @@ def test_banners_and_alarms_follow_the_position_both_ways(browser, site):
     assert _look(page)["banners"] == []
     _go(page, 113)                   # ... and back after a seek
     assert len(_look(page)["banners"]) == 1
-    _go(page, 341)                   # the end: the radio alarm, and no warning
+    _go(page, 349)                   # the end: the radio alarm, and no warning
     end = _look(page)["banners"]
     assert any(b.startswith("alarm:") and "Radio stopped" in b for b in end) and not any(b.startswith("warn:tp08") for b in end)
     _go(page, OPEN_MIN)              # the alarm goes when scrubbed back before it
     assert not any(b.startswith("alarm:") for b in _look(page)["banners"])
     assert not page.errors
+    page.close()
+
+
+def test_the_demo_cook_shows_the_final_rest(browser, site):   # #361
+    page = _open(browser, site)
+    _go(page, 344)                   # 6:59 PM: out of the sear since 6:55, not served yet
+    assert _look(page)["phase"] == "rest" and page.inner_text("#countL").lower() == "sear is done"
     page.close()
 
 

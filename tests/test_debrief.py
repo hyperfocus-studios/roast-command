@@ -578,6 +578,19 @@ def test_setup_is_what_was_cooked_not_only_what_was_planned(store):
     assert not {"dinner_time", "weight_lb", "start_temp_f"} & set(got)         # those belong to the new roast
 
 
+def test_setup_has_the_serving_temperature_a_new_cook_can_be_planned_from(store):   # #407
+    pork, bird = Roast(4, 10, 12.5, cut="pork_loin"), Roast(4.5, 8, 17, cut="chicken")
+    cids = [save(store, plan=plan_for("pork-loin", pull_temp_f=143.4, serve_temp_f=150), roast=pork, label="serving"),
+            save(store, plan=plan_for("pork-loin", pull_temp_f=143), roast=pork, label="pull"),
+            save(store, plan=plan_for("roast-chicken", serve_temp_f=170), roast=bird, label="bird"),   # it can't have one
+            save(store, plan=plan_for("pork-loin"), roast=pork, label="old")]
+    path = store.path(cids[-1]) / "plan.json"
+    old = json.loads(path.read_text(encoding="utf-8"))
+    del old["serve_temp_f"]                                          # saved before the field existed
+    path.write_text(json.dumps(old), encoding="utf-8")
+    assert [db.debrief(store, c)["setup"]["serve_temp_f"] for c in cids] == [150, None, None, None]
+
+
 def test_setup_is_missing_until_the_pull_and_without_a_profile(store):
     save(store, events=EVENTS[:1], label="cooking")
     save(store, plan=replace(plan_for(), profile=None), label="old", when=T0 + timedelta(days=1))
@@ -772,11 +785,12 @@ def test_the_debrief_of_a_sear_taken_back_to_the_rest_counts_to_the_real_sear(st
     assert d["rest"]["minutes"] == 50.0
 
 
-def test_the_debrief_keeps_the_sear_when_the_rest_is_marked_after_it(store):
-    """#299: the cook marks the real rest after the sear, then done. The sear at 30 still ends the rest (30 min, not
-    48) and its heat (140 F at 35) is not carryover (7.5 F)."""
+@pytest.mark.parametrize("done", [True, False])
+def test_the_debrief_keeps_the_sear_when_the_rest_is_marked_after_it(store, done):
+    """#299: the cook marks the real rest after the sear, then done, or never marks it done (#361). The sear at 30 still
+    ends the rest (30 min, not 48) and its heat (140 F at 35) is not carryover (7.5 F)."""
     events = [ev(0, Phase.LOW_ROAST, 250), ev(0, Phase.REST), ev(5, Phase.SEAR_PREHEAT, 550), ev(30, Phase.SEAR),
-              ev(38, Phase.REST), ev(48, Phase.DONE)]
+              ev(38, Phase.REST), *([ev(48, Phase.DONE)] if done else [])]
     rs = [meat(-1, 118.5), meat(15, 126), meat(29, 125.5), meat(35, 140), meat(45, 120)]
     d = db.debrief(store, save(store, events=events, readings=rs))
     assert d["rest"]["minutes"] == 30.0

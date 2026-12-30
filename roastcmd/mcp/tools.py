@@ -270,7 +270,10 @@ def _forecast(state: dict[str, Any], now: datetime | None) -> dict[str, Any]:
     else:
         out["message"] = "No pull time can be given now. See the notes."
     peak = _num(state.get("peak_temp_f"))
-    if peak is not None and phase not in ("sear", "done"):
+    # resting with the sear behind it: the final rest, where the peak of the first rest no longer applies (#361)
+    seared = phase == "rest" and any(s.get("phase") == "sear" and s.get("estimated") is False and now and (t := _dt(s.get("start"))) and t <= now
+                                     for s in map(_d, _l(state.get("schedule"))))
+    if peak is not None and phase not in ("sear", "done") and not seared:
         out["expected_peak_in_rest_f"] = {"value": peak, "of": "the coolest meat probe", "range": "not known"}
     return _drop(out)
 

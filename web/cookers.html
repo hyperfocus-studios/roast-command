@@ -46,10 +46,18 @@
   </form>
   <div id="page" hidden>
     <div id="panel">
-      <div class="ck-title"><h1 class="pageh" id="name"></h1><button type="button" id="editBtn" aria-expanded="false" aria-controls="form" hidden>Edit</button></div>
+      <div class="ck-title"><h1 class="pageh" id="name"></h1><button type="button" id="editBtn" aria-expanded="false" aria-controls="form" hidden>Edit</button><button type="button" id="cooksBtn" aria-expanded="false" aria-controls="cooksF" hidden>Choose past cooks</button></div>
+      <p class="ck-msg" id="cooksSaid" role="status"></p>
+      <form class="ck-p ck-form" id="cooksF" aria-labelledby="cooksH" hidden>
+        <h2 id="cooksH" tabindex="-1"></h2>
+        <p class="ck-sub" id="cooksS"></p>
+        <div id="cooksL"></div>
+        <p class="ck-msg" id="cooksMsg" role="status"></p>
+        <span class="ck-acts"><button type="submit" id="cooksSave">Save</button><button type="button" id="cooksX">Cancel</button></span>
+      </form>
       <p class="ck-lede" id="lede"></p>
       <span class="ck-state" id="state"></span>
-      <p id="noRuns" hidden>No runs yet. Choose this cooker when you set up a cook, and put a radio probe in its air. The run appears here once the cook is closed.</p>
+      <p id="noRuns" hidden>No runs yet. Choose this cooker when you set up a cook, and put a radio probe in its air. The run appears here once the cook is closed. For a cook you already finished, tap "Choose past cooks".</p>
       <div id="body">
         <div id="sel" hidden><span id="selT"></span><button type="button" id="selC">Show charts</button><button type="button" id="selX">Clear</button></div>
 

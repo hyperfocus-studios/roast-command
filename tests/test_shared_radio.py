@@ -314,6 +314,33 @@ def test_resume_gives_a_cook_exactly_the_probes_it_chose(tmp_path):
             assert set(hub2.find(cid).eng.released) == {"loin-1"}
 
 
+@pytest.mark.parametrize("raw", [b"{broken", b"\xff\xfe\x00bad", b"[]", None])
+def test_a_plan_damaged_while_the_cook_loads_leaves_nothing_behind(tmp_path, monkeypatch, raw):
+    """resume_cook reads plan.json again under the lock. That read fails as the first one does, before a probe is given."""
+    hub = radio_hub(tmp_path)
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        cid = start(c, RIB, probes=[])
+        assert c.post(f"/api/cooks/{cid}/close", headers=H).json()["ok"]
+        cid = hub.store.create(*hub.store.load(cid)[:2], datetime.now().astimezone(), "old")   # no assignment lines: it gets every probe
+        plan, real = hub.store.path(cid) / "plan.json", hub.store.load_engine
+        good, before = plan.read_bytes(), list(hub.assignments.records)
+
+        def then_damaged(c_id):
+            eng = real(c_id)
+            plan.unlink() if raw is None else plan.write_bytes(raw)
+            return eng
+
+        monkeypatch.setattr(hub.store, "load_engine", then_damaged)
+        r = c.post("/api/cook/resume", json={"cook_id": cid}, headers=H)
+        assert r.status_code == 400 and "could not be loaded" in r.json()["message"], r.text
+        assert str(hub.store.root) not in r.json()["message"]
+        assert hub.find(cid) is None and hub.assignments.records == before
+        monkeypatch.setattr(hub.store, "load_engine", real)
+        plan.write_bytes(good)
+        assert c.post("/api/cook/resume", json={"cook_id": cid}, headers=H).json()["ok"]
+        assert sorted(hub.assignments.probes_of(cid)) == sorted(p["probe_id"] for p in SIX["probes"])
+
+
 def test_an_empty_choice_is_remembered(tmp_path):
     hub = radio_hub(tmp_path)
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:

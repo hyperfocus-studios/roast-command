@@ -27,6 +27,15 @@
 #fToL{display:flex;flex-direction:column;gap:6px;color:var(--ink2);max-width:420px;margin-bottom:14px}
 .ck-moves{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;border-top:1px solid var(--line);padding:12px 0}
 .ck-moves span{flex:1 1 220px;overflow-wrap:anywhere}.ck-moves button{min-height:48px;padding:0 18px}
+#cooksF{margin-bottom:16px}#cooksH:focus{outline:none}
+#cooksL{max-height:60vh;overflow-y:auto;margin-bottom:14px}#cooksL:empty{display:none}
+.ck-cook{display:flex;flex-wrap:wrap;gap:0 18px;align-items:center;border-top:1px solid var(--line);padding:8px 0}
+.ck-cook>span{flex:1 1 240px;overflow-wrap:anywhere}
+.ck-cook>div{display:flex;gap:0 18px;min-width:200px}
+.ck-cook small{display:block;font-size:14px;line-height:1.4;color:var(--ink2)}
+.ck-cook label{display:flex;align-items:center;gap:8px;min-height:48px;min-width:84px;cursor:pointer}
+.ck-cook input{width:24px;height:24px;min-height:0;padding:0;accent-color:var(--p1);cursor:pointer}
+.ck-cook.busy label{opacity:.5}.ck-cook.busy label,.ck-cook.busy input{cursor:default}
 .ck-msg{color:var(--ink)}.ck-msg:empty{display:none}
 .ck-ctl{margin:12px 0 6px}
 .ck-state{display:inline-flex;align-items:center;gap:9px;border:1px solid var(--rc-edge-good);background:var(--rc-tint-good);color:var(--good);padding:3px 12px;margin-bottom:12px}
