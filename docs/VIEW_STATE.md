@@ -249,7 +249,8 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "peak_temp_f": null,               // predicted carryover peak; null without meat readings or a logged pull, for chicken,
                                      // and for pork until it has risen in the rest (see below)
   "rest_oven": null,                 // in the rest and the preheat of a cook with a sear: what to do about the sear oven, e.g.
-                                     // {"step": "heat", "rest_over": false, "marked": false, "target_f": 550, "oven_f": 252.1}
+                                     // {"step": "heat", "rest_over": false, "marked": false, "target_f": 550, "oven_f": 252.1,
+                                     //  "rest_end": "...", "heat_at": null}
   "cookers": {}                      // the saved cookers plan.cookers names, by id: {"top-oven": {"name": "Top oven", "kind": "oven"}}
 }
 ```
@@ -274,7 +275,10 @@ Notes for page builders:
   missing from `cookers` when this server has no record of it, e.g. for a cook from another computer: show the id then.
 * The oven preheats for the sear during the rest, so dinner is ready `max(rest_min, sear_preheat_min) +
   sear_min` after the pull. An oven probe that reads sear temperature after the pull removes the preheat: the sear can
-  start when the rest ends, or now if it has. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
+  start when the rest ends, or now if it has. Once the pull is logged, a rest before a sear waits for a later dinner: it is
+  stretched until the sear ends at `plan.dinner_time`, at most to 90 min after the pull (`MAX_STRETCHED_REST_MIN` in `planner.py`)
+  or to `rest_min` if that is longer, and the preheat moves with it (`CookEngine.rest_end`, #398). Past that limit the
+  status goes on saying `ahead`. Before the pull the forecast counts the planned rest. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
   `schedule` has no `sear_preheat` / `sear` rows, and those commands are refused. Use `hasSear(plan)`. `schedule` and `prediction.dinner_ready_time` use the same calculation.
 * While the roast is in the sear, dinner is never ready before now: a sear that runs over its time moves
   `dinner_ready_time` and `schedule`'s `done` with the clock, and `status` with them (#387). The planned end of the sear is the
@@ -288,7 +292,10 @@ Notes for page builders:
   their older text). The oven note in `prediction.notes` (the rest note, or in the preheat "Preheating for the sear." and its relatives) agrees with it. There is no such note while an alarm gives the
   step (`in` or `check` with the rest over). It goes by the same check as the alarm to start the sear, so don't judge the oven probe again in a page
   (`web/js/rest-oven.js` has the words). It is worked out for each State, so it can be up to one forecast (30 s) newer than the note.
-  `rest_over`: the planned rest has ended. `marked`: the preheat was marked (always true in `sear_preheat`). `target_f`: the sear
+  `rest_end`: when the rest ends, the planned one or the one stretched for a later dinner: count down to it, not to the pull plus
+  `rest_min`. `heat_at`: when to heat the oven in a stretched rest, null in a planned one. `step` is `wait` until then, if the
+  preheat is not marked and the oven is not hot.
+  `rest_over`: that rest has ended. `marked`: the preheat was marked (always true in `sear_preheat`). `target_f`: the sear
   temperature, the one logged with the preheat if there is one. `oven_f`: the last oven reading, null with no recent one.
   `step`: `in` (the oven is at sear temperature: roast in when the rest ends, or now if `rest_over`), `heat` (it is not:
   heat it now), `heating` (it is not, but the preheat is marked) or `check` (the rest and the planned preheat are over and there is no recent

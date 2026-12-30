@@ -5428,6 +5428,31 @@ def test_the_rest_text_goes_by_the_engines_oven_answer(browser, site, page_name,
     page.close()
 
 
+@pytest.mark.parametrize("page_name,w,h,sel", [("phone.html", 390, 844, "#rec"), ("index.html", 1512, 860, "#pullat")])
+def test_a_rest_that_waits_for_a_later_dinner_counts_down_to_its_own_end(browser, site, page_name, w, h, sel):   # #398
+    page = _open_state(browser, site, page_name, w, h, _state(profile={"safe_temp_f": None}), sel)
+    phone = page_name == "phone.html"
+
+    def text(ago, **ro):   # the rest ends 65 min after the pull (30 planned), the oven goes on at 50
+        minutes = lambda m: f"new Date(new Date(st.now).getTime() + {m - ago} * 60000).toISOString()"
+        _change(page, _resting(ago, **{"rest_over": False, **ro}) + f"st.rest_oven.rest_end = {minutes(65)}; st.rest_oven.heat_at = {minutes(50)}; "
+                      f"st.schedule = [{{phase: 'rest', start: {minutes(0)}, estimated: false}}, {{phase: 'sear_preheat', start: {minutes(50)}, estimated: true}}, "
+                      f"{{phase: 'sear', start: {minutes(65)}, estimated: true}}, {{phase: 'done', start: {minutes(75)}, estimated: true}}];")
+        clock = page.evaluate("""m => Promise.all([import('/js/state.js'), import('/js/util.js')]).then(([s, u]) => u.ampm(new Date(s.store.view.state.now).getTime() + m * 60000))""",
+                              (50 if ro["step"] == "wait" else 65) - ago)
+        return page.inner_text("#countL") + " | " + page.inner_text(sel), clock, page.inner_text("#count")
+
+    t, clock, count = text(40, step="wait")                   # past the planned rest, before the oven goes on
+    assert f"heat oven at {clock}".lower() in t.lower() and "rest ends in" in t.lower() and "is over" not in t.lower()
+    assert "preheat now" not in t.lower() and "NaN" not in t and (not phone or f"Heat oven to 500°F at {clock}. Leave meat probe in." in t)
+    assert "25" in count or "24:" in count
+    t, _, _ = text(52, step="heat")
+    assert "preheat now" in t.lower() and "rest ends in" in t.lower()
+    t, clock, _ = text(40, step="in", oven_f=495)             # hot early: ready, and still not time
+    assert f"sear at {clock}".lower() in t.lower() and "sear now" not in t.lower() and (not phone or "Oven is hot. Leave meat probe in." in t)
+    page.close()
+
+
 def test_the_phone_tells_a_chicken_cook_to_check_both_spots_and_what_to_do_if_it_stalls(browser, site):
     page = _open_state(browser, site, "phone.html", 390, 844, _chicken(), "#rec")
     _change(page, _resting(5))

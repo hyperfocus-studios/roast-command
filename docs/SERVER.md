@@ -123,6 +123,9 @@ an alert down on every page and stops its sound (`alerts.ended_steps`, `alarm_ov
 Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast,
 its notes and the pages' text in the rest and the preheat (State `rest_oven`) use too. With no oven probe reading, the
 "check the oven" step and the alarm to start the sear both wait for the end of the rest and the planned preheat.
+When the rest ends is also decided in one place, `CookEngine.rest_end`: with a sear, a rest waits for a later dinner, at most until
+90 min after the pull (`docs/VIEW_STATE.md`, #398). "The rest" in the table is that one. When the dinner time moves the end of the
+rest past an alert that is up, the alert is taken down and sounds again at its new time.
 
 | Alert | Level | When |
 |---|---|---|

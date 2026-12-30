@@ -64,6 +64,15 @@ def rest_minutes(plan: CookPlan) -> float:
     return max(plan.rest_min, plan.sear_preheat_min) if has_sear(plan) else plan.rest_min
 
 
+# How long after the pull a rest may be stretched to wait for dinner before the sear (CookEngine.rest_end, #398). A longer
+# planned rest wins. A food-safety choice: do not raise it toward 2 hours, and never show it as a safe time.
+# - USDA: no more than 2 hours between 40 and 140 F, 1 hour if the air is above 90 F. The sear, the final rest and the meal use
+#   the other 30 min. It does not say when the clock starts, nor mention a rest between oven and sear.
+#   https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/food-safety-basics/danger-zone-40f-140f
+# - A reverse-sear recipe (Lynne Curry, Fine Cooking) rests a beef roast under foil for up to 2 hours before the sear. Beef only.
+#   https://www.ajc.com/lifestyles/food--cooking/reverse-sear-your-prime-rib-with-this-genius-trick/VnI3cdpBFVjdoVhFuUaFKI/
+MAX_STRETCHED_REST_MIN = 90.0
+
 # Minutes a seared roast stands before it is carved: its center goes on rising for that long at least.
 STAND_MIN = 10
 

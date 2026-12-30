@@ -254,7 +254,7 @@ def _forecast(state: dict[str, Any], now: datetime | None) -> dict[str, Any]:
     if not before:
         out["pulled_at"] = _at(pull)
         out["dinner_ready"] = _at(ready)
-        out["dinner_ready_range"] = "None: after the pull it is the planned rest and sear added up, not a heat forecast."
+        out["dinner_ready_range"] = "None: after the pull it comes from the planned rest, the sear and the dinner time, not a heat forecast."
     elif due:   # pull_time only follows the clock now
         out["pull"] = ("The pull is due by a probe reading." if due.get("reading") else
                        "The pull is due by the model's estimate only. No recent reading confirms it.")

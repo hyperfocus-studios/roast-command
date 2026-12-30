@@ -50,6 +50,10 @@ def preheat(target_f: float) -> str:
     return f"Heat oven to {target_f:.0f} F for the sear and mark the preheat."
 
 
+def preheat_at(target_f: float, t: datetime) -> str:
+    return f"Heat oven to {target_f:.0f} F at {clock(t)}."
+
+
 def sear_when(target: str) -> str:
     return after(f"When oven is at {target}", SEAR)
 

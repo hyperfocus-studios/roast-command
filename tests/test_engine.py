@@ -428,6 +428,7 @@ def test_dont_pull_early_is_not_said_once_the_pull_is_due(due):
 def test_phases_after_pull():
     eng = _engine()
     pull = T0 + timedelta(hours=4)
+    eng.plan.dinner_time = pull   # late: the rest does not wait for it (#398)
     eng.add_event(PhaseEvent(pull, Phase.REST))
     p = eng.predict(pull + timedelta(minutes=10))
     assert p.pull_time == pull
@@ -574,6 +575,7 @@ def test_sear_preheat_overlaps_rest():
     eng = _engine()
     eng.plan.rest_min, eng.plan.sear_preheat_min, eng.plan.sear_min = 30, 15, 8
     pull = T0 + timedelta(hours=4)
+    eng.plan.dinner_time = pull   # late: the rest does not wait for it (#398)
     eng.add_event(PhaseEvent(pull, Phase.REST))
     assert eng.predict(pull + mins(10)).dinner_ready_time == pull + mins(38)
     # rest nearly over and the oven still isn't on: dinner slips
@@ -678,6 +680,8 @@ def test_after_the_pull_the_status_goes_by_the_dinner_time_alone(buffer, sear_mi
                               (-9, Status.ON_TRACK), (-15, Status.BEHIND)):
             plan.dinner_time = p.dinner_ready_time + timedelta(minutes=early)
             q = eng.predict(now)
+            if early > 0 and sear_min and phase in (Phase.REST, Phase.SEAR_PREHEAT):   # the rest waits for dinner (#398)
+                early, status = 0, Status.ON_TRACK
             assert (q.minutes_vs_target, q.status) == (early, status), (phase, early)
             assert "buffer" not in format_prediction(q, eng, now)
 
