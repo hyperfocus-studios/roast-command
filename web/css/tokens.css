@@ -303,20 +303,6 @@
   --rc-status-crit:#ff7b72;
   --rc-status-crit-solid:#c40000;
   --rc-status-info:#4fd8ff;
-  --rc-series-probe1:#5dff7a;
-  --rc-series-probe2:#4fd8ff;
-  --rc-series-probe3:#d9a8ff;
-  --rc-series-oven:#ffa34d;
-  --rc-series-pull:#ff7b72;
-  --rc-series-1:#ffa34d;
-  --rc-series-2:#4fd8ff;
-  --rc-series-3:#d9a8ff;
-  --rc-tint-good:#003d12;
-  --rc-tint-warn:#3d3000;
-  --rc-tint-crit:#4d0000;
-  --rc-tint-info:#00323d;
-  --rc-edge-good:#5dff7a;
-  --rc-edge-warn:#ffd400;
-  --rc-edge-crit:#ff7b72;
-  --rc-edge-info:#4fd8ff;
+  --rc-fx-glow:0 0 10px #f2c48d66;
+  --rc-fx-glow-text:0 0 10px #f2c48d66;
 }

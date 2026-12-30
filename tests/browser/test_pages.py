@@ -176,14 +176,14 @@ def test_style_guide_shows_each_color_once(browser, site):
     # the swatches still follow the theme
     card = page.locator("#semantic div", has=page.get_by_text("bg-card", exact=True)).locator("span")
     drawn = set()
-    for theme in ("day", "contrast", "mission", "night"):
+    for theme in ("day", "contrast", "mission", "ember", "night"):
         page.select_option("#theme", theme)
         page.wait_for_timeout(100)   # the page redraws them in a timer
         now = page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--rc-bg-card').trim()")
         assert card.inner_text() == now, theme
         assert labels("semantic") == semantic, theme
         drawn.add(now)
-    assert len(drawn) == 4, "the theme did not change"
+    assert len(drawn) == 5, "the theme did not change"
     page.close()
 
 
@@ -4482,7 +4482,7 @@ def test_the_setup_weight_box_points_at_the_first_faq_answer(browser, site):
     assert not problems, "\n".join(problems)
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission", "ember"])
 def test_faq_text_and_links_are_readable_in_every_theme(browser, site, theme):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
