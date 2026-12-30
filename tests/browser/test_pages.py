@@ -1210,7 +1210,7 @@ def test_banners_leave_the_header_links_reachable(browser, site, w, h):
     page, problems = _fixture_cook(browser, site, w, h, _alarm_cook)
     _four_banners(page)
     page.locator("button.banner-more").click()   # the longest the overlay gets
-    hit = page.evaluate("""() => ['fsBtn'].map(id => {
+    hit = page.evaluate("""() => ['ctlBtn'].map(id => {
       const r = document.getElementById(id).getBoundingClientRect();
       const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
       return [id, e === document.getElementById(id)];
@@ -3252,7 +3252,7 @@ def test_a_key_on_the_sound_switch_after_an_interruption_keeps_sound_on(browser,
     page.close()
 
 
-@pytest.mark.parametrize("w,button", [(1280, "#ctlBtn"), (1280, "#fsBtn"), (1100, "#bigBtn")])
+@pytest.mark.parametrize("w,button", [(1280, "#ctlBtn"), (1100, "#bigBtn")])
 def test_the_click_that_unlocks_sound_still_presses_the_button(browser, site, w, button):
     page = _locked(browser, site, "index.html", w, 720, "header.top .snd.snd-ask")
     page.wait_for_selector(button)
@@ -3266,8 +3266,7 @@ def test_the_click_that_unlocks_sound_still_presses_the_button(browser, site, w,
     page.mouse.up()
     page.wait_for_function("window.__hit === true", timeout=3000)
     page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
-    if button != "#fsBtn":   # full screen hides the menu, so the key stays
-        page.wait_for_selector("header.top .snd", state="detached", timeout=3000)
+    page.wait_for_selector("header.top .snd", state="detached", timeout=3000)
     page.close()
 
 
@@ -5630,6 +5629,180 @@ def test_the_full_screen_button_on_the_settings_page_leaves_full_screen_when_it_
     assert page.locator("#settings button:text-is('Full screen')").count() == 1
     page.close()
     assert not problems, "\n".join(problems)
+
+
+_FS_STUB = """() => {
+    window.__fs = null; window.__calls = [];
+    Object.defineProperty(document, 'fullscreenElement', { get: () => window.__fs, configurable: true });
+    document.documentElement.requestFullscreen = () => { __calls.push('enter'); __fs = document.documentElement; document.dispatchEvent(new Event('fullscreenchange')); return Promise.resolve(); };
+    document.exitFullscreen = () => { __calls.push('exit'); __fs = null; document.dispatchEvent(new Event('fullscreenchange')); return Promise.resolve(); };
+}"""
+
+
+def test_the_cook_screen_has_no_full_button(browser, site):
+    page, problems = _open(browser, site, "index.html", 1280, 800)
+    assert page.locator("#fsBtn").count() == 0
+    assert page.locator("header.top button", has_text="FULL").count() == 0
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_settings_turns_full_screen_on_and_off_and_remembers_it(browser, site):
+    page, problems = _open(browser, site, "settings.html#display", 1280, 900)
+    page.evaluate(_FS_STUB)
+    page.locator("#settings button:text-is('Full screen')").click()
+    assert page.evaluate("localStorage.getItem('rc-fullscreen')") == "on"
+    page.locator("#settings button:text-is('Leave full screen')").click()
+    assert page.evaluate("localStorage.getItem('rc-fullscreen')") is None
+    page.close()
+    assert not problems, "\n".join(problems)
+
+def test_full_screen_hides_the_menu_on_the_dashboard_only(browser, site):
+    """The TV view (the dashboard) drops the menu in full screen; every other page, Home included, keeps it, so a person can still move around."""
+    for name, shown in (("index.html", False), ("cooks.html", True), ("settings.html", True), ("record.html", True)):
+        page, problems = _open(browser, site, name, 1280, 900)
+        page.wait_for_selector("nav.rail")
+        entered = page.evaluate("document.documentElement.requestFullscreen().then(() => true, () => false)")
+        if not entered:
+            page.close()
+            pytest.skip("this browser would not enter full screen")
+        page.wait_for_timeout(300)
+        assert page.locator("nav.rail").is_visible() is shown, name
+        page.close()
+        assert not problems, "\n".join(problems)
+
+
+
+def test_the_dashboard_menu_key_shows_the_menu_in_full_screen_and_hides_it_again(browser, site):
+    page, problems = _open(browser, site, "index.html", 1280, 900)
+    page.wait_for_selector("nav.rail")
+    if not page.evaluate("document.documentElement.requestFullscreen().then(() => true, () => false)"):
+        page.close()
+        pytest.skip("this browser would not enter full screen")
+    key = page.locator("header.top button:text-is('Menu')")
+    key.wait_for()
+    assert not page.locator("nav.rail").is_visible()
+    key.click()
+    assert page.locator("nav.rail").is_visible()
+    assert page.evaluate("!!document.fullscreenElement")          # still full screen
+    key.click()
+    assert not page.locator("nav.rail").is_visible()
+    page.evaluate("document.exitFullscreen()")
+    page.wait_for_function("!document.fullscreenElement")
+    key.wait_for(state="detached")   # fullscreenElement clears a moment before the fullscreenchange that removes the key
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def _real_full_screen_page(browser, site, name, touch=False):
+    """A page opened with the choice already on and the browser NOT in full screen, no stubs: the tap has to be a real one."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, has_touch=touch)
+    ctx.add_init_script("localStorage.setItem('rc-fullscreen', 'on')")
+    page = ctx.new_page()
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.goto(f"{site}/{name}?fixture=1")
+    page.wait_for_selector(".fs-hint")
+    return page, problems
+
+
+def test_a_finger_tap_enters_full_screen(browser, site):
+    """The browser counts a touch only when the finger lifts, so the hint must listen for the click, not the press."""
+    page, problems = _real_full_screen_page(browser, site, "notifications.html", touch=True)
+    page.touchscreen.tap(600, 450)
+    page.wait_for_function("!!document.fullscreenElement", timeout=3000)
+    assert page.locator(".fs-hint").count() == 0
+    page.context.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_esc_as_the_first_key_does_not_use_up_the_full_screen_hint(browser, site):
+    page, problems = _real_full_screen_page(browser, site, "notifications.html")
+    page.keyboard.press("Escape")
+    assert page.locator(".fs-hint").count() == 1
+    assert not page.evaluate("!!document.fullscreenElement")
+    page.mouse.click(600, 450)
+    page.wait_for_function("!!document.fullscreenElement", timeout=3000)
+    page.context.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_settings_button_turns_full_screen_on_when_the_choice_is_already_on(browser, site):
+    """On a new page with the choice saved, pressing Settings' Full screen button must enter, not enter and then leave again."""
+    page, problems = _real_full_screen_page(browser, site, "settings.html")
+    page.evaluate("location.hash = '#display'")   # the Full screen button lives in the Display section
+    page.locator("#settings button:text-is('Full screen')").click()
+    page.wait_for_function("!!document.fullscreenElement", timeout=3000)
+    page.wait_for_timeout(300)
+    assert page.evaluate("!!document.fullscreenElement")
+    assert page.evaluate("localStorage.getItem('rc-fullscreen')") == "on"
+    page.context.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_menu_link_press_does_not_spend_the_full_screen_hint(browser, site):
+    page, problems = _real_full_screen_page(browser, site, "notifications.html")
+    page.evaluate("document.querySelector('nav.rail a[href]').addEventListener('click', e => e.preventDefault())")
+    page.locator("nav.rail a[href]").first.click()
+    assert not page.evaluate("!!document.fullscreenElement")
+    assert page.locator(".fs-hint").count() == 1
+    page.context.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_first_press_on_a_dashboard_button_still_lands_after_entering_full_screen(browser, site):
+    """Entering full screen on the press moved the page before the release, so the click missed (1920 x 1080 CONTROL, Dismiss)."""
+    page, problems = _real_full_screen_page(browser, site, "index.html")
+    page.evaluate("window.__hit = 0; document.querySelector('header.top').insertAdjacentHTML('beforeend', '<button id=probe class=tbtn>Probe</button>'); probe.addEventListener('click', e => { __hit++; (window.__ev = window.__ev || []).push([e.detail, e.isTrusted]) })")
+    page.locator("#probe").click()
+    page.wait_for_function("!!document.fullscreenElement", timeout=3000)
+    assert page.evaluate("__hit") == 1, page.evaluate("__ev")
+    page.context.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_first_press_on_open_on_phone_shows_the_code_and_does_not_enter_full_screen(browser, site):
+    """With the choice saved, the page-wide hint listener must leave Home's Open on phone button alone, or the button and its code vanish."""
+    page, problems = _real_full_screen_page(browser, site, "cooks.html")
+    page.wait_for_selector('#cards [data-act="phone"]')
+    page.locator('#cards [data-act="phone"]').first.click()
+    page.wait_for_timeout(300)
+    assert page.locator("#cards .rc-qr-panel").count() == 1
+    assert not page.evaluate("!!document.fullscreenElement")
+    assert page.locator(".fs-hint").count() == 1   # the hint is still waiting for a press elsewhere
+    page.context.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_new_page_asks_for_a_tap_to_bring_full_screen_back(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 1280, 800)
+    page.evaluate("localStorage.setItem('rc-fullscreen', 'on')")
+    page.goto(f"{site}/notifications.html?fixture=1")   # the browser left full screen with the old page
+    page.evaluate(_FS_STUB)
+    page.wait_for_selector(".fs-hint")
+    assert "Tap anywhere to go full screen" in page.inner_text(".fs-hint")
+    page.mouse.click(600, 400)
+    page.wait_for_function("window.__calls.length === 1")
+    assert page.evaluate("__calls") == ["enter"]
+    assert page.locator(".fs-hint").count() == 0
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_there_is_no_full_screen_hint_when_it_is_off_or_on_a_phone(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.goto(f"{site}/cooks.html?fixture=1")
+    page.wait_for_selector("nav.rail")
+    assert page.locator(".fs-hint").count() == 0
+    page.evaluate("localStorage.setItem('rc-fullscreen', 'on')")
+    page.close()
+    page = browser.new_page(viewport={"width": 390, "height": 800})
+    page.goto(f"{site}/phone.html?fixture=1")
+    page.evaluate("localStorage.setItem('rc-fullscreen', 'on')")
+    page.goto(f"{site}/notifications.html?fixture=1")
+    page.wait_for_selector("nav.rail")
+    assert page.locator(".fs-hint").count() == 0
+    page.close()
 
 
 def test_the_settings_page_has_no_link_to_itself_left_over_from_the_popup(browser, site):
