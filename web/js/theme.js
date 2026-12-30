@@ -9,7 +9,7 @@ export const THEMES = [
 ];
 // Looks the Record unlocks (#258). They are always listed, locked or not, and the server says which are open (GET /api/awards, `themes`).
 // A look changes the palette only: alarm words, shapes and sounds are the same in every look.
-export const UNLOCKABLE = [['mission', 'Mission Ops', 'Cool cyan on a deep blue-black']];
+export const UNLOCKABLE = [['mission', 'Mission Ops', 'Cool cyan on a deep blue-black'], ['ember', 'Ember', 'Warm sand on a dark brown-black']];
 const LOOKS = ['day', 'contrast', ...UNLOCKABLE.map(t => t[0])];
 const read = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
 const write = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* storage blocked: applies until reload */ } };

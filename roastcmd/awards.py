@@ -55,7 +55,7 @@ BEST_AFTER = 5             # a personal best needs this many earlier scored cook
 # next to the cook folders, so it stays unlocked if a cook is later removed or cannot be read.
 UNLOCKS_FILE = "unlocks.json"
 _UNLOCKS_LOCK = threading.Lock()   # two first-time requests must not share one temporary file
-THEME_UNLOCKS = (("mission", "Mission Ops", "senior-cook"),)
+THEME_UNLOCKS = (("mission", "Mission Ops", "senior-cook"), ("ember", "Ember", "roast-officer"))
 
 # (id, name, cooks needed, kind of mark, how many marks). Bars for the first four, diamonds for the last three.
 RANKS = (
