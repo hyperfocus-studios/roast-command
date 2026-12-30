@@ -13,7 +13,7 @@ The words on the pages have their own guide: [COPY_STYLE.md](COPY_STYLE.md).
 | The file for Tokens Studio, Penpot and Figma | `web/tokens/tokens.studio.json`, generated |
 | Shared effects (scanlines, brackets, tags) | `web/css/look.css` |
 | Base rules the dashboard pages share (the button focus ring, `[hidden]`); link it after `look.css` | `web/css/base.css` |
-| Shared parts (the segmented choice so far) | `web/css/components.css`, with `web/js/choice.js` for the behavior |
+| Shared parts (the segmented choice, the page header and logo so far) | `web/css/components.css`, with `web/js/choice.js` for the behavior |
 | Icons (interface icons and cuts) | `web/js/icons.js` (the one place to edit), `web/css/icons.css` |
 | App icon and favicon | `web/icons/` |
 | Fonts (B612 Mono for the large page titles and cook names, Share Tech Mono for everything else; both OFL 1.1) | `web/fonts/` |
@@ -44,6 +44,15 @@ For a choice of one value call `choice(group, on)` from `web/js/choice.js`, wher
 chosen. One call does everything and is safe after every redraw: radio roles, one Tab stop, and the arrow keys, Home and
 End (keys held with Alt, Ctrl or Meta are left to the browser). A row of toggle buttons that keeps `aria-pressed`, such
 as the pull temperature, takes the class only. Tabs keep their own keys.
+
+## Page header and logo (#420)
+
+The bar at the top of every dashboard page except the TV dashboard, phone, sounds and style guide pages: `<header class="rc-header">` holding
+`<div class="rc-logo">` (the mark `<svg>` and the name), then the page's own links and chips. Put `<span class="sp"></span>`
+where the rest should be pushed to the right. The structure is in `web/css/components.css` and the page links it before its own
+stylesheet; a page that needs another gap sets it on `.rc-header` in its own file (debrief and setup do). `index.html` keeps its
+own `header.top` and `.logo` in `command.css`, which scale with `--u`. The browser test finds every page with `.rc-header`
+by reading the files in `web/`, so a page that goes back to a private header fails it.
 
 ## Navigation list (#511)
 
