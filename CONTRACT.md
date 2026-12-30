@@ -51,7 +51,8 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   names none, it is in the sear's cooker. So far this only records which cooker a cook used (for #135): the engine ignores
   `cookers`, and cooks do not share a cooker's set point or readings. #22 builds the rest. An id means something only on
   the computer that saved it: do not match an imported cook's to a local oven. A deleted cooker keeps its data and can be moved
-  to a saved one: `CookerStore.homes()` says which cooker an id means now.
+  to a saved one: `CookerStore.homes()` says which cooker an id means now. A finished cook's `cookers` can be changed later
+  (`Hub.set_cooks_of`), never those of an open one, whose session rewrites `plan.json`.
 - Engine entry point (engine agent defines it, everyone else consumes it):
   `CookEngine(roast, plan)`, `.add_reading(r)`, `.add_event(e)`, `.predict(now) -> Prediction`.
 - Ingest sources yield `Reading`s; any source must be pluggable into `CookEngine.add_reading`.

@@ -133,12 +133,32 @@ made-up ovens from `web/fixtures/make_cookers.py`; run that again after changing
 * **`runs`**, oldest first: every closed cook whose `plan.cookers.low_roast` is this cooker, measured from the radio
   air probe heard most
   (`roastcmd/cooker_runs.py`). Left out: imported cooks, cooks still running, and cooks with typed oven readings only. When the
-  sear was in another cooker, the run ends at the pull.
+  sear was in another cooker, or the cook was seared and does not say in which, the run ends at the pull.
 * **`orphans`**: deleted cookers whose data has not been moved, `{id, name, kind, cooks, runs}` with the two as counts. A deleted
   cooker with cooks or runs keeps its folder; `cooker.json` has `"deleted": true`, and `"moved_to"` once its data is moved.
 * **`status`**: `{ready, runs, with_roast}`. `ready` is true once at least 3 runs have forecast scores and the profile's average
   error is below the app's own.
 * **`forecast`**: scores of forecasts made with the learned profile. Nothing in the app makes them yet.
+
+`GET /api/cookers/cooks` (no key) lists the cooks that page offers for "Which cooks were in this cooker?" (#432): `{cooks: [...]}`, newest first,
+every cook recorded here that went in a cooker or names one. Imported cooks are left out.
+
+| Field | |
+|---|---|
+| `id`, `name` | `name` is the label, or the cut and weight |
+| `start` | When the roast went in, with the offset it was logged with, or null |
+| `seared` | The cook's log has a sear |
+| `cookers` | `{phase: {id, name}}`, the cooker each phase counts for now: for a deleted one, where its data was moved |
+| `busy` | `running` (open in this server) or `unfinished` (started in the last day and not served): it can't be changed. Otherwise null |
+| `run` | Whether its air readings give a run. Always false while `running` |
+| `saved_runs` | `[{cooker, run}]`, names of the runs with a roast in a `profile.json` that are this cook or from the same day |
+
+`POST /api/cookers/{id}/cooks` (control key) with `{"cooks": {cook id: {"low_roast"?: bool, "sear"?: bool}}}` records the cooker on those cooks
+(true) or takes it off (false), and returns `{ok, message, cooker}`. Only `cookers` in each `plan.json` changes: a phase not named, and one recorded
+in another cooker when the value is false, stay as they are. A `sear_preheat` recorded in the sear's cooker goes with the sear. 404 when `id` is not
+saved, 400 for a cook that is not recorded here or whose plan can't be read, 409 for a `busy` one; then no cook is changed.
+A 500 (a full disk) says how many were saved: send it again.
+A run in a `profile.json` stays with that cooker, whatever its cook names: change the file to move or remove it.
 
 A cooker's folder can also hold `profile.json`, `{runs: [...], forecast: [...]}` in the same format, for runs that are not cooks
 (an empty-oven test), cooks that needed a correction, and all forecast scores. A cook listed there is not measured again. The

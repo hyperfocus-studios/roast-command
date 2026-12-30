@@ -5299,6 +5299,97 @@ def test_deleting_a_cooker_with_runs_keeps_them_and_moves_them(browser, live_one
     page.close()
 
 
+def _finished_cook(hub, cid, sear=False, every=1, plan=None):
+    """A finished cook of two hours at 225 F, a reading a minute from a radio probe in the air, or one every `every` minutes."""
+    folder, t0 = hub.store.path(cid), datetime.strptime(cid[:13], "%Y%m%d-%H%M").replace(tzinfo=timezone(timedelta(hours=-8)))
+    folder.mkdir(parents=True)
+    at = lambda m: (t0 + timedelta(minutes=m)).isoformat()   # noqa: E731
+    events = [(1, "low_roast", 225), (110, "rest", None), *([(120, "sear", 500)] if sear else []), (130, "done", None)]
+    (folder / "plan.json").write_text(json.dumps(plan or {"cold_start": True}), encoding="utf-8")
+    (folder / "roast.json").write_text('{"cut": "pork_loin"}', encoding="utf-8")
+    (folder / "events.jsonl").write_text("".join(json.dumps({"t": at(m), "phase": p, "oven_setpoint_f": f}) + "\n" for m, p, f in events), encoding="utf-8")
+    (folder / "readings.jsonl").write_text("".join(json.dumps(
+        {"t": at(m), "probe_id": "air", "role": "ambient", "source": "rtl_433", "temp_f": min(70 + 12 * m, 225 + m % 9)}) + "\n" for m in range(0, 130, every)), encoding="utf-8")
+
+
+@pytest.mark.parametrize("w, h", [(1280, 900), (390, 844)])
+def test_a_new_cooker_gets_runs_from_past_cooks(browser, live_one_oven, w, h):
+    base, hub, post = live_one_oven
+    hub.cookers.add("Bottom")
+    both = {"cold_start": True, "cookers": {"low_roast": "bottom-oven", "sear": "bottom-oven"}}
+    _finished_cook(hub, "20261001-1200-first")
+    _finished_cook(hub, "20261002-1200-typed", every=15)
+    _finished_cook(hub, "20261003-1200", sear=True, plan=both)
+    plan = lambda cid: json.loads((hub.store.path(cid) / "plan.json").read_text(encoding="utf-8")).get("cookers")   # noqa: E731
+    page, problems = _live_page(browser, w, h)
+    page.goto(f"{base}/cookers.html?key={LIVE_KEY}")
+    page.click("#addBtn")
+    page.fill("#fName", "<i>Top</i>")
+    page.click("#fSave")
+    page.wait_for_selector("#cooksF")                                    # offered right after adding one
+    assert page.inner_text("#cooksH").lower() == "which cooks were in <i>top</i>?" and page.evaluate("document.activeElement.id") == "cooksH"
+    rows = page.locator(".ck-cook")
+    assert [t.split("\n")[0] for t in rows.all_inner_texts()] == [
+        "Boneless pork loin roast, Oct 3, 2026, 12:01 PM", "Typed, Oct 2, 2026, 12:01 PM", "First, Oct 1, 2026, 12:01 PM"]
+    assert "Recorded: roast and sear in Bottom." in rows.nth(0).inner_text() and "Adds no run" not in rows.nth(0).inner_text()
+    assert "Adds no run: no usable oven air readings." in rows.nth(1).inner_text()
+    assert page.locator("#cooksL input:checked").count() == 0 and page.locator("#cooksL input").count() == 4      # one sear
+    assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    for i in range(3):
+        rows.nth(i).get_by_text("Roast", exact=True).click()
+    page.click("#cooksSave")
+    page.wait_for_function("document.querySelector('#cooksSaid').textContent !== ''")
+    assert page.inner_text("#cooksSaid") == "Saved 3 cooks. 1 without a run: no usable oven air readings."
+    assert page.is_hidden("#cooksF") and page.inner_text("#state").startswith("Still learning: 2 runs")
+    assert plan("20261003-1200") == {"low_roast": "i-top-i-oven", "sear": "bottom-oven"}                         # the sear was not named
+
+    page.click("#cooksBtn")                                              # later, to correct it
+    page.wait_for_selector("#cooksF")
+    assert page.locator("#cooksL input:checked").count() == 3 and "Recorded: sear in Bottom." in rows.nth(0).inner_text()
+    rows.nth(0).get_by_text("Sear", exact=True).click()
+    rows.nth(2).get_by_text("Roast", exact=True).click()
+    page.click("#cooksSave")
+    page.wait_for_function("document.querySelector('#cooksSaid').textContent === 'Saved 2 cooks.'")
+    assert plan("20261003-1200") == {"low_roast": "i-top-i-oven", "sear": "i-top-i-oven"} and plan("20261001-1200-first") is None
+    page.click("#cooksBtn")
+    page.wait_for_selector("#cooksF")
+    page.keyboard.press("Escape")
+    assert page.is_hidden("#cooksF") and page.evaluate("document.activeElement.id") == "cooksBtn"
+    assert not problems, problems
+    page.close()
+
+
+def test_an_open_cook_cannot_be_chosen_and_a_refusal_keeps_the_ticks(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    hub.cookers.add("Top")
+    page, _ = _live_page(browser)                                        # the 409 is a console error on purpose
+    page.goto(f"{base}/cookers.html?key={LIVE_KEY}")
+    page.click("#cooksBtn")
+    page.wait_for_selector("#cooksF")
+    assert "No past cooks yet" in page.inner_text("#cooksS") and page.is_hidden("#cooksSave")
+    page.click("#cooksX")
+    _finished_cook(hub, "20261001-1200-first")
+    _finished_cook(hub, "20261002-1200-second")
+    (hub.store.path("20261002-1200-second") / "roast.json").write_text('{"weight_lb": 5, "length_in": 9, "girth_in": 14}', encoding="utf-8")
+    hub.resume("20261002-1200-second")
+    page.click("#cooksBtn")
+    page.wait_for_selector(".ck-cook")
+    assert "Still open. Close the cook first." in page.locator(".ck-cook").nth(0).inner_text()
+    assert page.locator(".ck-cook").nth(0).locator("input").is_disabled()
+    page.locator(".ck-cook input").nth(1).check()
+    (hub.store.path("20261001-1200-first") / "plan.json").write_text("{", encoding="utf-8")
+    page.click("#cooksSave")
+    page.wait_for_function("document.querySelector('#cooksMsg').textContent.startsWith('Not saved: cook 20261001-1200-first could not be read')")
+    assert page.locator(".ck-cook input").nth(1).is_checked() and page.is_enabled("#cooksSave")
+    page.close()
+    page, _ = _live_page(browser)                                        # no key: nothing to press
+    page.goto(f"{base}/cookers.html")
+    page.wait_for_selector("#noRuns")
+    page.wait_for_load_state("networkidle")
+    assert page.is_hidden("#cooksBtn")
+    page.close()
+
+
 def test_the_phone_reaches_cookers_from_home(browser, site):
     page, problems = _open(browser, site, "cooks.html", 360, 800)
     assert not page.locator("nav.rail a[data-section=cookers]").is_visible()

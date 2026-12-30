@@ -15,7 +15,7 @@ import json
 import logging
 import math
 import threading
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +26,8 @@ from .cooker_profile import GAP_MIN, SETTLE_BAND_F, Command, Run, door_dips, loa
 from .cookers import CookerStore, cooker_to_dict
 from .debrief import cook_label
 from .models import Cooker, Phase
-from .store import CookStore
+from .profiles import cut_name
+from .store import CookStore, _write_whole
 
 log = logging.getLogger(__name__)
 
@@ -117,13 +118,27 @@ def run_data(run: Run, run_id: str, name: str) -> dict[str, Any]:
     }
 
 
-def _cook_run(store: CookStore, cid: str, one_cooker: bool) -> dict[str, Any] | None:
-    """A cook as a run, or None when its oven air cannot be measured."""
+def _events(store: CookStore, cid: str) -> list[dict[str, Any]]:
+    try:
+        return [e for e in store._read_jsonl(store.path(cid) / "events.jsonl") if isinstance(e, dict)]
+    except (OSError, ValueError):
+        return []
+
+
+def _seared(events: list[dict[str, Any]]) -> bool:
+    return any(e.get("phase") == Phase.SEAR.value for e in events)
+
+
+def _cook_run(store: CookStore, cid: str, one_cooker: bool | None) -> dict[str, Any] | None:
+    """A cook as a run, or None when its oven air cannot be measured. ``one_cooker``: whether the sear was in the roast's
+    cooker. None: the cook does not say, so a sear in its log is not taken for this cooker's."""
     path = store.path(cid)
     if not ((path / "readings.jsonl").exists() and (path / "events.jsonl").exists()):
         return None
+    if one_cooker is None:
+        one_cooker = not _seared(_events(store, cid))
     run = load_run(path)
-    # The oven's part ends when the roast is served, or at the pull when the sear was somewhere else.
+    # The oven's part ends when the roast is served, or at the pull when the sear was, or may have been, somewhere else.
     last = ("off",) if one_cooker else ("off", "unload")
     end = next((c.m for c in run.commands if c.kind in last), None)
     if end is not None:
@@ -236,6 +251,57 @@ def cooks_with_cookers(store: CookStore) -> list[tuple[str, dict[str, str]]]:
     return out
 
 
+def _change_plan(plan: dict[str, Any], cooker_id: str, homes: dict[str, Cooker], want: dict[str, bool]) -> bool:
+    """Set (True) or clear (False) one cooker for the phases in ``want``, in a cook's plan.json. The rest of it is left alone,
+    another cooker included. False: it was like that already."""
+    was = plan.get("cookers") or {}
+    if not isinstance(was, dict):
+        raise ValueError("its plan.json does not list cookers in a form this version knows")
+    used = dict(was)
+    for phase, here in want.items():
+        old = used.get(phase)
+        if here == (isinstance(old, str) and (homes[old].id if old in homes else old) == cooker_id):
+            continue
+        phases = [phase]
+        if phase == Phase.SEAR.value and old is not None and used.get(Phase.SEAR_PREHEAT.value) == old:
+            phases.append(Phase.SEAR_PREHEAT.value)   # the oven preheated for the sear is the one it was seared in
+        for p in phases:
+            if here:
+                used[p] = cooker_id
+            else:
+                del used[p]
+    if used == was:
+        return False
+    if used:
+        plan["cookers"] = used
+    else:
+        plan.pop("cookers", None)   # as a cook that never named one is saved
+    return True
+
+
+def set_cooker(store: CookStore, cooker_id: str, homes: dict[str, Cooker], cooks: dict[str, dict[str, bool]]) -> int:
+    """Set or clear a cooker on saved cooks: ``{cook id: {"low_roast": True, "sear": False}}``. Returns how many files changed.
+    No session may hold any of them: it would write its own plan back. Every plan is read before the first is written, and
+    values this version does not know are kept, so the plan is not loaded as a `CookPlan`."""
+    todo = []
+    for cid, want in cooks.items():
+        path = store.path(cid) / "plan.json"
+        try:
+            plan = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(plan, dict):
+                raise ValueError("its plan.json is not an object")
+            if _change_plan(plan, cooker_id, homes, want):
+                todo.append((path, json.dumps(plan, indent=2)))
+        except (OSError, ValueError) as e:
+            raise ValueError(f"cook {cid} could not be read: {e.strerror if isinstance(e, OSError) else e}") from e
+    for n, (path, text) in enumerate(todo):
+        try:
+            _write_whole(path, text)
+        except OSError as e:
+            raise OSError(e.errno, f"{e.strerror} ({n} of {len(todo)} cooks were saved)") from e
+    return len(todo)
+
+
 class CookerRuns:
     """The runs of every saved cooker. A cook is measured once, and again only when its files change."""
 
@@ -264,7 +330,45 @@ class CookerRuns:
                        for c in sorted(lost, key=lambda c: c.name.casefold())]
             return {"cookers": out, "orphans": [o for o in orphans if o["cooks"] or o["runs"]]}
 
-    def _runs_of(self, cooker_id: str, homes: dict[str, Cooker], mine: dict[str, list[tuple[str, bool]]]) -> tuple[list, list]:
+    def past_cooks(self, running: set[str], unfinished: set[str]) -> list[dict[str, Any]]:
+        """The cooks recorded here that went in a cooker or name one, newest first, for choosing the ones a cooker had
+        (docs/SERVER.md "Cooker profiles"). ``running`` and ``unfinished`` cooks are listed but cannot be changed."""
+        with self._mx:
+            homes, out = self.cookers.homes(), []
+            named = dict(cooks_with_cookers(self.store))
+            saved = [(c.name, r) for i, c in homes.items() for r in self._saved(i)[0] if not r["empty"]]
+            for cid in reversed(own_cooks(self.store)):
+                events, used = _events(self.store, cid), named.get(cid, {})
+                start = next((e.get("t") for e in events if e.get("phase") == Phase.LOW_ROAST.value), None)
+                if start is None and not used:
+                    continue
+                try:
+                    start = datetime.fromisoformat(start).isoformat(timespec="minutes")
+                except (TypeError, ValueError):
+                    start = None
+                roast, sear = used.get(Phase.LOW_ROAST.value), used.get(Phase.SEAR.value)
+                out.append({
+                    "id": cid, "name": self._title(cid), "start": start, "seared": _seared(events),
+                    "cookers": {ph: {"id": homes[i].id, "name": homes[i].name} if i in homes else {"id": i, "name": i} for ph, i in used.items()},
+                    "busy": "running" if cid in running else "unfinished" if cid in unfinished else None,
+                    "run": cid not in running and self._measured(cid, None if sear is None else sear == roast) is not None,
+                    # a profile.json can hold this cook under another id: the day is what tells
+                    "saved_runs": [{"cooker": name, "run": r["name"]} for name, r in saved if r["id"] == cid or (start and r["date"] == start[:10])]})
+            return out
+
+    def _title(self, cid: str) -> str:
+        """The label typed at setup, or without one the cut and the weight, which tells two roasts of one evening apart."""
+        label = cook_label(cid)
+        if not label:
+            try:
+                roast = json.loads((self.store.path(cid) / "roast.json").read_text(encoding="utf-8"))
+                label = cut_name(roast["cut"]) + (f", {round(roast['weight_lb'], 2):g} lb" if _num(roast.get("weight_lb")) else "")
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                pass
+        label = label or "cook"
+        return label[0].upper() + label[1:]
+
+    def _runs_of(self, cooker_id: str, homes: dict[str, Cooker], mine: dict[str, list[tuple[str, bool | None]]]) -> tuple[list, list]:
         """(runs, forecast) of a cooker and of the ones moved to it."""
         runs: dict[str, dict[str, Any]] = {}
         forecast = []
@@ -285,16 +389,16 @@ class CookerRuns:
         return sorted(runs.values(), key=lambda r: r["date"]), [t for t in forecast if t["run"] in runs]
 
     @staticmethod
-    def _cooks_by_cooker(named: list[tuple[str, dict[str, str]]], running: set[str]) -> dict[str, list[tuple[str, bool]]]:
-        """(cook id, whether the sear was in the same cooker) by the cooker of the low roast."""
-        out: dict[str, list[tuple[str, bool]]] = {}
+    def _cooks_by_cooker(named: list[tuple[str, dict[str, str]]], running: set[str]) -> dict[str, list[tuple[str, bool | None]]]:
+        """(cook id, whether the sear was in the same cooker, None when not recorded) by the cooker of the low roast."""
+        out: dict[str, list[tuple[str, bool | None]]] = {}
         for cid, used in named:
             roast, sear = used.get(Phase.LOW_ROAST.value), used.get(Phase.SEAR.value)
             if roast is not None and cid not in running:
-                out.setdefault(roast, []).append((cid, sear in (None, roast)))
+                out.setdefault(roast, []).append((cid, None if sear is None else sear == roast))
         return out
 
-    def _measured(self, cid: str, one_cooker: bool) -> dict[str, Any] | None:
+    def _measured(self, cid: str, one_cooker: bool | None) -> dict[str, Any] | None:
         path = self.store.path(cid)
         try:
             now = tuple((s.st_mtime_ns, s.st_size) for s in ((path / n).stat() for n in ("readings.jsonl", "events.jsonl", "plan.json")))
