@@ -4,7 +4,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 var(--font);overflow-x:clip}
 .hdr{color:var(--ink2)}
 .upd{color:var(--ink3);font-size:14px}
-.chip{padding:.3em .9em;border-radius:99px;background:var(--rc-tint-info);color:var(--rc-status-info);border:1px solid var(--rc-edge-info);font-weight:700;white-space:nowrap}
+.rc-chip{white-space:nowrap}
 main{padding:16px max(2vw,16px) 40px;max-width:1600px;margin:0 auto}
 h1{font-size:clamp(24px,2.4vw,34px);margin:6px 0 14px}
 h2{font-size:18px;color:var(--ink2);font-weight:600;margin:28px 0 10px;display:flex;flex-wrap:wrap;gap:.2em .8em;align-items:baseline}
@@ -29,7 +29,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px 18px;display:flex;flex-direction:column;gap:10px}
 .card .top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .card h3{margin:0;font-size:22px;line-height:1.15}
-.card .ph{flex:none;padding:.2em .7em;border-radius:99px;background:var(--rc-tint-info);color:var(--rc-status-info);border:1px solid var(--rc-edge-info);font-weight:700;font-size:14px;white-space:nowrap}
+.card .ph{flex:none;padding:.2em .7em;font-size:14px;white-space:nowrap}
 .card .id{color:var(--ink3);font-size:13px;margin-top:-6px;overflow-wrap:anywhere}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .stat{background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:8px 10px}
@@ -77,7 +77,6 @@ h1.pageh{margin:6px 0 4px}
 .latest span{color:var(--ink3)}
 .latest em{font-style:normal;color:var(--ink2);font-variant-numeric:tabular-nums}
 @media (max-width:600px){.latest a{grid-template-columns:1fr}}
-.empty-note{color:var(--ink2);margin:0}
 
 /* The Shuttle Cockpit look on Home (tokens.css, look.css): tagged section heads, display numerals, bracketed cards */
 h1.pageh{font:700 clamp(28px,3vw,40px)/1.1 var(--rc-font-display);letter-spacing:.08em;text-transform:uppercase;color:var(--rc-text-hi);text-shadow:var(--rc-fx-glow-text)}
@@ -94,6 +93,6 @@ h2 small{text-transform:none;letter-spacing:.04em;color:var(--rc-text-muted)}
 .stat b{color:var(--rc-text-hi);text-shadow:var(--rc-fx-glow-text)}
 main .btn,main button,header .btn{border-radius:var(--rc-radius-md);text-transform:uppercase;letter-spacing:.1em;font-size:14px}
 .btn.pri{clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
-.chip{border-radius:var(--rc-radius-md);text-transform:uppercase;letter-spacing:.12em}
+.rc-chip{border-radius:var(--rc-radius-md);text-transform:uppercase;letter-spacing:.12em}
 .faqlink{margin:24px 0 0;font-size:14px;color:var(--ink3)}.faqlink a{color:var(--ink2);text-decoration:underline}
 .faqlink+.faqlink{margin-top:10px}

@@ -1294,7 +1294,7 @@ def test_overview_in_fixture_mode(browser, site, w, h):
     assert cards.count() == 2
     assert [cards.nth(i).locator("h3").text_content() for i in range(2)] == ["Prime rib, medium-rare", "Top loin, low and slow"]
     first = cards.nth(0).inner_text()
-    assert "85.7°F" in first and "245°F" in first and "On track" in first and "pull at 118°F" in first
+    assert "85.7°F" in first and "260°F" in first and "On track" in first and "pull at 118°F" in first
     assert cards.nth(0).locator("a", has_text="Dashboard").get_attribute("href") == "/?cook=2026-12-24_1340_xmas&fixture=1"
     # one "Open on phone" replaces "Phone" (#512): a link to the phone page at phone width, a button for the code on a computer
     assert page.get_by_text("Phone", exact=True).count() == 0
@@ -2643,6 +2643,30 @@ def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
     page.close()
 
 
+@pytest.mark.parametrize("page_name", ["cooks.html", "setup.html"])
+def test_every_chip_on_the_page_uses_the_shared_class(browser, site, page_name):
+    """#420: the info chips (the control key, a cook card's phase) are `.rc-chip` with the shared info colors.
+    The chips we have by name (`#ctlChip`, a card's `.ph`) are looked up too, so one that swaps in another class, or a page
+    rule that overrides the colors, fails. The expected colors come from a probe styled with the info tokens."""
+    page, _ = _open(browser, site, page_name, 1280, 800)
+    got = page.evaluate("""() => {
+        const probe = document.body.appendChild(document.createElement('i'));
+        probe.style.cssText = 'background:var(--rc-tint-info);color:var(--rc-status-info);border:1px solid var(--rc-edge-info)';
+        const look = e => { const s = getComputedStyle(e); return [s.backgroundColor, s.color, s.borderTopColor]; };
+        const want = look(probe); probe.remove();
+        return { want, private: document.querySelectorAll('.chip').length,
+            chips: [...document.querySelectorAll('#ctlChip, .card .ph, .rc-chip')].map(e => { const s = getComputedStyle(e);
+                return { name: e.id || e.className, shared: e.classList.contains('rc-chip'), look: look(e),
+                         radius: s.borderTopLeftRadius, weight: s.fontWeight }; }) }; }""")
+    page.close()
+    assert got["chips"] and not got["private"], (page_name, got["private"])
+    if page_name == "cooks.html":
+        assert any(c["name"].startswith("ph") or "ph" in c["name"].split() for c in got["chips"]), got["chips"]   # the phase chips
+    for c in got["chips"]:
+        assert c["shared"] and c["look"] == got["want"], (c, got["want"])
+        assert c["weight"] == "700" and c["radius"] != "0px", c
+
+
 SETUP_RADIO_GROUPS = ["weightUnit", "ribs", "bone", "cold", "uncovered", "conv"]   # #420; the groups that must be there
 SETUP_CHOICE_EXCEPTIONS = ("pull", "by")                                            # ordinary buttons that keep aria-pressed
 
@@ -3962,7 +3986,7 @@ def test_one_cooks_alerts_come_from_that_cooks_own_list_and_hidden_info_is_not_a
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.route("**/api/**", lambda r: (asked.append(r.request.url), r.fulfill(json={"cooks": [], "app": [], "truncated": False}))[1])
     page.goto(f"{site}/notifications.html")
-    page.wait_for_selector("#cookList .empty-note")
+    page.wait_for_selector("#cookList .rc-empty")
     assert any("/api/notices?info=0" in u for u in asked)
 
 
@@ -5254,7 +5278,7 @@ def _probes_page_with_answers(browser, site, answers):
     queue = list(answers)
     page.route("**/fixtures/heard.json", lambda r: r.fulfill(json=queue.pop(0) if len(queue) > 1 else queue[0]))
     page.goto(f"{site}/probes.html?fixture=1")
-    page.wait_for_selector("#ours .tx, #ours .empty-note")
+    page.wait_for_selector("#ours .tx, #ours .rc-empty")
     return page, problems, lambda: page.evaluate("window.__probesRefresh()")
 
 
@@ -7468,6 +7492,77 @@ def test_closing_one_cook_leaves_another_cooks_alarm_up_on_the_page(browser, sit
     page.wait_for_function("document.querySelectorAll('.banner-alarm').length === 1")
     assert "ribs" in page.locator(".banner-alarm").inner_text()   # B's alarm stays, and so does its sound
     page.close()
+
+
+# ---------------------------------------------------------------- shared text blocks: empty note, lede, section title (#420)
+TEXT_BLOCK_CSS = """(sel) => [...document.querySelectorAll(sel)].map(e => { const c = getComputedStyle(e);
+  return [c.color, c.marginTop, c.marginBottom, c.maxWidth, c.fontSize, c.fontWeight, c.borderTopStyle, c.borderTopLeftRadius, c.paddingTop, c.paddingLeft].join('|'); })"""
+
+
+def _text_blocks(page, sel):
+    """The computed look of every element matching `sel`, found in the page (so one added later is checked too)."""
+    return page.evaluate(TEXT_BLOCK_CSS, sel)
+
+
+@pytest.mark.parametrize("page_name", ["faq.html", "notifications.html", "probes.html", "record.html"])
+def test_every_lede_is_the_shared_lede(browser, site, page_name):   # #420
+    page, problems = _open(browser, site, page_name, 1280, 900)
+    assert not page.locator("main > .lede").count(), "a page lede that is not .rc-lede"
+    looks = _text_blocks(page, ".rc-lede")
+    assert looks, "no .rc-lede on the page"
+    ink2 = page.evaluate("getComputedStyle(document.body).getPropertyValue('--ink2').trim()")
+    assert ink2
+    for look in looks:
+        color, mt, mb, maxw, fs, fw, *_ = look.split("|")
+        assert (mt, mb, fs, fw) == ("0px", "10px", "16px", "400"), look
+        assert maxw != "none" and color == page.evaluate("(() => { const p = document.createElement('p'); p.style.color = 'var(--ink2)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })()"), look
+    page.close()
+    assert not problems, problems
+
+
+@pytest.mark.parametrize("page_name", ["debrief.html", "setup.html"])
+def test_every_section_title_on_debrief_and_setup_is_the_shared_title(browser, site, page_name):   # #420
+    page, problems = _open(browser, site, page_name, 1280, 900)
+    page.wait_for_timeout(500)                                  # setup builds its Simulations heading after load
+    bare = page.evaluate("[...document.querySelectorAll('h2:not(.rc-title)')].map(e => e.textContent.trim())")
+    assert not bare, f"h2 without .rc-title: {bare}"
+    looks = _text_blocks(page, "h2.rc-title")
+    assert len(looks) >= 3, looks
+    for look in looks:
+        color, mt, mb, _, fs, fw, *_ = look.split("|")
+        assert (mt, mb, fs, fw) == ("0px", "12px", "15px", "600"), look
+    page.close()
+    assert not problems, problems
+
+
+def test_every_empty_note_is_the_shared_empty_note(browser, site):   # #420
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route("**/api/**", lambda r: r.fulfill(json={"cooks": [], "app": [], "truncated": False}))
+    page.goto(f"{site}/notifications.html")
+    page.wait_for_selector("#cookList .rc-empty")
+    assert not page.locator(".empty-note").count(), "the old .empty-note class is still used"
+    looks = _text_blocks(page, ".rc-empty")
+    assert looks
+    for look in looks:
+        _, mt, mb, _, _, _, bstyle, radius, pt, pl = look.split("|")
+        assert (mt, mb, bstyle, radius, pt, pl) == ("0px", "0px", "dashed", "6px", "16px", "18px"), look
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,fixture,change,box", [
+    ("cooks.html", "debrief.json", {"cooks": []}, "#kitchen"),
+    ("probes.html", "heard.json", {"radio": False}, "#ours"),
+    ("record.html", "awards.json", {"counted_cooks": 0}, "#rank"),
+])
+def test_an_empty_note_has_the_dashed_box_on_each_page(browser, site, page_name, fixture, change, box):   # #420
+    data = {**json.loads((ROOT / "web" / "fixtures" / fixture).read_text(encoding="utf-8")), **change}
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route(f"**/fixtures/{fixture}", lambda r: r.fulfill(json=data))
+    page.goto(f"{site}/{page_name}?fixture=1")
+    page.wait_for_selector(f"{box} .rc-empty")
+    look = _text_blocks(page, f"{box} .rc-empty")[0].split("|")
+    page.close()
+    assert look[1:3] + look[6:] == ["0px", "0px", "dashed", "6px", "16px", "18px"], look
 
 
 def _pages_with_shared_header():

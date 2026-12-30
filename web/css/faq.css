@@ -1,5 +1,4 @@
 /* FAQ page (faq.html). A question is a native <details>: reachable by keyboard, opened by its #id. */
-.lede{color:var(--ink2);margin:0 0 10px;max-width:64ch}
 section{margin-top:22px}
 .q{background:var(--panel);border:1px solid var(--line);border-radius:8px;margin:0 0 10px;max-width:72ch}
 .q summary{cursor:pointer;padding:12px 16px;min-height:44px;box-sizing:border-box;font-weight:600;color:var(--ink);scroll-margin-top:16px}

@@ -316,7 +316,15 @@ Notes for page builders:
 * `prediction.notes` are plain strings. A note starting with "PULL NOW" (a meat reading is at the pull
   temperature) or "CHECK NOW" (only the model says so with no fresh meat reading, or the reading is from a probe that may have
   moved) is an alarm. To tell these apart, use `pull_due` below, not the words. Notes starting with "NOT SAFE" (poultry or pork below
-  its safe temperature), "Check " or "Oven runs ", and ones that mention "hot" or "cold", are warnings (`noteLevel` in `web/js/util.js`). Pages must always show a "NOT SAFE" note, whatever else they cap.
+  its safe temperature), "Check " or "Oven probe reads ", and ones that mention "hot" or "cold", are warnings (`noteLevel` in `web/js/util.js`). Pages must always show a "NOT SAFE" note, whatever else they cap.
+* The oven probe note, "Oven probe reads 15 F hot. Forecast allows for it.", uses the oven probe's own reading alone (its
+  median offset from the set point's air over the last 45 min). It does not match `fitted_params.oven_offset_f`, which adds
+  the fit's own term. It says nothing about the dial: the forecast already counts the offset, so a dial instruction would
+  disagree with the oven advice. It comes on at 10 F or more and stays until the offset is under 5 F. Only readings from
+  after the settling time count: 30 min after the roast goes in or the set point changes, and the note waits until they
+  span 20 min. It is left out with no oven probe reading in 45 min, when an oven probe reading in the last 15 min is 30 F
+  or more below the set point's air (an oven that is off, or a door: a known gap, see #392), and when the pull is due
+  (PULL NOW or CHECK NOW). It is a note only: `recommendation` does not use it.
 * The coolest meat probe decides "PULL NOW", but only among probes heard within 3 minutes of the newest
   meat reading, the same limit as `probes[].stale`, or within 10 minutes
   for a typed-in reading. A note (a warning: "Check the meat at ...") names a probe left out.
