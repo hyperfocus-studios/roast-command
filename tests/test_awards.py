@@ -8,7 +8,7 @@ import pytest
 
 from fastapi.testclient import TestClient
 
-from roastcmd import awards
+from roastcmd import awards, timed_notes
 from roastcmd.server.app import Hub, create_app
 from roastcmd.store import CookStore
 
@@ -511,6 +511,57 @@ def test_a_new_note_or_a_corrected_reading_shows_without_a_restart(store):
     assert awards.facts_for(store, cid) is before                                  # unchanged files: the same facts
     store.append_reading(cid, Reading(_at(205), "tp08s-1", ProbeRole.MEAT, 140.0, "manual"))
     assert awards.facts_for(store, cid) is not before                              # the readings file changed
+
+
+def _timed(text: str, nid: str = "n-1") -> dict:
+    return {"id": nid, "t": _at(100).isoformat(), "text": text}
+
+
+def _note_awards(store) -> tuple[int, bool]:
+    """(Field Notes levels earned, whether this month's Record Keeper's Month is) from the saved cooks. The cache is left alone."""
+    r = awards.evaluate(awards.all_facts(store), T0.date())
+    month = next(x for x in r["recurring"] if x["id"] == "record-keepers-month")
+    return levels(r, "field-notes"), month["this_period"]["earned"]
+
+
+def test_a_timed_note_counts_for_both_note_awards(store):
+    cids = [save_cook(store), save_cook(store)]
+    awards._cache.clear()
+    assert _note_awards(store) == (0, False)
+    for cid in cids:
+        timed_notes.save(store.path(cid), _timed("x" * 9), None, _at(300))
+    assert _note_awards(store) == (0, False)                                       # one character short
+    for cid in cids:
+        timed_notes.save(store.path(cid), _timed("x" * 9, "n-2"), None, _at(300))
+    assert _note_awards(store) == (0, False)                                       # two short notes are not one long one
+    timed_notes.save(store.path(cids[0]), _timed("x" * 10, "n-3"), None, _at(300))
+    assert _note_awards(store) == (1, False)                                       # the month needs a note on every cook
+    (store.path(cids[1]) / "notes.txt").write_text("free text note", encoding="utf-8")
+    assert _note_awards(store) == (1, True)                                        # either kind will do
+
+
+def test_correcting_or_deleting_a_timed_note_refreshes_the_facts(store):
+    cid = save_cook(store)
+    folder = store.path(cid)
+    awards._cache.clear()
+    assert awards.facts_for(store, cid)["notes_len"] == 0
+    timed_notes.save(folder, _timed("too short"), None, _at(300))
+    assert awards.facts_for(store, cid)["notes_len"] == 9
+    timed_notes.save(folder, _timed("long enough now"), _timed("too short"), _at(300))
+    assert awards.facts_for(store, cid)["notes_len"] == 15
+    timed_notes.delete(folder, "n-1", _timed("long enough now"))
+    assert awards.facts_for(store, cid)["notes_len"] == 0
+
+
+def test_a_damaged_timed_note_does_not_break_the_record(store):
+    cid = save_cook(store)
+    good = json.dumps(_timed("added water to the pan")).encode()
+    (store.path(cid) / timed_notes.TIMED_NOTES_FILE).write_bytes(
+        b'{"id": "n-0", "text": "a long note that is torn\n\xff\xfe not text at all\n[1, 2]\n' + good + b"\n")
+    f = _f(store, cid)
+    assert f["counted"] and f["notes_len"] == len("added water to the pan"), f["why_not"]
+    r = TestClient(create_app(Hub(store, mode="live"))).get("/api/awards")
+    assert r.status_code == 200 and r.json()["skipped"] == [] and levels(r.json(), "field-notes") == 1
 
 
 # ------------------------------------------------------------------ stats and personal records (#268)
