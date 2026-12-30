@@ -409,7 +409,7 @@ def test_plan_opens_and_closes(browser, site, page_name, w, h, button):
         "Profile": "Prime rib, medium-rare", "Cut": "Prime rib, 4 ribs, bone-in", "Weight": "9.6 lb",
         "Size": "9.5 in long, 23 in around", "Start temperature": "38°F", "Oven start": "Cold oven",
         "Method": "Low roast, rest, then sear", "Oven temperature": "250°F", "Pull at": "118°F",
-        "Doneness": "Medium-rare after carryover", "Rest": "30 min, uncovered", "Sear": "550°F, for 10 min",
+        "Doneness": "Medium-rare at carving", "Rest": "30 min, uncovered", "Sear": "550°F, for 10 min",
         "Sear preheat": "15 min, during the rest", "Dinner": "7:00 PM"}
     # read-only: closing is the only thing to press
     assert page.locator("dialog.plan").locator("button, input, select, a").count() == 1
@@ -476,7 +476,7 @@ def test_plan_for_a_chicken_has_no_sear(browser, site):
     assert rows["Cut"] == "Whole chicken" and rows["Oven start"] == "Preheated" and rows["Method"] == "Roast, then rest"
     assert rows["Sear"] == "No sear" and "Sear preheat" not in rows
     assert rows["Safe temperature"] == "165°F before serving"
-    assert rows["Doneness"] == "Rises to 165 while it rests: check before carving"
+    assert rows["Doneness"] == "Must reach 165 in the rest. Check for 165 before carving"
     assert page.evaluate("document.documentElement.scrollWidth") <= 360
     page.close()
 
