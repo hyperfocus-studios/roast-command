@@ -6,6 +6,7 @@ import json
 import logging
 import shutil
 import math
+import mimetypes
 import re
 import os
 import secrets
@@ -1637,6 +1638,8 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     add_archive_routes(app, hub, lambda request: has_key(key_of(request)), j)
     simulations = app.state.simulations = add_simulation_routes(app, hub, lambda request: has_key(key_of(request)), j, plan_from_body)
 
+    # On Windows Python takes file types from the registry, where another program can have changed or removed this one.
+    mimetypes.add_type("application/manifest+json", ".webmanifest")
     assets_dir.mkdir(exist_ok=True)
     app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
     app.mount("/", StaticFiles(directory=web_dir, html=True, check_dir=False), name="web")

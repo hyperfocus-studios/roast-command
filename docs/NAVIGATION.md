@@ -79,6 +79,16 @@ longer carries the only link to Past cooks.
 With two cooks, going from a cook's page to Past cooks and then to a cook's entry opens that cook; Home is the
 overview.
 
+## In an installed app (#55)
+
+An app added to the home screen (`docs/SERVER.md` "Add to the home screen") has no address bar, and on an iPhone no back
+button. It opens Home, and every page linked from another draws the menu, so Home is one tap away. Probes, Cookers and the FAQ are not on
+the phone bar, but Home links to them. `sounds.html` has its own link to the dashboard. A page linked from nowhere (`styleguide.html`)
+cannot be reached in the app.
+
+The manifest asks for `standalone`, not `fullscreen`: the phone keeps its own clock and battery line, and a TV or
+laptop uses Full screen in Settings.
+
 ## Decisions (answered by mshark1 on the PR)
 
 1. **Phone and laptop pages stay separate** for now; only the menu is shared.
