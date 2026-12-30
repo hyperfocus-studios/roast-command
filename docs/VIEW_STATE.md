@@ -589,15 +589,24 @@ against the cook (`safe_skipped_f` has the last one on a line if it was left out
 reached, the whole rest was held (2 minutes of slack) and the pull temperature is one the profile offers (or
 worked out from a serving temperature). The rest it must hold is the longer of the cook's own plan and its
 profile's, at least 3 minutes for pork, and at most 2 hours, so planning no rest earns nothing. Accuracy and
-discipline trophies need a full-method cook. A recurring award, once reached in a period, stays reached. A holiday
-dinner finished before 3 am belongs to the day before. A limited edition that closed unearned is no longer listed.
+discipline trophies need a full-method cook. A recurring award, once reached in a period, stays reached. A dinner
+finished before 3 am belongs to the day before, for every rule that uses a day, week, month, quarter or year (months aboard, returns,
+long weekend, Second Helping, Double Header, February 29, Friday the 13th, the weekly streak, the recurring awards, by-month totals and holidays);
+`earned_on` stays the date the cook was marked done. A limited edition that closed unearned is no longer listed.
 The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, `predictions.jsonl`,
 `readings.jsonl`, `notes.txt`, `timed-notes.jsonl` or `imported.json` changes. The two note awards count the free-text note
 or any one note with a time that has at least 10 characters; short notes are not added together.
+Nothing is stored per cook, so a trophy added later is earned by cooks logged before it existed, from the files they already have
+(a cook that lacks the data a rule reads simply does not earn it; nothing is rewritten). The cache is in memory only and starts empty
+with the server.
+
+A counted cook whose pull temperature was typed in (a custom pull, #216) is not one the profile offers, so it can never be full method.
+It is listed in `custom_pull`, with the sentence the Record page shows; it still counts toward the rank and the service and completion trophies.
 
 ```
 {rules_version, counted_cooks,
  skipped: [{cook_id, label, why}],
+ custom_pull: [{cook_id, label, why}],     // counted cooks whose pull temperature was typed in (#216): no full-method trophy is possible
  rank: {id, name, insignia: {kind: "bars"|"diamonds", count}, next: {id, name, need, have, left} | null},
  latest: [{id, name, group, level, levels, earned_on, cook_id, period?}],        // newest first, at most 5
  trophies: [{id, name, group, kind: "permanent", rule_text, levels: [{level, need}],
@@ -640,6 +649,13 @@ The permanent trophy `weekly-streak` (service) has levels at 2, 4, 8, 12, 26 and
 (full method, under 2 lb), Second Helping (the same cut on two different days of one week; two roasts in the oven together on one day do not count), Bullseye (all three checks within 2 minutes), Intercalary Service (February 29),
 Ill-Omened Service (Friday the 13th) and Long Weekend Campaign (three days in a row), besides On the Minute and Full Muster.
 
+Permanent trophies added in rules version 8, each from a counted cook (full method where it says so):
+Wireless Duty (completion: a Bluetooth meat probe heard between roast in and the pull, judged by readings with a signal in dBm, since a Bluetooth
+bridge's readings carry source `rtl_433`), Two Ways Agree (accuracy: full method, a hand check within 3°F of the probe at the pull), Sear Discipline (craft: full
+method, the sear held within 1 minute of the planned sear time either way), Quiet Door (craft: full method, no door opening logged), Rest as
+Planned (discipline: full method, the rest within 2 minutes of the planned rest either way) and Double Header (service: two counted cooks finished
+on one day, one unit for each such day).
+
 `themes` lists the looks a rank unlocks (#258). Night, Day and High contrast are never in it: readability is not a reward. A look changes the
 palette only; every text pair passes 4.5:1 (`tests/test_tokens.py`), and alarm words, shapes and sounds are the same in every look. It is unlocked
 when `counted_cooks` reaches the rank's `need`. A live server saves that the first time it is earned, in `unlocks.json` in the cooks
@@ -653,7 +669,7 @@ true). Anything else for `reveal` is ignored. The Record page asks for it only w
 (`revealHidden` in `rc-settings`, off by default, turned on only after an inline spoiler question) is on. A revealed trophy never appears in
 `in_progress`. The Record page fetches the awards again on the `rc-prefs` event when that option changes, so turning it on or off
 changes the page without a reload. A veiled trophy's `id` is not hidden: it is the trophy's key in the page and in this fixture, and it
-is only a short name for the trophy, but anyone reading the API can see which ids exist. `rules_version` is 7.
+is only a short name for the trophy, but anyone reading the API can see which ids exist. `rules_version` is 8.
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
 `completion`, `craft`, `discipline` (and `season` for editions in `latest`). A holiday is judged on the cook's own calendar date.
