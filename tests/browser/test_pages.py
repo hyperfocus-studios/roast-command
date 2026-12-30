@@ -253,13 +253,16 @@ def _open_state(browser, site, page_name, w, h, state, button):
 
 
 def _change(page, js: str) -> None:
-    """Change the state in the page (`st`) and tell the subscribers, as a pushed state update does."""
+    """Change the state in the page (`st`) and tell the subscribers, as a pushed state update does. Returns once the page
+    has drawn it: the pages draw in the next animation frame, which can take longer than a fixed pause while the 3D
+    model loads (#311). A frame's callbacks run in the order they were asked for, so the one here runs after the page's."""
     page.evaluate("""async js => {
         const { store, localNotice } = await import('/js/state.js');
         new Function('st', js)(store.view.state);
         localNotice('info', 'changed');
+        await new Promise(drawn => requestAnimationFrame(drawn));
     }""", js)
-    page.wait_for_timeout(150)
+    page.wait_for_timeout(150)   # for what follows the drawing, such as a dialog that closes
 
 
 def _rows(page) -> dict[str, str]:
@@ -471,6 +474,20 @@ def test_open_plan_follows_changes(browser, site):
     # the cook ends: nothing to show
     _change(page, "st.cook_id = null")
     assert not page.is_visible("dialog.plan") and not page.is_visible("#plan")
+
+
+@pytest.mark.parametrize("page_name,w,h,shown", [("index.html", 1512, 860, "#pullat"), ("phone.html", 390, 844, "#coreS")])
+def test_a_change_is_read_after_a_slow_frame(browser, site, page_name, w, h, shown):
+    """The helper `_change`: a page that takes 600 ms to draw a change is not read before it has (#311)."""
+    page = _open_state(browser, site, page_name, w, h, _state(), shown)
+    page.evaluate("""() => {
+        const frame = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = f => frame(() => setTimeout(() => f(performance.now()), 600));
+    }""")
+    _change(page, "st.phase = 'rest'; st.peak_temp_f = 167.2; "
+                  "st.events.push({t: new Date(Date.now() - 6 * 60000).toISOString(), phase: 'rest', oven_setpoint_f: null, note: ''})")
+    assert "expected peak 167" in page.inner_text(shown)
+    page.close()
 
 
 def test_main_page_shows_the_expected_peak_in_the_rest_and_after_done(browser, site):
