@@ -186,13 +186,13 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     reason = said
     if new_diff is not None:
         reason += f"; at {sp:.0f} F: {_diff_text(new_diff + plan.buffer_min).lower().replace('projected ', '')}"
-    if sp >= hi and diff < 0 and new_diff is not None and new_diff < -tol:
-        after = f" {catch_up}" if new_diff + plan.buffer_min < -tol else care
-        reason += ("." + after).rstrip(".")
+    reason += "."
+    if sp >= hi and diff < 0 and new_diff is not None and new_diff < -tol:   # the hottest oven is still late for the plan
+        reason += f" {catch_up}" if new_diff + plan.buffer_min < -tol else care
     if sp <= lo and diff > 0 and (new_diff or 0) > tol:
-        reason += ". Still early at the minimum: plan a longer rest"
+        reason += " Still early at the minimum: plan a longer rest."
     return Recommendation(oven_setpoint_f=sp, action=f"{verb} oven to {sp:.0f} F now",
-                          reason=reason + ".",
+                          reason=reason,
                           gray_band_note=gray_band_note(current_sp, sp)
                           if shows_gray_band(plan, cut) else "")
 

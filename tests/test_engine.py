@@ -804,6 +804,23 @@ def test_an_early_call_on_the_buffer_alone_does_not_say_dinner_is_missed():   # 
         assert [n for n in q.notes if "early end" in n][0].endswith(said)
 
 
+def test_an_unsettled_cook_that_is_late_for_its_plan_is_on_track_not_ahead(monkeypatch):   # #262
+    """`classify` alone would say ahead here: dinner is an hour off, and the plan is missed by less than the band. The band
+    is widened because this early the forecast has been less certain than the real one in every cook tried."""
+    eng, p = _early_cook(dinner_h=3.0)
+    monkeypatch.setattr(planner, "status_tolerance_min", lambda left: 40.0)
+    now, plan = p.computed_at, eng.plan
+    plan.buffer_min = 90
+    after = timedelta(minutes=planner.post_pull_minutes(plan) + plan.buffer_min)
+    for late in (45, 3):   # min the early end of the forecast misses the plan by: enough to make the call, then to hold it
+        plan.dinner_time = p.pull_time_lo + after - timedelta(minutes=late)
+        q = eng.predict(now)
+    left = (q.pull_time - now).total_seconds() / 60
+    assert planner.classify(q.minutes_vs_target, left, True, plan.buffer_min) == Status.AHEAD
+    assert q.status == Status.ON_TRACK and q.recommendation is not None
+    assert any("cuts into your 90 min buffer" in n for n in q.notes)
+
+
 def test_a_maybe_late_or_early_cook_still_waits_to_settle():
     _, p = _early_cook(dinner_h=3.0)
     buffer = CookPlan().buffer_min

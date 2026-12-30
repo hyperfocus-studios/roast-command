@@ -574,7 +574,7 @@ class CookEngine:
         settle_f = start_f + SETTLED_RISE * (plan.pull_temp_f - start_f)
         settled = enough and (pull_now or (coolest is not None and coolest.temp_f >= settle_f))
         tgt = planner.target_pull_time(plan)
-        mvt = (tgt - pull).total_seconds() / 60.0 + plan.buffer_min if tgt else None   # of dinner, not of the plan (#262)
+        mvt = ((tgt - pull).total_seconds() / 60.0 + plan.buffer_min) if tgt else None   # of dinner, not of the plan (#262)
         # too early to trust the middle of the forecast, but even its early end misses the target: by the
         # on-track band to make the call, then by anything at all to keep it, so it does not come and go
         self._surely_late = (enough and not settled and tgt is not None and lo > tgt + timedelta(
