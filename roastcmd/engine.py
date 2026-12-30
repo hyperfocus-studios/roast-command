@@ -941,8 +941,11 @@ class CookEngine:
             lowest = min(peaks, key=peaks.__getitem__)
             spot, ignored = held.get(lowest, (None, []))
             if spot is not None and spot.source == "manual" and lowest.startswith("manual-meat-"):   # the low number is a hand check: say which, and where to enter the next
+                # A low check from before the pull is dropped once it is too old, and then the ones it kept from counting are
+                # judged by themselves (`safecheck`): wait until those still too low are too old as well
+                old = max([spot, *(r for r in ignored if spot.t <= pull and r.temp_f < safe)], key=lambda r: r.t).t + HAND_OLD
                 note = (f"NOT SAFE YET: your hand check read {low:.0f} F at {clock(spot.t)}, needs {safe:.0f} F. Check "
-                        f"{safe_spot(self.roast.cut)} again{f' after {clock(spot.t + HAND_OLD)}' if ignored else ''} and enter it as "
+                        f"{safe_spot(self.roast.cut)} again{f' after {clock(old)}' if ignored else ''} and enter it as "
                         f"Meat {lowest.rsplit('-', 1)[1]}.")
                 if ignored:   # a higher reading on that line did not count: say why, and what does
                     note += (f" Your {ignored[-1].temp_f:.0f} F at {clock(ignored[-1].t)} did not count: meat does not warm that fast.")
