@@ -322,7 +322,8 @@ loin) with the radio readings routed by probe assignment. The simulated cook als
 cooks predict every `--every` minutes on every run, and the check exits 1 if either cook's
 predictions differ between alone and side by side. It checks both directions: the recorded cook
 must not pick up the other cook's readings, and the simulated cook, standing in for a live one,
-must not pick up the recorded cook's. It reads the cook and writes only to a temp folder.
+must not pick up the recorded cook's. A plan changed during the recorded cook (`plans.jsonl`) starts as it was and changes when it did,
+as in `--replay`. It reads the cook and writes only to a temp folder.
 `tests/test_two_cook_demo.py` does the same with a simulated cook.
 
 ## Copying a cook to another machine

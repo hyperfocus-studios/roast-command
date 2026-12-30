@@ -3833,6 +3833,32 @@ def test_the_debrief_log_is_in_order_and_filters_by_keyboard(browser, site):   #
     page.close()
 
 
+def test_the_debrief_says_what_changed_in_the_plan(browser, site):   # #132
+    page, _ = _debrief_with_log(browser, site, 1280, 900)
+    log = page.inner_text("#log")
+    assert "Dinner time changed from 6:15 PM to 6:45 PM" in log and "Planned rest changed from 30 min to 40 min" in log
+    assert "Dinner target 6:45 PM, changed from 6:15 PM at 4:00 PM" in page.inner_text("#times")
+    assert "Plan 40 min of rest, changed from 30 min at 4:01 PM" in page.inner_text("#phases")
+    assert "Pull temperature" not in page.inner_text("#times")
+    page.close()
+
+    def more(log):
+        def x(t, field, old, new):
+            return {"t": f"2026-11-26T{t}:00-08:00", "kind": "plan", "field": field, "old": old, "new": new}
+        return [*log, x("16:30", "pull_temp_f", 121.6, 118.0), x("16:31", "serve_temp_f", 130, None), x("16:32", "serve_temp_f", None, 131),
+                x("16:33", "low_oven_f", 225.2, 224.9), x("16:34", "dinner_time", "2026-11-26T23:00:00-08:00", "2026-11-27T01:00:00-08:00"),
+                x("23:30", "rest_min", 40, 20)]            # long after the cook: in the log, not beside the rest
+    page, _ = _debrief_with_log(browser, site, 390, 844, more)
+    log = page.inner_text("#log")
+    for said in ("Pull temperature changed from 122°F to 118°F", "Serving temperature removed, was 130°F", "Serving temperature set to 131°F",
+                 "Planned oven temperature changed from 225.2°F to 224.9°F", "from Thu, Nov 26, 2026, 11:00 PM to Fri, Nov 27, 2026, 1:00 AM",
+                 "Planned rest changed from 40 min to 20 min"):
+        assert said in log, said
+    assert "Changed from 122°F at 4:30 PM" in page.inner_text("#times") and "Plan 40 min of rest, changed from 30 min" in page.inner_text("#phases")
+    assert page.evaluate("document.documentElement.scrollWidth") <= 391
+    page.close()
+
+
 def test_the_debrief_log_past_midnight_repeated_alarms_and_empty_filters(browser, site):
     def night(log):
         return [{"t": "2026-11-26T23:50:00-08:00", "kind": "phase", "phase": "low_roast", "from": None},
@@ -7872,7 +7898,7 @@ def _results_fixture(browser, site, mutate=None, w=1280, h=900, settings=None, r
 def test_results_page_shows_the_result_the_stats_and_the_accomplishments(browser, site):
     page, problems = _results_fixture(browser, site)
     text = page.text_content("#doneRoot")
-    for want in ("Cook complete", "Served at 6:01 PM, 13 min before the 6:15 PM dinner target", "Target 118°F", "133°F", "3,044", "117 min",
+    for want in ("Cook complete", "Served at 6:01 PM, 43 min before the 6:45 PM dinner target", "Target 118°F", "133°F", "3,044", "117 min",
                  "Low roast", "Steady Month", "Pork Rib Roast Campaign Medal", "2 more counted cooks to Roast Officer"):
         assert want in text, want
     assert page.locator("h1#doneT").evaluate("e => document.activeElement === e")   # a screen reader starts at the title
@@ -7885,7 +7911,7 @@ def test_results_page_shows_the_result_the_stats_and_the_accomplishments(browser
 def test_results_say_what_is_missing_and_never_call_a_miss_a_loss(browser, site):
     def bare(d):
         d["pull"].update(t=None, reached=None, why="No pull was logged.")
-        d["dinner"].update(t="2026-11-26T18:55:00-08:00", late_min=40.0)
+        d["dinner"].update(t="2026-11-26T19:25:00-08:00", late_min=40.0)
         d["accuracy"].update(error_min=31.0, in_window=False)
         d["oven"].update(longest_hold=None, hold_why="No set point had settled oven readings.")
         d["temps"]["probes"] = []
@@ -7894,7 +7920,7 @@ def test_results_say_what_is_missing_and_never_call_a_miss_a_loss(browser, site)
     page, _ = _results_fixture(browser, site, bare)
     text = page.text_content("#doneRoot")
     assert "No pull was logged." in text and "No set point had settled oven readings." in text and "No probe readings after the pull." in text
-    assert "40 min after the 6:15 PM dinner target" in text and "outside the 80% window" in text
+    assert "40 min after the 6:45 PM dinner target" in text and "outside the 80% window" in text
     assert not LOSS_WORDS.search(text), LOSS_WORDS.search(text).group(0)
     page.context.close()
 

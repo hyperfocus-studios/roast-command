@@ -731,3 +731,16 @@ def test_the_final_rest_has_no_expected_peak(estimated):   # #361: the sear is b
                                         ("Meat 1", False), ("center (tp08s-1)", False)])
 def test_only_the_apps_own_probe_names_are_not_marked_as_typed(label, own):   # roastcmd/probe_names.py
     assert tools._label(label) == (label if own else {"typed_by_a_person": label})
+
+
+def test_the_debrief_pull_temperature_is_the_one_in_force_at_the_pull(live):   # #132
+    cid = live.cook(profile="prime-rib-preheated", pull_temp_f=118)
+    live.roast(cid, last=119, until=6)
+    live.cmd(cid, "pull", 5)
+    assert tools.get_debrief(live.api, cid)["pull"]["pull_temp_f"] == 118
+    store = live.hub.store
+    plan = store.load_plan(cid)                  # raised two minutes after the roast came out
+    plan.pull_temp_f = 125.0
+    store.append_plan_changes(cid, [{"t": (live.now - timedelta(minutes=3)).isoformat(), "field": "pull_temp_f", "old": 118.0, "new": 125.0, "by": "cook"}])
+    store.save_plan(cid, plan)
+    assert tools.get_debrief(live.api, cid)["pull"]["pull_temp_f"] == 118

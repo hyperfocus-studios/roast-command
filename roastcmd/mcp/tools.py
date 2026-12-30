@@ -801,7 +801,7 @@ def get_debrief(api: Api, cook_id: str | None = None) -> dict[str, Any]:
                                "forecast_80pct_range": [_at(made.get("pull_time_lo")), _at(made.get("pull_time_hi"))]
                                if made.get("pull_time_lo") and made.get("pull_time_hi") else None,
                                "pull_was_inside_the_range": acc.get("in_window"), "why_not": acc.get("why")}),
-            "pull": {**times(pull), **_drop({"pull_temp_f": _num(plan.get("pull_temp_f")), "pull_temp_first_read_at": _at(pull.get("reached"))})},
+            "pull": {**times(pull), **_drop({"pull_temp_f": _num(pull.get("temp_target_f", plan.get("pull_temp_f"))), "pull_temp_first_read_at": _at(pull.get("reached"))})},
             "dinner": times(dinner),
             "rest": _drop({"minutes": _num(rest.get("minutes")), "planned_min": _num(rest.get("planned_min"))}),
             "meat_probes": [_drop({"probe": _pid(p.get("probe_id")), "at_pull_f": _num(p.get("at_pull_f")), "peak_in_rest_f": _num(p.get("peak_f")),

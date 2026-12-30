@@ -97,7 +97,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   `CookSession` writes it after each save of the plan; a save that changes nothing adds no line. It is not in `events.jsonl` because the engine reads
   every line there as a mark in the cook, and undo rewrites that file. The plan at a moment: for each field, the `old` of its first line after that
   moment, or `plan.json` if there is none. A cook without the file never changed its plan or is from before it was kept.
-  Nothing reads the file yet, except export and import. A reader must skip damaged lines.
+  `store.plan_at` works that out, and the replay and the debrief read the history only through it and `CookStore.plan_changes`, which skips damaged lines.
   `unlocks.json` in the cooks folder itself holds the looks the Record has unlocked (#258). A live server writes it the first time the
   Record or Settings is read after a look is earned, not at the moment the cook ends. A demo or replay server never reads or writes it.
   An unreadable file is kept as `unlocks.json.bad` and entries this version does not know are kept.
