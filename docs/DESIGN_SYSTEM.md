@@ -13,7 +13,7 @@ The words on the pages have their own guide: [COPY_STYLE.md](COPY_STYLE.md).
 | The file for Tokens Studio, Penpot and Figma | `web/tokens/tokens.studio.json`, generated |
 | Shared effects (scanlines, brackets, tags) | `web/css/look.css` |
 | Base rules the dashboard pages share (the button focus ring, `[hidden]`); link it after `look.css` | `web/css/base.css` |
-| Shared parts (the segmented choice and the chip so far) | `web/css/components.css`, with `web/js/choice.js` for the behavior |
+| Shared parts (the segmented choice, the page header and logo, and the chip so far) | `web/css/components.css`, with `web/js/choice.js` for the behavior |
 | Icons (interface icons and cuts) | `web/js/icons.js` (the one place to edit), `web/css/icons.css` |
 | App icon and favicon | `web/icons/` |
 | Fonts (B612 Mono for the large page titles and cook names, Share Tech Mono for everything else; both OFL 1.1) | `web/fonts/` |
@@ -54,6 +54,15 @@ square radius). It reads only tokens. Left out on purpose: the TV dashboard's `.
 sized by `--u`, with their own warning and alarm states) and the phone's `.ph1` (weight 600). A test checks the chips we have by name (the control key and a
 cook card's phase) plus every `.rc-chip`: each must carry the class and show the info colors, so a swapped class or a page
 rule that overrides the colors fails it. It does not find a new chip that has neither the class nor a known name.
+
+## Page header and logo (#420)
+
+The bar at the top of every dashboard page except the TV dashboard, phone, sounds and style guide pages: `<header class="rc-header">` holding
+`<div class="rc-logo">` (the mark `<svg>` and the name), then the page's own links and chips. Put `<span class="sp"></span>`
+where the rest should be pushed to the right. The structure is in `web/css/components.css` and the page links it before its own
+stylesheet; a page that needs another gap sets it on `.rc-header` in its own file (debrief and setup do). `index.html` keeps its
+own `header.top` and `.logo` in `command.css`, which scale with `--u`. The browser test finds every page with `.rc-header`
+by reading the files in `web/`, so a page that goes back to a private header fails it.
 
 ## Navigation list (#511)
 
