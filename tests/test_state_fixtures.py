@@ -139,7 +139,8 @@ def test_the_expected_peak_is_the_engines_as_the_server_sends_it(server):
 
 @pytest.mark.parametrize("name,path,value", [
     ("state.json", ("radio", "relink"), "gone"), ("state.json", ("probes", 1, "signal"), None),
-    ("state.json", ("prediction", "pull_time_lo"), "gone"), ("state.json", ("peak_temp_f",), None), ("state.json", ("prediction", "core_forecast"), []),
+    ("state.json", ("prediction", "pull_time_lo"), "gone"), ("state.json", ("prediction", "core_forecast"), []),
+    ("state.json", ("peak_temp_f",), None),
     ("overview.json", ("cooks", 1, "attention"), None), ("overview.json", ("cooks", 0, "attention"), "gone"),
     ("overview.json", ("cooks", 1, "profile", "safe_spot"), "gone"), ("overview.json", ("cooks", 1, "meat_f"), 90.0)])
 def test_a_stale_part_of_the_file_is_noticed(made, name, path, value):

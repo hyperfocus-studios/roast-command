@@ -13,7 +13,8 @@ Writes
                                    top loin in a second oven, one resumable cook, and a spare probe
                                    that no cook holds. The loin's numbers and its warning are typed in, not computed.
 
-tests/test_state_fixtures.py fails when state.json or overview.json no longer matches this script or the server.
+tests/test_state_fixtures.py fails when state.json or overview.json no longer matches this script or the server, when
+profiles.json is not the server's list, or when an expected peak in cook_timeline.json is not the engine's.
 
 Readings are synthetic (cold-start oven at 250 F, two meat probes + oven air, one reading a
 minute); predictions come from `CookEngine.predict()`, so `prediction` is exactly
