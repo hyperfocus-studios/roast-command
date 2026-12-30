@@ -18,7 +18,7 @@ const LIMITS = () => `<p>Simulated roasts, not a forecast. <a class="lnk" href="
 export function mountSimulations(el, { plan, off }) {
   if (off) return { reset() {}, allow() {} };
   el.hidden = false;
-  el.innerHTML = `<h2>Simulations</h2>
+  el.innerHTML = `<h2 class="rc-title">Simulations</h2>
     <p class="sub">Each run simulates your roast with the trouble from one story.</p>
     <div class="go"><button type="button" class="s" data-run>Run ${COOKS} simulations</button><button type="button" class="s" data-stop disabled aria-label="Stop simulations">Stop</button><small data-msg role="status"></small></div>
     <p class="girthWarn" data-notes role="status" hidden></p>
@@ -299,7 +299,7 @@ export function mountSimulations(el, { plan, off }) {
   }
   function open(id) {
     const s = story(id), ps = a => a.map(p => `<p>${esc(p)}</p>`).join(''), mine = cooks.filter(c => c.story === id && out(c));
-    dlg.innerHTML = `<header><h2 id="storyTitle">${esc(s.title)}</h2><button type="button" data-close aria-label="Close">×</button></header>
+    dlg.innerHTML = `<header><h2 class="rc-title" id="storyTitle">${esc(s.title)}</h2><button type="button" data-close aria-label="Close">×</button></header>
       <p class="meta">${esc([s.fields.Food, s.fields.Cooker, `Skill: ${s.fields.Skill}`].join(' · '))}</p>
       <div class="txt">${ps(s.story)}</div>
       <h3>A good outcome</h3>${ps(s.good_outcome)}

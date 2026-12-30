@@ -61,7 +61,8 @@ def rules(files: set[str], untracked: set[str] = frozenset()) -> list[Finding]:
         out.append(Finding("error", "docs/VIEW_STATE.md changed but no fixture did (state.json, overview.json, "
                                     "debrief.json, awards.json, cook_timeline.json, cookers.json or plan_preview.json, whichever "
                                     "the change describes). Update it in the same change."))
-    vendored = sorted(f for f in files if f.startswith("web/vendor/") and f != "web/vendor/README.md")
+    vendored = sorted(f for f in files if f.startswith("web/vendor/") and f != "web/vendor/README.md"
+                      and not f.startswith("web/vendor/qrcode-generator/"))   # the QR library: its own folder, not three.js (#512)
     if vendored:
         out.append(Finding("error", "web/vendor/ is vendored three.js and is not edited: " + ", ".join(vendored)))
     if local:

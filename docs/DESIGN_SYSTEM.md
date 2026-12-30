@@ -13,7 +13,7 @@ The words on the pages have their own guide: [COPY_STYLE.md](COPY_STYLE.md).
 | The file for Tokens Studio, Penpot and Figma | `web/tokens/tokens.studio.json`, generated |
 | Shared effects (scanlines, brackets, tags) | `web/css/look.css` |
 | Base rules the dashboard pages share (the button focus ring, `[hidden]`); link it after `look.css` | `web/css/base.css` |
-| Shared parts (the segmented choice, the page header and logo so far) | `web/css/components.css`, with `web/js/choice.js` for the behavior |
+| Shared parts (the segmented choice, the page header and logo, the chip, the empty note, the lede, the section title) | `web/css/components.css`, with `web/js/choice.js` for the behavior |
 | Icons (interface icons and cuts) | `web/js/icons.js` (the one place to edit), `web/css/icons.css` |
 | App icon and favicon | `web/icons/` |
 | Fonts (B612 Mono for the large page titles and cook names, Share Tech Mono for everything else; both OFL 1.1) | `web/fonts/` |
@@ -45,6 +45,30 @@ chosen. One call does everything and is safe after every redraw: radio roles, on
 End (keys held with Alt, Ctrl or Meta are left to the browser). A row of toggle buttons that keeps `aria-pressed`, such
 as the pull temperature, takes the class only. Tabs keep their own keys.
 
+## Text blocks (#420)
+
+Three small classes in `web/css/components.css`, used instead of a copy in each page's file:
+
+| Class | For | Used by |
+|---|---|---|
+| `.rc-empty` | the dashed note that stands in for a list with nothing in it (a `<p>` or an `<li>`) | notifications, probes, record, the Kitchen card on cooks |
+| `.rc-lede` | the intro paragraph under a page title | faq, notifications, probes, record |
+| `.rc-title` | a section heading (`<h2>`) on a page outside the cooks look | debrief, setup (and the Simulations panel on it) |
+
+Put the class on the element, in the HTML or in the script that builds it. A page that needs a small difference adds a rule
+for the class in its own file (probes lets `.rc-empty` break long words). Not covered: the `h2` of the cooks look (18px,
+28px above), the TV page, the Settings lede (`main > .lede`) and the style guide's lede, which differ on purpose.
+
+## Chip (#420)
+
+A small rounded label in the info colors: the "Control" / "View only" key on Cooks and Setup, and the phase on each cook
+card. Markup: `<span class="rc-chip">`. The structure (padding, pill radius, info tint, edge and text color, bold) is in
+`web/css/components.css`; a page adds only its own size, case and wrapping (Cooks sets no-wrap, upper case and the
+square radius). It reads only tokens. Left out on purpose: the TV dashboard's `.chip` and `.ann` chips (`command.css`,
+sized by `--u`, with their own warning and alarm states) and the phone's `.ph1` (weight 600). A test checks the chips we have by name (the control key and a
+cook card's phase) plus every `.rc-chip`: each must carry the class and show the info colors, so a swapped class or a page
+rule that overrides the colors fails it. It does not find a new chip that has neither the class nor a known name.
+
 ## Page header and logo (#420)
 
 The bar at the top of every dashboard page except the TV dashboard, phone, sounds and style guide pages: `<header class="rc-header">` holding
@@ -64,21 +88,21 @@ chevron per row (`settings.css`) and the list is a page of its own. Not the app'
 
 ## Night, Day and High contrast
 
-`<html data-theme="day">`, `"contrast"` or `"mission"` switches the palette (Night is the default and has no attribute).
+`<html data-theme="day">`, `"contrast"`, `"mission"` or `"ember"` switches the palette (Night is the default and has no attribute).
 `<html data-fx="off">` turns off scanlines and glow, and `<html data-motion="reduce">` turns off every animation and
-transition. Settings has an Appearance section (match this device, Night, Day, High contrast, Mission Ops, and a Scanlines and glow
+transition. Settings has an Appearance section (match this device, Night, Day, High contrast, Mission Ops, Ember, and a Scanlines and glow
 checkbox) and an Accessibility section (Reduce motion). Match this device picks Day when the device asks for a light screen
 and High contrast when it asks for more contrast. The choices are saved in this browser (`rc-theme`, `rc-fx`,
 `rc-motion`). `js/theme-boot.js` applies them before the page paints, so there is no flash. The 3D roast keeps its own
 colors in every theme and follows Reduce motion.
 
 Settings is a page (`settings.html`), never a dialog (#292): there is no focus trap, and a note can link to it. Its sections have their own addresses (`settings.html#sound`, #511; `docs/NAVIGATION.md`). The page shows a sample of each theme's colors. A sample is any element with
-`data-preview="night|day|contrast|mission"`: `css/tokens.css` defines every semantic token again under that attribute, so a
+`data-preview="night|day|contrast|mission|ember"`: `css/tokens.css` defines every semantic token again under that attribute, so a
 theme can be shown inside a page that is in another theme. A new theme gets its sample from the same generator.
 
 Night, Day and High contrast are never locked. A theme changes colors only: alarm and warning words, shapes and
 meanings are the same in every theme. Mission Ops (cyan on blue-black) is the first unlockable theme (#258): the Record unlocks it
-at the rank of Senior Cook (8 counted cooks). The live server saves the unlock the first time it is earned, so it never locks again (a demo
+at the rank of Senior Cook (8 counted cooks), and Ember (warm sand on brown-black, never the Warning yellow) at Roast Officer (15). The live server saves the unlock the first time it is earned, so it never locks again (a demo
 or replay server saves nothing), and Settings shows it locked, with how to earn it, until then. Settings never changes a look you have already saved. Text size is left to the browser zoom,
 because the dashboard is laid out to fit the screen.
 
