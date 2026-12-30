@@ -121,6 +121,11 @@ export function render(a) {
       `<span class="rule">${esc(c.rule_text)}</span></div><span class="hist">Earned in ${c.periods_earned} ${c.period.kind}${c.periods_earned === 1 ? '' : 's'} so far.</span></div>`;
   }).join('');
   $('sea').innerHTML = (a.seasonal || []).map(seasonCard).join('');
+  const cp = a.custom_pull || [];
+  $('customPull').hidden = !cp.length;
+  $('customPullSum').textContent = `${cp.length} counted cook${cp.length === 1 ? '' : 's'} with a custom pull temperature`;
+  $('customPullWhy').textContent = cp.length ? cp[0].why : '';
+  $('customPullList').innerHTML = cp.map(c => `<li>${esc(c.label || c.cook_id)}</li>`).join('');
   const sk = a.skipped;
   $('skipped').hidden = !sk.length;
   $('skippedSum').textContent = `${sk.length} cook${sk.length === 1 ? '' : 's'} did not count`;

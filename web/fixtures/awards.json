@@ -1,5 +1,5 @@
 {
- "rules_version": 7,
+ "rules_version": 8,
  "counted_cooks": 13,
  "skipped": [
   {
@@ -11,6 +11,13 @@
    "cook_id": "20261222-1100-prime_rib-15",
    "label": "prime rib 15",
    "why": "Simulated readings only."
+  }
+ ],
+ "custom_pull": [
+  {
+   "cook_id": "20261205-0900-prime_rib-11",
+   "label": "prime rib 11",
+   "why": "This cook counts, but its pull temperature was typed in. Full-method trophies need a listed pull temperature or a serving temperature."
   }
  ],
  "rank": {
@@ -242,6 +249,34 @@
     "need": 8,
     "unit": "weeks",
     "detail": "5 of 8 weeks"
+   },
+   "provisional": false,
+   "hidden": false,
+   "veiled": false
+  },
+  {
+   "id": "double-header",
+   "name": "Double Header",
+   "group": "service",
+   "kind": "permanent",
+   "rule_text": "Two counted cooks finished on one day.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    }
+   ],
+   "earned": [],
+   "progress": {
+    "level": 1,
+    "have": 0,
+    "need": 1,
+    "unit": "days",
+    "detail": "0 of 1 days"
    },
    "provisional": false,
    "hidden": false,
@@ -553,6 +588,38 @@
    "veiled": false
   },
   {
+   "id": "two-ways-agree",
+   "name": "Two Ways Agree",
+   "group": "accuracy",
+   "kind": "permanent",
+   "rule_text": "A hand check within 3°F of the probe at the pull, in a full-method cook.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    },
+    {
+     "level": 3,
+     "need": 15
+    }
+   ],
+   "earned": [],
+   "progress": {
+    "level": 1,
+    "have": 0,
+    "need": 1,
+    "unit": "cooks",
+    "detail": "0 of 1 cooks"
+   },
+   "provisional": false,
+   "hidden": false,
+   "veiled": false
+  },
+  {
    "id": "personal-best",
    "name": "Personal Best",
    "group": "accuracy",
@@ -772,6 +839,44 @@
     }
    ],
    "progress": null,
+   "provisional": false,
+   "hidden": false,
+   "veiled": false
+  },
+  {
+   "id": "wireless-duty",
+   "name": "Wireless Duty",
+   "group": "completion",
+   "kind": "permanent",
+   "rule_text": "A counted cook with a Bluetooth meat probe heard.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    },
+    {
+     "level": 3,
+     "need": 15
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-12-20",
+     "cook_id": "20261220-1300-pork_rib_roast-13"
+    }
+   ],
+   "progress": {
+    "level": 2,
+    "have": 1,
+    "need": 5,
+    "unit": "cooks",
+    "detail": "1 of 5 cooks"
+   },
    "provisional": false,
    "hidden": false,
    "veiled": false
@@ -1126,6 +1231,62 @@
    "veiled": false
   },
   {
+   "id": "sear-discipline",
+   "name": "Sear Discipline",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "A full-method cook with the sear held within 1 minute of the planned sear time.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    }
+   ],
+   "earned": [],
+   "progress": {
+    "level": 1,
+    "have": 0,
+    "need": 1,
+    "unit": "cooks",
+    "detail": "0 of 1 cooks"
+   },
+   "provisional": false,
+   "hidden": false,
+   "veiled": false
+  },
+  {
+   "id": "quiet-door",
+   "name": "Quiet Door",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "A full-method cook with no door opening logged.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    }
+   ],
+   "earned": [],
+   "progress": {
+    "level": 1,
+    "have": 0,
+    "need": 1,
+    "unit": "cooks",
+    "detail": "0 of 1 cooks"
+   },
+   "provisional": false,
+   "hidden": false,
+   "veiled": false
+  },
+  {
    "id": "operation-whole-hog",
    "name": "Hidden trophy",
    "group": "craft",
@@ -1405,6 +1566,38 @@
     "need": 15,
     "unit": "cooks",
     "detail": "13 of 15 cooks"
+   },
+   "provisional": false,
+   "hidden": false,
+   "veiled": false
+  },
+  {
+   "id": "rest-as-planned",
+   "name": "Rest as Planned",
+   "group": "discipline",
+   "kind": "permanent",
+   "rule_text": "A full-method cook with the rest held within 2 minutes of the planned rest.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    },
+    {
+     "level": 3,
+     "need": 15
+    }
+   ],
+   "earned": [],
+   "progress": {
+    "level": 1,
+    "have": 0,
+    "need": 1,
+    "unit": "cooks",
+    "detail": "0 of 1 cooks"
    },
    "provisional": false,
    "hidden": false,

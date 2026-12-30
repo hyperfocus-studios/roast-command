@@ -22,7 +22,8 @@ def cook(i: int, day: str = "2026-12-01", **kw) -> dict:
          "done_on": day, "counted": True, "full_method": True, "why_not": None, "safe_cut": False, "reached_safe": None,
          "error_min": 4.0, "in_window": True, "window_min": 40.0, "pull_after_reached_min": 2.0, "cp25_err": 9.0, "cp75_err": 3.0,
          "dinner_late_min": 3.0, "cold_start": True, "start_hour": 11, "start_on": day, "weight_lb": 8.0, "roast_min": 300.0, "rest_min": 25.0,
-         "n_probes": 2, "all_probes_safe": False, "rest_safe_all": None, "notes_len": 0, "complete_record": True}
+         "n_probes": 2, "all_probes_safe": False, "rest_safe_all": None, "notes_len": 0, "complete_record": True,
+         "wireless": False, "hand_off_f": None, "sear_off_min": None, "rest_off_min": 0.0, "doors": 0, "custom_pull": False}
     f.update(kw)
     return f
 
@@ -361,12 +362,19 @@ def _at(m):
 
 
 def save_cook(store, profile="prime-rib-cold-start", cut="prime_rib", pull_m=200, rest_m=40, probes=(("tp08s-1", 118.0, 126.0),), source="rtl_433",
-              plan_changes=None, extra_readings=(), pull_temp=None, dropped=()):
+              plan_changes=None, extra_readings=(), pull_temp=None, dropped=(), door_m=None, sear_len=None):
     """probes: (id, temperature at the pull, highest in the rest). The pull is at minute `pull_m`, done `rest_m` after it."""
     plan = plan_for(profile, **(plan_changes or {}))
     cid = store.create(Roast(9, 9, 19, ribs=4, cut=cut), plan, T0, "t")
-    for m, ph, sp in ((0, Phase.LOW_ROAST, 250), (pull_m, Phase.REST, None), (pull_m + rest_m, Phase.DONE, None)):
+    marks = [(0, Phase.LOW_ROAST, 250), (pull_m, Phase.REST, None), (pull_m + rest_m, Phase.DONE, None)]
+    if sear_len is not None:                  # the rest runs into a preheat, then the sear for `sear_len` minutes, then the last rest
+        end = pull_m + rest_m
+        marks = marks[:2] + [(end, Phase.SEAR_PREHEAT, 500), (end + 10, Phase.SEAR, 500), (end + 10 + sear_len, Phase.REST, None),
+                             (end + 12 + sear_len, Phase.DONE, None)]
+    for m, ph, sp in marks:
         store.append_event(cid, PhaseEvent(_at(m), ph, sp, ""))
+    if door_m is not None:
+        store.append_event(cid, PhaseEvent(_at(door_m), Phase.LOW_ROAST, None, "door"))
     target = plan.pull_temp_f if pull_temp is None else pull_temp
     for pid, at_pull, peak in probes:
         for m in range(0, pull_m - 4, 5):                                   # a steady rise to the pull
@@ -1036,3 +1044,227 @@ def test_forecast_and_weight_wording_at_the_edges():
     assert text(weight_lb=10.1875)["heaviest-roast"]["text"] == "10 lb 3 oz"
     assert text(weight_lb=12.0)["heaviest-roast"]["text"] == "12 lb"
     assert text(weight_lb=12.5)["heaviest-roast"]["text"] == "12 lb 8 oz"
+
+
+# ------------------------------------------------------------------ rules version 8: the date rule, the custom pull, six new trophies
+
+def at_time(i: int, done: datetime, **kw) -> dict:
+    """A cook finished at `done` (its own clock), with done_on taken from it the way _facts does."""
+    return cook(i, done.date().isoformat(), done=done, start=done - timedelta(hours=6), **kw)
+
+
+def test_a_12_30_am_dinner_is_the_evening_before_for_every_rule_that_uses_a_day():
+    late = at_time(1, datetime(2026, 12, 1, 0, 30, tzinfo=timezone.utc))          # done 12:30 am on Dec 1: Nov 30 dinner
+    r = awards.evaluate([late], TODAY)
+    # month: the dinner belongs to November, so the monthly award is filed under it and so is the by-month total
+    assert [m["key"] for m in r["stats"]["by_month"]] == ["2026-11"]
+    muster = next(x for x in r["recurring"] if x["id"] == "quarterly-muster")
+    assert muster["history"][0]["key"] == "2026-Q4"
+    # a quarter edge: 12:30 am on Oct 1 belongs to Q3
+    q = at_time(2, datetime(2026, 10, 1, 0, 30, tzinfo=timezone.utc))
+    assert next(x for x in awards.evaluate([q], TODAY)["recurring"] if x["id"] == "quarterly-muster")["history"][0]["key"] == "2026-Q3"
+    # earlier cooks in the day before: Nov 30 and the 12:30 am cook are one 'month' and two different days for nothing else
+    early = at_time(3, datetime(2026, 11, 5, 18, 0, tzinfo=timezone.utc))
+    assert levels(awards.evaluate([early, late], TODAY), "months-aboard") == 0 and trophy(awards.evaluate([early, late], TODAY), "months-aboard")["progress"]["have"] == 1
+
+
+def test_the_date_rules_agree_on_a_12_30_am_cook():
+    def run(rule, facts):
+        return rule(sorted(facts, key=lambda f: f["done"]))
+    # Long Weekend: Fri, Sat evening and a Sunday 12:30 am dinner (Saturday's second one) are two days, not three
+    fri = at_time(1, datetime(2026, 11, 6, 18, 0, tzinfo=timezone.utc))
+    sat = at_time(2, datetime(2026, 11, 7, 18, 0, tzinfo=timezone.utc))
+    late = at_time(3, datetime(2026, 11, 8, 0, 30, tzinfo=timezone.utc))
+    sun = at_time(4, datetime(2026, 11, 8, 18, 0, tzinfo=timezone.utc))
+    assert run(awards._long_weekend, [fri, sat, late]) == []
+    assert run(awards._long_weekend, [fri, sat, sun]) == ["c004"]
+    # Returns: 60 days counted by dinner day
+    a = at_time(5, datetime(2026, 9, 1, 18, 0, tzinfo=timezone.utc))
+    b = at_time(6, datetime(2026, 10, 31, 0, 30, tzinfo=timezone.utc))            # dinner on Oct 30: 59 days
+    c = at_time(7, datetime(2026, 11, 1, 0, 30, tzinfo=timezone.utc))             # dinner on Oct 31: 60 days
+    assert run(awards._returns, [a, b]) == [] and run(awards._returns, [a, c]) == ["c007"]
+    # Friday the 13th and February 29 look at the dinner day, not the clock date
+    fri13 = at_time(8, datetime(2026, 11, 14, 0, 30, tzinfo=timezone.utc))        # Nov 13, 2026 is a Friday
+    assert levels(awards.evaluate([fri13], TODAY), "ill-omened-service") == 1
+    sat13 = at_time(9, datetime(2026, 11, 13, 0, 30, tzinfo=timezone.utc))         # dinner on Thursday the 12th
+    assert levels(awards.evaluate([sat13], TODAY), "ill-omened-service") == 0
+    leap = at_time(10, datetime(2028, 3, 1, 0, 30, tzinfo=timezone.utc))
+    assert levels(awards.evaluate([leap], date(2028, 3, 5)), "intercalary-service") == 1
+    # 3 am sharp is the next day
+    assert awards._dinner_day(at_time(11, datetime(2026, 11, 8, 3, 0, tzinfo=timezone.utc))) == date(2026, 11, 8)
+    assert awards._dinner_day(at_time(12, datetime(2026, 11, 8, 2, 59, tzinfo=timezone.utc))) == date(2026, 11, 7)
+
+
+def test_the_limited_edition_uses_the_dinner_day_at_its_edge():
+    on_edge = at_time(1, datetime(2027, 7, 1, 0, 30, tzinfo=timezone.utc))        # dinner on June 30, 2027: the last day
+    r = awards.evaluate([on_edge], date(2027, 7, 2))
+    assert season(r, "founding-table")["editions"]
+
+
+def test_wireless_duty_needs_a_counted_cook_with_a_bluetooth_probe():
+    assert levels(awards.evaluate([cook(1, wireless=True)], TODAY), "wireless-duty") == 1
+    assert levels(awards.evaluate([cook(1)], TODAY), "wireless-duty") == 0
+    assert levels(awards.evaluate([cook(1, wireless=True, counted=False, why_not="x")], TODAY), "wireless-duty") == 0
+    assert levels(awards.evaluate([cook(i, wireless=True) for i in range(5)], TODAY), "wireless-duty") == 2
+
+
+def test_two_ways_agree_is_within_3_degrees_in_a_full_method_cook():
+    assert levels(awards.evaluate([cook(1, hand_off_f=3.0)], TODAY), "two-ways-agree") == 1
+    assert levels(awards.evaluate([cook(1, hand_off_f=3.1)], TODAY), "two-ways-agree") == 0
+    assert levels(awards.evaluate([cook(1, hand_off_f=0.0)], TODAY), "two-ways-agree") == 1
+    assert levels(awards.evaluate([cook(1, hand_off_f=None)], TODAY), "two-ways-agree") == 0
+    assert levels(awards.evaluate([cook(1, hand_off_f=1.0, full_method=False)], TODAY), "two-ways-agree") == 0
+
+
+def test_sear_discipline_is_within_a_minute_of_the_plan_either_way_and_full_method():
+    for off, want in [(0.0, 1), (1.0, 1), (-1.0, 1), (1.1, 0), (-1.1, 0), (None, 0)]:
+        assert levels(awards.evaluate([cook(1, sear_off_min=off)], TODAY), "sear-discipline") == want, off
+    assert levels(awards.evaluate([cook(1, sear_off_min=0.0, full_method=False)], TODAY), "sear-discipline") == 0
+
+
+def test_rest_as_planned_is_within_2_minutes_either_way_and_full_method():
+    for off, want in [(0.0, 1), (2.0, 1), (-2.0, 1), (2.1, 0), (-2.1, 0), (None, 0)]:
+        assert levels(awards.evaluate([cook(1, rest_off_min=off)], TODAY), "rest-as-planned") == want, off
+    assert levels(awards.evaluate([cook(1, rest_off_min=0.0, full_method=False)], TODAY), "rest-as-planned") == 0
+
+
+def test_rest_as_planned_and_full_rest_do_not_conflict():
+    """Full Rest asks for at least the rest; Rest as Planned asks for the plan to the minute. A long rest earns one, not the other."""
+    long_rest = awards.evaluate([cook(1, rest_off_min=30.0)], TODAY)
+    assert levels(long_rest, "full-rest") == 1 and levels(long_rest, "rest-as-planned") == 0
+    exact = awards.evaluate([cook(1, rest_off_min=0.0)], TODAY)
+    assert levels(exact, "full-rest") == 1 and levels(exact, "rest-as-planned") == 1
+
+
+def test_quiet_door_is_a_full_method_cook_with_no_door_logged():
+    assert levels(awards.evaluate([cook(1, doors=0)], TODAY), "quiet-door") == 1
+    assert levels(awards.evaluate([cook(1, doors=1)], TODAY), "quiet-door") == 0
+    assert levels(awards.evaluate([cook(1, doors=0, full_method=False)], TODAY), "quiet-door") == 0
+    # the words say what was logged and never ask anyone to open less
+    rule = next(t.rule for t in awards.TROPHIES if t.id == "quiet-door").lower()
+    assert "logged" in rule and "never" not in rule and "fewer" not in rule and "less" not in rule
+
+
+def test_double_header_is_two_counted_cooks_finished_on_one_day():
+    a, b, c = cook(1, "2026-12-01"), cook(2, "2026-12-01"), cook(3, "2026-12-01")
+    assert levels(awards.evaluate([a, b], TODAY), "double-header") == 1
+    assert levels(awards.evaluate([a], TODAY), "double-header") == 0
+    assert trophy(awards.evaluate([a, b, c], TODAY), "double-header")["progress"]["have"] == 1         # a third cook adds nothing
+    assert levels(awards.evaluate([a, cook(2, "2026-12-02")], TODAY), "double-header") == 0
+    assert levels(awards.evaluate([a, cook(2, "2026-12-01", counted=False, why_not="x")], TODAY), "double-header") == 0
+    days = [cook(i, f"2026-12-{1 + i // 2:02d}") for i in range(6)]
+    assert levels(awards.evaluate(days, TODAY), "double-header") == 2                                 # three days with two cooks
+    # a 12:30 am dinner is the evening before's second cook
+    late = at_time(9, datetime(2026, 12, 11, 0, 30, tzinfo=timezone.utc))
+    assert levels(awards.evaluate([cook(8, "2026-12-10"), late], TODAY), "double-header") == 1
+
+
+def test_the_new_trophies_have_unique_names_and_none_rewards_speed():
+    new = {"wireless-duty", "two-ways-agree", "sear-discipline", "quiet-door", "double-header", "rest-as-planned"}
+    names = [t.name for t in awards.TROPHIES] + [t.name for t in awards.RECURRING] + [t.name for t in awards.SEASONAL]
+    assert len(names) == len(set(names))
+    for t in awards.TROPHIES:
+        if t.id in new:
+            text = (t.name + " " + t.rule).lower()
+            for word in ("safe", "certified", "approved", "!", "fast", "quick", "early", "lower", "shorter"):
+                assert word not in text, (t.id, word)
+
+
+def test_every_cut_the_app_plans_has_a_campaign_medal_so_full_muster_stays_in_step():
+    """A new cut must be added to awards.CUTS on purpose. Full Muster needs every cut in CUTS, so adding one makes it need one more cook:
+    an earned Full Muster can be lost until that cut is cooked (known, as on master; a separate issue)."""
+    assert {c for c, _, _ in awards.CUTS} == set(awards.profiles.CUTS)
+
+
+# real cook folders, written only with the files a cook already had before these trophies existed
+
+def test_a_cook_logged_before_a_trophy_existed_earns_it_from_its_old_files(store, monkeypatch):
+    cid = save_cook(store, plan_changes={"rest_min": 40.0}, rest_m=40)
+    files_before = sorted(p.name for p in store.path(cid).iterdir())
+    f = _f(store, cid)
+    assert f["full_method"], f["why_not"]
+    new = {"wireless-duty", "two-ways-agree", "sear-discipline", "quiet-door", "double-header", "rest-as-planned"}
+    # the same facts, judged by the rules as they were before the new trophies: they do not exist
+    monkeypatch.setattr(awards, "TROPHIES", tuple(t for t in awards.TROPHIES if t.id not in new))
+    assert not new & {t["id"] for t in awards.evaluate([f], TODAY)["trophies"]}
+    monkeypatch.undo()
+    r = awards.evaluate([f], TODAY)
+    assert levels(r, "quiet-door") == 1 and levels(r, "rest-as-planned") == 1        # earned now, from files that were already there
+    assert levels(r, "wireless-duty") == 0 and levels(r, "sear-discipline") == 0       # the old files lack what these read: nothing is rewritten
+    # and reading the Record stores nothing in the cook
+    awards.awards(store, today=TODAY)
+    assert sorted(p.name for p in store.path(cid).iterdir()) == files_before
+    assert sorted(p.name for p in store.root.iterdir() if p.is_file()) == []
+
+
+def test_facts_read_from_a_real_cook_for_the_new_trophies(store):
+    base = dict(plan_changes={"rest_min": 40.0}, rest_m=40)
+    f = _f(store, save_cook(store, **base))
+    assert (f["doors"], f["wireless"], f["hand_off_f"], f["sear_off_min"], f["rest_off_min"], f["custom_pull"]) == (0, False, None, None, 0.0, False)
+    assert _f(store, save_cook(store, door_m=60, **base))["doors"] == 1
+    # a rest 2 minutes over the plan is as planned, 3 is not
+    assert _f(store, save_cook(store, plan_changes={"rest_min": 40.0}, rest_m=42))["rest_off_min"] == 2.0
+    assert _f(store, save_cook(store, plan_changes={"rest_min": 40.0}, rest_m=43))["rest_off_min"] == 3.0
+    # a Bluetooth probe is told apart by its dBm signal; the source of its readings is rtl_433
+    from roastcmd.models import Signal
+    ble = Reading(_at(100), "tp930-1", ProbeRole.MEAT, 100.0, "rtl_433", Signal("dbm", -70.0))
+    radio = Reading(_at(100), "tp08s-9", ProbeRole.MEAT, 100.0, "rtl_433", Signal("dbfs", -20.0))
+    assert _f(store, save_cook(store, extra_readings=[ble], **base))["wireless"] is True
+    assert _f(store, save_cook(store, extra_readings=[radio], **base))["wireless"] is False
+    after = Reading(_at(210), "tp930-1", ProbeRole.MEAT, 100.0, "rtl_433", Signal("dbm", -70.0))     # after the pull: not used
+    assert _f(store, save_cook(store, extra_readings=[after], **base))["wireless"] is False
+    # a hand check against the coolest meat probe, read where the probe was read closest in time to it (the probe read
+    # 60 + 58 * 195 / 200 = 116.55 F at minute 195): 3 F apart agrees, 3.1 does not
+    for hand, want in [(119.55, 3.0), (119.65, 3.1)]:
+        typed = Reading(_at(195), "manual-meat-1", ProbeRole.MEAT, hand, "manual")
+        assert round(_f(store, save_cook(store, extra_readings=[typed], **base))["hand_off_f"], 1) == want
+    # the sear: planned 3 min, held 3 or 4 is within a minute, 5 is not
+    for held, want in [(3, 0.0), (4, 1.0), (5, 2.0)]:
+        f = _f(store, save_cook(store, plan_changes={"rest_min": 40.0, "sear_min": 3.0}, rest_m=40, sear_len=held))
+        assert f["sear_off_min"] == want, f["why_not"]
+    # a cook with no sear has nothing to judge
+    assert _f(store, save_cook(store, **base))["sear_off_min"] is None
+
+
+def test_two_ways_agree_compares_the_hand_check_with_the_probe_at_the_same_time(store):
+    # a probe climbing 0.45 F a minute: 145.5 F at minute 190, 150 F at the pull (minute 200)
+    base = dict(plan_changes={"rest_min": 40.0}, rest_m=40, probes=(("tp08s-1", 150.0, 155.0),))
+    # a check that matches the probe when taken agrees, though it is 4.5 F below what the probe read at the pull
+    same = Reading(_at(190), "manual-meat-1", ProbeRole.MEAT, 145.5, "manual")
+    assert round(_f(store, save_cook(store, extra_readings=[same], **base))["hand_off_f"], 1) == 0.0
+    # one 3.5 F above the probe at that moment does not agree, though it is only 1 F off the probe at the pull
+    high = Reading(_at(190), "manual-meat-1", ProbeRole.MEAT, 149.0, "manual")
+    assert round(_f(store, save_cook(store, extra_readings=[high], **base))["hand_off_f"], 1) == 3.5
+
+
+def test_two_ways_agree_uses_the_coolest_meat_probe_and_the_last_hand_check(store):
+    base = dict(plan_changes={"rest_min": 40.0}, rest_m=40, probes=(("tp08s-1", 118.0, 126.0), ("tp08s-2", 130.0, 138.0)))
+    # 129.5 F is near the 130 F probe but 11 F from the 118 F one that decides the pull
+    near_warm = Reading(_at(195), "manual-meat-1", ProbeRole.MEAT, 129.5, "manual")
+    assert _f(store, save_cook(store, extra_readings=[near_warm], **base))["hand_off_f"] > awards.HAND_AGREE_F
+    # two checks: the earlier one agrees, the last one does not, so the last decides
+    early = Reading(_at(190), "manual-meat-1", ProbeRole.MEAT, 115.1, "manual")
+    late = Reading(_at(197), "manual-meat-2", ProbeRole.MEAT, 125.0, "manual")
+    assert _f(store, save_cook(store, extra_readings=[early, late], **base))["hand_off_f"] > awards.HAND_AGREE_F
+    # a check that is older than the 10 minutes before the pull is not about the pull
+    old = Reading(_at(150), "manual-meat-1", ProbeRole.MEAT, 103.5, "manual")
+    assert _f(store, save_cook(store, extra_readings=[old], **base))["hand_off_f"] is None
+
+
+def test_earned_on_is_the_day_of_the_dinner(store):
+    late = cook(1, "2026-03-01", done=datetime(2026, 3, 1, 0, 30, tzinfo=timezone.utc))
+    r = awards.evaluate([late], TODAY)
+    dates = {e["earned_on"] for t in r["trophies"] for e in t["earned"]} | {e["earned_on"] for e in r["latest"]}
+    assert dates == {"2026-02-28"}
+
+
+def test_a_custom_pull_temperature_is_said_on_the_record_and_never_full_method(store):
+    plain = _f(store, save_cook(store))
+    custom = _f(store, save_cook(store, plan_changes={"pull_temp_f": 109.0}, pull_temp=109.0, probes=(("tp08s-1", 109.0, 120.0),)))
+    assert plain["custom_pull"] is False and custom["counted"] and custom["custom_pull"] is True and not custom["full_method"]
+    r = awards.evaluate([plain, custom], TODAY)
+    assert [c["cook_id"] for c in r["custom_pull"]] == [custom["id"]]
+    assert "typed in" in r["custom_pull"][0]["why"] and "safe" not in r["custom_pull"][0]["why"].lower()
+    assert awards.evaluate([plain], TODAY)["custom_pull"] == []
+    # a cook that does not count is not listed here: it is already in `skipped`
+    assert awards.evaluate([{**custom, "counted": False, "why_not": "x"}], TODAY)["custom_pull"] == []

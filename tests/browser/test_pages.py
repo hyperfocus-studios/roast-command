@@ -3588,6 +3588,25 @@ def test_record_page_shows_rank_trophies_and_how_a_cook_counts(browser, site):
     assert not problems, "\n".join(problems)
 
 
+def test_record_page_lists_custom_pull_cooks_once_and_hides_the_block_when_there_are_none(browser, site):
+    fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
+    assert len(fx["custom_pull"]) >= 1
+    page, problems = _open(browser, site, "record.html", 1280, 900)
+    assert page.locator("#customPull").is_visible()
+    page.locator("#customPull summary").click()
+    assert page.locator("#customPullWhy").inner_text().strip() == fx["custom_pull"][0]["why"]
+    assert page.locator("#customPullList li").count() == len(fx["custom_pull"])
+    assert "typed in" not in page.locator("#customPullList").inner_text()   # the sentence is said once, above the names
+    page.close()
+    assert not problems, "\n".join(problems)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route("**/fixtures/awards.json", lambda route: route.fulfill(json={**fx, "custom_pull": []}))
+    page.goto(f"{site}/record.html?fixture=1")
+    page.wait_for_selector(".trophy")
+    assert page.locator("#customPull").is_hidden()
+    page.close()
+
+
 def test_record_page_shows_totals_by_cut_and_month_and_personal_records(browser, site):
     page, problems = _open(browser, site, "record.html", 1440, 900)
     st = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))["stats"]
