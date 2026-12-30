@@ -160,7 +160,7 @@ def test_cook_command_pushes_state(live):
                    headers=h).json()
         assert r["ok"], r
         r = c.post("/api/command", json={"cmd": "in", "args": {}}, headers=h).json()
-        assert r["ok"] and "low_roast" in r["message"]
+        assert r["ok"] and "low roast at" in r["message"]
         m = wait_for(ws, lambda m: m["type"] == "state" and m["state"]["phase"] == "low_roast"
                      and m["state"]["prediction"] is not None)
         check_state(m["state"], readings=False)
