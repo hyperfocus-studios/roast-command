@@ -723,3 +723,9 @@ def test_the_final_rest_has_no_expected_peak(estimated):   # #361: the sear is b
     st = dict(now="2026-12-24T19:00:00-08:00", phase="rest", peak_temp_f=130.2,
               schedule=[{"phase": "sear", "start": "2026-12-24T18:43:00-08:00", "estimated": estimated}])
     assert ("expected_peak_in_rest_f" in tools.get_cook(Fake(**st))["forecast"]) is estimated
+
+
+@pytest.mark.parametrize("label, own", [("probe 2", True), ("Meat 1 (manual)", True), ("oven air (manual)", True),
+                                        ("Meat 1", False), ("center (tp08s-1)", False)])
+def test_only_the_apps_own_probe_names_are_not_marked_as_typed(label, own):   # roastcmd/probe_names.py
+    assert tools._label(label) == (label if own else {"typed_by_a_person": label})

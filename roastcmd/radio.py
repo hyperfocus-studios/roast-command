@@ -30,6 +30,7 @@ from typing import Any, TextIO
 
 from .heard import HeardRegistry, Sighting
 from .models import Reading
+from .probe_names import name_probes
 from .store import CookStore, _dt
 from .words import RADIO_STOPPED
 
@@ -301,6 +302,10 @@ class RadioService:
         except RadioError:
             return {}
 
+    def names(self) -> dict[str, str]:
+        """What a text that is not about one cook calls each probe: its label, or its id without one."""
+        return name_probes(self.roles(), self.labels(), numbered=False)
+
     def start(self, on_reading: Callable[[Reading], None], on_watch: Callable[[], None] | None = None,
               watch_every_s: float = 20.0) -> list[tuple[str, str]]:
         """Start rtl_433. Returns [(probe_id, role)]; raises RadioError with a user-facing text.
@@ -343,7 +348,7 @@ class RadioService:
                              + ", ".join(f"{p['new_id']} (replacing {p['old_id']})" for p in open_))
         p = open_[0]
         pids = list(p["detail"].get("probe_ids") or [])
-        names = _and(pids)
+        names = self._called(pids)
         try:
             if accept:
                 n = relinker.accept(p["model"], p["old_id"], p["new_id"])
@@ -355,9 +360,13 @@ class RadioService:
                     f"Still waiting for id {p['old_id']} on {names}.", "info", probe_ids=pids)
         return f"id {p['new_id']} ignored as not yours; still waiting for id {p['old_id']} on {names}."
 
+    def _called(self, probe_ids: list[str]) -> str:
+        names = self.names()
+        return _and([names.get(p, p) for p in probe_ids])
+
     def _relinked(self, model: str, old: str, new: str) -> None:
         pids = [a.probe_id for a in self.probe_map.assignments if a.model == model and a.id == new]
-        self.notice(f"{model} id {new} now reads {_and(pids) or f'the probes of id {old}'}, as you "
+        self.notice(f"{model} id {new} now reads {self._called(pids) or f'the probes of id {old}'}, as you "
                     f"confirmed; probe map updated. If id {old} comes back, its probes go back to it.",
                     "info", probe_ids=pids)
 
