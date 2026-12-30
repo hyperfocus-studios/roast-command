@@ -1,4 +1,4 @@
-"""The oven air probe note (#509): how far the probe reads from the dial, and what to set the dial to."""
+"""The oven probe note (#509): how far the probe reads from the set point. The forecast already allows for it."""
 from __future__ import annotations
 
 import re
@@ -46,12 +46,12 @@ def test_no_note_under_10_f():
     assert note(s, 9.9, 90)[0] is None
 
 
-def test_note_at_10_f_steady_and_it_says_what_to_set():
+def test_note_at_10_f_steady_and_it_states_the_reading():
     s = sched(220)
     text, on = note(s, 10.0, 90)
-    assert on and text == "Oven air probe reads 10 F hot. Set the dial to 210 F for a true 220 F."
+    assert on and text == "Oven probe reads 10 F hot. Forecast allows for it."
     text, on = note(s, -15.0, 90)
-    assert text == "Oven air probe reads 15 F cool. Set the dial to 235 F for a true 220 F."
+    assert text == "Oven probe reads 15 F cool. Forecast allows for it."
 
 
 def test_hysteresis_between_5_and_10():
@@ -62,19 +62,15 @@ def test_hysteresis_between_5_and_10():
         assert on is want and (text is not None) is want, off
 
 
-def test_dial_is_worked_from_the_unrounded_offset():
-    s = sched(220)
-    text, _ = note(s, 12.6, 90)    # shown as 13 F; dial from 12.6: 207.4 F -> 205 F
-    assert "reads 13 F hot" in text and "Set the dial to 205 F" in text
-    text, _ = note(s, 12.4, 90)    # shown as 12 F; dial from 12.4: 207.6 F -> 210 F
-    assert "reads 12 F hot" in text and "Set the dial to 210 F" in text
+def test_the_note_gives_no_dial_number():
+    # the forecast counts the offset, so a dial instruction would disagree with the oven advice (#514 review)
+    text, _ = note(sched(250), 15.0, 90)
+    assert "dial" not in text and "true" not in text
 
 
-def test_dial_arithmetic_rounds_to_the_dial_step():
-    s = sched(250)
-    assert "Set the dial to 235 F for a true 250 F" in note(s, 15.0, 90)[0]
-    assert "Set the dial to 230 F for a true 250 F" in note(s, 18.0, 90)[0]   # 232 F
-    assert "Set the dial to 260 F for a true 250 F" in note(s, -12.0, 90)[0]  # 262 F
+def test_the_shown_offset_is_rounded_to_1_f():
+    assert "reads 13 F hot" in note(sched(220), 12.6, 90)[0]
+    assert "reads 12 F hot" in note(sched(220), 12.4, 90)[0]
 
 
 # --- quiet periods
@@ -83,7 +79,17 @@ def test_quiet_for_30_min_after_the_roast_goes_in():
     s = sched()
     assert note(s, 41.0, 20)[0] is None
     assert note(s, 41.0, 29)[0] is None
-    assert note(s, 41.0, 31)[0] is not None
+    assert note(s, 41.0, 49)[0] is None    # settled, but the readings since then span under 20 min
+    assert note(s, 41.0, 51)[0] is not None
+
+
+def test_settling_readings_do_not_count():
+    # an overshoot that fades: hot for the first 45 min, true afterwards. The old note showed 18 F hot for about 50 min.
+    s = sched(250, minutes=120)
+    nom_hot = [(t, f + (40.0 if (t - T0) < mins(45) else 0.0)) for t, f in s.ambient]
+    s.ambient = nom_hot
+    assert dial_note(s, T0 + mins(60), False) == (None, False)
+    assert dial_note(s, T0 + mins(100), False) == (None, False)
 
 
 def test_quiet_for_30_min_after_a_set_point_change_and_it_clears_the_note():
@@ -92,8 +98,9 @@ def test_quiet_for_30_min_after_a_set_point_change_and_it_clears_the_note():
     assert text is not None
     assert note(s, 15.0, 61, shown=True) == (None, False)
     assert note(s, 15.0, 89, shown=True) == (None, False)
-    text, on = note(s, 15.0, 91)
-    assert on and "for a true 200 F" in text   # the new set point, not the old one
+    assert note(s, 15.0, 109, shown=True) == (None, False)   # settled at 90, but under 20 min of readings since
+    text, on = note(s, 15.0, 111)
+    assert on and text == "Oven probe reads 15 F hot. Forecast allows for it."
 
 
 def test_a_future_set_point_does_not_silence_the_note():
@@ -129,24 +136,22 @@ def _engine(delta, minutes=120, meat=True):
 
 
 def _dial_notes(p):
-    return [n for n in p.notes if n.startswith("Oven air probe reads")]
+    return [n for n in p.notes if n.startswith("Oven probe reads")]
 
 
 @pytest.mark.parametrize("delta", [15.0, -15.0])
 def test_engine_note_uses_the_probe_reading(delta):
     p = _engine(delta).predict(T0 + mins(100))
     (n,) = _dial_notes(p)
-    m = re.fullmatch(r"Oven air probe reads (\d+) F (hot|cool)\. Set the dial to (\d+) F for a true 220 F\.", n)
+    m = re.fullmatch(r"Oven probe reads (\d+) F (hot|cool)\. Forecast allows for it\.", n)
     assert m, n
     assert abs(int(m[1]) - 15) <= 1 and m[2] == ("hot" if delta > 0 else "cool")
-    assert int(m[3]) == (205 if delta > 0 else 235)
 
 
 def test_engine_note_ignores_the_fit_term():
     # oven_offset_f adds the fit's own term to the probe's; the note does not follow it
     e = _engine(15.0)
     p = e.predict(T0 + mins(100))
-    fit_term = p.fitted_params["oven_offset_f"] - e._oven_offset
     assert len(_dial_notes(p)) == 1
     orig = e.fitter.fit
     def shifted(*a, **k):
@@ -155,7 +160,7 @@ def test_engine_note_ignores_the_fit_term():
         return r
     e.fitter.fit = shifted
     p2 = e.predict(T0 + mins(101))
-    assert p2.fitted_params["oven_offset_f"] < p.fitted_params["oven_offset_f"] - 10 or fit_term != 0
+    assert p2.fitted_params["oven_offset_f"] < p.fitted_params["oven_offset_f"] - 10
     assert len(_dial_notes(p2)) == 1 and "reads 15 F hot" in _dial_notes(p2)[0]
 
 
@@ -170,3 +175,12 @@ def test_engine_note_is_gone_for_a_lost_oven():
     for m in range(100, 130):   # the oven goes out: the probe falls 80 F below the set point
         e.add_reading(Reading(T0 + mins(m), "o", ProbeRole.AMBIENT, 140.0, "manual"))
     assert not _dial_notes(e.predict(T0 + mins(125)))
+
+
+def test_engine_no_note_beside_pull_now():
+    e = _engine(15.0)
+    assert _dial_notes(e.predict(T0 + mins(100)))
+    e.add_reading(Reading(T0 + mins(101), "m1", ProbeRole.MEAT, 200.0, "manual"))
+    p = e.predict(T0 + mins(102))
+    assert any(n.startswith(("PULL NOW", "CHECK NOW")) for n in p.notes)
+    assert not _dial_notes(p)

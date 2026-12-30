@@ -54,6 +54,9 @@ COOK_ID = "2026-12-24_1340_xmas"
 SP_CHANGE = at(16, 20)   # user acknowledges "raise to 275" recommendation (exercise setpoint events)
 
 
+OVEN_HOT_F = 15.0   # this oven's air probe reads hot: the oven probe note on the dashboard
+
+
 def oven_air(t: datetime, phase_sp: float) -> float:
     m = (t - IN_T).total_seconds() / 60
     if m < 0:
@@ -62,7 +65,7 @@ def oven_air(t: datetime, phase_sp: float) -> float:
     ms = (t - SP_CHANGE).total_seconds() / 60
     if ms > 0:
         base += (phase_sp - 250) * (1 - math.exp(-ms / 8))
-    return base + 7 * math.sin(m / 13 * 2 * math.pi)
+    return base + OVEN_HOT_F + 7 * math.sin(m / 13 * 2 * math.pi)
 
 
 def jit(i, k):

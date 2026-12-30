@@ -680,7 +680,7 @@ class CookEngine:
             notes.append("Check oven and meat probe. Roast is heating faster than expected.")
         off = getattr(self, "_oven_offset", 0.0)
         dial, self._dial_note_on = dial_note(fc.sched, now, self._dial_note_on)   # from the probe alone, not oven_offset_f
-        if dial:
+        if dial and not pull_now:   # nothing to say about the oven once the roast is due out
             notes.append(dial)
 
         fp = {
