@@ -70,6 +70,17 @@ const ready = () => !!ctx && ctx.state === 'running';
 
 export const isSounding = () => alarmTimer !== null;   // an alarm is repeating its phrase
 export function chime() { const a = audio(); if (a) play(a, 'warn'); }
+// The finish sound of a cook (the completion screen). 'played'; 'locked' when the browser has not allowed sound yet (it needs a tap,
+// and armUnlock() brings it back); 'off' when sound, the volume or the Cook complete switch in Settings is off; 'alarm' while an alarm is sounding.
+export function celebrate() {
+  if (!want || prefs.volume <= 0 || !prefs.levels.complete) return 'off';
+  if (isSounding()) return 'alarm';   // never play over an alarm
+  const a = audio();
+  if (!a) return 'off';
+  if (!ready()) return 'locked';
+  play(a, 'complete');
+  return 'played';
+}
 function alarmBurst() { const a = audio(); if (a) play(a, 'alarm'); }
 
 // Compact icon key: a speaker whose mark says the state (waves = on, cross = off, "!" = tap to enable), so the

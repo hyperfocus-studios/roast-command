@@ -2022,6 +2022,62 @@
    "need": 8,
    "left": 0,
    "how": "Reach the rank of Senior Cook: 8 counted cooks."
+  },
+  {
+   "id": "ember",
+   "name": "Ember",
+   "unlocked": false,
+   "rank_id": "roast-officer",
+   "rank_name": "Roast Officer",
+   "need": 15,
+   "left": 7,
+   "how": "Reach the rank of Roast Officer: 15 counted cooks."
   }
- ]
+ ],
+ "this_cook": {
+  "cook_id": "20261220-1300-pork_rib_roast-13",
+  "counted": true,
+  "why": null,
+  "earned": [
+   {
+    "id": "steady-month",
+    "name": "Steady Month",
+    "group": "accuracy",
+    "level": 1,
+    "levels": 1,
+    "earned_on": "2026-12-20",
+    "cook_id": "20261220-1300-pork_rib_roast-13",
+    "period": "December 2026"
+   },
+   {
+    "level": 1,
+    "earned_on": "2026-12-20",
+    "cook_id": "20261220-1300-pork_rib_roast-13",
+    "id": "campaign-pork-rib-roast",
+    "name": "Pork Rib Roast Campaign Medal",
+    "group": "craft",
+    "levels": 3
+   }
+  ],
+  "rank_before": {
+   "id": "senior-cook",
+   "name": "Senior Cook"
+  },
+  "rank": {
+   "id": "senior-cook",
+   "name": "Senior Cook",
+   "insignia": {
+    "kind": "bars",
+    "count": 3
+   },
+   "next": {
+    "id": "roast-officer",
+    "name": "Roast Officer",
+    "need": 15,
+    "have": 13,
+    "left": 2
+   }
+  },
+  "rank_up": false
+ }
 }
