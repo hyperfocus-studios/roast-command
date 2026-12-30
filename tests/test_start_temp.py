@@ -4,9 +4,11 @@ from __future__ import annotations
 import math
 from datetime import datetime, timedelta
 
+import numpy as np
 import pytest
 
-from roastcmd.engine import CookEngine, start_reading_f
+from roastcmd.engine import CookEngine, drop_air_readings, start_reading_f
+from roastcmd.physics import c2f, default_params, f2c, simulate, temp_at
 from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast
 from roastcmd.store import CookStore
 
@@ -124,3 +126,53 @@ def test_the_pull_forecast_of_a_warm_roast_follows_its_reading():
     warm = [_r(m, 60.0) for m in range(-5, 4)]
     assert _pull_min(warm, 3) == pytest.approx(_pull_min([r for r in warm if r.t >= T0], 3), abs=0.01)
     assert _pull_min(warm, 3) < _pull_min(MEAT, 3) - 10
+
+
+# ---------------------------------------------------------------- a probe pushed in long after put-in (#543)
+
+def _air_then_meat(push_min: int, roast: Roast, sp: float = 225.0, upto: int = 120) -> tuple[list[Reading], list[Reading]]:
+    """One probe reads the oven air until `push_min`, then the meat (a model-exact cook); and the same without the air."""
+    fld = simulate(default_params(roast), f2c(roast.start_temp_f), f2c(np.full(400, sp)))
+    meat = [_r(m, round(float(c2f(temp_at(fld[m:m + 1], 0.0)[0])), 1)) for m in range(upto + 1)]
+    # the tip is in the air up to push_min, then within 5 minutes it is at the meat's temperature
+    air = [_r(m, sp) for m in range(push_min)] + [_r(push_min + k, sp + (meat[push_min + k].temp_f - sp) * min(1.0, (k + 1) / 5))
+                                                 for k in range(5)]
+    return air + meat[push_min + 5:], meat[push_min + 5:]
+
+
+def test_a_probe_left_in_the_oven_air_past_30_minutes_does_not_spoil_the_forecast():
+    roast = Roast(weight_lb=8, length_in=9, girth_in=22, start_temp_f=38)
+    with_air, without = _air_then_meat(35, roast)
+    for minute in (60, 120):
+        got = _pull_min([r for r in with_air if r.t <= T0 + timedelta(minutes=minute)], minute)
+        want = _pull_min([r for r in without if r.t <= T0 + timedelta(minutes=minute)], minute)
+        assert got == pytest.approx(want, abs=3.0), minute
+
+
+def test_the_pull_temperature_for_a_serving_temperature_after_a_late_push_in():
+    roast = Roast(weight_lb=8, length_in=9, girth_in=22, start_temp_f=38)
+    with_air, without = _air_then_meat(35, roast)
+
+    def pull_temp(rs: list[Reading]) -> float:
+        plan = CookPlan(pull_temp_f=118, low_oven_f=225, serve_temp_f=130.0)
+        eng = CookEngine(roast, plan)
+        eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=225))
+        for r in rs:
+            eng.add_reading(r)
+        eng.predict(T0 + timedelta(minutes=120))
+        return plan.pull_temp_f
+    assert pull_temp(with_air) == pytest.approx(pull_temp(without), abs=1.0)
+    assert pull_temp(with_air) > 112.0
+
+
+def test_a_slip_a_dip_or_a_hand_check_is_not_taken_for_a_probe_that_was_in_the_air():
+    meat = [_r(m, 60.0 + 0.5 * m) for m in range(60)]
+    assert drop_air_readings(meat, T0) == meat
+    # a slip reads high at the end, not at the start: the readings before it stay
+    slip = meat[:50] + [_r(m, 120.0) for m in range(50, 55)]
+    assert drop_air_readings(slip, T0) == slip
+    # a single cold reading is not a fall
+    dip = meat[:40] + [_r(40, 20.0)] + meat[41:]
+    assert drop_air_readings(dip, T0) == dip
+    typed = [_typed(10, 225.0), _typed(40, 60.0)]
+    assert drop_air_readings(typed, T0) == typed

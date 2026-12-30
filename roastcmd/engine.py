@@ -129,6 +129,30 @@ def _probe_start(rs: list[tuple[float, float]], end: float) -> tuple[float, floa
     return next((m, f) for m, f in since if f <= coldest + START_SAME_F)
 
 
+def drop_air_readings(meat: list[Reading], t_in: datetime) -> list[Reading]:
+    """The meat readings without the ones a probe took in the air, before it was pushed in more than START_LATE_MIN after put-in.
+
+    Meat in the oven does not get colder. So when a probe's level falls for good, to START_AIR_F or more below what it read
+    before, and the fall is later than `start_reading_f` looks, everything it read up to then was air, not meat (#543). Left
+    in, those readings pin the start at the oven's temperature and the fit never recovers. Typed-in readings are each taken
+    in a different spot by hand, so they stay.
+    """
+    late = timedelta(minutes=START_LATE_MIN)
+    cut: dict[str, datetime] = {}
+    for pid in {r.probe_id for r in meat if r.source != "manual"}:
+        rs = [r for r in meat if r.probe_id == pid]
+        # a single reading below both its neighbors is a bad one, not a fall (as in `_probe_start`)
+        lvl = [max(r.temp_f, min(a.temp_f, b.temp_f)) if 0 < i < len(rs) - 1 else r.temp_f
+               for i, (a, r, b) in enumerate(zip([rs[0], *rs], rs, [*rs[1:], rs[-1]]))]
+        later = float("inf")
+        for i in range(len(rs) - 1, -1, -1):
+            if lvl[i] - later > START_AIR_F and rs[i].t - t_in > late:
+                cut[pid] = rs[i].t
+                break
+            later = min(later, lvl[i])
+    return [r for r in meat if r.probe_id not in cut or r.source == "manual" or r.t > cut[r.probe_id]]
+
+
 def start_reading_f(meat: list[Reading], t_in: datetime, now: datetime, entered_f: float | None) -> float | None:
     """The meat's temperature as it went in, from the readings around put-in, or None to go by the entered one.
 
@@ -469,7 +493,7 @@ class CookEngine:
         self._oven_offset = off
         air_c = f2c(air_f)
         ids = self.meat_probe_ids()
-        meat = [r for r in self.readings if r.role == ProbeRole.MEAT and r.t <= now]
+        meat = drop_air_readings([r for r in self.readings if r.role == ProbeRole.MEAT and r.t <= now], t_in)
         # start temp prior: a meat reading taken around the time it went in
         t0m, t0s = t0_prior(self.roast.start_temp_f, start_reading_f(meat, t_in, now, self.roast.start_temp_f))
         ts, ys, used = [], [], []
