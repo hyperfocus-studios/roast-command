@@ -20,7 +20,7 @@ you meant, and the dashboard lost its way around.
 | `notifications.html` | **Notifications**: the alerts kept for each cook | Notifications |
 | `probes.html` | **Probes**: what the radio hears | Probes (not on a phone) |
 | `cookers.html` | **Cookers**: add and edit your ovens, smokers and grills, choose which past cooks were in each, and see how each behaves from its own runs | Cookers (not on a phone) |
-| `settings.html` | **Settings**: every option of this browser (look, comfort, sound, alerts, sound set, units, Record, display, phone) | the cog at the foot of the menu (a link; the word "Settings" on a phone) |
+| `settings.html` | **Settings**: every option of this browser, in sections with their own addresses (`settings.html#sound`; see below) | the cog at the foot of the menu (a link; the word "Settings" on a phone) |
 | `faq.html` | **FAQ**: short answers about measuring, probes and the forecast, each with its own link (`faq.html#weight`) | FAQ (not on a phone) |
 | `sounds.html` | Linked from nowhere; sound sets are chosen in Settings | none, and it does not draw the menu |
 | `styleguide.html` | The style guide (`docs/DESIGN_SYSTEM.md`), linked from nowhere | none, and it does not draw the menu |
@@ -28,7 +28,38 @@ you meant, and the dashboard lost its way around.
 Settings is a full page like the others (#292), not a dialog: the cog, and the Settings entry on the phone bar, are links to
 `settings.html` (they keep `fixture`, `play` and `speed` like every menu link). The page is drawn by `fillSettings` in
 `web/js/settings.js`. It is saved per browser, so it belongs to the menu and not to a cook. On the page itself the cog
-scrolls to the top. A note that points to a setting can link to the page, such as "turn on High contrast in Settings".
+scrolls to the top. A note that points to a setting links to its section, such as `settings.html#appearance` for "turn on High contrast in Settings".
+
+### Settings sections (#511)
+
+Settings is split into sections so it is not one long list. Each section is a part of the same page, addressed by the
+hash: `settings.html#sound`. The address is the smallest scheme that works everywhere: the server and the Pages demo
+(`site/build.py`) serve plain files, so a path such as `/settings/sound` would need a server rule (and the Pages build has none),
+and the page's relative `css/` and `js/` links would break one level down. A hash never reaches the server, so it works
+on the live server, the demo and a file, it needs no rewrite, and it matches `faq.html#weight`. `withKey` keeps the hash
+and the `fixture`, `play` and `speed` parameters (`settings.html?fixture=1#sound`).
+
+| Address | Holds |
+|---|---|
+| `#appearance` | Match this device, Night, Day, High contrast, Mission Ops (locked until earned), Scanlines and glow |
+| `#comfort` | Reduce motion, and the note on text size |
+| `#sound` | Sound on, Volume, Sound set |
+| `#alerts` | Which alerts make a sound (Info, Warning) with a Play button each, and Vibrate on an alarm (where the browser can) |
+| `#units` | Weight in decimal pounds or pounds and ounces |
+| `#record` | Reveal hidden trophies |
+| `#display` | Full screen (not offered on a phone, so no entry there) |
+| `#about` | Version, source and license (the AGPL link) |
+
+* **Wide screen** (761 px and up): a side list (`.rc-navlist`, `css/components.css`) beside the open section. The entry for the open section carries
+  `aria-current="page"`. With no section in the address, or one that does not exist, the first (Appearance) is open.
+* **Phone and tablet** (760 px and under): the list is the page, one tall row per section with a chevron. A section shows on its own
+  with "‹ Settings" above it, and the browser's Back does the same. Focus moves to the section's heading when it opens
+  and back to its entry in the list when it closes.
+* Every click on the list is a history step, so Back and Forward move between sections. Nothing changes where a setting is saved
+  (`rc-theme`, `rc-fx`, `rc-motion`, `rc-settings`, `rc-sound`, `rc-soundset`).
+* A new setting goes in the section it belongs to in `BUILD` in `web/js/settings.js`; a new section is one entry in `SECTIONS` there and one builder.
+  The ids are addresses other pages link to, so they are not renamed. Phone notifications (#486) belong in `#alerts`.
+* A link from another page uses `settingsHref('sound')`, or `data-page="settings.html#sound"` in a static page (the FAQ does).
 
 ## The menu (`web/js/nav.js`, `web/css/nav.css`)
 
