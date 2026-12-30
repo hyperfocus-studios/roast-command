@@ -7866,7 +7866,7 @@ def _results_fixture(browser, site, mutate=None, w=1280, h=900, settings=None, r
                 mutate(d)
         route.fulfill(json=j)
     page.route("**/fixtures/debrief.json", serve)
-    page.goto(f"{site}/done.html?fixture=1")
+    page.goto(f"{site}/done.html?fixture=1&cook=20261126-1410-simulated-roast")   # the first finished cook in the fixture is now a real-looking one
     _ready(page, settle=False)
     return page, problems
 
