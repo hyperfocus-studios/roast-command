@@ -93,7 +93,7 @@ function countTarget(d) {
   switch (phase) {
     case 'setup': return ['Not in the oven yet · est. ' + roastName(plan).toLowerCase(), null, `Pull at ${ampm(pull)} <span>if it goes in now</span>`];
     case 'low_roast': if (pullDue(P)?.since) return ['Pull is due · check the meat', pull, `Due since <span class="v">${ampm(T(pullDue(P).since))}</span> <span>(estimated) at</span> ${pullTemp(plan)}`];
-      return [pullNow(P) ? 'Pull from oven' : 'Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${pullTemp(plan)}`];
+      return [pullNow(P) ? 'Pull from oven now' : 'Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${pullTemp(plan)}`];
     case 'rest': if (finalRest(d.st, pt)) return ['Sear is done', null, d.st.profile?.safe_temp_f ? `Check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : 'Carve when you are ready'];
       if (hasSear(plan)) { const end = restEnd(d.st, pt), r = restOvenText(d.st, end); return [r.label, end, r.line + expectedPeak(d.st)]; }
       if (atServe(d.st)) return ['Ready · planned rest ends in', restEnd(d.st, pt), `Carve now: ${atServe(d.st)} · check with a thermometer you trust`];
@@ -560,7 +560,7 @@ function tick() {
   const P = d.P;
   if (d.phase === 'done') $('count').textContent = 'DONE';
   else if (d.phase === 'setup') $('count').textContent = P.pull_time && P.computed_at ? hms((T(P.pull_time) - T(P.computed_at)) / 1000) : '-:--:--';
-  else if (d.phase === 'low_roast') $('count').textContent = pullCount(st.cook_id, P, target != null ? (target - n) / 1000 : null);
+  else if (d.phase === 'low_roast') $('count').textContent = pullCount(st.cook_id, P, target != null ? (target - n) / 1000 : null, n, tick);
   else $('count').textContent = target != null ? hms((target - n) / 1000) : '-:--:--';
   $('count').classList.toggle('dim', target == null && d.phase !== 'done' && d.phase !== 'setup');
   $('met').textContent = d.inAt != null ? 'T+ ' + hms((n - d.inAt) / 1000) : 'T- --:--';

@@ -710,7 +710,9 @@ class CookEngine:
                 continue   # a radio gap: a longer window still has the line
             slope, icpt = np.polyfit([(r.t - now).total_seconds() / 60 for r in rs], [r.temp_f for r in rs], 1)
             if slope * window >= NEAR_RISE_F:
-                left = max(0.0, float((self.plan.pull_temp_f - icpt) / slope))
+                # the alarm waits for the next reading after that, on average half the time between two
+                wait = float(np.median(np.diff([r.t.timestamp() for r in rs]))) / 60 / 2
+                left = max(0.0, float((self.plan.pull_temp_f - icpt) / slope) + wait)
                 # the sooner of the two starts it: either one alone can be late, and then it would never take over
                 w = float(np.clip((NEAR_START_MIN - min(p50, left)) / (NEAR_START_MIN - NEAR_FULL_MIN), 0.0, 1.0))
                 return 0.0 if w == 0.0 or self._pull_in_doubt(coolest.probe_id, now) else w * (left - p50)

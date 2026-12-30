@@ -27,7 +27,7 @@ function target(d) {
   const t = d.pt.t;
   if (finalRest(d.st, d.pt)) return ['Sear is done', null];
   if (d.phase === 'sear') { const end = searEnd(d.st, d.pt); return [end != null && d.now > end ? 'Sear time is up' : 'Out of the oven in', end]; }
-  return { setup: ['Not in the oven yet', null], low_roast: [pullDue(d.P)?.since ? 'Pull is due · check the meat' : pullNow(d.P) ? 'Pull from oven' : 'Pull from oven in', d.pull], rest: [hasSear(d.plan) ? restOvenText(d.st, restEnd(d.st, d.pt)).label : 'Rest ends in', restEnd(d.st, d.pt)], sear_preheat: ['Back in for the sear in', t.sear], done: ['Served', null] }[d.phase] || ['--', null];
+  return { setup: ['Not in the oven yet', null], low_roast: [pullDue(d.P)?.since ? 'Pull is due · check the meat' : pullNow(d.P) ? 'Pull from oven now' : 'Pull from oven in', d.pull], rest: [hasSear(d.plan) ? restOvenText(d.st, restEnd(d.st, d.pt)).label : 'Rest ends in', restEnd(d.st, d.pt)], sear_preheat: ['Back in for the sear in', t.sear], done: ['Served', null] }[d.phase] || ['--', null];
 }
 const STI = {
   behind: ['Behind', 'var(--rc-status-warn)', 'var(--rc-tint-warn)', 'var(--rc-edge-warn)', '<path d="M12 3 2 21h20L12 3z" fill="none" style="stroke:var(--rc-status-warn)" stroke-width="2"/><path d="M12 10v5M12 17.5v.5" style="stroke:var(--rc-status-warn)" stroke-width="2.2" stroke-linecap="round"/>'],
@@ -174,7 +174,7 @@ function draw(d) {
 function tick() {
   const st = V.state; if (!st || !st.cook_id) return;
   const d = derive(), n = d.now, tg = target(d)[1];
-  $('count').textContent = d.phase === 'done' ? 'DONE' : d.phase === 'setup' ? (d.pull != null && d.P.computed_at ? hms((d.pull - T(d.P.computed_at)) / 1000) : '-:--:--') : d.phase === 'low_roast' ? pullCount(st.cook_id, d.P, tg != null ? (tg - n) / 1000 : null) : hms(tg != null ? (tg - n) / 1000 : NaN);
+  $('count').textContent = d.phase === 'done' ? 'DONE' : d.phase === 'setup' ? (d.pull != null && d.P.computed_at ? hms((d.pull - T(d.P.computed_at)) / 1000) : '-:--:--') : d.phase === 'low_roast' ? pullCount(st.cook_id, d.P, tg != null ? (tg - n) / 1000 : null, n, tick) : hms(tg != null ? (tg - n) / 1000 : NaN);
   $('met').textContent = d.inAt != null ? 'In the oven ' + hms((n - d.inAt) / 1000) : '';
   const pl = planPieces(d.st); $('plan').textContent = pl.join(' · '); $('plan').hidden = !pl.length;
   const age = V.lastMsgAt ? Math.round((Date.now() - V.lastMsgAt) / 1000) : null;
