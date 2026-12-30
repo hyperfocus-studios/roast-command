@@ -124,7 +124,8 @@ export function render(a) {
   const cp = a.custom_pull || [];
   $('customPull').hidden = !cp.length;
   $('customPullSum').textContent = `${cp.length} counted cook${cp.length === 1 ? '' : 's'} with a custom pull temperature`;
-  $('customPullList').innerHTML = cp.map(c => `<li>${esc(c.label || c.cook_id)}: ${esc(c.why)}</li>`).join('');
+  $('customPullWhy').textContent = cp.length ? cp[0].why : '';
+  $('customPullList').innerHTML = cp.map(c => `<li>${esc(c.label || c.cook_id)}</li>`).join('');
   const sk = a.skipped;
   $('skipped').hidden = !sk.length;
   $('skippedSum').textContent = `${sk.length} cook${sk.length === 1 ? '' : 's'} did not count`;

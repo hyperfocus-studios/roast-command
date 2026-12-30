@@ -592,7 +592,7 @@ profile's, at least 3 minutes for pork, and at most 2 hours, so planning no rest
 discipline trophies need a full-method cook. A recurring award, once reached in a period, stays reached. A dinner
 finished before 3 am belongs to the day before, for every rule that uses a day, week, month, quarter or year (months aboard, returns,
 long weekend, Second Helping, Double Header, February 29, Friday the 13th, the weekly streak, the recurring awards, by-month totals and holidays);
-`earned_on` stays the date the cook was marked done. A limited edition that closed unearned is no longer listed.
+`earned_on` is that same day, so a trophy is dated the day of the dinner. A limited edition that closed unearned is no longer listed.
 The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, `predictions.jsonl`,
 `readings.jsonl`, `notes.txt`, `timed-notes.jsonl` or `imported.json` changes. The two note awards count the free-text note
 or any one note with a time that has at least 10 characters; short notes are not added together.
@@ -650,8 +650,8 @@ The permanent trophy `weekly-streak` (service) has levels at 2, 4, 8, 12, 26 and
 Ill-Omened Service (Friday the 13th) and Long Weekend Campaign (three days in a row), besides On the Minute and Full Muster.
 
 Permanent trophies added in rules version 8, each from a counted cook (full method where it says so):
-Wireless Duty (completion: a Bluetooth meat probe heard between roast in and the pull, judged by readings with a signal in dBm, since a Bluetooth
-bridge's readings carry source `rtl_433`), Two Ways Agree (accuracy: full method, a hand check within 3°F of the probe at the pull), Sear Discipline (craft: full
+Wireless Duty (completion: a Bluetooth meat probe used between roast in and the pull, judged by readings with a signal in dBm, since a Bluetooth
+bridge's readings carry source `rtl_433`), Two Ways Agree (accuracy: full method, a thermometer reading within 3°F of the coolest meat probe before the pull: the last hand check in the 10 minutes before it, against that probe's reading closest in time, within 2 minutes), Sear Discipline (craft: full
 method, the sear held within 1 minute of the planned sear time either way), Quiet Door (craft: full method, no door opening logged), Rest as
 Planned (discipline: full method, the rest within 2 minutes of the planned rest either way) and Double Header (service: two counted cooks finished
 on one day, one unit for each such day).

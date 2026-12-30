@@ -33,7 +33,8 @@ from pathlib import Path
 from typing import Any
 
 from . import archive, debrief, profiles, timed_notes
-from .models import Phase
+from .models import Phase, ProbeRole
+from .safecheck import RECENT
 from .store import CookStore, _write_whole
 
 RULES_VERSION = 8
@@ -46,7 +47,8 @@ NOTE_MIN_CHARS = 10
 HEAVY_LB = 10.0
 RETURN_GAP_DAYS = 60
 SEAR_SLACK_MIN = 1.0       # button timing for the sear, which is short
-HAND_AGREE_F = 3.0         # a hand check this close to the probe at the pull agrees with it
+HAND_AGREE_F = 3.0         # a hand check this close to the coolest meat probe agrees with it
+HAND_AGREE_WINDOW = timedelta(minutes=2)   # the probe must have been read this close in time to the hand check
 LATE_PULL_MIN = 15.0       # left in longer than this after the pull temperature was reached is not the method
 REST_CAP_MIN = 120.0       # the rest asked for is never more than this
 PORK_MIN_REST_MIN = 3.0    # the USDA rest for pork
@@ -371,7 +373,7 @@ TROPHIES: tuple[Trophy, ...] = (
     Trophy("punctuality", "Punctuality Commendation", "accuracy", "Dinner was done within 10 minutes either side of the time you set.",
            (1, 5, 15), per_cook(_abs_le("dinner_late_min", 10.0))),
     Trophy("two-ways-agree", "Two Ways Agree", "accuracy",
-           "A hand check within 3°F of the probe at the pull, in a full-method cook.", (1, 5, 15),
+           "A thermometer reading within 3°F of the coolest meat probe before the pull, in a full-method cook.", (1, 5, 15),
            per_cook(_abs_le("hand_off_f", HAND_AGREE_F))),
     Trophy("personal-best", "Personal Best", "accuracy",
            "A forecast closer to the pull than any of your earlier cooks (after your first five scored cooks).", (1, 3, 5),
@@ -388,7 +390,7 @@ TROPHIES: tuple[Trophy, ...] = (
            per_cook(lambda f: f["notes_len"] >= NOTE_MIN_CHARS)),
     Trophy("second-opinion", "Second Opinion", "completion", "A complete record with two or more meat probes.", (1, 10),
            per_cook(lambda f: f["complete_record"] and f["n_probes"] >= 2)),
-    Trophy("wireless-duty", "Wireless Duty", "completion", "A counted cook with a Bluetooth meat probe heard.", (1, 5, 15),
+    Trophy("wireless-duty", "Wireless Duty", "completion", "A counted cook that used a Bluetooth meat probe.", (1, 5, 15),
            per_cook(lambda f: f["wireless"])),
     # craft: cuts and methods
     *(_campaign(c, n, p) for c, n, p in CUTS),
@@ -539,7 +541,7 @@ def _month_label(key: str) -> str:
 
 
 def _record(rid: str, name: str, pick: Facts, value: float, unit: str, text: str) -> dict:
-    return {"id": rid, "name": name, "value": value, "unit": unit, "text": text, "earned_on": pick["done_on"],
+    return {"id": rid, "name": name, "value": value, "unit": unit, "text": text, "earned_on": _dinner_day(pick).isoformat(),
             "cook_id": pick["id"], "label": pick.get("label")}
 
 
@@ -712,11 +714,19 @@ def _facts(store: CookStore, cid: str, allow_sim: bool) -> dict:
     # reading (it dropped out) still counts against the cook.
     judged = [p for p in probes if not (p.get("manual") and p.get("peak_f") is None)]
     f["rest_safe_all"] = bool(safe_f is not None and judged and all(p.get("peak_f") is not None and p["peak_f"] >= safe_f for p in judged))
-    # the nearest probe to a hand check at the pull: both have to have been read in the minutes before it
-    hand = [p["at_pull_f"] for p in probes if p.get("manual") and p.get("at_pull_f") is not None]
-    wired = [p["at_pull_f"] for p in probes if not p.get("manual") and p.get("at_pull_f") is not None]
-    if hand and wired:
-        f["hand_off_f"] = min(abs(h - w) for h in hand for w in wired)
+    # the last hand check before the pull against the coolest meat probe, read as close in time to the check as the probe
+    # was read: a check typed in minutes early is judged against what the probe said then, not at the pull
+    wired = [p for p in probes if not p.get("manual") and p.get("at_pull_f") is not None]
+    if wired and pull is not None:
+        eng = store.load_engine(cid)
+        checks = [r for r in eng.readings if r.source == "manual" and r.role == ProbeRole.MEAT and pull - RECENT <= r.t <= pull]
+        coolest = min(wired, key=lambda p: p["at_pull_f"])
+        theirs = [r for r in eng.readings if r.probe_id == coolest["probe_id"] and r.source != "manual"]
+        if checks and theirs:
+            check = max(checks, key=lambda r: r.t)
+            near = min(theirs, key=lambda r: abs(r.t - check.t))
+            if abs(near.t - check.t) <= HAND_AGREE_WINDOW:
+                f["hand_off_f"] = abs(check.temp_f - near.temp_f)
     planned = d["rest"].get("planned_min")
     if f["rest_min"] is not None and planned is not None:
         f["rest_off_min"] = f["rest_min"] - planned
@@ -819,7 +829,7 @@ def all_facts(store: CookStore, allow_sim: bool = False) -> list[dict]:
 def _dinner_day(f: Facts) -> date:
     """The day a dinner belongs to: one finished before 3 am belongs to the evening before. Every rule that groups cooks by
     day, week, month or year, or looks for a date, uses this one day, so a 12:30 am dinner never lands in a different week
-    or month under one trophy than under another. `earned_on` stays the date the cook was marked done."""
+    or month under one trophy than under another. `earned_on` is this day too, so the date on a trophy is the day of the dinner."""
     d = date.fromisoformat(f["done_on"])
     done = f.get("done")
     return d - timedelta(days=1) if done is not None and done.hour < HOLIDAY_DAY_STARTS else d
@@ -897,7 +907,7 @@ def evaluate(facts: list[Facts], today: date, reveal: bool = False, unlocked: Co
     trophies, earned_rows = [], []
     for t in TROPHIES:
         mine = t.units(counted)
-        rows = [{"level": lvl, "earned_on": by_id[mine[need - 1]]["done_on"], "cook_id": mine[need - 1]}
+        rows = [{"level": lvl, "earned_on": _dinner_day(by_id[mine[need - 1]]).isoformat(), "cook_id": mine[need - 1]}
                 for lvl, need in enumerate(t.levels, 1) if len(mine) >= need]
         nxt = None
         if len(rows) < len(t.levels):
@@ -926,7 +936,7 @@ def evaluate(facts: list[Facts], today: date, reveal: bool = False, unlocked: Co
                 while got < lvl:
                     got += 1
                     history.append({"key": key, "label": _period_label(r.period, key), "level": got,
-                                    "earned_on": f["done_on"], "cook_id": f["id"]})
+                                    "earned_on": _dinner_day(f).isoformat(), "cook_id": f["id"]})
         key = now_key[r.period]
         cur = groups.get(key, [])
         have = max((r.reached(cur[:i]) for i in range(1, len(cur) + 1)), default=0)   # once reached, kept
@@ -951,7 +961,7 @@ def evaluate(facts: list[Facts], today: date, reveal: bool = False, unlocked: Co
             y += 1
         lo, hi = s.window(y)
         state = "earned" if y in won else "open" if lo <= today <= hi else "upcoming"
-        eds = [{"label": str(yr), "year": yr, "earned_on": f["done_on"], "cook_id": f["id"]} for yr, f in sorted(won.items())]
+        eds = [{"label": str(yr), "year": yr, "earned_on": _dinner_day(f).isoformat(), "cook_id": f["id"]} for yr, f in sorted(won.items())]
         seasonal.append({"id": s.id, "name": s.name, "kind": "seasonal", "rule_text": s.rule, "when": s.when,
                          "current": {"label": str(y), "from": lo.isoformat(), "to": hi.isoformat(), "state": state},
                          "editions": eds})
@@ -963,7 +973,7 @@ def evaluate(facts: list[Facts], today: date, reveal: bool = False, unlocked: Co
         if state == "closed":
             continue          # missed for good: it is not listed, so it is never shown as a loss
         label = f"{lim.opens.year} to {lim.closes.year}" if lim.opens.year != lim.closes.year else str(lim.opens.year)
-        eds = [{"label": label, "year": lim.opens.year, "earned_on": hit["done_on"], "cook_id": hit["id"]}] if hit else []
+        eds = [{"label": label, "year": lim.opens.year, "earned_on": _dinner_day(hit).isoformat(), "cook_id": hit["id"]}] if hit else []
         seasonal.append({"id": lim.id, "name": lim.name, "kind": "limited", "rule_text": lim.rule,
                          "when": f"{_long_date(lim.opens)} to {_long_date(lim.closes)}",
                          "current": {"label": label, "from": lim.opens.isoformat(), "to": lim.closes.isoformat(), "state": state},

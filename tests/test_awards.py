@@ -1133,7 +1133,8 @@ def test_the_new_trophies_have_unique_names_and_none_rewards_speed():
 
 
 def test_every_cut_the_app_plans_has_a_campaign_medal_so_full_muster_stays_in_step():
-    """Full Muster is kept once earned, so a new cut must not change it silently: add the cut to awards.CUTS (and so to the muster) on purpose."""
+    """A new cut must be added to awards.CUTS on purpose. Full Muster needs every cut in CUTS, so adding one makes it need one more cook:
+    an earned Full Muster can be lost until that cut is cooked (known, as on master; a separate issue)."""
     assert {c for c, _, _ in awards.CUTS} == set(awards.profiles.CUTS)
 
 
@@ -1174,9 +1175,10 @@ def test_facts_read_from_a_real_cook_for_the_new_trophies(store):
     assert _f(store, save_cook(store, extra_readings=[radio], **base))["wireless"] is False
     after = Reading(_at(210), "tp930-1", ProbeRole.MEAT, 100.0, "rtl_433", Signal("dbm", -70.0))     # after the pull: not used
     assert _f(store, save_cook(store, extra_readings=[after], **base))["wireless"] is False
-    # a hand check at the pull against the probe (118 F at the pull): 3 F apart agrees, 3.1 does not
-    for hand, want in [(121.0, 3.0), (121.1, 3.1)]:
-        typed = Reading(_at(197), "manual-meat-1", ProbeRole.MEAT, hand, "manual")
+    # a hand check against the coolest meat probe, read where the probe was read closest in time to it (the probe read
+    # 60 + 58 * 195 / 200 = 116.55 F at minute 195): 3 F apart agrees, 3.1 does not
+    for hand, want in [(119.55, 3.0), (119.65, 3.1)]:
+        typed = Reading(_at(195), "manual-meat-1", ProbeRole.MEAT, hand, "manual")
         assert round(_f(store, save_cook(store, extra_readings=[typed], **base))["hand_off_f"], 1) == want
     # the sear: planned 3 min, held 3 or 4 is within a minute, 5 is not
     for held, want in [(3, 0.0), (4, 1.0), (5, 2.0)]:
@@ -1184,6 +1186,38 @@ def test_facts_read_from_a_real_cook_for_the_new_trophies(store):
         assert f["sear_off_min"] == want, f["why_not"]
     # a cook with no sear has nothing to judge
     assert _f(store, save_cook(store, **base))["sear_off_min"] is None
+
+
+def test_two_ways_agree_compares_the_hand_check_with_the_probe_at_the_same_time(store):
+    # a probe climbing 0.45 F a minute: 145.5 F at minute 190, 150 F at the pull (minute 200)
+    base = dict(plan_changes={"rest_min": 40.0}, rest_m=40, probes=(("tp08s-1", 150.0, 155.0),))
+    # a check that matches the probe when taken agrees, though it is 4.5 F below what the probe read at the pull
+    same = Reading(_at(190), "manual-meat-1", ProbeRole.MEAT, 145.5, "manual")
+    assert round(_f(store, save_cook(store, extra_readings=[same], **base))["hand_off_f"], 1) == 0.0
+    # one 3.5 F above the probe at that moment does not agree, though it is only 1 F off the probe at the pull
+    high = Reading(_at(190), "manual-meat-1", ProbeRole.MEAT, 149.0, "manual")
+    assert round(_f(store, save_cook(store, extra_readings=[high], **base))["hand_off_f"], 1) == 3.5
+
+
+def test_two_ways_agree_uses_the_coolest_meat_probe_and_the_last_hand_check(store):
+    base = dict(plan_changes={"rest_min": 40.0}, rest_m=40, probes=(("tp08s-1", 118.0, 126.0), ("tp08s-2", 130.0, 138.0)))
+    # 129.5 F is near the 130 F probe but 11 F from the 118 F one that decides the pull
+    near_warm = Reading(_at(195), "manual-meat-1", ProbeRole.MEAT, 129.5, "manual")
+    assert _f(store, save_cook(store, extra_readings=[near_warm], **base))["hand_off_f"] > awards.HAND_AGREE_F
+    # two checks: the earlier one agrees, the last one does not, so the last decides
+    early = Reading(_at(190), "manual-meat-1", ProbeRole.MEAT, 115.1, "manual")
+    late = Reading(_at(197), "manual-meat-2", ProbeRole.MEAT, 125.0, "manual")
+    assert _f(store, save_cook(store, extra_readings=[early, late], **base))["hand_off_f"] > awards.HAND_AGREE_F
+    # a check that is older than the 10 minutes before the pull is not about the pull
+    old = Reading(_at(150), "manual-meat-1", ProbeRole.MEAT, 103.5, "manual")
+    assert _f(store, save_cook(store, extra_readings=[old], **base))["hand_off_f"] is None
+
+
+def test_earned_on_is_the_day_of_the_dinner(store):
+    late = cook(1, "2026-03-01", done=datetime(2026, 3, 1, 0, 30, tzinfo=timezone.utc))
+    r = awards.evaluate([late], TODAY)
+    dates = {e["earned_on"] for t in r["trophies"] for e in t["earned"]} | {e["earned_on"] for e in r["latest"]}
+    assert dates == {"2026-02-28"}
 
 
 def test_a_custom_pull_temperature_is_said_on_the_record_and_never_full_method(store):
