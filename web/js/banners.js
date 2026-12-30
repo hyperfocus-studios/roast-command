@@ -214,6 +214,10 @@ export function initBanners(store, { mount, after, overlay } = {}) {
       render();
       return;
     }
+    if (why === 'missing') {   // the cook is gone: nothing of it stays up, but another cook's alarm does
+      for (const id of [...items.keys()]) if (!id.startsWith('alarm-') || id === 'alarm-' + view.cookId) removeBanner(id);
+      return;
+    }
     if (why === 'notice') {
       const n = view.notices[view.notices.length - 1];
       // alarms are raised by alerts.js with their sound; command results already show a toast

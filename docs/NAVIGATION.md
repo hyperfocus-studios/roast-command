@@ -13,7 +13,7 @@ you meant, and the dashboard lost its way around.
 |---|---|---|
 | `cooks.html` | **Home**: the running cooks, probe health, "Kitchen so far" figures and the latest results | Home |
 | `index.html?cook=<id>` | The cook's dashboard (laptop and TV) | the cook's entry under "Running now" |
-| `phone.html?cook=<id>` | The cook's phone page | none; opened from the cook's card on Home (its Phone button) |
+| `phone.html?cook=<id>` | The cook's phone page | none; opened from the cook's card on Home (its Open on phone button: at phone width it opens this page, on a computer it shows a code to scan) |
 | `setup.html` | Start or resume a cook | Start a cook (control link only) |
 | `debrief.html` | Past cooks and each cook's debrief | Past cooks |
 | `done.html` | The completed-cook screen: a finished cook's result, stats and accomplishments | none; opened by itself over the dashboard when a cook is marked done, and from the **Results** button on Home and **Results screen** on the debrief |
@@ -125,3 +125,22 @@ overview.
 - A count or dot on the Notifications entry for unread alerts. Only that an alert happened is kept, not whether it was seen.
 - Achievements on Home (#35) and the logbook inside Past cooks (#66).
 - Visual design beyond the menu itself, onboarding and the guided start (#50).
+
+## Open on phone (#512)
+
+Each running cook's card on Home has an **Open on phone** button (it replaces the old Phone button). On a computer it opens a QR code for `phone.html?cook=<id>` on this
+server's address, drawn in the browser (no outside service sees it), with the address under it as a link to the phone page. At phone width the button opens the phone page directly, since a phone cannot scan its own screen. Rules:
+
+- **The key.** A viewer who controls the cook gets a code that also carries the key, in the part after `#`
+  (`phone.html?cook=<id>#key=<key>`), which the browser never sends to the server. `js/state.js` saves it for the tab and takes
+  it out of the address bar, like `?key=`, which still works. A view-only viewer's code carries no key. The words beside the
+  code never show the key.
+- **Full screen.** The button and the code are not drawn in full screen, whether the page started it or the browser window is in full screen (F11): a TV shows the page to the room.
+- **Localhost.** On `localhost` or `127.0.0.1` there is no code, only a line that says to open the control link the server
+  printed, because a phone cannot reach the computer's own name (and the view link's code would have no control).
+- **Messages.** The phone page says "View only. For control, scan the Open on phone code on Home." when it has no key, and every cook
+  page says "Cook not found" (with a link to all cooks) when its `?cook=` names a cook the server is not running, instead of
+  going to Home. A page already open when its cook is closed does the same: its notices, alarm banner and sound end, the screen
+  lock is released, and the live indicator and plan line are cleared.
+- **A control link in an open tab.** Opening `phone.html?cook=<id>#key=<key>` in a tab that is already on that page only changes the
+  fragment; the page saves the key, removes it from the address bar and reloads.

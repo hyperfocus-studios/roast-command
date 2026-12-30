@@ -529,7 +529,15 @@ function schedule(full) {
 }
 // "COOKS" link to the overview, when this page follows one of several cooks
 function renderCooksLink() { /* the menu lists the running cooks; the header link is gone */ }
+// The address names a cook the server is not running (#512): say so, with the way to the cooks, instead of leaving the page empty
+function renderMissing() {
+  if (!V.missing) return false;
+  const n = $('nocook'); n.innerHTML = `<div><h1>Cook not found</h1><p>It may be closed.</p><a href="${esc(withKey('cooks.html'))}">Open all cooks</a></div>`;
+  n.hidden = false; document.querySelector('.app').inert = true; setDrawer(false);
+  return true;
+}
 function render(full) {
+  if (renderMissing()) return;
   renderAnn();
   renderCooksLink();
   const st = V.state;
@@ -681,8 +689,17 @@ $('fsBtn').onclick = () => { if (document.fullscreenElement) document.exitFullsc
 $('setupLink').href = withKey('setup.html'); $('setupLink2').href = withKey('setup.html'); $('pastLink').href = withKey('debrief.html');
 bindControlVisibility();
 // keep the TV awake
-async function wake() { try { if (navigator.wakeLock && document.visibilityState === 'visible') await navigator.wakeLock.request('screen'); } catch (e) { /* not allowed */ } }
+let wakeLock = null;
+async function wake() {
+  try {
+    if (navigator.wakeLock && !V.missing && !wakeLock && document.visibilityState === 'visible') {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch (e) { /* not allowed */ }
+}
 document.addEventListener('visibilitychange', wake); wake();
+store.subscribe((v, why) => { if (why === 'missing' && wakeLock) wakeLock.release().catch(() => {}); });   // a closed cook does not keep the TV awake
 
 renderLegend();
 mountNav('cook:' + COOK);
