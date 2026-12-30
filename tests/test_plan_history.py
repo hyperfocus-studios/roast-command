@@ -85,7 +85,7 @@ def test_a_worked_out_pull_is_the_apps_and_its_small_moves_are_left_out(s, monke
     s.set_pull_temp(120)
     s.set_serve_temp(130)
     saves = []
-    monkeypatch.setattr(s.store, "save_plan", lambda cid, plan: saves.append(plan.pull_temp_f))
+    monkeypatch.setattr(s.store, "save_plan", lambda cid, plan, typed=None: saves.append(plan.pull_temp_f))
     for f in (120.6, 120.0, 120.6, 121.2, 121.8, 122.3):
         s.eng.plan.pull_temp_f = f
         s._save_derived_pull(s.now())
