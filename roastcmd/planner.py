@@ -241,7 +241,7 @@ def uneven_setup_note(cut: str, oven_f: float, usual_oven_f: float) -> str:
     if not _tapered(cut) or oven_f <= usual_oven_f:
         return ""
     return (f"For a more even roast, set the oven to {usual_oven_f:.0f} F. "
-            "A hotter oven leaves the thin end more done than the thick part.")
+            "The hotter the oven, the more done the thin end.")
 
 
 def with_uneven_note(rec: Recommendation, from_f: float, cut: str) -> Recommendation:

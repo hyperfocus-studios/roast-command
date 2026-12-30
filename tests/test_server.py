@@ -442,7 +442,7 @@ def test_plan_preview_warns_that_a_hot_oven_cooks_a_tapered_roast_unevenly(live,
     c, _ = live
     q = {"weight_lb": 3, "length_in": 12, "girth_in": 13, "profile": profile, "low_oven_f": oven or "", "serve_temp_f": serve or ""}
     notes = [n for n in c.get("/api/plan_preview", params=q).json()["notes"] if "thin end" in n]
-    assert notes == (["For a more even roast, set the oven to 250 F. A hotter oven leaves the thin end more done than the thick part."]
+    assert notes == (["For a more even roast, set the oven to 250 F. The hotter the oven, the more done the thin end."]
                      if warned else [])
 
 
