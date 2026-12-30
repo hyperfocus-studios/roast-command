@@ -7725,10 +7725,10 @@ def test_home_open_on_phone_hides_when_the_browser_window_is_full_screen(browser
 def test_the_key_in_the_address_fragment_is_saved_and_removed_and_the_query_key_still_works(browser, site):
     for tail in ("#key=frag-key", "&key=query-key"):
         page = browser.new_page()
-        page.goto(f"{site}/phone.html?fixture=1&cook=x{tail}")
+        page.goto(f"{site}/phone.html?fixture=1&cook=2026-12-24_1340_xmas{tail}")
         _ready(page, settle=False)
         assert page.evaluate("sessionStorage.getItem('roastKey')") == tail.split("=")[1]
-        assert page.evaluate("location.hash + location.search") == "?fixture=1&cook=x"
+        assert page.evaluate("location.hash + location.search") == "?fixture=1&cook=2026-12-24_1340_xmas"
         page.close()
     page = browser.new_page()   # another fragment, such as a page anchor, is left alone
     page.goto(f"{site}/phone.html?fixture=1#top")
@@ -7780,14 +7780,14 @@ def test_a_page_says_when_the_cook_in_its_address_is_not_found(browser, site, pa
 
 def test_a_control_link_opened_in_a_tab_already_on_the_phone_page_takes_effect(browser, site):
     page = browser.new_page()
-    page.goto(f"{site}/phone.html?fixture=1&cook=x")
+    page.goto(f"{site}/phone.html?fixture=1&cook=2026-12-24_1340_xmas")
     _ready(page, settle=False)
     assert page.evaluate("sessionStorage.getItem('roastKey')") is None
     with page.expect_navigation():   # only the fragment changes, as when a scanned code opens in the same tab
         page.evaluate("location.hash = '#key=frag-key'")
     _ready(page, settle=False)
     assert page.evaluate("sessionStorage.getItem('roastKey')") == "frag-key"
-    assert page.evaluate("location.hash + location.search") == "?fixture=1&cook=x"   # the key is out of the address bar
+    assert page.evaluate("location.hash + location.search") == "?fixture=1&cook=2026-12-24_1340_xmas"   # the key is out of the address bar
     page.close()
 
 
