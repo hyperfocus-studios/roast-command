@@ -34,7 +34,7 @@ from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, serve_rise_shar
 from .words import SEAR, STALLED, after, carve_check, clock, preheat
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in, roast_geometry, simulate, temp_at)
 from .safecheck import safe_result
-from .spikes import CONFIRMED, HAND_OLD, ProbeMove, confirmations, moved_probes, still_settling
+from .spikes import CONFIRMED, HAND_OLD, SETTLE_FOR, ProbeMove, confirmations, moved_probes, still_settling
 
 DT = 60.0
 HORIZON_MIN = 14 * 60
@@ -379,6 +379,25 @@ class CookEngine:
             fitted_params={"phase": Phase.SETUP.value, "geometry": self.geom.describe()}, notes=notes)
 
     # --- phase: low roast ------------------------------------------------------
+    def _without_slips(self, readings: list[Reading], now: datetime) -> list[Reading]:
+        """These readings as the forecast uses them: without a probe's readings from the start of a slip up to the
+        confirmation of its position (#466). They were taken in the wrong spot. The chart, the log and the safe
+        temperature still use them. A slip that is not confirmed, or that a hand check cleared, leaves nothing out.
+
+        The `SETTLE_FOR` after the confirmation is left out too, as a tip put back cold reads far too low at first.
+        Typed-in readings then do count: they are taken once the thermometer is steady, and the next may be far off."""
+        confirmed = self._confirmations(now)
+        if not confirmed:
+            return readings
+        slips: list[tuple[str, datetime, datetime]] = []
+        moved_probes(self._readings_in_cook(now), confirmed, slips)
+
+        def left_out(r: Reading) -> bool:
+            settle = timedelta(0) if r.source == "manual" else SETTLE_FOR
+            return any(r.probe_id == pid and began < r.t <= when + settle for pid, began, when in slips)
+
+        return [r for r in readings if not left_out(r)]
+
     def _build(self, now: datetime) -> _Forecast:
         t_in = self.t_in
         assert t_in is not None
@@ -399,9 +418,10 @@ class CookEngine:
                 if dtm >= -5:
                     break
         t0m, t0s = t0_prior(self.roast.start_temp_f, first)
+        fitted = self._without_slips(meat, now)
         ts, ys, used = [], [], []
         for pid in ids:
-            rs = [r for r in meat if r.probe_id == pid and r.t >= t_in]
+            rs = [r for r in fitted if r.probe_id == pid and r.t >= t_in]
             if not rs:
                 continue
             t = np.array([(r.t - t_in).total_seconds() for r in rs])
@@ -559,8 +579,9 @@ class CookEngine:
             notes.append("CHECK NOW: pull temperature reached, by estimate only.")
         notes.extend(self._silent_notes(silent, now, pull_now))
         if not pull_now and not check_now and latest and NOWCAST_W > 0:
-            shift = self._nowcast_shift(meat_now, coolest, now, float(p50))
-            shift += self._near_shift(meat_now, coolest, now, max(0.0, float(p50) + shift))
+            fitted = self._without_slips(meat_now, now)
+            shift = self._nowcast_shift(fitted, coolest, now, float(p50))
+            shift += self._near_shift(fitted, coolest, now, max(0.0, float(p50) + shift))
             p10, p50, p90 = (max(0.0, float(x) + shift) for x in (p10, p50, p90))
         if never.mean() > 0.5 and not pull_now:
             notes.append("Check that oven is on and hot enough. Forecast never reaches pull temperature.")
