@@ -793,6 +793,9 @@ class Hub:
         """Remember a notice that was just sent, for pages that connect later. The end of an alert forgets it."""
         now = time.monotonic()
         with self._mx:
+            for at, x in self._recent:
+                if now - at >= RECENT_S and x["cook_id"] in self.slots:   # too old to be sent again: forget what it depends on
+                    self.slots[x["cook_id"]].session.notice_about.pop(x["id"].partition("/")[2], None)
             self._recent = [(at, x) for at, x in self._recent if now - at < RECENT_S]
             if n["type"] == "notice":
                 self._recent.append((now, n))

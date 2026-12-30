@@ -87,6 +87,22 @@ def test_a_warning_older_than_its_banner_is_not_sent(live):
     assert notices_on_connect(c, hub, f"/ws?cook={a}") == []
 
 
+def test_what_an_old_warning_depends_on_is_forgotten(live):
+    c, hub = live
+    a = start(c)
+    s = hub.find(a)
+    s.notice("Old", "warn", about=("phase", "setup"))
+    hub.notice("Old too", "warn", a, about=("once", ""))
+    sent(hub)
+    assert len(s.notice_about) == 2
+    with hub._mx:
+        hub._recent = [(at - RECENT_S, n) for at, n in hub._recent]
+    s.notice("New", "warn", about=("phase", "setup"))
+    sent(hub)
+    assert len(s.notice_about) == 1
+    assert [n["text"] for n in notices_on_connect(c, hub, f"/ws?cook={a}")] == ["New"]
+
+
 def test_a_warning_that_is_over_is_not_sent(live):
     c, hub = live
     a = start(c)
