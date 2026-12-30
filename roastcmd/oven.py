@@ -173,7 +173,8 @@ def dial_note(s: OvenSchedule, now: datetime, shown: bool, dt_s: float = 60.0) -
     point changes), and the note waits until they span DIAL_NOTE_SPAN_MIN. ``shown`` is whether the note was on at the last
     forecast: it comes on at DIAL_NOTE_ON_F, and goes off below DIAL_NOTE_OFF_F. No note, and ``shown`` False, with no
     oven probe reading lately, or when a recent reading is OFFSET_DROP_F or more below what the set point gives: that is
-    a door or an oven that is off (#392), not an offset.
+    a door or an oven that is off (#392), not an offset. It also waits until the forecast's own offset (all readings in the
+    window, settling time included) is within DIAL_NOTE_OFF_F of the note's.
     """
     quiet_from = max([s.t_in] + [t for t, _ in s.setpoints if s.t_in < t <= now])
     settled = quiet_from + timedelta(minutes=DIAL_SETTLE_MIN)
@@ -190,6 +191,11 @@ def dial_note(s: OvenSchedule, now: datetime, shown: bool, dt_s: float = 60.0) -
                 return None, False
     off = ambient_offset(replace(s, ambient=amb), nominal, dt_s)
     if off is None or abs(off) < (DIAL_NOTE_OFF_F if shown else DIAL_NOTE_ON_F):
+        return None, False
+    # The forecast's offset counts every reading in the window, settling time included. Hold the note until the
+    # forecast has caught up, so it never says "Forecast allows for it" before it does (#541).
+    used = ambient_offset(replace(s, ambient=[a for a in s.ambient if a[0] <= now]), nominal, dt_s)
+    if used is None or abs(off - used) > DIAL_NOTE_OFF_F:
         return None, False
     return f"Oven probe reads {abs(off):.0f} F {'hot' if off > 0 else 'cool'}. Forecast allows for it.", True
 
