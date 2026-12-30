@@ -70,6 +70,13 @@ def rules(files: set[str], untracked: set[str] = frozenset()) -> list[Finding]:
         out.append(Finding("note", "The heat model, fitter or planner changed (" + ", ".join(hit) + "). Run "
                                    "`python -m roastcmd.backtest` on master and on this branch and put both "
                                    "results in the PR."))
+    seen = sorted(f for f in files if f.startswith(("web/", "site/"))
+                  and not f.startswith(("web/vendor/", "web/fixtures/")))
+    if seen:
+        out.append(Finding("note", "This touches something a person sees (" + ", ".join(seen[:3])
+                                   + (", ..." if len(seen) > 3 else "") + "). Put before and after screenshots "
+                                   "of each view that changed in the PR (phone width only if it changed), or say "
+                                   "\"no visible change\"."))
     if any(f.startswith(".github/workflows/") for f in files):
         out.append(Finding("note", "A workflow changed. Pushing it needs a token with the `workflow` scope."))
     return out

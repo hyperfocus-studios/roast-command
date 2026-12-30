@@ -114,18 +114,21 @@ export function planPieces(st) {
 // Minutes from pull to dinner: the oven preheats for the sear during the rest (planner.post_pull_minutes).
 export const postPullMin = plan => (hasSear(plan) ? Math.max(plan.rest_min ?? 30, plan.sear_preheat_min ?? 15) + (plan.sear_min ?? 10) : plan.rest_min ?? 30);
 
+// An event logged during a phase that does not start one: a door, a set point change, a confirmed probe (engine.MARKERS).
+export const isMarker = e => /^(door|setpoint|probe_confirmed)(\s|$)/i.test((e.note || '').trim());
+
 // Current phase's start + next targets, from events (actual) then schedule (planned) then plan math.
 export function phaseTimes(st) {
   const ev = st.events || [], plan = st.plan || {}, P = st.prediction || {};
   const actual = {};
   for (const e of ev) {
-    if (/^(door|setpoint)$/i.test(e.note || '')) continue;
+    if (isMarker(e)) continue;
     if (actual[e.phase] == null) actual[e.phase] = T(e.t);
   }
   const sched = {};
   for (const s of st.schedule || []) sched[s.phase] = T(s.start);
-  // The sear began at the first sear mark after the latest preheat or rest mark (#299): marking one of those again takes
-  // the roast back out. The server worked that out, so the schedule's sear wins over the first sear event, and with it
+  // Marking the preheat or the rest again takes the roast back out of the sear (#299), except for the final rest (#361).
+  // The server worked that out, so the schedule's sear wins over the first sear event, and with it
   // an estimate (estimated: true) means no sear yet.
   const sc = (st.schedule || []).find(s => s.phase === 'sear');
   if (sc) { if (sc.estimated) delete actual.sear; else actual.sear = T(sc.start); }
@@ -141,6 +144,11 @@ export function phaseTimes(st) {
   if (t.done == null && t.sear != null) t.done = t.sear + (plan.sear_min ?? 10) * MIN;
   return { t, actual };
 }
+// The roast is on its final rest: it is resting and the server says the sear stands (CookEngine.final_rest).
+export const finalRest = (st, pt) => st.phase === 'rest' && hasSear(st.plan || {}) && pt.actual.sear != null
+  && pt.actual.sear <= T(st.now);   // not a sear marked a few minutes ahead
+// The planned end of the sear. The schedule's done entry moves with the clock once the sear runs over (#387).
+export const searEnd = (st, pt) => (pt.t.sear == null ? null : pt.t.sear + ((st.plan || {}).sear_min ?? 10) * MIN);
 // When dinner is ready: the schedule's done entry (the actual time once served), else
 // prediction.dinner_ready_time. The server computes both the same way.
 export function readyTime(st) {
@@ -160,7 +168,7 @@ export function restEnd(st, pt) {
   return pt.t.sear != null ? Math.min(e, pt.t.sear) : e;
 }
 // Meat probes are pulled before the sear: silence then is expected, not a fault.
-export const probeOutExpected = (st, p) => p.role === 'meat' && ['sear', 'done'].includes(st.phase);
+export const probeOutExpected = (st, p) => p.role === 'meat' && (['sear', 'done'].includes(st.phase) || finalRest(st, phaseTimes(st)));
 // Link status of one probe: 'ok', 'weak', 'lost', 'none' (never heard), 'typed' (manual), 'old' (manual, past
 // manualOldS) or 'out' (silence expected).
 // Measured on the 2026-12-19 cook (rtl_433, about 1,370 readings per probe): the normal gap is 12 s, the longest gap

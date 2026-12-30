@@ -68,6 +68,14 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 - Commit subjects are imperative and 80 characters or fewer ("Add oven recovery model"), with
   the reason in the body when it is not obvious.
 - Describe what changed, how it was tested, and what was not tested.
+- If the change is visible on a page (layout, colors, wording, a number on screen, anything under `web/` or
+  `site/`, including text that comes from Python, such as alerts), put before and after screenshots of each view that
+  changed in the PR, and one at phone width when the phone page changes. Leave out views that look the same. If
+  nothing visible changes, write "no visible change". Keep the template's Screenshots section.
+- If a PR changes wording in many places, list the before and after text instead, and add screenshots only where the new
+  text wraps or changes the layout. The list also covers text with no page to photograph, such as an alarm.
+- From the command line, attach the images with `gh pr edit <number> --attach before.png --attach after.png` (GitHub
+  CLI 2.99 or later), not links to a temporary branch: a deleted branch takes the images with it.
 - Labels: one `area:` label (`engine`, `server`, `dashboard`, `radio`, `3d`), plus one of `bug`,
   `enhancement`, `accuracy`, `security`, `tests`, `ci`, `dependencies` or `documentation`. `scenario`
   marks the cooking stories.
@@ -90,6 +98,8 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
   green. Ask for a new review if you did something different from what was asked, or if a change since the approval
   touches food safety, the engine's numbers, `roastcmd/models.py`, `docs/VIEW_STATE.md`, `.github/` (workflows and
   `CODEOWNERS` included) or `AGENTS.md`.
+- When reviewing a PR that changes anything visible, check that it has the before and after screenshots, or says
+  "no visible change". If not, ask for them. Agents brief their review helpers to check this too.
 - A reviewer who wants to see the result uses "Request changes", which blocks the merge until they approve.
 - The admin override is never used to merge past a red check, whatever the approval state.
 - An agent merges only a PR its maintainer has told it to merge.

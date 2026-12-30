@@ -111,7 +111,7 @@ at the end: the first one is the default.
 | `timing_checked` | Planner | True once logged cooks, or simulated ones that follow the oven advice, back the roast times. Until then leave the default, False: the range of roast times shown before the cook stays cautious and wide. Prime rib is True from simulations alone; chicken is False. |
 | `serve_rise_share` | Engine | Share of the model's rise after the pull (the rest, and the sear if there is one) to count on when a cook is planned from a serving temperature, or `carryover_f` if that is more, but never more than the model's rise. Default None: no serving temperature for this cut. 1.0 for solid beef; 0.5 for pork (provisional, #128). Leave it out for a bird. |
 | `serve_min_pull_f` | Engine | F. The lowest pull the engine may choose for a serving temperature. Set it for any cut with both `safe_temp_f` and `serve_rise_share`; 135 for pork (provisional, #128). |
-| `probe_hint` | Setup page, CLI | Where the tip goes. It completes "Probe it before it goes in, ...". |
+| `probe_hint` | Setup page, CLI | Where the tip goes. It completes "Insert it ...". |
 | `probe2_hint` | Setup page, CLI, engine | Only for a second muscle that heats differently, such as a thigh. It also turns off the "off-center" warning when two probes disagree. Leave it out for a uniform cut. |
 | `length_hint`, `girth_hint` | Setup page, CLI | How to measure, if people could do it in another way. They follow "Length: " and "Girth: " in the CLI, and "Measure it: " and "Measure " on the setup page. |
 | `example` | Setup page | `(weight lb, length in, girth in)` of a typical piece. The three must fit together: see roundness in step 2. The setup page also warns about a typed girth more than 15% off this shape. |

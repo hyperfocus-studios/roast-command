@@ -87,11 +87,11 @@ $('by').addEventListener('click', e => {
   serving = !serving; showBy(); changed();
   if (serving) $('serveIn').focus();
 });
-$('serveIn').addEventListener('input', () => {
+function readServe() {
   const el = $('serveIn'), v = Number(el.value);
   st.serve = el.value !== '' && Number.isInteger(v) && v >= Number(el.min) && v <= Number(el.max) ? v : null;
-  changed();
-});
+}
+$('serveIn').addEventListener('input', () => { readServe(); changed(); });
 // The pull the server worked out for the serving temperature on the page, or null.
 const servePull = pv => (pv && pv.pullKey === pullKey() && pv.pull_temp_f != null ? Math.round(pv.pull_temp_f) : null);
 // The pull temperature in words, for the plan texts.
@@ -164,7 +164,7 @@ function useProfile(p) {
   useMethod(p);   // a custom pull belongs to the cut it was typed for: this clears it
   SIZE.forEach((k, i) => { if (!typed.has(k)) { st[k] = p.example[i]; if (k === 'weight') { entered = { lb: String(st.weight), oz: '', unit: 'lb' }; showWeight(); } else $(k).value = st[k]; } });
   if (p.has_ribs && !typed.has('weight')) { st.ribs = 4; press('ribs'); }
-  $('probeHint').textContent = `Probe it before it goes in, ${p.probe_hint}`;
+  $('probeHint').textContent = `Insert it ${p.probe_hint}.`;
   $('ovenLabel').textContent = hasSear(p) ? 'Low oven set point' : 'Oven set point';
   document.querySelectorAll('[data-sear]').forEach(el => el.toggleAttribute('hidden', !hasSear(p)));
   $('lengthHint').textContent = p.length_hint ? `: ${p.length_hint}` : '';
@@ -195,7 +195,7 @@ function showCopy(id = '') {
   $('copyFrom').value = c ? id : ''; $('copyFrom').disabled = !list.length;
   $('copyFld').hidden = !list.length && !copyNote;
   const steps = c ? c.setup.oven_changes_f.map(f => `${Math.round(f)}°F`) : [];
-  $('copyHint').innerHTML = !c ? esc(copyNote) : 'Copied the pull temperature, oven, convection, rest' + (hasSear(prof) ? ', sear' : '') + ' and buffer. Enter the measurements and dinner time for this roast.'
+  $('copyHint').innerHTML = !c ? esc(copyNote) : `Copied the ${c.setup.serve_temp_f != null ? 'serving' : 'pull'} temperature, oven, convection, rest` + (hasSear(prof) ? ', sear' : '') + ' and buffer. Enter the measurements and dinner time for this roast.'
     + (prof.has_ribs ? ` Bone is set to ${c.setup.bone_in ? 'bone-in' : 'boneless'}, as in that cook. Change it if this roast is different.` : '')
     + (steps.length ? ` During that cook the oven was changed from ${Math.round(c.setup.low_oven_f)}°F to ${esc(steps.join(', then '))}. Changes are not copied.` : '')
     + ` <a href="${esc(withKey('debrief.html?cook=' + encodeURIComponent(c.id)))}" target="_blank" rel="noopener">See that cook (opens in a new tab)</a>`;
@@ -203,7 +203,10 @@ function showCopy(id = '') {
 function copyCook(c) {
   copyNote = '';
   useProfile(profiles.find(p => p.id === c.setup.profile));
-  useMethod(c.setup); showCopy(c.id); changed();
+  useMethod(c.setup);
+  // Planned from a serving temperature: so is the new cook, and it gets its own pull. The value is read from the box like a typed one.
+  if (c.setup.serve_temp_f != null) { serving = true; $('serveIn').value = Math.round(c.setup.serve_temp_f); readServe(); showBy(); }
+  showCopy(c.id); changed();
 }
 $('copyFrom').addEventListener('change', () => {
   const c = copyable().find(x => x.id === $('copyFrom').value);
@@ -340,16 +343,20 @@ function render(pv, stale) {
   if (put != null) {
     const pull = put + p50 * MIN;
     const rows = [['key', put, seared ? 'Roast goes in' : 'Into the oven', st.cold ? `Probes in, roast into the cold oven, turn it on to ${st.oven}°F` : `Oven at ${st.oven}°F, oven probe clipped at roast height, meat probe ${esc(prof.probe_hint)}${prof.probe2_hint ? `; second probe ${esc(prof.probe2_hint)}` : ''}`],
-      ['key', pull, 'Planned pull', `Core reaches ${pullText(pv)}${!serving && doneness() ? ` · ${esc(doneness())}` : ''}`],
-      ['', pull, `Rest, ${restStyle()}`, `${st.rest} min in a warm spot. Leave meat probe in.`]];
+      ['key', pull, 'Planned pull', `Core reaches ${pullText(pv)}${!serving && doneness() ? ` · ${esc(doneness())}` : ''}`]];
+    if (latest != null) rows.push(['dl', latest, 'Latest pull for on-time dinner', '']);
+    rows.push(['', pull, `Rest, ${restStyle()}`, `${st.rest} min in a warm spot. Leave meat probe in.`]);
     if (seared) rows.push(['', pull, 'Sear preheat', `Oven to ${st.searF}°F · planned ${st.pre} min`],
       ['', pull + Math.max(st.rest, st.pre) * MIN, 'Sear', `${st.sear} min at ${st.searF}°F for the crust`]);
     if (!seared || prof.safe_temp_f) rows.push(['', pull + postPullMin(body().plan) * MIN, 'Carve', prof.safe_temp_f ? `Only once ${esc(prof.safe_spot || 'the thickest part')} reached ${prof.safe_temp_f}°F` : 'After the rest']);
     if (!st.cold) rows.push(['', put - 30 * MIN, 'Preheat the oven', `Set ${st.oven}°F so the air is stable`]);
-    if (latest != null) rows.push(['dl', latest, 'Latest pull for on-time dinner', '']);
     if (din != null) rows.push(['din', din, 'Dinner', 'Carve and serve']);
-    rows.sort((p, q) => p[1] - q[1]);
-    $('sched').innerHTML = rows.map(([c, t, n, d]) => `<div class="row ${c}"><time>${ampm(t)}</time><i class="dot"></i><div><b>${n}</b><span>${d}</span></div></div>`).join('');
+    // One entry per minute, as the times are shown to the minute (#126). Within an entry the events keep the order above,
+    // and it carries the class of each, so a deadline or dinner still stands out.
+    const minute = r => Math.floor(r[1] / MIN), entries = [];
+    rows.sort((p, q) => minute(p) - minute(q));
+    for (const r of rows) { const last = entries.at(-1); if (last && minute(last[0]) === minute(r)) last.push(r); else entries.push([r]); }
+    $('sched').innerHTML = entries.map(evs => `<div class="row ${evs.map(r => r[0]).filter(Boolean).join(' ')}"><time>${ampm(evs[0][1])}</time><i class="dot"></i><div>${evs.map(([c, , n, d]) => `<div class="ev ${c}"><b>${n}</b> <span>${d}</span></div>`).join('')}</div></div>`).join('');
   } else $('sched').innerHTML = '<p class="sub">Set a dinner time to back-plan the day.</p>';
 }
 $('tbl').addEventListener('click', e => { const tr = e.target.closest('tr'); if (!tr) return; st.oven = parseFloat(tr.dataset.o); $('oven').value = st.oven; changed(); });

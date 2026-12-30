@@ -80,6 +80,8 @@ probe (unchanged); the server says which cook holds each probe:
   simulated `fading` scenario goes to -34 dB, well past what can be received, so it makes the hint look more useful than it is.
   Each of our devices carries `probes`: `{probe_id, probe, label, role, cook_ids, temp_f, read_at}` for
   the probes mapped to it, with the cooks that hold them. Other devices carry `[]`. The Probes page and the Home card read this.
+* `GET /api/about` gives `{version, source}`: this copy's version and the address of its source code (`SOURCE_URL` in
+  `roastcmd/__init__.py`, which a fork changes to its own; a release image opens its own tag, from the `ROAST_SOURCE_TAG` environment variable that the release build sets). Settings shows it as "Source and license". Fixture: `web/fixtures/about.json`.
 * `GET /api/radio/models` lists the supported probe models (`roastcmd/device_models.py`): `[{transport, model, name, band,
   probes, battery_reported, tested, note}]`. `tested` is `real cooks`, `decoder only` or `untested`.
 * `POST /api/probes/assign` with `{"probe_id", "cook_id", "action": "move" | "share" | "remove"}`
@@ -91,6 +93,11 @@ probe (unchanged); the server says which cook holds each probe:
 * `GET /api/overview` lists every probe with the cooks holding it and its last reading.
 
 Each cook warns about its own probes going quiet; a stopped radio is one notice for everyone.
+
+**A probe that may have moved** (#194) is in doubt until a hand check agrees with it, or until the cook confirms its position with the
+`confirm_probe` command (#455): `POST /api/cooks/{cook_id}/command` with `{"cmd": "confirm_probe", "args": {"probe_id": "tp08s-1"}}`. The
+confirmation is logged in `events.jsonl`, `undo` takes it back, and it is for the pull only: the safe temperature still needs a reading
+from another thermometer (`docs/VIEW_STATE.md`).
 
 **Alerts for the steps after the pull** (`alerts.step_alerts`, #51) are checked on every server tick, not with the
 forecast, and need no new readings. They are ordinary notices (`docs/VIEW_STATE.md` "Transport"). Marking the next step takes
@@ -126,12 +133,32 @@ made-up ovens from `web/fixtures/make_cookers.py`; run that again after changing
 * **`runs`**, oldest first: every closed cook whose `plan.cookers.low_roast` is this cooker, measured from the radio
   air probe heard most
   (`roastcmd/cooker_runs.py`). Left out: imported cooks, cooks still running, and cooks with typed oven readings only. When the
-  sear was in another cooker, the run ends at the pull.
+  sear was in another cooker, or the cook was seared and does not say in which, the run ends at the pull.
 * **`orphans`**: deleted cookers whose data has not been moved, `{id, name, kind, cooks, runs}` with the two as counts. A deleted
   cooker with cooks or runs keeps its folder; `cooker.json` has `"deleted": true`, and `"moved_to"` once its data is moved.
 * **`status`**: `{ready, runs, with_roast}`. `ready` is true once at least 3 runs have forecast scores and the profile's average
   error is below the app's own.
 * **`forecast`**: scores of forecasts made with the learned profile. Nothing in the app makes them yet.
+
+`GET /api/cookers/cooks` (no key) lists the cooks that page offers for "Which cooks were in this cooker?" (#432): `{cooks: [...]}`, newest first,
+every cook recorded here that went in a cooker or names one. Imported cooks are left out.
+
+| Field | |
+|---|---|
+| `id`, `name` | `name` is the label, or the cut and weight |
+| `start` | When the roast went in, with the offset it was logged with, or null |
+| `seared` | The cook's log has a sear |
+| `cookers` | `{phase: {id, name}}`, the cooker each phase counts for now: for a deleted one, where its data was moved |
+| `busy` | `running` (open in this server) or `unfinished` (started in the last day and not served): it can't be changed. Otherwise null |
+| `run` | Whether its air readings give a run. Always false while `running` |
+| `saved_runs` | `[{cooker, run}]`, names of the runs with a roast in a `profile.json` that are this cook or from the same day |
+
+`POST /api/cookers/{id}/cooks` (control key) with `{"cooks": {cook id: {"low_roast"?: bool, "sear"?: bool}}}` records the cooker on those cooks
+(true) or takes it off (false), and returns `{ok, message, cooker}`. Only `cookers` in each `plan.json` changes: a phase not named, and one recorded
+in another cooker when the value is false, stay as they are. A `sear_preheat` recorded in the sear's cooker goes with the sear. 404 when `id` is not
+saved, 400 for a cook that is not recorded here or whose plan can't be read, 409 for a `busy` one; then no cook is changed.
+A 500 (a full disk) says how many were saved: send it again.
+A run in a `profile.json` stays with that cooker, whatever its cook names: change the file to move or remove it.
 
 A cooker's folder can also hold `profile.json`, `{runs: [...], forecast: [...]}` in the same format, for runs that are not cooks
 (an empty-oven test), cooks that needed a correction, and all forecast scores. A cook listed there is not measured again. The
@@ -372,7 +399,8 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
   least every 60 s.
 * `schedule` is derived: rest starts at the (predicted) pull. The oven heats to sear
   temperature during the rest, so the sear starts at max(pull + rest, pull + sear preheat), and
-  done is the sear start + sear minutes. An oven probe that reads sear temperature after the pull removes the preheat:
+  done is the sear start + sear minutes, or now if the sear has run over. On the final rest after the sear, done is when
+  that rest was marked, or now while the cut is "NOT SAFE YET" (then the reading that cleared it). An oven probe that reads sear temperature after the pull removes the preheat:
   the sear then starts at the end of the rest, or now if that has passed. Phases that have already happened carry their actual
   time and `estimated: false`.
 * `peak_temp_f` comes from the engine (`fitted_params.peak_temp_f`). Before the pull it is the

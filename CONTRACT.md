@@ -51,7 +51,8 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   names none, it is in the sear's cooker. So far this only records which cooker a cook used (for #135): the engine ignores
   `cookers`, and cooks do not share a cooker's set point or readings. #22 builds the rest. An id means something only on
   the computer that saved it: do not match an imported cook's to a local oven. A deleted cooker keeps its data and can be moved
-  to a saved one: `CookerStore.homes()` says which cooker an id means now.
+  to a saved one: `CookerStore.homes()` says which cooker an id means now. A finished cook's `cookers` can be changed later
+  (`Hub.set_cooks_of`), never those of an open one, whose session rewrites `plan.json`.
 - Engine entry point (engine agent defines it, everyone else consumes it):
   `CookEngine(roast, plan)`, `.add_reading(r)`, `.add_event(e)`, `.predict(now) -> Prediction`.
 - Ingest sources yield `Reading`s; any source must be pluggable into `CookEngine.add_reading`.
@@ -72,7 +73,9 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 - Radio readings pass `spikes.SpikeFilter` in `CookSession.ingest_reading`: a jump waits for the probe's next
   reading, so one bad packet never reaches the engine, the log or the pages. `CookStore.load` applies it to old logs.
   A jump that stays is kept, but `spikes.moved_probes` marks a meat probe that rose faster than meat heats: it does
-  not count as having reached the safe temperature until a hand check (`CookEngine.probe_moves`, also in the debrief).
+  not count as having reached the safe temperature until a hand check (`CookEngine.unchecked_moves`, also in the debrief). The cook can confirm the probe's position (#455): an
+  event with the note `probe_confirmed <probe id>`. That makes it trusted for the pull (`CookEngine.probe_moves`), not for the safe
+  temperature. `engine.MARKERS` lists the notes that do not start a phase.
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
   `events.jsonl`, `predictions.jsonl`, `notices.jsonl` (the alerts raised during the cook, from #203), and `notes.txt` once someone writes a note. Every cook gets logged so it can be replayed in the backtester.
   `CookStore.load` skips a damaged line of `readings.jsonl` (`bad_readings` lists them, and a resume warns); damage to `roast.json`, `plan.json` or an event refuses the cook.

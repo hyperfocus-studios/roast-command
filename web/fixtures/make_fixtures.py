@@ -86,7 +86,9 @@ while core_f(t) < plan.pull_temp_f:
 PULL_T = t.replace(second=0) + timedelta(minutes=1)
 REST_END = PULL_T + timedelta(minutes=plan.rest_min)
 SEAR_T = REST_END + timedelta(minutes=16)
-DONE_T = SEAR_T + timedelta(minutes=plan.sear_min)
+SEAR_END = SEAR_T + timedelta(minutes=plan.sear_min)
+OUT_T = SEAR_END + timedelta(minutes=2)    # the sear runs over (#387)
+DONE_T = OUT_T + timedelta(minutes=6)      # and a final rest is marked before it is served (#361)
 END_T = DONE_T + timedelta(minutes=5)
 CORE_AT_PULL = core_f(PULL_T)
 
@@ -109,8 +111,10 @@ def phase_at(t: datetime) -> Phase:
         return Phase.REST
     if t < SEAR_T:
         return Phase.SEAR_PREHEAT
-    if t < DONE_T:
+    if t < OUT_T:
         return Phase.SEAR
+    if t < DONE_T:
+        return Phase.REST
     return Phase.DONE
 
 
@@ -167,6 +171,7 @@ events_all = [
     PhaseEvent(PULL_T, Phase.REST, None, "Pulled, resting uncovered"),
     PhaseEvent(REST_END, Phase.SEAR_PREHEAT, plan.sear_oven_f, ""),
     PhaseEvent(SEAR_T, Phase.SEAR, plan.sear_oven_f, ""),
+    PhaseEvent(OUT_T, Phase.REST, None, "Out of the sear"),
     PhaseEvent(DONE_T, Phase.DONE, None, "Served"),
 ]
 
@@ -254,7 +259,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
              "cook_name": None, "phase": None, "oven_setpoint_f": None, "roast": None, "plan": None, "profile": None, "events": [],
              "prediction": None, "prediction_history": [], "probes": [], "schedule": [],
              "radio": {"enabled": True, "running": False, "gain": 30, "last_packet": None},
-             "peak_temp_f": None, "pull_alarm": None, "step_alerts": [], "rest_oven": None, "cookers": {}}
+             "peak_temp_f": None, "pull_alarm": None, "step_alerts": [], "moved_probes": [], "rest_oven": None, "cookers": {}}
         if with_readings:
             s["readings"] = []
         return s
@@ -278,7 +283,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
         "schedule": schedule(now, pred),
         "radio": {"enabled": True, "running": ph != Phase.SETUP, "gain": 30,
                   "last_packet": iso(last_pkt[-1].t) if last_pkt else None},
-        "peak_temp_f": peak, "pull_alarm": None, "step_alerts": [], "rest_oven": engine_at(now).rest_oven(now), "cookers": {},
+        "peak_temp_f": peak, "pull_alarm": None, "step_alerts": [], "moved_probes": [], "rest_oven": engine_at(now).rest_oven(now), "cookers": {},
     }
     if with_readings:
         s["readings"] = [reading_to_dict(r) for r in ALL_READ if r.t <= now]
@@ -342,7 +347,8 @@ def main():
         frames.append(t)
         t += timedelta(minutes=17)
     frames += [PULL_T - timedelta(minutes=3), PULL_T + timedelta(minutes=2), PULL_T + timedelta(minutes=18),
-               REST_END + timedelta(minutes=5), SEAR_T + timedelta(minutes=3), DONE_T + timedelta(minutes=3)]
+               REST_END + timedelta(minutes=5), SEAR_T + timedelta(minutes=3),
+               SEAR_END + timedelta(minutes=1), OUT_T + timedelta(minutes=3), DONE_T + timedelta(minutes=3)]
     msgs = []
     prev = None
     for i, f in enumerate(frames):

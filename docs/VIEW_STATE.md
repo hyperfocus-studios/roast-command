@@ -151,7 +151,7 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     (a reading answered it, the roast was marked pulled, or another alarm took its place). Pages take down its notices and
     banner and stop its sound, and leave every other alarm alone. State has the one that still holds in `pull_alarm`.
     With `"step_alert": str` in place of `pull_alarm`, it ends that cook's alerts of that kind in the same way: a later
-    step was marked (the pull, the preheat, the sear, done), or a changed time made it due later. `sear-in` stays up when only
+    step was marked (the pull, the preheat, the sear, the final rest, done), or a changed time made it due later. `sear-in` stays up when only
     the preheat is marked, unless it went by the planned preheat time and that is now later. An undo of the pull ends all alerts
     for the steps after it; any other undo ends nothing. If the mark that ended an alert is undone, the alert
     is raised again. State has the kinds that still hold in `step_alerts`; for the **other** active cooks, a socket
@@ -235,6 +235,8 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "pull_alarm": null,                // id of the pull alarm whose reason still holds, silenced or not; see "Transport"
   "step_alerts": [],                 // kinds of step alert raised and still holding, e.g. ["sear-out"]; see "Transport". After a
                                      // server restart it may name one that was never raised
+  "moved_probes": [],                // meat probes that may have moved, from the low roast until the sear, e.g.
+                                     // [{"probe_id": "tp08s-1", "t": "...", "from_f": 125, "to_f": 148}]; t: when it jumped
   "peak_temp_f": null,               // predicted carryover peak; null without meat readings or a logged pull, for chicken,
                                      // and for pork until it has risen in the rest (see below)
   "rest_oven": null,                 // in the rest and the preheat of a cook with a sear: what to do about the sear oven, e.g.
@@ -265,8 +267,15 @@ Notes for page builders:
   sear_min` after the pull. An oven probe that reads sear temperature after the pull removes the preheat: the sear can
   start when the rest ends, or now if it has. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
   `schedule` has no `sear_preheat` / `sear` rows, and those commands are refused. Use `hasSear(plan)`. `schedule` and `prediction.dinner_ready_time` use the same calculation.
+* While the roast is in the sear, dinner is never ready before now: a sear that runs over its time moves
+  `dinner_ready_time` and `schedule`'s `done` with the clock, and `status` with them (#387). The planned end of the sear is the
+  `sear` start plus `sear_min`.
+* A `rest` marked in the sear is one of two things (`CookEngine._sear`). Once 75% of `sear_min` is over
+  (`SEAR_DONE_SHARE`) it is the final rest: the sear stands (`estimated: false` in `schedule`), dinner was ready at that mark (for a cut with a safe temperature: at the reading that cleared "NOT SAFE YET", and now until one has), `rest_oven` is
+  null and no step alert is up. Earlier, it is a return to the rest: the sear is still to come (`estimated: true`). `phase` is `rest` in both; pages use
+  `finalRest` in `web/js/util.js` (#361).
 * `rest_oven` is the engine's answer (`CookEngine.rest_oven`) to what the cook should do about the sear oven. It is null
-  outside the `rest` and `sear_preheat` phases and for a cook with no sear, and it is null in the preheat if no pull was logged (the pages then keep
+  outside the `rest` and `sear_preheat` phases, in the final rest after the sear and for a cook with no sear, and it is null in the preheat if no pull was logged (the pages then keep
   their older text). The oven note in `prediction.notes` (the rest note, or in the preheat "Preheating for the sear." and its relatives) agrees with it. There is no such note while an alarm gives the
   step (`in` or `check` with the rest over). It goes by the same check as the alarm to start the sear, so don't judge the oven probe again in a page
   (`web/js/rest-oven.js` has the words). It is worked out for each State, so it can be up to one forecast (30 s) newer than the note.
@@ -307,6 +316,16 @@ Notes for page builders:
   again; if not, the typed-in readings and the other probes decide. Putting the probe back does not clear it by
   itself. A probe that had already reached the safe temperature after the pull keeps that. A slip in small steps is
   found too, and the readings from where the rise began do not count (`ProbeMove.began`, #239).
+* While a probe is in `moved_probes`, pages show **Confirm probe position** for it: on the warning's banner (that notice has
+  `moved_probe`, the probe id, and `moved_at`, the time of the jump) and in a line that stays after the banner is gone. It sends
+  `confirm_probe` (#455). The cook has looked and says that the probe is in the right place, so it is trusted again for the pull from then
+  on, and "PULL NOW" and its alarm are the normal ones. That starts with its first reading after the confirmation that is not still
+  falling from the wrong spot (more than 0.5 F lower than the one before): until then the pull stays "CHECK NOW". Every page gets an `info` notice, "Correct probe position confirmed: ...", with
+  `confirmed_probe`. The readings between the jump and the confirmation still do not count, and a new jump, from the level the probe had when
+  it was confirmed, warns again. It is saved as an event with the note `probe_confirmed <probe id>` in the current phase. Like `door` and `setpoint`, that
+  event does not start a phase (`isMarker` in `web/js/util.js`).
+  It never counts for the safe temperature: the note stays "NOT SAFE YET" after the pull, and the debrief agrees, until a typed-in reading
+  from another thermometer.
 * The safe-temperature note and the debrief use one rule (`roastcmd/safecheck.py`, #235). A hand check from the 10 minutes
   before the pull that was not repeated in the rest counts as that probe line's reading, so a low one keeps the note at
   "NOT SAFE YET" until that spot is checked again. It is left out only when it was in line with a probe that reached the
@@ -373,6 +392,7 @@ pushed `state` update. A command with a bad value or an unknown name is still a 
 | `setpoint` | `{"setpoint_f": n}` | `sp 225` |
 | `door` | `{}` | `door` |
 | `reading` | `{"probe": "m"\|"m2"\|"o", "temp_f": n}` | manual reading |
+| `confirm_probe` | `{"probe_id": str}`, one of `moved_probes`; refused for any other. Always from now: `t` is not used | none |
 | `dinner` | `{"time": "2030-01-01T18:30:00-08:00"}` | `dinner 18:30` (pages send ISO with the browser's offset; a bare `"18:30"` is read in the server's timezone) |
 | `pulltemp` | `{"temp_f": n}` | `pulltemp 120` |
 | `servetemp` | `{"temp_f": n}`, until the pull; refused below the cut's safe temperature and for a cut that can't have one | `servetemp 130` |
@@ -472,16 +492,33 @@ missing or can't be read is a 400 (and listed with a `problem`).
 | `oven` | Set point against the middle (median) probe reading for each `periods` entry, once settled and without the readings from the recovery after each logged door opening (the model's recovery time, about 4.5 min at 250 F, 11 min at 500 F); `offset_f` over all of them; `heatup_min` for a cold start; the hottest reading for the sear. A period with only recovery readings has the `why` "Every settled oven reading was just after a door opening." |
 | `gaps` | Radio probes silent for longer than the stale limit, until the sear (meat) or done (oven); a cook never marked done ends at its last reading or button press |
 | `alerts` | The notices the server raised during the cook, oldest first: `[{id, level, text, t, cook_id, cook_name, pull_alarm?}]` (see "Alerts"). A cook from before alerts were kept has `[]` |
+| `log` | What happened, as one list, oldest first (below) |
 | `profile`, `roast`, `plan` | As in State |
 | `stale_after_min`, `radio_probes`, `manual_readings`, `door_openings` | The stale limit in minutes, and counts: radio probes with readings, typed-in readings, logged door openings |
 | `notes`, `problems`, `can_control` | The free-text note; files that could not be read; whether this request had the control key |
 
-  `setup` is what a new cook can copy: `profile` (its id), `bone_in`, `pull_temp_f`, `cold_start`, `low_oven_f`,
+  `setup` is what a new cook can copy: `profile` (its id), `bone_in`, `pull_temp_f`, `serve_temp_f`, `cold_start`, `low_oven_f`,
   `rest_min`, `rest_uncovered`, `sear_oven_f`, `sear_preheat_min`, `sear_min`, `buffer_min` and `convection`, named as in
   the plan. `low_oven_f` and `sear_oven_f` are the first set points logged for the low roast and the sear, or the plan's
   if none were. `oven_changes_f` lists the later set points of the low roast, in order. It is null until the roast is
-  pulled, and for a cook saved without a profile. For a cook with a `serve_temp_f`, `pull_temp_f` was worked out for
-  that roast. `/setup.html?from=<id>` opens the setup page with it filled in.
+  pulled, and for a cook saved without a profile. With a `serve_temp_f`, plan the new cook from that: `pull_temp_f` was
+  worked out for the past roast. `serve_temp_f` is null when the cook was planned from a pull temperature, and for a cut that
+  can't have one. `/setup.html?from=<id>` opens the setup page with it filled in.
+
+  `log` puts what the cook's files already hold in order (#212). Each entry has `t` and a `kind`:
+
+  | `kind` | Fields |
+  |---|---|
+  | `phase` | `phase`, and `from`: the phase before it, null for the first. The same phase in both means it was marked again |
+  | `setpoint` | `setpoint_f`: each one the user set, and one logged with a phase when it differs from the last |
+  | `door` | A door opening. No other fields |
+  | `reading` | A typed-in reading: `probe_id`, `temp_f` |
+  | `gap` | An entry of `gaps`, at its start: `probe_id`, `end`, `minutes` |
+  | `alert` | A warning or an alarm from `alerts`: `level`, `text`, `count`, `last_t`. The repeats of a pull alarm (one `pull_alarm`) are one entry with the first time and text, counted in `count`, the latest at `last_t` |
+
+  Entries with the same `t` keep the order of this table, and phases, set points and door openings the order they were logged in.
+  An alert without a time that can be read comes last, with `t` null. Radio readings, forecasts, info alerts and the note, which has no
+  time, are not in it. An undone entry is gone from the cook's files, so it is not in it either.
 
   `error_min` is forecast minus actual: + means the forecast was too late. `late_min` is actual minus
   target: + means it happened late. A null value has its reason in the `why` beside it.
@@ -498,7 +535,7 @@ A cook's notices are appended to `notices.jsonl` in its folder; notices that bel
 stopped, a question about a probe id) go to `app-notices.jsonl` in the cooks folder. One JSON object per line:
 `{id, level: "info"|"warn"|"alarm", text, t, cook_id, cook_name}` (`text` cut to 500 characters). A pull alarm also has
 `pull_alarm`: each repeat is kept as its own alert with the same `pull_alarm`, so a page can group them by `cook_id`
-and `pull_alarm` (no page does yet). `step_alert` is not kept. It is otherwise the
+and `pull_alarm` (the debrief's `log` does). `step_alert` is not kept. It is otherwise the
 notice as it was sent; nothing is added to `models.py`.
 
 Only that a notice **happened** is kept. Silencing or dismissing one is not recorded, and neither is `alarm_over`.

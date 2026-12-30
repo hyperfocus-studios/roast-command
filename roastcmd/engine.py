@@ -10,6 +10,7 @@ Event conventions (all expressible with models.PhaseEvent):
 * A set-point change without a phase change: PhaseEvent(t, <current phase>, oven_setpoint_f=X,
   note="setpoint").
 * A door opening: PhaseEvent(t, <current phase>, note="door").
+* A confirmed probe position (#455): PhaseEvent(t, <current phase>, note="probe_confirmed <probe id>").
 
 Pull time / core_forecast refer to the temperature at the fitted position of the coolest
 meat probe (what the cook will actually see hit the pull temp); with one well-placed probe
@@ -33,7 +34,7 @@ from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, two_spots
 from .words import SEAR, STALLED, after, carve_check, clock, preheat
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in, roast_geometry, simulate, temp_at)
 from .safecheck import safe_result
-from .spikes import HAND_OLD, ProbeMove, moved_probes
+from .spikes import CONFIRMED, HAND_OLD, ProbeMove, confirmations, moved_probes, still_settling
 
 DT = 60.0
 HORIZON_MIN = 14 * 60
@@ -51,6 +52,9 @@ NOWCAST_GAP_F = 25.0
 STALE_AFTER = timedelta(minutes=3)   # a probe silent for longer is stale: shown as such, and the pull stops waiting for it
 MANUAL_STALE_AFTER = timedelta(minutes=10)   # a hand check is made once, so the pull waits for it longer
 WELL_PAST_F = 5.0   # this far past the pull temp, "on track" or "ahead" of dinner is no longer true of the roast (#196)
+# A rest marked once this share of the planned sear time is over is the final rest. An earlier one is a return to the rest,
+# with the sear still to come (#361). A share, not minutes, because planned sears run from 3 to 10 min.
+SEAR_DONE_SHARE = 0.75
 PAST_CLEAR_F = 2.0  # the status keeps saying "due" or "well past" until the meat reads this far below the line, so it does not flip
 # The expected peak in the rest follows the probe once it has this much to go on: the model's rest curve
 # is scaled to the rise read since the pull. On the 2026-12-20 pork rib roast (local log) the model's rise
@@ -62,6 +66,9 @@ LIVE_PEAK_MIN = 5.0
 LIVE_PEAK_RISE_F = 2.0
 LIVE_PEAK_SCALE = (0.3, 2.0)
 PULL_READING_S = 120   # a probe reading this close to the pull is its temperature at the pull
+
+
+MARKERS = ("door", "setpoint", CONFIRMED)   # kinds of note logged during a phase that do not start one
 
 
 def _note_kind(e: PhaseEvent) -> str:
@@ -140,8 +147,30 @@ class CookEngine:
     # ------------------------------------------------------------------ state
     def probe_moves(self, now: datetime | None = None) -> tuple[list[Reading], dict[str, ProbeMove]]:
         """`spikes.moved_probes` for this cook since the roast went in. Worked out from the readings each
-        time, so it is the same after a resume or an undo."""
+        time, so it is the same after a resume or an undo. A probe whose position the cook confirmed is trusted
+        again (#455). That is enough for the pull, never for the safe temperature: see `unchecked_moves`."""
+        return moved_probes(self._readings_in_cook(now), self._confirmations(now))
+
+    def _confirmations(self, now: datetime | None) -> list[tuple[datetime, str]]:
+        t_in = self.t_in
+        return [(t, pid) for t, pid in confirmations(self.events) if t_in is not None and t >= t_in and (now is None or t <= now)]
+
+    def _pull_in_doubt(self, probe_id: str, now: datetime) -> bool:
+        """Is this probe's newest reading no proof for the pull? It may have moved, or its position was confirmed and it
+        has not yet read what the meat is there."""
+        if probe_id in self.probe_moves(now)[1]:
+            return True
+        # a hand check that agreed needs no wait
+        return (probe_id in self.unchecked_moves(now)[1]
+                and still_settling(self._readings_in_cook(now), probe_id, self._confirmations(now)))
+
+    def unchecked_moves(self, now: datetime | None = None) -> tuple[list[Reading], dict[str, ProbeMove]]:
+        """The same for the safe temperature: only another thermometer clears a probe, a confirmed position does not."""
         return moved_probes(self._readings_in_cook(now))
+
+    def confirmed_only(self, move: ProbeMove, now: datetime | None = None) -> bool:
+        """Is this move, from `unchecked_moves`, of a probe whose position was confirmed and that has not jumped since?"""
+        return move.probe_id not in self.probe_moves(now)[1]
 
     def first_jumps(self, now: datetime | None = None) -> dict[str, datetime]:
         """The last reading before each meat probe's first jump, as `probe_moves` finds it, also if a hand check has
@@ -160,30 +189,52 @@ class CookEngine:
     def phase_at(self, t: datetime) -> Phase:
         ph = Phase.SETUP
         for e in self.events:
-            if e.t <= t and _note_kind(e) not in ("door", "setpoint"):
+            if e.t <= t and _note_kind(e) not in MARKERS:
                 ph = e.phase
         return ph
 
     def _marks(self) -> list[PhaseEvent]:
-        return [e for e in self.events if _note_kind(e) not in ("door", "setpoint")]
+        return [e for e in self.events if _note_kind(e) not in MARKERS]
 
     def phase_start(self, phase: Phase) -> datetime | None:
         """When the phase began: its first mark. The low roast, the pull and the first preheat keep their first
         mark: it is the real one, and callers use the preheat as the pull time when no pull was logged. The
-        exception is the sear: marking the preheat or the rest again takes the roast back out, so the sear began
-        at the first sear mark after the latest of those (#299). Marks are compared by their place in the log,
-        not their time, so a sear and a preheat marked for the same minute keep the order they were marked in."""
-        marks = self._marks()
-        start = 0
+        exception is the sear, which can be taken back and marked again (`_sear`)."""
         if phase == Phase.SEAR:
-            # Once Done is marked the last sear stands: the rest marked after the sear is the real rest and must not
-            # void it, so only the marks before the last sear count. Until then any later preheat or rest mark does
-            # (the roast is back in the oven or on the rack).
-            upto = len(marks)
-            if any(e.phase == Phase.DONE for e in marks):
-                upto = max((i for i, e in enumerate(marks) if e.phase == Phase.SEAR), default=upto)
-            start = max((i + 1 for i, e in enumerate(marks[:upto]) if e.phase in (Phase.SEAR_PREHEAT, Phase.REST)), default=0)
-        return next((e.t for e in marks[start:] if e.phase == phase), None)
+            return self._sear()[0]
+        return next((e.t for e in self._marks() if e.phase == phase), None)
+
+    def _sear(self) -> tuple[datetime | None, datetime | None]:
+        """(when the sear began, when the roast came out of it for its final rest), None for what has not happened.
+
+        The one rule for a preheat or rest mark after the sear, behind the forecast, the alerts and the debrief:
+        * a preheat, or a rest marked early in the sear, takes the roast back out: the sear is still to come (#299);
+        * a rest marked once SEAR_DONE_SHARE of the planned sear time is over is the final rest: the sear stands (#361).
+        Once Done is marked the last sear stands, whatever was marked after it. A sear marked after a final rest is a
+        new sear. Marks are compared by their place in the log, not their time, so a sear and a preheat marked for the
+        same minute keep the order they were marked in."""
+        marks = self._marks()
+        done = any(e.phase == Phase.DONE for e in marks)
+        last = max((i for i, e in enumerate(marks) if e.phase == Phase.SEAR), default=-1)
+        enough = timedelta(minutes=SEAR_DONE_SHARE * self.plan.sear_min)
+        sear = out = None
+        for i, e in enumerate(marks):
+            stands = done and i > last
+            if e.phase == Phase.SEAR and (sear is None or out is not None):
+                sear, out = e.t, None
+            elif e.phase == Phase.SEAR_PREHEAT and not stands:
+                sear = out = None
+            elif e.phase == Phase.REST and sear is not None and out is None:
+                if stands or e.t >= sear + enough:
+                    out = e.t
+                else:
+                    sear = None
+        return sear, out
+
+    def final_rest(self, now: datetime) -> bool:
+        """True while the roast is on its final rest, after the sear: no step is left but to carve."""
+        out = self._sear()[1]
+        return out is not None and out <= now and self.phase_at(now) == Phase.REST and planner.has_sear(self.plan)
 
     def latest_preheat(self) -> datetime | None:
         """The latest sear preheat mark, for the preheat timers: marking the preheat again restarts them (#299).
@@ -459,8 +510,7 @@ class CookEngine:
                 pull_now = True
                 p10 = p50 = p90 = 0.0
                 # the alarm still sounds for a probe that may have moved: a missed real one is bad too
-                move = self.probe_moves(now)[1].get(coolest.probe_id)
-                in_doubt = move is not None
+                in_doubt = self._pull_in_doubt(coolest.probe_id, now)
                 # numbers stay out: the page shows the reading and the pull temperature beside this
                 notes.append("CHECK NOW: pull temperature reached, but probe move suspected." if in_doubt else
                              "PULL NOW: pull temperature reached.")
@@ -695,7 +745,8 @@ class CookEngine:
         return *sear_oven_state(self.readings, since, target, now), target
 
     def rest_oven(self, now: datetime) -> dict[str, str | bool | float | None] | None:
-        """What to do about the sear oven in the rest and the preheat, or None in any other phase and for a cook with no sear.
+        """What to do about the sear oven in the rest and the preheat, or None in any other phase, in the final rest
+        after the sear, and for a cook with no sear.
 
         The one answer behind the rest note and the pages (state `rest_oven`), from `sear_oven`. `step`:
         "in" (at sear temperature: roast in when the rest ends, or now if `rest_over`), "check" (the rest is over and so
@@ -704,6 +755,8 @@ class CookEngine:
         """
         pull = self.phase_start(Phase.REST)
         if self.phase_at(now) not in (Phase.REST, Phase.SEAR_PREHEAT) or pull is None or not planner.has_sear(self.plan):
+            return None
+        if self.final_rest(now):
             return None
         over = now >= pull + timedelta(minutes=self.plan.rest_min)
         pre = self.latest_preheat()
@@ -736,6 +789,8 @@ class CookEngine:
         The single source for "dinner ready" (predictions and the server's schedule). The oven
         preheats during the rest; a preheat that hasn't been logged can't start before `now`, but
         an oven probe that reads sear temperature means none is needed.
+        Dinner is never ready before `now` while the roast is in the sear (#387). On the final rest it was ready when
+        the roast came out of the sear, or when it was safe to eat (`_out_and_safe`).
         Without a sear, preheat and sear are None and dinner is ready when the rest ends.
         """
         plan = self.plan
@@ -748,8 +803,33 @@ class CookEngine:
         if sear is None:
             hot_at = now if self.sear_oven(now)[0] == "hot" else max(now, pre + timedelta(minutes=plan.sear_preheat_min))
             sear = max(pull + timedelta(minutes=plan.rest_min), hot_at)
-        done = self.phase_start(Phase.DONE) or sear + timedelta(minutes=plan.sear_min)
+        done = self.phase_start(Phase.DONE) or self._out_and_safe(now) or max(sear + timedelta(minutes=plan.sear_min), now)
         return pre, sear, done
+
+    def _out_and_safe(self, now: datetime) -> datetime | None:
+        """When dinner was ready on the final rest, or None if there is none: when the roast came out of the sear, but for a
+        cut with a safe temperature not before the reading that cleared "NOT SAFE YET", and `now` until one has."""
+        out, safe = self._sear()[1], safe_temp_f(self.roast.cut)
+        if out is None or safe is None or not self.final_rest(now):
+            return out
+        pull = self.phase_start(Phase.REST)
+        unsafe = lambda t: self._safe_note(pull, t, safe).startswith("NOT SAFE")   # noqa: E731
+        if unsafe(now):
+            return now
+        # The answer changes only at a hand check, a jump, or a probe's first reading at the safe temperature, or its first
+        # after a hand check, which may have cleared a jump. Go back through them to the last time it was not safe: a low
+        # hand check can undo an earlier "Reached".
+        times, heard = {out} | {m.t for m in self.unchecked_moves(now)[1].values()}, set()
+        for r in sorted(self.readings, key=lambda r: r.t):
+            if r.role == ProbeRole.MEAT and r.t > out and (r.source == "manual" or (r.temp_f >= safe and r.probe_id not in heard)):
+                heard = set() if r.source == "manual" else heard | {r.probe_id}
+                times.add(r.t)
+        ready = now
+        for t in sorted((t for t in times if out <= t <= now), reverse=True):
+            if unsafe(t):
+                break
+            ready = t
+        return ready
 
     def _safe_note(self, pull: datetime, now: datetime, safe: float) -> str:
         """Has the coolest meat probe reached the safe temperature? The same rule as the debrief (`safecheck`): a low
@@ -771,10 +851,14 @@ class CookEngine:
         # unlike the debrief, a reading in the sear counts: the probe comes out for it, so the first safe reading can
         # come from a hand check then
         look = end or now   # a jump after `end` must not change what the note said as of then
-        trusted, moves = self.probe_moves(look)
+        trusted, moves = self.unchecked_moves(look)
         held: dict[str, tuple[Reading, list[Reading]]] = {}
         peaks, doubt, _ = safe_result([r for r in self.readings if r.t <= now], self.meat_probe_ids(), trusted, moves,
                                       self.first_jumps(look), pull, end, safe, held)
+        if doubt is not None and self.confirmed_only(doubt, look):
+            return (f"NOT SAFE YET: {doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)}, so it does "
+                    f"not count, even with its position confirmed. Check {safe_spot(self.roast.cut)} with another "
+                    f"thermometer and enter it as {_check_as(doubt)}: it needs {safe:.0f} F.", False)
         if doubt is not None:
             return (f"NOT SAFE YET: {doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)} and may "
                     f"have moved, so it does not count. Check {safe_spot(self.roast.cut)} with another thermometer and "
@@ -866,7 +950,7 @@ class CookEngine:
         """When the roast last came out of the oven to rest: a stalled one may have gone back in since the first pull."""
         out, before = None, None
         for e in self.events:
-            if e.t > now or _note_kind(e) in ("door", "setpoint"):
+            if e.t > now or _note_kind(e) in MARKERS:
                 continue
             if e.phase == Phase.REST and before != Phase.REST:
                 out = e.t
@@ -916,9 +1000,10 @@ class CookEngine:
         pull = logged_pull or now
         notes: list[str] = []
         _, sear, ready = self.post_pull_times(pull, now)
-        trusted, _ = self.probe_moves(now)
-        meat = [r for r in trusted if r.t >= pull]
         safe = safe_temp_f(self.roast.cut)
+        # for a cut with a safe temperature a confirmed position is not enough: another thermometer has to agree
+        trusted, _ = self.probe_moves(now) if safe is None else self.unchecked_moves(now)
+        meat = [r for r in trusted if r.t >= pull]
         safe_ok = True
         if safe is not None:
             # marked done with no pull logged: the pull is when it was marked, not now (now moves, and the note flipped
@@ -932,6 +1017,10 @@ class CookEngine:
             rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
             if not at_serve:   # "carve now" is said already
                 notes.append(f"Resting: {max(0, rest_left):.0f} min left, probe left in. Then carve and serve.")
+        elif self.final_rest(now):
+            check = carve_check(self.roast.cut)
+            if safe_ok and not any(check and check in n for n in notes):   # else the safe note says what to do
+                notes.append(f"Sear is done. {check}" if check else "Carve when you are ready. Sear is done.")
         elif phase == Phase.REST:
             if plan.rest_uncovered:
                 notes.append("Rest roast uncovered in a warm spot. Leave meat probe in until the sear.")
@@ -947,7 +1036,10 @@ class CookEngine:
             elif oven == "hot" and sear > now:
                 notes.append(f"Sear at {clock(sear)}.")
         elif phase == Phase.SEAR:
-            notes.append(f"Searing: out at {clock(ready)}.")
+            # no planned sear (an edited or imported plan): there is no time to run over
+            over = 0.0 if sear is None else (now - sear).total_seconds() / 60 - plan.sear_min
+            notes.append(f"Searing: {max(1, int(over))} min over the planned time." if over > 0 else
+                         f"Searing: out at {clock(ready if sear is None else sear + timedelta(minutes=plan.sear_min))}.")
         else:
             notes.append("Done. Enjoy!")
         mvt = None

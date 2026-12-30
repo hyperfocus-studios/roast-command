@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from roastcmd.cooker_runs import CookerRuns
 from roastcmd.cookers import CookerStore
+from roastcmd.models import Phase, PhaseEvent
 from roastcmd.server.app import Hub, create_app
 from roastcmd.store import CookStore
 
@@ -103,6 +104,9 @@ def test_doors_and_set_points_after_the_pull_are_not_the_roast_moving(kitchen):
     assert [d["logged"] for d in r["doors"]] == [True]
     _events(store, [(1, "low_roast", 225, ""), (80, "rest", None, ""), (95, "sear_preheat", 250, ""), (140, "sear", None, ""),
                     (170, "sear", None, "door"), (215, "done", None, "")])
+    assert runs_of(kitchen)[0]["minutes"] == 78        # nobody said which cooker the sear was in: not claimed for this one
+    plan = {"cold_start": True, "cookers": {"low_roast": OVEN, "sear": OVEN}}
+    (store.path(CID) / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
     [r] = runs_of(kitchen)
     assert [(c["how"], c["setpoint_f"], c["roast"]) for c in r["changes"]] == [("cold", 225, True), ("up", 250, False)]
     assert [d["logged"] for d in r["doors"]] == [True] and r["minutes"] == 213
@@ -225,3 +229,211 @@ def test_moved_runs_join_the_other_cookers_own(kitchen):
     assert got["orphans"] == [] and one["moved_in"] == [{"id": other, "name": "Other"}]
     assert {r["id"]: r["name"] for r in one["runs"] if r["id"] not in store.list_cooks()} == {"r1": a["name"], "r2": c["name"], f"{other}-r1": b["name"]}
     assert {t["run"] for t in one["forecast"]} == {"r1", f"{other}-r1"}
+
+
+# ---------------------------------------------------------------- giving a past cook its cooker (#432)
+
+KEY = {"X-Roast-Key": "k"}
+OTHER = "20261010-1200-pork-loin"
+SEARED = "20261020-1200"
+# as another version might have saved it: fields this one does not know, and values it would write differently
+ODD = {"zeta": {"a": [1, None, 2.50]}, "profile": "from the future", "pull_temp_f": 128, "cold_start": True, "dinner_time": "whenever", "note": "caf\u00e9"}
+
+
+@pytest.fixture
+def past(tmp_path):
+    """(client, hub) with a saved oven and three finished cooks that name no cooker. The last one was seared and has no label."""
+    hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key="k")
+    hub.cookers.add("Top")
+    for i, cid in enumerate((CID, OTHER, SEARED)):
+        fx.write_cook(hub.store, cid, OVEN, STEPS, 230, i)
+        (hub.store.path(cid) / "plan.json").write_text(json.dumps(ODD, ensure_ascii=False), encoding="utf-8")
+    t = [json.loads(x)["t"] for x in (hub.store.path(SEARED) / "readings.jsonl").read_text(encoding="utf-8").splitlines()]
+    edit(hub.store, "events.jsonl", lambda rows: [*rows[:2], {"t": t[600], "phase": "rest"}, {"t": t[700], "phase": "sear"}, {"t": t[800], "phase": "done"}], SEARED)
+    (hub.store.path(SEARED) / "roast.json").write_text('{"cut": "pork_loin", "weight_lb": 3.456}', encoding="utf-8")
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        yield c, hub
+
+
+def _give(c, cooks, cooker="top-oven", headers=KEY):
+    return c.post(f"/api/cookers/{cooker}/cooks", json={"cooks": cooks}, headers=headers)
+
+
+def _plan(hub, cid):
+    return json.loads((hub.store.path(cid) / "plan.json").read_text(encoding="utf-8"))
+
+
+def _files(hub):
+    return {p.relative_to(hub.store.root).as_posix(): p.read_bytes() for p in hub.store.root.rglob("*") if p.is_file()}
+
+
+def _row(c, cid):
+    return next(r for r in c.get("/api/cookers/cooks").json()["cooks"] if r["id"] == cid)
+
+
+def _run_ids(c, cooker="top-oven"):
+    return [r["id"] for x in c.get("/api/cookers/profiles").json()["cookers"] if x["id"] == cooker for r in x["runs"]]
+
+
+def test_past_cooks_get_a_cooker_and_nothing_else_in_them_changes(past):
+    c, hub = past
+    before = _files(hub)
+    assert _run_ids(c) == []
+    r = _give(c, {CID: {"low_roast": True}, OTHER: {"low_roast": True}})
+    assert r.status_code == 200 and r.json()["cooker"]["id"] == "top-oven"
+    after = _files(hub)
+    assert {k for k in after if after[k] != before.get(k)} == {f"{CID}/plan.json", f"{OTHER}/plan.json"} and after.keys() == before.keys()
+    got = _plan(hub, CID)
+    assert list(got.items()) == [*ODD.items(), ("cookers", {"low_roast": "top-oven"})]     # the order too
+    assert _run_ids(c) == [CID, OTHER]                                                       # at once, with no restart
+    assert _give(c, {CID: {"low_roast": False}}).status_code == 200
+    assert _plan(hub, CID) == ODD and _run_ids(c) == [OTHER]
+
+
+def test_a_wrong_cooker_is_corrected_and_what_was_not_named_is_kept(past):
+    c, hub = past
+    hub.cookers.add("Bottom")
+    assert _give(c, {SEARED: {"low_roast": True}}).status_code == 200
+    assert _plan(hub, SEARED)["cookers"] == {"low_roast": "top-oven"}                       # the sear is not claimed
+    [run] = [x for x in c.get("/api/cookers/profiles").json()["cookers"][1]["runs"]]
+    assert run["minutes"] == 118                                                             # ... nor measured: it ends at the pull
+    path = hub.store.path(SEARED) / "plan.json"
+    path.write_text(json.dumps({**ODD, "cookers": {"low_roast": "top-oven", "sear_preheat": "smoker", "sear": "smoker", "later": 5}}), encoding="utf-8")
+    assert _give(c, {SEARED: {"low_roast": True}}, "bottom-oven").status_code == 200
+    assert _plan(hub, SEARED)["cookers"] == {"low_roast": "bottom-oven", "sear_preheat": "smoker", "sear": "smoker", "later": 5}
+    was = path.read_bytes()
+    assert _give(c, {SEARED: {"low_roast": False, "sear": False}}).status_code == 200       # not in the top oven: nothing to clear
+    assert path.read_bytes() == was
+    _give(c, {SEARED: {"sear": True}}, "bottom-oven")                                       # it was preheated where it was seared
+    assert _plan(hub, SEARED)["cookers"] == {"low_roast": "bottom-oven", "sear_preheat": "bottom-oven", "sear": "bottom-oven", "later": 5}
+    _give(c, {SEARED: {"low_roast": False, "sear": False}}, "bottom-oven")
+    assert _plan(hub, SEARED)["cookers"] == {"later": 5}
+
+
+def test_the_list_says_what_each_cook_has(past):
+    c, hub = past
+    _give(c, {OTHER: {"low_roast": True}})
+    edit(hub.store, "readings.jsonl", lambda rows: rows[::50], CID)                         # typed: one every 10 min
+    fx.write_cook(hub.store, "20261111-1200-theirs", OVEN, STEPS, 60, 7)
+    (hub.store.path("20261111-1200-theirs") / "imported.json").write_text("{}", encoding="utf-8")
+    fx.write_cook(hub.store, "20261112-1200-never-started", OVEN, STEPS, 60, 8)
+    (hub.store.path("20261112-1200-never-started") / "plan.json").write_text("{}", encoding="utf-8")
+    (hub.store.path("20261112-1200-never-started") / "events.jsonl").write_text("", encoding="utf-8")
+    run = next(r for x in c.get("/api/cookers/profiles").json()["cookers"] for r in x["runs"])
+    (hub.cookers.root / "top-oven" / "profile.json").write_text(json.dumps(
+        {"runs": [{**run, "id": "r1", "name": "Loin, Oct 20", "date": "2026-10-20"}, {**run, "id": "r2", "empty": True, "date": "2026-10-20"}]}), encoding="utf-8")
+    rows = c.get("/api/cookers/cooks").json()["cooks"]
+    assert [r["id"] for r in rows] == [SEARED, OTHER, CID]                                  # newest first
+    assert rows[0] == {"id": SEARED, "name": "Boneless pork loin roast, 3.46 lb", "start": "2026-10-20T12:01-08:00", "seared": True, "cookers": {},
+                       "busy": None, "run": True, "saved_runs": [{"cooker": "Top", "run": "Loin, Oct 20"}]}
+    assert rows[1]["cookers"] == {"low_roast": {"id": "top-oven", "name": "Top"}} and rows[1]["run"] and not rows[1]["seared"]
+    assert not rows[2]["run"] and rows[2]["name"] == "Prime rib"
+    hub.cookers.add("Bottom")
+    hub.delete_cooker("top-oven", "bottom-oven")                                            # its cooks read as the other's now
+    assert _row(c, OTHER)["cookers"] == {"low_roast": {"id": "bottom-oven", "name": "Bottom"}}
+    was = _plan(hub, OTHER)
+    _give(c, {OTHER: {"low_roast": True}}, "bottom-oven")
+    assert _plan(hub, OTHER) == was
+    _give(c, {OTHER: {"low_roast": False}}, "bottom-oven")
+    assert _plan(hub, OTHER) == ODD
+
+
+@pytest.mark.parametrize("roast", ['{"cut": ""}', '{"cut": 5}', "[]", "{not json"])
+def test_a_damaged_roast_does_not_hide_the_list(past, roast):
+    c, hub = past
+    (hub.store.path(SEARED) / "roast.json").write_text(roast, encoding="utf-8")
+    assert _row(c, SEARED)["name"] == "Cook" and len(c.get("/api/cookers/cooks").json()["cooks"]) == 3
+
+
+def test_a_cook_that_is_open_or_not_finished_is_refused(past):
+    c, hub = past
+    cook = {"roast": {"weight_lb": 9, "length_in": 9, "girth_in": 19, "ribs": 4, "start_temp_f": 38}, "plan": {}}
+    cid = c.post("/api/cook", json=cook, headers=KEY).json()["cook_id"]
+    before = _files(hub)
+    r = _give(c, {CID: {"low_roast": True}, cid: {"low_roast": True}})                      # one refused: none is changed
+    assert r.status_code == 409 and "is open" in r.json()["message"]
+    assert {k: v for k, v in _files(hub).items() if k.endswith("plan.json")} == {k: v for k, v in before.items() if k.endswith("plan.json")}
+    hub.store.append_event(cid, PhaseEvent(hub.now(), Phase.LOW_ROAST, 225))
+    assert _row(c, cid)["busy"] == "running"
+    c.post(f"/api/cooks/{cid}/close", headers=KEY)
+    assert _row(c, cid)["busy"] == "unfinished"                                              # the command line could be running it
+    r = _give(c, {cid: {"low_roast": True}})
+    assert r.status_code == 409 and "not finished" in r.json()["message"]
+    hub.store.append_event(cid, PhaseEvent(hub.now(), Phase.DONE))
+    assert _row(c, cid)["busy"] is None and _give(c, {cid: {"low_roast": True}}).status_code == 200
+
+
+def test_a_cook_resumed_while_it_gets_its_cooker_keeps_it(past, monkeypatch):
+    """The resume read plan.json before the change. Its next save must not put the old plan back."""
+    c, hub = past
+    plan = {"cold_start": True, "pull_temp_f": 128}
+    (hub.store.path(CID) / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    (hub.store.path(CID) / "roast.json").write_text(json.dumps({"weight_lb": 9, "length_in": 9, "girth_in": 19}), encoding="utf-8")
+    edit(hub.store, "readings.jsonl", lambda rows: rows[:20])
+    real = hub.store.load_engine
+
+    def slow(cid):
+        eng = real(cid)
+        assert _give(c, {CID: {"low_roast": True}}).status_code == 200
+        return eng
+
+    monkeypatch.setattr(hub.store, "load_engine", slow)
+    hub.resume(CID)
+    hub.find(CID).set_pull_temp(130)
+    assert _plan(hub, CID)["cookers"] == {"low_roast": "top-oven"} and _plan(hub, CID)["pull_temp_f"] == 130
+
+
+def test_only_saved_cooks_and_cookers_with_the_key(past, tmp_path):
+    c, hub = past
+    outside = tmp_path / "outside"
+    shutil.copytree(hub.store.path(CID), outside)
+    fx.write_cook(hub.store, "20261111-1200-theirs", OVEN, STEPS, 60, 7)
+    (hub.store.path("20261111-1200-theirs") / "imported.json").write_text("{}", encoding="utf-8")
+    before, there = _files(hub), (outside / "plan.json").read_bytes()
+    on = {"low_roast": True}
+    assert _give(c, {CID: on}, headers={}).status_code == 403
+    assert _give(c, {CID: on}, "none").status_code == 404
+    for bad in ("../outside", str(outside), f"{CID}/../{OTHER}", f"./{CID}", "", "20261111-1200-theirs"):
+        assert _give(c, {CID: on, bad: on}).status_code == 400, bad
+    for bad in (None, [CID], {CID: True}, {CID: {}}, {CID: {"rest": True}}, {CID: {"low_roast": "top-oven"}}):
+        assert _give(c, bad).status_code == 400, bad
+    (hub.store.path(OTHER) / "plan.json").write_text("{not json", encoding="utf-8")
+    assert _give(c, {CID: on, OTHER: on}).status_code == 400                                # every plan is read before one is written
+    (hub.store.path(OTHER) / "plan.json").write_bytes(before[f"{OTHER}/plan.json"])
+    assert _files(hub) == before and (outside / "plan.json").read_bytes() == there
+
+
+def test_a_failed_save_leaves_the_old_plan_whole(past, monkeypatch):
+    import roastcmd.store as S
+    c, hub = past
+    before, real, calls = _files(hub), S._replace, []
+
+    def full(tmp, path, **kw):
+        calls.append(path)
+        if len(calls) == 2:
+            raise OSError(28, "No space left on device")
+        real(tmp, path, **kw)
+
+    monkeypatch.setattr(S, "_replace", full)
+    r = _give(c, {CID: {"low_roast": True}, OTHER: {"low_roast": True}})
+    assert r.status_code == 500 and "No space left on device (1 of 2 cooks were saved)" in r.json()["message"]
+    after = _files(hub)
+    assert after.keys() == before.keys() and after[f"{OTHER}/plan.json"] == before[f"{OTHER}/plan.json"]
+    assert _give(c, {CID: {"low_roast": True}, OTHER: {"low_roast": True}}).status_code == 200    # again, after making room
+    assert _run_ids(c) == [CID, OTHER]
+
+
+def test_setup_still_starts_with_the_cooker_of_the_newest_cook(past):
+    c, hub = past
+    hub.cookers.add("Bottom")
+
+    def last():
+        return c.get("/api/cookers").json()["last_used"]
+
+    _give(c, {OTHER: {"low_roast": True}})
+    _give(c, {CID: {"low_roast": True}}, "bottom-oven")                                     # an older cook, changed later
+    assert last() == "top-oven"
+    _give(c, {OTHER: {"low_roast": True}}, "bottom-oven")                                   # the newest one was wrong
+    assert last() == "bottom-oven"
+    _give(c, {SEARED: {"sear": True}})                                                      # only its sear: not where it roasted
+    assert last() == "bottom-oven"

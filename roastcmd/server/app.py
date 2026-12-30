@@ -6,9 +6,12 @@ import json
 import logging
 import shutil
 import math
+import re
+import os
 import secrets
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import asdict, fields, is_dataclass
 from datetime import datetime, timedelta
 from enum import Enum
@@ -20,19 +23,19 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from .. import device_models, notices as notices_mod
+from .. import SOURCE_URL, __version__, device_models, notices as notices_mod
 from .. import planner, profiles
 from ..alerts import STEP_PHASES, Kitchen, active_alarm
 from ..archive import is_imported, own_cooks
 from ..cli import PHASE_CMDS, parse_clock
-from ..cooker_runs import CookerRuns, cooks_with_cookers
+from ..cooker_runs import CookerRuns, cooks_with_cookers, set_cooker
 from ..cookers import CookerExists, CookerStore, NoCooker, cooker_to_dict, cookers_dir
 from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_serve_temp, check_when
 from ..models import Cooker, CookPlan, Phase, Reading, Roast
 from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
-from ..store import CookStore, event_to_dict, plan_to_dict, reading_to_dict, roast_from_dict
+from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict
 from ..words import skipped_readings
 from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
@@ -117,6 +120,23 @@ class CookLookupError(LookupError):
 
 class CookLoadError(ValueError):
     """A saved cook exists but its files are damaged. The API answers 400, `--resume` prints it."""
+
+
+@contextmanager
+def _load_errors(cid: str):
+    """Damaged files raise all of these. One error for them, so they are not taken for "no such cook" (a 404 in the
+    API). A missing file is named without its path; for any other error the message is the exception's own text,
+    which can include one (a permission error does)."""
+    try:
+        yield
+    except (ValueError, TypeError, KeyError, AttributeError, OSError) as e:
+        what = f"{Path(e.filename).name} is missing" if isinstance(e, FileNotFoundError) and e.filename \
+            else f"{type(e).__name__}: {e}"
+        raise CookLoadError(f"cook {cid!r} could not be loaded: {what}") from e
+
+
+class CookBusy(ValueError):
+    """The cooker of a cook that is open, or not finished, cannot be changed: what runs it writes its plan back."""
 
 
 class ProbeConflict(ValueError):
@@ -525,7 +545,7 @@ class Hub:
                 if any(r.source == "manual" for r in ev["readings"]):
                     sl.predict_now = True   # a typed reading may answer an alarm: don't let it sound on until the next forecast
             elif ev["type"] == "notice":
-                extra = {k: ev[k] for k in ("pull_alarm", "step_alert") if k in ev}
+                extra = {k: ev[k] for k in ("pull_alarm", "step_alert", "moved_probe", "moved_at", "confirmed_probe") if k in ev}
                 self._flag(sl, ev["level"], f"{sl.cid}/{ev['id']}", ev["t"])
                 self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
                                       "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name, **extra})
@@ -614,7 +634,7 @@ class Hub:
                 "cook_id": None, "cook_name": None, "phase": Phase.SETUP.value, "oven_setpoint_f": None,
                 "roast": None, "plan": None, "profile": None, "events": [], "prediction": None,
                 "prediction_history": [], "probes": [], "schedule": [], "radio": radio, "peak_temp_f": None,
-                "pull_alarm": None, "step_alerts": [], "rest_oven": None, "cookers": {}}
+                "pull_alarm": None, "step_alerts": [], "moved_probes": [], "rest_oven": None, "cookers": {}}
         if include_readings:
             base["readings"] = []
         return base
@@ -648,6 +668,8 @@ class Hub:
                 probes=s.probes(now), schedule=schedule_for(eng, pred),
                 peak_temp_f=(pred.fitted_params.get("peak_temp_f") if pred else None),
                 pull_alarm=active_alarm(s.pull_alarms), step_alerts=sorted(s.steps_up),
+                moved_probes=[{"probe_id": m.probe_id, "t": m.t, "from_f": m.from_f, "to_f": m.to_f}
+                              for m in s.probes_in_doubt(now).values()],
                 rest_oven=eng.rest_oven(now), cookers={} if imported else self.cookers.for_plan(eng.plan.cookers))
             if include_readings:
                 base["readings"] = [reading_to_dict(r) for r in eng.readings]
@@ -906,6 +928,8 @@ class Hub:
             return s.set_setpoint(sp, t)
         if cmd == "door":
             return s.door(t)
+        if cmd == "confirm_probe":
+            return s.confirm_probe(str(args["probe_id"]))   # about the probe as it is now: `t` is not used
         if cmd == "reading":
             key = str(args.get("probe", "m"))
             if key not in PROBES:
@@ -948,6 +972,29 @@ class Hub:
                 self.cookers.move(cooker_id, move_to)
             return c
 
+    def set_cooks_of(self, cooker_id: str, cooks: Any) -> Cooker:
+        """Record a cooker on finished cooks, or take it off: `{cook id: {"low_roast"?: bool, "sear"?: bool}}`. All of them or,
+        when one is refused, none. The hub lock keeps a cook from being resumed, and the cooker from being deleted, in between."""
+        phases = {Phase.LOW_ROAST.value, Phase.SEAR.value}
+        if not isinstance(cooks, dict) or not all(isinstance(w, dict) and w and phases >= w.keys() and
+                                                  all(isinstance(v, bool) for v in w.values()) for w in cooks.values()):
+            raise ValueError("cooks must give low_roast or sear, true or false, for each cook id")
+        known, unfinished = set(own_cooks(self.store)), unfinished_cooks(self.store, self.now())
+        for cid in cooks:   # the ids come from a request body: only a folder that is there is ever joined to the path
+            if cid not in known:
+                raise ValueError(f"there is no cook {cid!r} recorded on this computer")
+        with self._mx:
+            c = self.cookers.get(cooker_id)
+            if c is None:
+                raise NoCooker(cooker_id)
+            for cid in cooks:
+                if cid in self.slots:
+                    raise CookBusy(f"cook {cid} is open. Close it first")
+                if cid in unfinished:   # the command line may be running it
+                    raise CookBusy(f"cook {cid} is not finished. Mark it served first")
+            set_cooker(self.store, cooker_id, self.cookers.homes(), cooks)
+            return c
+
     def new_cook(self, body: dict) -> str:
         """Start a cook alongside any already active."""
         now = self.now()
@@ -983,6 +1030,9 @@ class Hub:
             self._refresh_probes(c)
         return cid
 
+    def _saved_cookers(self, cid: str) -> tuple[tuple[Phase, str], ...]:
+        return plan_from_dict(json.loads((self.store.path(cid) / "plan.json").read_text(encoding="utf-8"))).cookers
+
     def resume(self, cid: str | None) -> str:
         return self.resume_cook(cid)[0]
 
@@ -1000,18 +1050,13 @@ class Hub:
             raise FileNotFoundError(f"No cook {cid!r} in {self.store.root}")
         if self.find(cid) is not None:
             return cid, []
-        try:
+        with _load_errors(cid):
             eng = self.store.load_engine(cid)
             bad = self.store.bad_readings(cid)
-        except (ValueError, TypeError, KeyError, AttributeError, OSError) as e:
-            # Damaged files raise all of these. One error for them, so they are not taken for "no such cook"
-            # (a 404 in the API). A missing file is named without its path; for any other error the message is
-            # the exception's own text, which can include one (a permission error does).
-            what = f"{Path(e.filename).name} is missing" if isinstance(e, FileNotFoundError) and e.filename \
-                else f"{type(e).__name__}: {e}"
-            raise CookLoadError(f"cook {cid!r} could not be loaded: {what}") from e
         notes: list[str] = []
         with self._mx:
+            with _load_errors(cid):   # before a probe is given: a cook that does not load must not hold any
+                eng.plan.cookers = self._saved_cookers(cid)   # set_cooks_of may have changed them since the load
             now = self.now()
             if self.radio is not None and not self.assignments.ever_assigned(cid) and not self._active_others(cid):
                 # a cook from before probes were assigned, resumed on its own: it gets every probe.
@@ -1137,6 +1182,14 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------- app
+
+def source_link(tag: str | None = None) -> str:
+    """Where this copy's source is: SOURCE_URL at the release tag the image was built from, else SOURCE_URL as written."""
+    tag = (os.environ.get("ROAST_SOURCE_TAG", "") if tag is None else tag).strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", tag):
+        return SOURCE_URL
+    return f"{SOURCE_URL.rstrip('/')}/tree/{tag}"
+
 
 def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
                allow_hosts: list[str] | tuple[str, ...] = ()) -> FastAPI:
@@ -1299,6 +1352,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     async def get_radio_models():
         return j(device_models.catalog())
 
+    @app.get("/api/about")
+    async def get_about():
+        return j({"version": __version__, "source": source_link()})
+
     @app.post("/api/radio/relink")
     async def post_relink(request: Request):
         if not has_key(key_of(request)):
@@ -1324,6 +1381,11 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     async def get_cooker_profiles():
         return j(await asyncio.to_thread(hub.cooker_runs.catalog, set(hub.cook_ids())))
 
+    @app.get("/api/cookers/cooks")
+    async def get_cooker_cooks():
+        return j({"cooks": await asyncio.to_thread(
+            lambda: hub.cooker_runs.past_cooks(set(hub.cook_ids()), set(unfinished_cooks(hub.store, hub.now()))))})
+
     async def change_cooker(request: Request, done: str, change) -> Response:
         """`change(body)` adds, edits or deletes a cooker and returns it; `done` starts the message."""
         if not has_key(key_of(request)):
@@ -1334,7 +1396,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         except NoCooker:
             return j({"ok": False, "message": "there is no such cooker"}, 404)
         except ValueError as e:
-            return j({"ok": False, "message": str(e)}, 409 if isinstance(e, CookerExists) else 400)
+            return j({"ok": False, "message": str(e)}, 409 if isinstance(e, (CookerExists, CookBusy)) else 400)
         except OSError as e:
             return j({"ok": False, "message": f"the change could not be saved: {e.strerror}"}, 500)
         return j({"ok": True, "message": f"{done} {c.name}", "cooker": cooker_to_dict(c)})
@@ -1350,6 +1412,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     @app.post("/api/cookers/{cooker_id}/delete")
     async def delete_cooker(cooker_id: str, request: Request):
         return await change_cooker(request, "deleted", lambda b: hub.delete_cooker(cooker_id, b.get("move_to")))
+
+    @app.post("/api/cookers/{cooker_id}/cooks")
+    async def set_cooker_cooks(cooker_id: str, request: Request):
+        return await change_cooker(request, "saved the cooks of", lambda b: hub.set_cooks_of(cooker_id, b.get("cooks")))
 
     @app.post("/api/cookers/{cooker_id}/move")
     async def move_cooker(cooker_id: str, request: Request):

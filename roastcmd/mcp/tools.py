@@ -21,7 +21,7 @@ from typing import Any
 from ..limits import PLAN_LIMITS, ROAST_LIMITS, check_number
 from ..models import ProbeRole, Reading
 from ..profiles import two_spots
-from ..spikes import moved_probes
+from ..spikes import confirmed_probe, moved_probes
 from ..words import CHECK_CENTER, carve_check_text, sear_when
 from . import helptext
 from .api import Api, ToolProblem
@@ -190,7 +190,9 @@ def _moved(state: dict[str, Any]) -> set[str] | None:
             t = _dt(r.get("t"))
             if t is not None and t >= t_in and r.get("role") == ProbeRole.MEAT.value:
                 rs.append(Reading(t, str(r["probe_id"]), ProbeRole.MEAT, float(r["temp_f"]), str(r.get("source") or "")))
-        return set(moved_probes(sorted(rs, key=lambda r: r.t))[1])
+        confirmed = [(t, pid) for e in _l(state.get("events"))
+                     if (pid := confirmed_probe(str(_d(e).get("note") or ""))) and (t := _dt(_d(e).get("t"))) and t >= t_in]
+        return set(moved_probes(sorted(rs, key=lambda r: r.t), confirmed)[1])
     except (AttributeError, KeyError, TypeError, ValueError):
         return None
 
@@ -268,7 +270,10 @@ def _forecast(state: dict[str, Any], now: datetime | None) -> dict[str, Any]:
     else:
         out["message"] = "No pull time can be given now. See the notes."
     peak = _num(state.get("peak_temp_f"))
-    if peak is not None and phase not in ("sear", "done"):
+    # resting with the sear behind it: the final rest, where the peak of the first rest no longer applies (#361)
+    seared = phase == "rest" and any(s.get("phase") == "sear" and s.get("estimated") is False and now and (t := _dt(s.get("start"))) and t <= now
+                                     for s in map(_d, _l(state.get("schedule"))))
+    if peak is not None and phase not in ("sear", "done") and not seared:
         out["expected_peak_in_rest_f"] = {"value": peak, "of": "the coolest meat probe", "range": "not known"}
     return _drop(out)
 
@@ -461,10 +466,13 @@ def _event(e: dict[str, Any]) -> dict[str, Any]:
         what = "oven door opened"
     elif kind == "setpoint":
         what = "oven set point changed"
+    elif confirmed_probe(note):
+        what = "correct probe position confirmed"
     else:
         what = f"phase: {e.get('phase')}"
     return _drop({"at": _at(e.get("t")), "what": what, "oven_set_to_f": sp,
-                  "note": None if kind in ("door", "setpoint") else _typed(note)})
+                  "probe_id": confirmed_probe(note),
+                  "note": None if kind in ("door", "setpoint") or confirmed_probe(note) else _typed(note)})
 
 
 def _history_rows(points: list[Any], start: datetime, end: datetime) -> list[dict[str, Any]]:

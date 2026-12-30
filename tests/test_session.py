@@ -759,3 +759,21 @@ def test_two_cooks_are_asked_apart(unread, cook, monkeypatch):
     theirs = _listen(other)
     assert _asked(s, clock, range(40, 60), heard) == [50]
     assert _asked(other, clock, range(40, 90), theirs) == []
+
+
+@pytest.mark.parametrize("m, final", [(103, False), (108, True)])
+def test_the_final_rest_is_not_answered_as_a_pull_and_survives_a_resume(cook, m, final):   # #361
+    store, cid, clock, s = _seared(cook)
+    s.eng.plan.sear_min = 8.0
+    store.save_plan(cid, s.eng.plan)
+    clock.t = at(m)
+    (said,) = s.phase_change(Phase.REST, at(m))
+    assert said.startswith("ok: out of the sear at" if final else "ok: pulled at")
+    assert ("Carve when you are ready." in said) is final and ("leave meat probe in" in said) is not final
+    clock.t = at(m + 5)
+    r = resume(store, cid, clock)
+    got = _heard(r)
+    for later in (m + 5, m + 10, m + 40):
+        clock.t = at(later)
+        r.check_steps()
+    assert got == [] and ("sear-in" in r.steps_up) is not final   # the sear step was due before the restart: still up, not sounded again

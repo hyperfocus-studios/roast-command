@@ -5,8 +5,9 @@
 3. Make your change on a branch. Run `python scripts/check.py --quick` and the test files
    for what you changed; CI runs the rest on the pull request.
 4. Open a pull request against `master` and fill in the template. If the change is visible on a
-   page (layout, colors, wording, a number on screen), add before and after screenshots to it, and
-   one at phone width when the phone page changes.
+   page (layout, colors, wording, a number on screen), add before and after screenshots of each view that
+   changed, and one at phone width when the phone page changes. If a change reworks wording in many places, list the
+   before and after text instead, and add screenshots only where the new text wraps or changes the layout.
 
 No hardware is needed for most work: `python -m roastcmd.server --demo --open` plays a simulated
 cook, and the dashboard pages load from fixtures with `?fixture=1`.
@@ -21,6 +22,11 @@ project, so a work address does not leak into your commits. Fix the last commit 
 
 Found a problem you are not fixing? Open an issue with the steps to reproduce it. Questions and ideas go in
 [Discussions](https://github.com/hyperfocus-studios/roast-command/discussions).
+
+By sending a pull request you agree that your change is released under the project's license, the
+[AGPL-3.0, version 3 only](LICENSE). You keep the copyright on what you wrote.
+Fixes for 0.2.x are copied from `master` into the 0.2 branch, which is released under the MIT license. When a fix of
+yours is copied there, you also offer that copy under the MIT license.
 
 ## Releasing
 
