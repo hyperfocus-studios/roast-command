@@ -1,6 +1,7 @@
 """scripts/check.py: the repo rules it enforces, and that its pinned ruff matches CI."""
 from __future__ import annotations
 
+import hashlib
 import re
 import shutil
 import subprocess
@@ -41,6 +42,14 @@ def test_vendor_and_local_data_are_errors_but_their_readme_and_gitkeep_are_not()
     assert _errors(["web/vendor/three.module.js"])
     assert _errors(["data/probes.json"])
     assert not _errors(["web/vendor/README.md", "data/cooks/.gitkeep"])
+    assert not _errors(["web/vendor/qrcode-generator/qrcode.mjs", "web/vendor/qrcode-generator/LICENSE"])   # the QR library has its own folder (#512)
+
+
+def test_the_vendored_qr_library_is_the_published_file():
+    """check.py lets web/vendor/qrcode-generator/ change (#512), so a hand edit is caught here: only an upgrade, which
+    changes this hash on purpose, may change the file. Hash of dist/qrcode.mjs in qrcode-generator 2.0.4 on npm, LF endings."""
+    raw = (ROOT / "web" / "vendor" / "qrcode-generator" / "qrcode.mjs").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(raw).hexdigest() == "ea91d7118a5395289170da848b7c6758b996163bfbccf312591ab65a4911b7c0"
 
 
 def test_engine_change_is_a_note_not_a_failure():
