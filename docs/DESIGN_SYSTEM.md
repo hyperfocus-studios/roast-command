@@ -46,7 +46,7 @@ as the pull temperature, takes the class only. Tabs keep their own keys.
 
 ## Page header and logo (#420)
 
-The bar at the top of every dashboard page but the TV dashboard: `<header class="rc-header">` holding
+The bar at the top of every dashboard page except the TV dashboard, phone, sounds and style guide pages: `<header class="rc-header">` holding
 `<div class="rc-logo">` (the mark `<svg>` and the name), then the page's own links and chips. Put `<span class="sp"></span>`
 where the rest should be pushed to the right. The structure is in `web/css/components.css` and the page links it before its own
 stylesheet; a page that needs another gap sets it on `.rc-header` in its own file (debrief and setup do). `index.html` keeps its
