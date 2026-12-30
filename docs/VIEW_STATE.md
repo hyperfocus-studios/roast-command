@@ -131,6 +131,15 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     it goes once to each active cook holding one of those probes, so a shared air probe's question
     comes twice, once per cook; with no cook holding them it has a null `cook_id`. The text does not name the cook; with several cooks, pages should show
     `cook_name` with it. `id` is unique across cooks.
+    A page that connects later gets the `warn` notices of its cook from the last 15 minutes right after its snapshot, the
+    time a warning's banner stays on a page (#470). They are the same notices, with the same `id` and `t`, and also
+    `"age_s": number`, how long ago in real seconds they were sent. A page shows the banner for the time that is left,
+    plays no sound for it, skips a notice it already has, and leaves out one that was dismissed in that browser. A warning
+    that is over is not sent (its step alert has ended, the moved probe is settled, the quiet probe is back, the cook
+    holds the lost probe again, the cook has left setup), nor is a failed command or forecast (it happened once), nor is an older one with the same text, nor one with a null `cook_id`: State has the radio's condition.
+    `alarm` and `info` notices are not sent again; a pull alarm repeats by itself. A notice of any level sent while a page
+    is still connecting reaches that page as a new one, without `age_s`. The list is in memory: a server restart or closing
+    the cook empties it.
     A pull alarm also has `"pull_alarm": str`. A missed one is raised again, as a new notice with a new `id`
     but the same `pull_alarm`: every 5 min with the reading now, or every 10 min when there is no recent
     reading (radio over 3 min old, typed in over 10 min for the first request). That goes on until the
@@ -321,19 +330,23 @@ Notes for page builders:
   `moved_probe`, the probe id, and `moved_at`, the time of the jump) and in a line that stays after the banner is gone. It sends
   `confirm_probe` (#455). The cook has looked and says that the probe is in the right place, so it is trusted again for the pull from then
   on, and "PULL NOW" and its alarm are the normal ones. That starts with its first reading after the confirmation that is not still
-  falling from the wrong spot (more than 0.5 F lower than the one before): until then the pull stays "CHECK NOW". Every page gets an `info` notice, "Correct probe position confirmed: ...", with
+  falling from the wrong spot (more than 0.5 F lower than the one before), nor, in the first 2 minutes, still rising faster than meat
+  heats: until then the pull stays "CHECK NOW". Every page gets an `info` notice, "Correct probe position confirmed: ...", with
   `confirmed_probe`. The readings between the jump and the confirmation still do not count, and a new jump, from the level the probe had when
-  it was confirmed, warns again. It is saved as an event with the note `probe_confirmed <probe id>` in the current phase. Like `door` and `setpoint`, that
+  it was confirmed, warns again. For 2 minutes (`spikes.SETTLE_FOR`, #467) a climb back to within 5 F of the level from before the jump does
+  not: the tip is warming up again. It is saved as an event with the note `probe_confirmed <probe id>` in the current phase. Like `door` and `setpoint`, that
   event does not start a phase (`isMarker` in `web/js/util.js`).
   It never counts for the safe temperature: the note stays "NOT SAFE YET" after the pull, and the debrief agrees, until a typed-in reading
   from another thermometer.
-* The safe-temperature note and the debrief use one rule (`roastcmd/safecheck.py`, #235). A hand check from the 10 minutes
-  before the pull that was not repeated in the rest counts as that probe line's reading, so a low one keeps the note at
-  "NOT SAFE YET" until that spot is checked again. It is left out only when it was in line with a probe that reached the
-  safe temperature in the rest. Once a typed-in line has a reading in the rest, only the rest counts for it (the spot was
-  checked again), so an early safe check cannot hide a later low one. A typed-in line can hold different spots, so
-  the lowest reading on it counts (#346): a higher one replaces it only if it rose 1 F a minute or less since then
-  (resting pork rises at most 0.7), or the low one is more than 10 minutes old. A lower one always replaces it. When the
+* The safe-temperature note and the debrief use one rule (`roastcmd/safecheck.py`, #235). The hand checks from the
+  10 minutes before the pull and those in the rest are judged together, per typed-in line (#424). A line can hold different
+  spots, so the lowest reading on it counts (#346): a higher one replaces it only if it rose 1 F a minute or less since
+  then (resting pork rises at most 0.7), or the low one is more than 10 minutes old. A lower one always replaces it. A check from
+  before the pull that is more than 10 minutes older than the line's newest reading is dropped first, and the later ones are then
+  judged by themselves, so it cannot hide a low one in the rest; the time to check again allows for that. So
+  138 F a minute before the pull and 147 F a minute after it is "NOT SAFE YET", and an early safe check cannot hide a later
+  low one. A low check from before the pull is left out only when it, and every other check on its line in those 10 minutes,
+  was in line with a probe that reached the safe temperature in the rest. A check at the pull itself is never left out. When the
   lowest number is a hand check, the note names it and says where to enter the next one ("Your hand check read 140 F
   at 13:08 ... enter it as Meat 1"). If a higher reading did not count, the note says when to check again and adds which
   one ("... again after 13:26 and enter it as Meat 2. Your 168 F at 13:18 did not count: meat does not warm that
@@ -342,13 +355,14 @@ Notes for page builders:
   undoes "Reached" (it is a rest check). With a pull logged before done, a reading typed after the cook was marked done can't undo
   "Reached" (the note as of done is kept if it says Reached), but can still clear "NOT SAFE YET": if the note as of done
   does not say Reached, every reading counts. The debrief leaves such readings out. A reading in the sear still counts on the live page; the
-  debrief stops at the sear. A low reading just before the pull with a higher one just after still reads as reached
-  (#424).
+  debrief stops at the sear.
 * `peak_temp_f` is a prediction for one probe, the coolest meat probe (after the pull: the coolest at the
   pull; the others don't change it), in every phase: label it "expected", not "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
   never below what that probe has read in the rest; sear readings do not count. Once the probe has
   rested 5 min and risen 2 F since the pull, it follows the probe: the model's rest curve is scaled to
-  the rise read so far, and a note says "Expected peak: X F at H:MM PM.". If that probe goes silent, the value holds at its last
+  the rise read so far, and a note says "Expected peak: X F at H:MM PM.", or "Expected peak without the sear: X F at H:MM PM." with a
+  sear still ahead. The peak never counts the sear, so pages say "without the sear" beside it when the cook has one (#302), but not for a cook
+  marked done with no sear logged. If that probe goes silent, the value holds at its last
   forecast, with no age limit (`probes[]` shows that it is stale). If it reads less than 2 F above the pull again,
   as when it is taken out of the meat, it is no longer followed: pork goes back to null, and other cuts to the
   model's own peak. How well the followed peak matches a real one is not yet checked (provisional, #128).
@@ -491,7 +505,7 @@ missing or can't be read is a 400 (and listed with a `problem`).
 | `forecast` | `points`, at most one per 5 min for the chart, and `checkpoints` at 0, 25, 50, 75 and 100% of the way to the pull. Each has `computed_at`, `pull_time`, `pull_time_lo`, `pull_time_hi`, `error_min` |
 | `pull`, `dinner` | `t` (actual), `target`, `late_min`. The pull also has `reached`: when the coolest meat probe first read the pull temperature |
 | `phases`, `rest` | Time in each phase. `rest.minutes` is the whole time from the pull to the sear, or to done without one |
-| `temps` | For each meat probe `at_pull_f`, the highest reading in the rest `peak_f`, and `carryover_f` between them. `still_rising`: the rest ended before it peaked. `forecast_peak_f` is a prediction, not a reading. `reached_safe`: every probe that counts reached `safe_temp_f`; null when that is not known. `safe_why`: set when a probe that may have moved, with no hand check, is the reason, or when `reached_safe` is false: the probe that read lowest, what it read and when. `safe_skipped_f`: the last hand check before the pull on each line, if it was below `safe_temp_f` and was left out of a `reached_safe` true. That takes every check on that line in the 10 min before the pull to read no more than 2 F below a probe that went on to reach it in the rest without a jump first. Each is compared with the probe's readings on both sides of it, the nearest within 10 min, and its warmest in the 30 min before |
+| `temps` | For each meat probe `at_pull_f`, the highest reading in the rest `peak_f`, and `carryover_f` between them. `still_rising`: the rest ended before it peaked. `forecast_peak_f` is a prediction, not a reading. `reached_safe`: every probe that counts reached `safe_temp_f`; null when that is not known. `safe_why`: set when a probe that may have moved, with no hand check, is the reason, or when `reached_safe` is false: the probe that read lowest, what it read and when. `safe_skipped_f`: per typed-in line, the hand check before the pull that was below `safe_temp_f` and would have kept `reached_safe` false, but was left out. That takes every check on that line in the 10 min before the pull to read no more than 2 F below a probe that went on to reach it in the rest without a jump first. Each is compared with the probe's readings on both sides of it, the nearest within 10 min, and its warmest in the 30 min before |
 | `oven` | Set point against the middle (median) probe reading for each `periods` entry, once settled and without the readings from the recovery after each logged door opening (the model's recovery time, about 4.5 min at 250 F, 11 min at 500 F); `offset_f` over all of them; `heatup_min` for a cold start; the hottest reading for the sear. A period with only recovery readings has the `why` "Every settled oven reading was just after a door opening." `longest_hold`: the longest stretch where the oven probe stayed within `within_f` (10 F) of its own settled median (`read_f`) at one set point (`setpoint_f`), as `{start, end, minutes, setpoint_f, read_f, within_f}`, or null with the reason in `hold_why`. It is measured from the oven's own reading, so an oven that reads 19 F high still holds. A logged door opening, a set point change, a silence longer than the stale limit or a reading outside the band ends a stretch, and the recovery readings after a door opening are not counted. |
 | `gaps` | Radio probes silent for longer than the stale limit, until the sear (meat) or done (oven); a cook never marked done ends at its last reading or button press |
 | `alerts` | The notices the server raised during the cook, oldest first: `[{id, level, text, t, cook_id, cook_name, pull_alarm?}]` (see "Alerts"). A cook from before alerts were kept has `[]` |
@@ -586,7 +600,7 @@ A cook **counts** when it is finished, real (not simulated, not imported), at le
 to pull, and, for a cut with a safe temperature, every meat probe that was used read it in the rest (the
 debrief's `reached_safe` and each probe's own highest reading both have to agree). A hand check more than 10
 minutes before the pull, not repeated in the rest, is not one of those probes; a later one can still count
-against the cook (`safe_skipped_f` has the last one on a line if it was left out and was below the safe temperature). A counted cook is
+against the cook (`safe_skipped_f` has one that was left out and was below the safe temperature). A counted cook is
 **full method** when it was pulled at or after the pull temperature and at most 15 minutes after it was
 reached, the whole rest was held (2 minutes of slack) and the pull temperature is one the profile offers (or
 worked out from a serving temperature). The rest it must hold is the longer of the cook's own plan and its
