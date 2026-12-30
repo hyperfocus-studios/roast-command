@@ -1606,7 +1606,8 @@ def _tri_tip(**changes):
 def test_tri_tip_estimate_range_covers_published_times():
     # at 250 F, pulled at 110-115 F: about 40-55 min for a typical tri-tip (BBQGuys, Running to the Kitchen). The p50
     # (about 65 min) is slower than that, outside the guide's rule: the default surface heat follows logged roasts. The
-    # 80% range only reaches the slow end of the published times. Two real ones (3 and 3.25 lb, 2026-12-22) took 77-79 min to 115 F, at 220 F and then 300 F.
+    # 80% range only reaches the slow end of the published times.
+    # Two real ones (3 and 3.25 lb, 2026-12-22) took 77-79 min to 115 F, at 220 F and then 300 F.
     p10, _, p90 = planner.prior_cook_minutes(TRI_TIP, plan_for("tri-tip"), 250)
     assert p10 <= 55 <= p90
 
@@ -1614,7 +1615,8 @@ def test_tri_tip_estimate_range_covers_published_times():
 # (size, minutes to the pull in profile_check's 3D simulation at 250 F, 2026-12-29)
 @pytest.mark.parametrize("size, simulated_min", [((2.0, 11.0, 12.0), 54), ((2.5, 11.0, 13.5), 62), ((3.25, 13.0, 13.0), 74)])
 def test_tri_tip_time_is_near_the_simulated_time(size, simulated_min):
-    # sized from the girth alone these gave 60, 70 and 67 min: 12% late, 14% late and 9% early (#158)
+    # sized from the girth alone these gave 60, 70 and 67 min: 12% late, 14% late and 9% early (#158).
+    # This checks the cylinder against the 3D shape. Both use Cut.taper, so only the logged roasts (below) back its value.
     roast = Roast(*size, bone_in=False, start_temp_f=38, cut="tri_tip")
     _, p50, _ = planner.prior_cook_minutes(roast, plan_for("tri-tip"), 250)
     assert p50 == pytest.approx(simulated_min, rel=0.08)
@@ -1632,8 +1634,9 @@ def _known_oven_minutes(roast, start_f, air_f, pull_f):
 
 
 def test_logged_tri_tips_are_timed_by_their_thickness():
-    # The oven air of each cook in steps, not its log. Two pairs, thick and thin for their girth. From the girth alone the
-    # thick pair came out 10-11 min early and the thin one 4-8 min late.
+    # The oven air of each cook in steps, not its log. Two pairs, thick and thin for their girth. From the girth alone
+    # these steps put the thick pair 8-10 min early and the thin one 5-9 min late. The Dec 22 pull is the cook's corrected
+    # time, 77 min; Rest was tapped later, so the log shows a later one.
     dec22 = np.r_[np.full(42, 231.0), np.full(200, 306.0)]   # in at 220 F, 300 F after 42 min
     dec27 = np.full(300, 235.0)
     late = [_known_oven_minutes(Roast(w, n, g, bone_in=False, cut="tri_tip"), start, air, pull) - real

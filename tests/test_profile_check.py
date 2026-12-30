@@ -30,8 +30,9 @@ def test_heat_balance_and_steady_state():
     assert np.allclose(block.step(np.full(T.shape, 20.0), 20.0, 14.0, 0.0), 20.0)
 
 
-# A tri-tip is checked at the size that is 1.9 in thick at the probe. The example is 1.7 in, and there the simulation finds
-# the 15 min rest, which is as long as the oven needs for the sear, longer than the meat needs.
+# A tri-tip is checked at a size that is 1.9 in thick at the probe. The example is 1.7 in and gets two CHECK lines: the
+# 15 min rest is longer than the meat needs (it is as long as the oven needs for the sear), and the app expects +4 F in
+# the uncovered rest where the simulation has +8. The app's low rise in a thin piece is older than Cut.taper (#158).
 SIM_SIZE = {"tri-tip": (2.54, 11.0, 12.9)}
 
 
