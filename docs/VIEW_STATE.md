@@ -447,7 +447,7 @@ Other endpoints:
   gets the same as `warn` notices. An unknown id, or nothing to resume, is a 404. A cook whose files are there but damaged (not JSON, the wrong shape, a time or phase that makes no sense)
   is a 400 with `{ok, message}`, and the traceback goes in the server log.
 * `GET /api/cooks/{cook_id}/export` returns the cook as a zip (`application/zip`). `?raw=1` adds the raw radio
-  log: every nearby thermometer heard during the cook, not only yours, with their ids. Needs the control key. Errors are `{ok, message}`: 404 for an
+  log: every nearby thermometer heard during the cook, not only yours, with their ids. `?names=0` leaves out the names of the cook's crew (`roast.crew`); the notes are not changed. Needs the control key. Errors are `{ok, message}`: 404 for an
   unknown cook, 413 if it is too big.
 * `POST /api/cooks/import` takes such a zip as the raw request body (not a form) and returns
   `{ok, message, cook_id, original_id}`. `cook_id` differs from `original_id` when that id was taken;
@@ -530,6 +530,13 @@ missing or can't be read is a 400 (and listed with a `problem`).
 * `POST /api/cooks/{cook_id}/notes` (control key) takes `{"text": str}`, at most 10,000 characters, and
   replaces the note in the cook's `notes.txt`. It returns `{ok, message, notes}` with the text as saved.
   Too long is a 400, or a 413 when the request is over 64 KB.
+* `roast.crew` (State and the debrief) is `[{name, role?}]` and is left out when empty. It says who took part in the cook (#221): a name
+  the user typed, at most 40 characters, and a `role` that is one of `cook`, `host`, `guest cook`, `probe watcher` or `carver`.
+  At most 12 people, each once. It is a label: no login, contact details or sync. The debrief also has `crew_names`, every name on any cook
+  here, once each, for the page to suggest; nothing is saved for it. Names are untrusted text: show them as text.
+* `POST /api/cooks/{cook_id}/crew` (control key) takes `{"crew": [{name, role?}]}` and replaces the crew of a finished cook, `[]` to clear it. It changes only the
+  `crew` of `roast.json`. It returns `{ok, message, crew, crew_names}`. A refused list is a 400 naming why; a cook that is open or not marked
+  served is a 409; the request is limited to 8 KB.
 * Notes with a time are the `note` entries of `log`. They are kept in the cook's `timed-notes.jsonl`, one `{id, t, text}` per
   line (`roastcmd/timed_notes.py`), and never reach the engine. A damaged line is skipped when reading and kept when saving. Both
   requests need the control key and return `{ok, message, timed_notes}`, with every note as a `log` entry, oldest first:

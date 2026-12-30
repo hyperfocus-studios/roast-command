@@ -7,11 +7,12 @@ always resumes.
 from __future__ import annotations
 
 import math
+import unicodedata
 from collections.abc import Collection
 from datetime import datetime, timedelta
 from typing import Any
 
-from .models import CookPlan, Phase, Roast
+from .models import CookPlan, CrewMember, Phase, Roast
 from .profiles import CUTS, cut_name, safe_temp_f, serve_rise_share
 from .words import clock
 
@@ -28,6 +29,43 @@ PLAN_LIMITS = {"pull_temp_f": PULL_TEMP_F, "serve_temp_f": PULL_TEMP_F, "low_ove
                "sear_preheat_min": MINUTES, "sear_min": MINUTES, "buffer_min": MINUTES}
 COOKER_PHASES = (Phase.LOW_ROAST, Phase.SEAR_PREHEAT, Phase.SEAR)   # the phases that can name a cooker
 OPTIONAL = ("ribs", "start_temp_f", "serve_temp_f")
+CREW_ROLES = ("cook", "host", "guest cook", "probe watcher", "carver")   # a choice, not free text: nothing else about a person is kept
+CREW_MAX = 12
+NAME_MAX = 40
+
+
+def clean_name(name: Any) -> str | None:
+    """A name as it is kept (one line, single spaces), or None if it can't be one."""
+    if not isinstance(name, str):
+        return None
+    name = " ".join(name.split())
+    if not name or len(name) > NAME_MAX or any(unicodedata.category(c).startswith("C") for c in name):
+        return None
+    return name
+
+
+def check_crew(crew: Any) -> tuple[CrewMember, ...]:
+    """The crew a person or an import gives, as `CrewMember`s. ValueError, saying why, for anything else.
+    Names are labels only: no more than CREW_MAX of them, NAME_MAX characters each, once each (capital letters don't count)."""
+    if not isinstance(crew, (list, tuple)):
+        raise ValueError("crew must be a list of people")
+    if len(crew) > CREW_MAX:
+        raise ValueError(f"crew can have at most {CREW_MAX} people")
+    out: list[CrewMember] = []
+    for p in crew:
+        if not isinstance(p, dict) or not set(p) <= {"name", "role"}:
+            raise ValueError("each person needs a name, and may have a role")
+        name, role = clean_name(p.get("name")), p.get("role", "")
+        if name is None:
+            raise ValueError(f"a name must be 1 to {NAME_MAX} characters of plain text")
+        if role is None or role == "":
+            role = ""
+        elif role not in CREW_ROLES:
+            raise ValueError(f"role must be one of: {', '.join(CREW_ROLES)}")
+        if any(m.name.casefold() == name.casefold() for m in out):
+            raise ValueError(f"{name} is listed twice")
+        out.append(CrewMember(name, role))
+    return tuple(out)
 
 
 def check_number(name: str, v: Any, limits: tuple[float, float]) -> None:

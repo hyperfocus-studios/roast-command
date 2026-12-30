@@ -552,6 +552,7 @@
    "manual_readings": 1,
    "door_openings": 1,
    "notes": "Simulated cook.\nOven runs hot: try 240 next time.",
+   "crew_names": [],
    "alerts": [
     {
      "id": "20261126-1410-simulated-roast/n1",
@@ -905,6 +906,7 @@
    "manual_readings": 0,
    "door_openings": 0,
    "notes": "",
+   "crew_names": [],
    "alerts": [
     {
      "id": "20261114-1410-simulated-stop/n1",
@@ -1044,6 +1046,7 @@
    "manual_readings": 0,
    "door_openings": 0,
    "notes": "",
+   "crew_names": [],
    "alerts": [],
    "log": [],
    "problems": [],

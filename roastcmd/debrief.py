@@ -18,7 +18,7 @@ import os
 import re
 import tempfile
 import threading
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from statistics import median
@@ -30,7 +30,7 @@ from .models import Phase, PhaseEvent, ProbeRole, Reading
 from .oven import door_recovery
 from .session import HISTORY_EVERY, STALE_AFTER
 from .safecheck import RECENT, around_pull, safe_result
-from .store import CookStore, _dt, event_from_dict, plan_from_dict, plan_to_dict, roast_from_dict
+from .store import CookStore, _dt, event_from_dict, plan_from_dict, plan_to_dict, roast_from_dict, roast_to_dict
 from .words import clock
 
 CHECKPOINTS = (0.0, 0.25, 0.5, 0.75, 1.0)   # fractions of the time from roast in to pull
@@ -497,7 +497,7 @@ def debrief(store: CookStore, cid: str) -> dict[str, Any]:
     gaps, alerts = _gaps(eng, t_in, last_entry), notices.read_cook(store.path(cid))
     return {
         **_summary(cid, eng),
-        "profile": profiles.display_info(eng.roast, eng.plan), "roast": asdict(eng.roast), "plan": plan_to_dict(eng.plan),
+        "profile": profiles.display_info(eng.roast, eng.plan), "roast": roast_to_dict(eng.roast), "plan": plan_to_dict(eng.plan),
         "accuracy": _accuracy(fs, t_in, pull),
         "forecast": _forecast_section(fs, t_in, pull),
         "pull": _pull_section(eng, t_in, pull),
@@ -516,10 +516,24 @@ def debrief(store: CookStore, cid: str) -> dict[str, Any]:
         "manual_readings": sum(r.source == "manual" for r in eng.readings),
         "door_openings": sum(_is_door(e) for e in eng.events),
         "notes": read_notes(store.path(cid)),
+        "crew_names": crew_names(store),
         "alerts": alerts,
         "log": _log(eng, gaps, alerts, timed_notes.read(store.path(cid))),
         "problems": problems,
     }
+
+
+def crew_names(store: CookStore) -> list[str]:
+    """Every name on any cook here, once each, for the page to suggest. Nothing is saved: it is read off the cooks."""
+    seen: dict[str, str] = {}
+    for cid in store.list_cooks():
+        try:
+            roast = roast_from_dict(json.loads((store.path(cid) / "roast.json").read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+        for m in roast.crew:
+            seen.setdefault(m.name.casefold(), m.name)
+    return sorted(seen.values(), key=str.casefold)
 
 
 def _list_entry(store: CookStore, cid: str) -> dict[str, Any]:

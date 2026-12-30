@@ -31,11 +31,11 @@ from ..cli import PHASE_CMDS, parse_clock
 from ..cooker_runs import CookerRuns, cooks_with_cookers, set_cooker
 from ..cookers import CookerExists, CookerStore, NoCooker, cooker_to_dict, cookers_dir
 from ..engine import CookEngine, unsafe_pull_note
-from ..limits import check_cook, check_serve_temp, check_when
-from ..models import Cooker, CookPlan, Phase, Reading, Roast
+from ..limits import check_cook, check_crew, check_serve_temp, check_when
+from ..models import Cooker, CrewMember, CookPlan, Phase, Reading, Roast
 from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
-from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict
+from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict, roast_to_dict
 from ..words import skipped_readings
 from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
@@ -663,7 +663,7 @@ class Hub:
             base.update(
                 now=now, cook_id=s.cid, cook_name=sl.name, phase=phase.value,
                 oven_setpoint_f=self._setpoint(eng, now, phase),
-                roast=asdict(eng.roast), plan=plan_to_dict(eng.plan),
+                roast=roast_to_dict(eng.roast), plan=plan_to_dict(eng.plan),
                 profile=profiles.display_info(eng.roast, eng.plan),
                 events=[event_to_dict(e) for e in eng.events],
                 prediction=pred.to_dict() if pred else None,
@@ -974,6 +974,20 @@ class Hub:
             if move_to is not None and cooker_id in self.cookers.homes():   # one with no data is gone: nothing to move
                 self.cookers.move(cooker_id, move_to)
             return c
+
+    def set_crew(self, cook_id: str, crew: Any) -> tuple[CrewMember, ...]:
+        """Say who was on a finished cook (#221), replacing the list. Only roast.json's `crew` changes. The hub lock keeps the
+        cook from being resumed in between."""
+        crew = check_crew(crew)   # before anything is read
+        if cook_id not in own_cooks(self.store):
+            raise ValueError(f"there is no cook {cook_id!r} recorded on this computer")
+        with self._mx:
+            if cook_id in self.slots:
+                raise CookBusy(f"cook {cook_id} is open. Close it first")
+            if cook_id in unfinished_cooks(self.store, self.now()):
+                raise CookBusy(f"cook {cook_id} is not finished. Mark it served first")
+            self.store.save_crew(cook_id, crew)
+            return crew
 
     def set_cooks_of(self, cooker_id: str, cooks: Any) -> Cooker:
         """Record a cooker on finished cooks, or take it off: `{cook id: {"low_roast"?: bool, "sear"?: bool}}`. All of them or,

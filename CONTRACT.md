@@ -36,6 +36,11 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 
 ## Key interfaces
 
+- Crew (#221): `Roast.crew` is an optional tuple of `CrewMember(name, role)`, empty by default. `roast.json` has a `crew` list
+  only when it is not empty, so a cook saved before, or without one, is neither changed nor refused. A reader skips an entry it can't read;
+  an import (`archive`) and `limits.check_crew` refuse one. A name is a label the user typed, never an account. `Hub.set_crew` changes it on a finished
+  cook, and an export leaves it out with `names=False` (`?names=0`, `--no-names`). A person's record is not built yet: it would be worked out
+  from the cooks they were on, by `awards.py`, with the household's gates.
 - `Reading`, `Signal`, `PhaseEvent`, `Roast`, `Cooker`, `CookPlan`, `Prediction`, `Recommendation`: see `roastcmd/models.py`.
 - Cook profiles: `profiles.plan_for(profile_id, **changes)` makes a `CookPlan`. The values are copied into
   the cook, so editing a profile never changes a saved cook; only its name and 3D look are looked up by id

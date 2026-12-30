@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from . import timed_notes
-from .limits import SETPOINT_F, check_cook, check_number
+from .limits import SETPOINT_F, check_cook, check_crew, check_number
 from .models import Status
 from .notices import LEVELS, MAX_TEXT, NOTICES_FILE, read_bytes
 from .profiles import check_cut
@@ -184,10 +184,17 @@ def _read_object(path: Path) -> bytes:
     raise ArchiveError(f"{path.name} can't be read: {problem}")
 
 
+def _without_crew(roast_json: bytes) -> bytes:
+    d = _parse(roast_json.decode("utf-8"))
+    d.pop("crew", None)
+    return json.dumps(d, indent=2).encode()
+
+
 def export_cook(store: CookStore, cid: str, raw: bool = False, now: datetime | None = None,
-                lock: AbstractContextManager | None = None) -> bytes:
+                lock: AbstractContextManager | None = None, with_names: bool = True) -> bytes:
     """The cook as a zip. `lock` is the session's when the cook is live, so no file is caught
-    half rewritten; it is held only while the files are read."""
+    half rewritten; it is held only while the files are read. `with_names` False leaves out the crew's names (#221):
+    not the notes, which are free text and may still name someone."""
     if cid not in store.list_cooks():   # also keeps "../x" and absolute paths inside the store
         raise FileNotFoundError(f"no cook {cid!r}")
     d = store.path(cid)
@@ -198,6 +205,8 @@ def export_cook(store: CookStore, cid: str, raw: bool = False, now: datetime | N
             raise TooLarge("this cook is too big to export" + (" with the raw radio log" if raw else ""))
     with lock or nullcontext():
         files = {n: _read_object(d / n) for n in REQUIRED}
+        if not with_names:
+            files["roast.json"] = _without_crew(files["roast.json"])
         files |= {n: (d / n).read_bytes() for n in names if n not in (ALERTS, TIMED_NOTES)}
     if ALERTS in names:   # has a lock of its own, and is never rewritten: no need to hold up the session for it
         files[ALERTS] = read_bytes(d)
@@ -316,6 +325,8 @@ def _check_text(d: dict[str, Any], *names: str) -> None:
 def _check_roast_and_plan(roast_d: dict[str, Any], plan_d: dict[str, Any]) -> None:
     roast, plan = roast_from_dict(roast_d), plan_from_dict(plan_d)
     check_cut(roast.cut)
+    if "crew" in roast_d:   # roast_from_dict skips what it can't read, so an import is held to the stricter rule
+        check_crew(roast_d["crew"])
     check_cook(roast, replace(plan, cookers=()))   # check_cook takes only this computer's cookers; a saved cook may have others
     if plan.profile is not None:
         _check_text(plan_d, "profile")
@@ -457,6 +468,8 @@ def main(argv: list[str] | None = None) -> int:
     ex = sub.add_parser("export", help="write a cook to a zip")
     ex.add_argument("cook_id")
     ex.add_argument("-o", "--out", help="zip to write (default: cook-<COOK_ID>.zip here)")
+    ex.add_argument("--no-names", action="store_true",
+                    help="leave out the names of the people on the cook (notes are not changed)")
     ex.add_argument("--raw", action="store_true",
                     help="include the raw radio log: every nearby thermometer heard during the cook, "
                          "not only yours, with their ids")
@@ -468,7 +481,7 @@ def main(argv: list[str] | None = None) -> int:
     store = CookStore(a.data)
     try:
         if a.cmd == "export":
-            data = export_cook(store, a.cook_id, raw=a.raw)
+            data = export_cook(store, a.cook_id, raw=a.raw, with_names=not a.no_names)
             out = Path(a.out or export_name(a.cook_id))
             with open(out, "xb") as f:   # never replaces a file
                 f.write(data)
