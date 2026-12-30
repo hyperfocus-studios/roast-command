@@ -2247,13 +2247,23 @@ def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
     page.close()
 
 
-SETUP_RADIO_GROUPS = ["weightUnit", "ribs", "bone", "cold", "uncovered", "conv"]   # #420; pull and by stay ordinary buttons
+SETUP_RADIO_GROUPS = ["weightUnit", "ribs", "bone", "cold", "uncovered", "conv"]   # #420; the groups that must be there
+SETUP_CHOICE_EXCEPTIONS = ("pull", "by")                                            # ordinary buttons that keep aria-pressed
+
+
+def _setup_choice_groups(page):
+    """Every `.rc-choice` on the setup page but the exceptions, found in the page, so a group added later without `choice()` fails too."""
+    ids = page.evaluate("[...document.querySelectorAll('.rc-choice')].map(e => e.id)")
+    assert all(ids), "a .rc-choice without an id"
+    groups = [g for g in ids if g not in SETUP_CHOICE_EXCEPTIONS]
+    assert set(SETUP_RADIO_GROUPS) <= set(groups), (SETUP_RADIO_GROUPS, groups)
+    return groups
 
 
 def _radio_groups_are_sound(page, unit, others):
     """Every setup group: radiogroup of radio buttons, the weight unit and ribs (which start at 4) marked, the others marked `others` (0 or 1)
     times, and exactly one Tab stop (on the marked button when there is one)."""
-    for g in SETUP_RADIO_GROUPS:
+    for g in _setup_choice_groups(page):
         n = page.locator(f"#{g} > button").count()
         assert page.get_attribute(f"#{g}", "role") == "radiogroup", g
         assert n > 1 and page.locator(f"#{g} > button[role=radio]").count() == n, g
@@ -2313,6 +2323,7 @@ def test_cookers_set_point_bands_are_radios_and_keep_their_padding(browser, site
     assert n > 2 and page.locator("#bands > [role=radio]").count() == n
     assert page.locator("#bands > [aria-checked=true]").count() == 1 and page.locator("#bands > [tabindex='0']").count() == 1
     assert page.evaluate("getComputedStyle(document.querySelector('#bands > button')).paddingLeft") == "17.6px"
+    assert page.evaluate("getComputedStyle(document.querySelector('#bands > button')).borderRadius") == "0px"   # square, as before the shared class
     page.locator("#bands > [tabindex='0']").focus()
     page.keyboard.press("Alt+ArrowRight")
     assert page.locator("#bands > [aria-checked=true]").get_attribute("data-b") == "0"

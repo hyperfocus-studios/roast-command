@@ -9,6 +9,7 @@
 .ck-sub{color:var(--ink2);font-size:15px;max-width:75ch}.ck-sub:empty{display:none}
 .ck-lede{font-size:19px;line-height:1.4;max-width:62ch}.ck-lede:empty{display:none}
 .ck button{font:16px var(--font);letter-spacing:0;text-transform:none;border-radius:var(--rc-radius-md);color:var(--ink2);white-space:normal}
+.ck .rc-choice>button{border-radius:0}   /* the shared choice has its own corners; these stay square as before (#420) */
 
 /* choosing a cooker */
 .ck-top{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center}
