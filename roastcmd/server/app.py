@@ -53,6 +53,7 @@ VIRTUAL_PREDICT_EVERY = timedelta(minutes=1)
 READINGS_EVERY_S = 1.0
 STATE_HEARTBEAT_S = 60.0
 TICK_S = 0.2
+RECENT_S = 15 * 60.0              # how long a warning's banner stays on a page (EXPIRE_MS in web/js/banners.js)
 
 
 def jsonable(v: Any) -> Any:
@@ -213,6 +214,7 @@ class Hub:
         self.driver = None  # demo / replay driver (has .stop())
         self._mx = threading.RLock()
         self._notices: list[dict] = []
+        self._recent: list[tuple[float, dict]] = []   # notices sent in the last RECENT_S, with when: see send_recent
         self._notice_writer = notices_mod.NoticeWriter(store)   # saves alerts off the server loop
         self._roster_changed = True  # cooks added or closed: settle the sockets in the push loop
         self._empty_state = 0.0
@@ -282,6 +284,7 @@ class Hub:
                     self._cook_notice(sl, f"{sl.name} is done and was closed because another cook started. "
                                           "Resume it to see it again.")
                     self._drop(cid)
+            self._recent = [(at, n) for at, n in self._recent if n["cook_id"] != s.cid]   # from before it was closed
             sl = Slot(s)
             s.add_listener(lambda ev, sl=sl: self._on_event(sl, ev))  # before readings can be routed to it
             s.kitchen = lambda sl=sl: self._kitchen(sl)
@@ -780,6 +783,52 @@ class Hub:
             for kind in sorted(set(STEP_PHASES) - sl.session.steps_up):
                 c.q.put_nowait(dumps({"type": "alarm_over", "step_alert": kind, "cook_id": sl.cid}))
 
+    def _keep_recent(self, n: dict) -> None:
+        """Remember a notice that was just sent, for pages that connect later. The end of an alert forgets it."""
+        now = time.monotonic()
+        with self._mx:
+            self._recent = [(at, x) for at, x in self._recent if now - at < RECENT_S]
+            if n["type"] == "notice":
+                self._recent.append((now, n))
+            else:
+                key = "pull_alarm" if "pull_alarm" in n else "step_alert"
+                self._recent = [(at, x) for at, x in self._recent
+                                if x["cook_id"] != n["cook_id"] or x.get(key) != n[key]]
+
+    def _still_holds(self, n: dict, st: dict[str, Any]) -> bool:
+        """Whether a cook's warning is still true, by the State its page was just sent."""
+        if n.get("step_alert"):
+            return n["step_alert"] in st["step_alerts"]
+        if n.get("moved_probe"):
+            return any(m["probe_id"] == n["moved_probe"] and m["t"] == jsonable(n["moved_at"]) for m in st["moved_probes"])
+        s = self.find(n["cook_id"])
+        kind, what = (s.notice_about.get(n["id"].partition("/")[2]) if s else None) or ("", "")
+        if kind == "quiet":
+            return any(p["probe_id"] == what and p["stale"] for p in st["probes"])
+        return kind != "phase" or st["phase"] == what
+
+    def send_recent(self, c: Client, st: dict[str, Any], since: float) -> None:
+        """What a page that just connected has missed (#470). `st` is the State it was sent, `since` when that was asked for.
+
+        Notices sent since then came while the page was connecting: it gets them as every other page did. Of the older
+        ones it gets its own cook's warnings that still hold, each text once, with their age (`age_s`), so that the page
+        shows the banner for the time that is left and plays no sound. Called on the server loop right after the
+        socket joins `clients`, with no await between, so a tick sends a notice either before (it is here) or after."""
+        now, texts, out = time.monotonic(), set(), []
+        with self._mx:
+            recent = list(self._recent)
+        for at, n in reversed(recent):
+            if at >= since:
+                out.append(n)
+            elif (n["level"] == "warn" and st["cook_id"] and n["cook_id"] == st["cook_id"] and now - at < RECENT_S
+                  and n["text"] not in texts and self._still_holds(n, st)):
+                out.append({**n, "age_s": round(now - at, 1)})
+            else:
+                continue
+            texts.add(n["text"])
+        for n in reversed(out):
+            c.q.put_nowait(dumps(n))
+
     def _send_away(self, c: Client, ws, text: str, code: int) -> None:
         """Tell a socket which cooks there are, then close it."""
         m = dumps({"type": "cooks", "cook_ids": self.cook_ids(), "message": text})
@@ -866,6 +915,7 @@ class Hub:
         for n in notices:
             m = dumps(n)
             self.broadcast({False: m, True: m}, everyone=True)
+            self._keep_recent(n)
             if n["type"] == "notice":   # not `alarm_over`: that takes an alert down, it is not one
                 self._notice_writer.submit(n)   # kept for the debrief and the Notifications page, off this loop: a slow disk must not delay an alarm
         if roster:
@@ -1427,6 +1477,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         await ws.accept()
         ctl = has_key(ws.query_params.get("key"))
         cook = ws.query_params.get("cook") or None
+        since = time.monotonic()
         try:
             st = await asyncio.to_thread(hub.state, True, cook)
         except CookLookupError as e:
@@ -1438,6 +1489,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         c = Client(ctl, cook)
         hub.clients[ws] = c
         hub.catch_up(c)
+        hub.send_recent(c, st, since)
         hub._roster_changed = True  # a cook may have started or closed since the snapshot
 
         async def sender():

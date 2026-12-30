@@ -39,11 +39,12 @@ function ensureHost() {
   return host;
 }
 
-// { id, level, text, title?, facts?: [string], actions?: [{ label, run }], sticky? (never expires) }. Showing an id again replaces it.
+// { id, level, text, title?, facts?: [string], actions?: [{ label, run }], sticky? (never expires), age? (ms it is old already) }. Showing an id again replaces it.
 export function showBanner(b) {
   const id = b.id ?? 'b' + ++seq;
+  const ttl = b.sticky || !EXPIRE_MS[b.level] ? 0 : EXPIRE_MS[b.level] - (b.age || 0);
+  if (b.age && EXPIRE_MS[b.level] && ttl <= 0) return id;   // its time is over
   items.set(id, { ...b, id, born: Date.now(), n: seq++ });
-  const ttl = b.sticky ? 0 : EXPIRE_MS[b.level];
   if (ttl) setTimeout(() => { const x = items.get(id); if (x && x.born && Date.now() - x.born >= ttl - 50) removeBanner(id); }, ttl);
   render();
   return id;
@@ -147,12 +148,22 @@ export function completeFacts(st) {
   return out;
 }
 
+// Notice banners dismissed in this browser: the server sends recent warnings again to a page that connects (#470).
+const DISMISSED = 'rc-dismissed';
+const dismissed = () => { try { const v = JSON.parse(localStorage.getItem(DISMISSED)); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+function markDismissed(id) {
+  try { localStorage.setItem(DISMISSED, JSON.stringify([...dismissed().filter(x => x !== id), id].slice(-50))); } catch (e) { /* storage blocked */ }
+}
+
 // A server notice as a banner. The warning that a probe may have moved also has the button that confirms its position (#455).
 function noticeBanner(n, canControl) {
-  const b = { id: 'notice-' + n.id + '|' + n.t, level: n.level, text: noticeText(n), html: noticeHtml(n), ends: alertKey(n) };
+  const id = 'notice-' + n.id + '|' + n.t;
+  if (n.age_s != null && dismissed().includes(id)) return;
+  const dismiss = { label: 'Dismiss', run: () => markDismissed(id) };
+  const b = { id, level: n.level, text: noticeText(n), html: noticeHtml(n), ends: alertKey(n), age: n.age_s != null ? Date.now() - n.rx : 0, actions: [dismiss] };
   if (n.moved_probe) {
     b.moved = { cook: n.cook_id, probe: n.moved_probe, at: T(n.moved_at) };
-    if (canControl) b.actions = [{ label: 'Confirm probe position', run: () => confirmProbe(n.cook_id, n.moved_probe) }, { label: 'Dismiss' }];
+    if (canControl) b.actions = [{ label: 'Confirm probe position', run: () => confirmProbe(n.cook_id, n.moved_probe) }, dismiss];
   }
   showBanner(b);
 }
