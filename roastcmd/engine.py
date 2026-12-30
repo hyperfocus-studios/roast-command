@@ -30,7 +30,7 @@ import numpy as np
 from . import planner
 from .fit import NFIX, PRIOR_SD_OVEN_AMB_C, PRIOR_SD_OVEN_C, Fitter, FitResult, Obs, bin_readings, structural_sd_min, t0_prior
 from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status)
-from .oven import OvenSchedule, air_series, nominal_air, oven_check, sear_oven_state
+from .oven import OvenSchedule, air_series, dial_note, nominal_air, oven_check, sear_oven_state
 from .probe_names import first_word, typed_name
 from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, serve_rise_share, two_spots
 from .words import SEAR, STALLED, after, carve_check, clock, preheat
@@ -206,6 +206,7 @@ class CookEngine:
         self._surely_late = False  # called behind before the forecast settled
         # what the last low-roast forecast said of the pull, so that a wobble does not flip the status; a restart forgets it
         self._was_due = self._well_past = False
+        self._dial_note_on = False   # the oven note's hysteresis (oven.dial_note)
         self._peak_cache: tuple[tuple, tuple[str, float, np.ndarray]] | None = None  # (inputs, result)
         # probe_id -> when the probe left this cook (moved to another one). Its readings stay in the
         # fit and the chart, but from then on the pull no longer waits for it or warns about it.
@@ -752,8 +753,9 @@ class CookEngine:
         if self.base.h and np.exp(fit.theta[1]) > 2.2:
             notes.append("Check oven and meat probe. Roast is heating faster than expected.")
         off = getattr(self, "_oven_offset", 0.0)
-        if abs(off) >= 15:
-            notes.append(f"Oven runs {abs(off):.0f} F {'hot' if off > 0 else 'cool'}.")
+        dial, self._dial_note_on = dial_note(fc.sched, now, self._dial_note_on)   # from the probe alone, not oven_offset_f
+        if dial and not (pull_now or check_now):   # nothing to say about the oven once the roast is due out
+            notes.append(dial)
 
         fp = {
             "phase": Phase.LOW_ROAST.value,
