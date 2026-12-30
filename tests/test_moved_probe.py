@@ -370,6 +370,11 @@ def test_a_climb_past_where_it_was_warns_also_while_it_settles():
         rs = after_confirming(*climb)
         trusted, m = moved_probes(rs, BACK)
         assert m[P1].to_f == climb[-1] and trusted[-1].temp_f <= 107
+    # no reading at the earlier level on the way: the slip is still one from there, not from the reading above it
+    for climb, every in (([90, 106, 111, 111, 111], .5), ([90, 106.9, 112.3, 112.3, 112.4], .2)):
+        trusted, m = moved_probes(after_confirming(*climb, every=every), BACK)
+        assert (m[P1].from_f, m[P1].to_f) == (102, climb[2]) and trusted[-1].temp_f == 90
+    assert moved_probes(after_confirming(90, 105, 105.5, 106, 106.5, 107, 107.5), BACK)[1] == {}
 
 
 def test_a_slip_after_the_settling_time_warns_up_to_the_earlier_level_too():

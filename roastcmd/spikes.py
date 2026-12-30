@@ -41,7 +41,8 @@ SAME_SPOT_F = 5.0         # a probe taken out and put back may read this much mo
 SAME_SPOT_FOR = timedelta(minutes=30)   # how long the earlier level stays a fair comparison
 COOLING_F = 0.5           # a tip that was just put back falls more than this from one reading to the next
 # After a confirmed position a tip may still climb back to the earlier level (#467). In the logged cooks, 8 tips
-# taken out of the meat came within 5 F of their new level in 1.6 to 3.6 minutes (median 2.3). That is in air; meat heats a tip faster.
+# taken out of the meat came within 5 F of their new level in 1.6 to 3.6 minutes (median 2.3). That is in air;
+# a tip in meat should settle faster, but no log shows it.
 SETTLE_FOR = timedelta(minutes=2)
 AGREE_F = 2.0             # a hand check this close to the probe agrees with it (about a thermometer's accuracy)
 CHECK_FOR = timedelta(minutes=10)       # and the two readings must be this close in time
@@ -181,6 +182,7 @@ def moved_probes(readings: Iterable[Reading],
         confirm(r.t)
         pid = r.probe_id
         seen = recent.setdefault(pid, [])
+        before = last.get(pid)
         climbing = pid in climb and pid not in moves and r.t <= climb[pid][0] and r.temp_f <= climb[pid][1]
         if pid not in moves and seen and not climbing:
             move = _move(seen, r)
@@ -212,8 +214,10 @@ def moved_probes(readings: Iterable[Reading],
                     if not climbing:
                         climb.pop(pid, None)   # it settled at a higher level than the earlier one
             if climbing:   # the readings on the way up to the earlier level are not a level to compare with later
-                low = min(r.temp_f, climb[pid][1] - SAME_SPOT_F)
-                recent[pid] = [x for x in recent[pid] if x.temp_f >= low]
+                level = climb[pid][1] - SAME_SPOT_F
+                recent[pid] = [x for x in recent[pid] if x.temp_f >= min(r.temp_f, level)]
+                if before.temp_f < level < r.temp_f:   # passed it between two readings: a slip from here on is one from that level
+                    recent[pid].append(replace(before, temp_f=level))
             recent[pid] = [x for x in recent[pid] if r.t - x.t <= SAME_SPOT_FOR and x is not r] + [r]
     confirm(None)
     return trusted, moves
