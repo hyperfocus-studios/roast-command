@@ -5091,6 +5091,21 @@ def test_settings_turns_full_screen_on_and_off_and_remembers_it(browser, site):
     page.close()
     assert not problems, "\n".join(problems)
 
+def test_full_screen_hides_the_menu_on_home_only(browser, site):
+    """The TV view (Home) drops the menu in full screen; every other page keeps it, so a person can still move around."""
+    for name, shown in (("index.html", False), ("settings.html", True), ("record.html", True)):
+        page, problems = _open(browser, site, name, 1280, 900)
+        page.wait_for_selector("nav.rail")
+        entered = page.evaluate("document.documentElement.requestFullscreen().then(() => true, () => false)")
+        if not entered:
+            page.close()
+            pytest.skip("this browser would not enter full screen")
+        page.wait_for_timeout(300)
+        assert page.locator("nav.rail").is_visible() is shown, name
+        page.close()
+        assert not problems, "\n".join(problems)
+
+
 
 def test_a_new_page_asks_for_a_tap_to_bring_full_screen_back(browser, site):
     page, problems = _open(browser, site, "cooks.html", 1280, 800)

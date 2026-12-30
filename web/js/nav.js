@@ -107,6 +107,8 @@ export function mountNav(here, mount = document.body) {
   };
   // the width is settled before anything is fetched, so the page does not slide when the menu arrives
   document.documentElement.classList.add('has-rail');
+  // full screen hides the menu only on Home, the TV view; every other page keeps it so a person can still move around
+  document.documentElement.classList.toggle('rc-tv', /(^|\/)(index\.html)?$/.test(location.pathname));
   document.documentElement.classList.toggle('rail-icons', folded());
   mount.prepend(nav);
   nav.addEventListener('click', e => {
