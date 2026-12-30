@@ -125,10 +125,39 @@ def test_the_page_fixture_is_what_evaluate_returns_shape_wise():
     from pathlib import Path
     fx = json.loads((Path(__file__).resolve().parents[1] / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
     assert fx["rules_version"] == awards.RULES_VERSION
-    assert set(fx) == set(awards.evaluate([], TODAY))
+    assert set(fx) == set(awards.evaluate([], TODAY, cook="x"))   # the fixture also holds an example of ?cook=
+    assert set(awards.evaluate([], TODAY)) == set(fx) - {"this_cook"}
     assert {t["id"] for t in fx["trophies"]} == {t.id for t in awards.TROPHIES}
     assert {t["id"] for t in fx["recurring"]} == {t.id for t in awards.RECURRING}
     assert {t["id"] for t in fx["seasonal"]} == {t.id for t in awards.SEASONAL} | {t.id for t in awards.LIMITED}
+
+
+def test_this_cook_lists_what_it_earned_and_the_rank_around_it():
+    facts = [cook(i, f"2026-12-{i + 1:02d}") for i in range(3)]       # the third counted cook makes a Cook
+    me = awards.evaluate(facts, TODAY, cook="c002")["this_cook"]
+    assert me["counted"] and me["why"] is None and me["rank_up"]
+    assert (me["rank_before"]["id"], me["rank"]["id"]) == ("cadet", "cook") and me["rank"]["next"]["have"] == 3
+    assert me["earned"] and all(r["cook_id"] == "c002" for r in me["earned"])
+    assert awards.evaluate(facts, TODAY)["latest"]          # the page without ?cook= is unchanged
+    assert "this_cook" not in awards.evaluate(facts, TODAY)
+    older = awards.evaluate(facts, TODAY, cook="c000")["this_cook"]    # an older cook is shown with the rank it had then
+    assert older["rank"]["id"] == "cadet" and not older["rank_up"]
+
+
+def test_a_cook_that_did_not_count_earns_nothing_and_says_why():
+    facts = [cook(0), cook(1, counted=False, why_not="Under 30 minutes from roast in to pull.")]
+    me = awards.evaluate(facts, TODAY, cook="c001")["this_cook"]
+    assert not me["counted"] and me["earned"] == [] and "30 minutes" in me["why"] and not me["rank_up"]
+    gone = awards.evaluate(facts, TODAY, cook="nope")["this_cook"]
+    assert not gone["counted"] and gone["earned"] == [] and gone["why"]
+
+
+def test_the_endpoint_takes_a_cook(tmp_path):
+    hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key="k")
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        assert "this_cook" not in c.get("/api/awards").json()
+        me = c.get("/api/awards?cook=20261229-1619-ble-cook").json()["this_cook"]
+        assert me["counted"] is False and me["earned"] == []
 
 
 def test_no_trophy_rewards_speed_or_a_low_pull():
