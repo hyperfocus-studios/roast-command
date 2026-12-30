@@ -63,7 +63,7 @@ def test_the_report_compares_with_the_newest_other_week(monkeypatch, tmp_path):
     previous = tmp_path / "previous.md"
     previous.write_text("\n".join([older, last, "Some other comment", same]), encoding="utf-8")
     text = run(monkeypatch, tmp_path / "d", "--week", "2026-W53", "--previous", str(previous))
-    assert "the change from 2026-W52" in text
+    assert "the change from 2026-W52, at commit " in text
     now, then = W.figures(rows()), W.figures(rows(5))
     assert f"{now['miss_q4_min']:.1f} min ({now['miss_q4_min'] - then['miss_q4_min']:+.1f})" in text
     with (tmp_path / "d" / "backtest.csv").open(encoding="utf-8") as f:
@@ -105,5 +105,8 @@ def test_the_workflow_can_only_read_code_and_write_issues():
     assert re.findall(r"^permissions:\n((?:  .+\n)+)", WORKFLOW, re.M) == ["  contents: read\n  issues: write\n"]
     assert WORKFLOW.count("permissions:") == 1
     assert "pull_request" not in WORKFLOW and "continue-on-error" not in WORKFLOW
+    # Reports come from this job's own comments, and only master's figures go on the issue
+    assert '.user.login == "github-actions[bot]"' in WORKFLOW
+    assert "ISSUE: ${{ github.ref == 'refs/heads/master' && vars.BACKTEST_ISSUE || '' }}" in WORKFLOW
     # `shell: bash` is what turns on pipefail
     assert WORKFLOW.count("shell: bash") == len(re.findall(r"^ +run:", WORKFLOW, re.M))

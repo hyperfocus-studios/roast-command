@@ -111,10 +111,12 @@ def report(records: list[dict], tables: dict[str, str], n: int, before: dict[str
            "|---" * (len(records) + 2) + "|"]
     for name, (label, _) in FIGURES.items():
         out.append(f"| {label} | " + " | ".join(cell(r, name) for r in records) + f" | {README.get(name, '')} |")
-    out += ["", (f"In parentheses: the change from {next(iter(before.values()))['week']}. " if before else
+    old = next(iter(before.values()), None)
+    out += ["", (f"In parentheses: the change from {old['week']}, at commit {old.get('commit')}. " if old else
                  "No earlier report to compare with. ")
             + "Each week has different cooks, so a change of a few points can be chance. The README figures are "
-            "from 40 other simulated cooks.",
+            "from 40 other simulated cooks. Wet surface is a stress test, with a roast that stays wet much longer than "
+            "the model expects: the 80% goal in the full tables is not meant for it.",
             "", "<details><summary>Full tables</summary>", ""]
     for r in records:
         heading, options, _ = VARIANTS[r["variant"]]
