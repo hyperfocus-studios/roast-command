@@ -677,7 +677,6 @@ $('rec').addEventListener('click', e => {
   else if (b.dataset.act === 'sp') run('setpoint', { setpoint_f: parseFloat(b.dataset.sp) }, 'Oven ' + b.dataset.sp + '°F', `Logged: you set the oven to ${b.dataset.sp}°F?`);
   else if (b.dataset.act === 'in') run('in', { setpoint_f: parseFloat(b.dataset.sp) }, 'Roast in', PH_Q.in);
 });
-$('fsBtn').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); };
 $('setupLink').href = withKey('setup.html'); $('setupLink2').href = withKey('setup.html'); $('pastLink').href = withKey('debrief.html');
 bindControlVisibility();
 // keep the TV awake

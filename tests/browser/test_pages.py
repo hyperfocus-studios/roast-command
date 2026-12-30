@@ -1138,7 +1138,7 @@ def test_banners_leave_the_header_links_reachable(browser, site, w, h):
     page, problems = _fixture_cook(browser, site, w, h, _alarm_cook)
     _four_banners(page)
     page.locator("button.banner-more").click()   # the longest the overlay gets
-    hit = page.evaluate("""() => ['fsBtn'].map(id => {
+    hit = page.evaluate("""() => ['ctlBtn'].map(id => {
       const r = document.getElementById(id).getBoundingClientRect();
       const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
       return [id, e === document.getElementById(id)];
@@ -2901,7 +2901,7 @@ def test_a_key_on_the_sound_switch_after_an_interruption_keeps_sound_on(browser,
     page.close()
 
 
-@pytest.mark.parametrize("w,button", [(1280, "#ctlBtn"), (1280, "#fsBtn"), (1100, "#bigBtn")])
+@pytest.mark.parametrize("w,button", [(1280, "#ctlBtn"), (1100, "#bigBtn")])
 def test_the_click_that_unlocks_sound_still_presses_the_button(browser, site, w, button):
     page = _locked(browser, site, "index.html", w, 720, "header.top .snd.snd-ask")
     page.wait_for_selector(button)
@@ -2915,8 +2915,7 @@ def test_the_click_that_unlocks_sound_still_presses_the_button(browser, site, w,
     page.mouse.up()
     page.wait_for_function("window.__hit === true", timeout=3000)
     page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
-    if button != "#fsBtn":   # full screen hides the menu, so the key stays
-        page.wait_for_selector("header.top .snd", state="detached", timeout=3000)
+    page.wait_for_selector("header.top .snd", state="detached", timeout=3000)
     page.close()
 
 
@@ -5064,6 +5063,64 @@ def test_the_full_screen_button_on_the_settings_page_leaves_full_screen_when_it_
     assert page.locator("#settings button:text-is('Full screen')").count() == 1
     page.close()
     assert not problems, "\n".join(problems)
+
+
+_FS_STUB = """() => {
+    window.__fs = null; window.__calls = [];
+    Object.defineProperty(document, 'fullscreenElement', { get: () => window.__fs, configurable: true });
+    document.documentElement.requestFullscreen = () => { __calls.push('enter'); __fs = document.documentElement; document.dispatchEvent(new Event('fullscreenchange')); return Promise.resolve(); };
+    document.exitFullscreen = () => { __calls.push('exit'); __fs = null; document.dispatchEvent(new Event('fullscreenchange')); return Promise.resolve(); };
+}"""
+
+
+def test_the_cook_screen_has_no_full_button(browser, site):
+    page, problems = _open(browser, site, "index.html", 1280, 800)
+    assert page.locator("#fsBtn").count() == 0
+    assert page.locator("header.top button", has_text="FULL").count() == 0
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_settings_turns_full_screen_on_and_off_and_remembers_it(browser, site):
+    page, problems = _open(browser, site, "settings.html", 1280, 900)
+    page.evaluate(_FS_STUB)
+    page.locator("#settings button:text-is('Full screen')").click()
+    assert page.evaluate("localStorage.getItem('rc-fullscreen')") == "on"
+    page.locator("#settings button:text-is('Leave full screen')").click()
+    assert page.evaluate("localStorage.getItem('rc-fullscreen')") is None
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_new_page_asks_for_a_tap_to_bring_full_screen_back(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 1280, 800)
+    page.evaluate("localStorage.setItem('rc-fullscreen', 'on')")
+    page.goto(f"{site}/notifications.html?fixture=1")   # the browser left full screen with the old page
+    page.evaluate(_FS_STUB)
+    page.wait_for_selector(".fs-hint")
+    assert "Tap anywhere to go full screen" in page.inner_text(".fs-hint")
+    page.mouse.click(600, 400)
+    page.wait_for_function("window.__calls.length === 1")
+    assert page.evaluate("__calls") == ["enter"]
+    assert page.locator(".fs-hint").count() == 0
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_there_is_no_full_screen_hint_when_it_is_off_or_on_a_phone(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.goto(f"{site}/cooks.html?fixture=1")
+    page.wait_for_selector("nav.rail")
+    assert page.locator(".fs-hint").count() == 0
+    page.evaluate("localStorage.setItem('rc-fullscreen', 'on')")
+    page.close()
+    page = browser.new_page(viewport={"width": 390, "height": 800})
+    page.goto(f"{site}/phone.html?fixture=1")
+    page.evaluate("localStorage.setItem('rc-fullscreen', 'on')")
+    page.goto(f"{site}/notifications.html?fixture=1")
+    page.wait_for_selector("nav.rail")
+    assert page.locator(".fs-hint").count() == 0
+    page.close()
 
 
 def test_the_settings_page_has_no_link_to_itself_left_over_from_the_popup(browser, site):

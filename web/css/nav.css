@@ -62,6 +62,8 @@ html.has-rail .app:has(header.top .ann .w, header.top .ann .a){--u:min(calc((100
 /* a TV in full screen shows the cook and nothing else */
 html:fullscreen{--rail-w:0px!important}
 html:fullscreen nav.rail{display:none}
+/* the one-tap hint that brings full screen back on a new page: out of the way, never takes a click */
+.fs-hint{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:30;pointer-events:none;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13px;box-shadow:0 2px 10px rgba(0,0,0,.3)}
 
 /* A cook with an unseen alarm or warning: a "!" in a ring, so it is not told by color alone */
 nav.rail .attn{position:absolute;right:11px;top:11px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font:800 13px/1 var(--font);

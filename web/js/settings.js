@@ -11,6 +11,7 @@
 //   fillSettings(element, { sound });
 import { SETS, currentSet, chooseSet } from './soundsets.js';
 import { prefs, save, ALARM_FLOOR } from './prefs.js';
+import { fullscreenOffered, rememberFullscreen } from './fullscreen.js';
 import { getAbout } from './state.js';
 import { THEMES, UNLOCKABLE, getTheme, setTheme, getFx, setFx, getMotion, setMotion } from './theme.js';
 
@@ -164,13 +165,17 @@ export function fillSettings(box, { sound } = {}) {
   ask.append(el('p', { id: 'revealWhy', textContent: 'This shows the name and the rule of every hidden trophy you have not found yet. It is a spoiler. You can hide them again here at any time.' }), el('div', { className: 'set-ctl' }, yes, no));
   box.append(row('Reveal hidden trophies', 'Off by default. The Record page then shows what each hidden trophy asks for.', rv, rv), ask);
 
-  if (document.documentElement.requestFullscreen && matchMedia('(min-width: 601px)').matches) {
+  if (fullscreenOffered()) {
     box.append(el(H, { textContent: 'Display' }));
     // read the state when it is clicked: the button stays on screen, so a value read at draw time goes stale
     const go = Object.assign(el('button', { type: 'button', textContent: document.fullscreenElement ? 'Leave full screen' : 'Full screen' }), {
-      onclick: () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); } });
+      onclick: () => {
+        const on = !document.fullscreenElement;
+        rememberFullscreen(on);   // the choice follows every page of this device
+        (on ? document.documentElement.requestFullscreen() : document.exitFullscreen()).catch(() => {});
+      } });
     document.addEventListener('fullscreenchange', () => { go.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; });   // Esc leaves it too; the page is drawn once, so this is added once
-    box.append(row('Full screen', 'For a TV. The menu hides while it is on; Esc leaves. Not remembered between visits.', go, go));
+    box.append(row('Full screen', 'For a TV. Applies to every page on this device: the menu hides, and each page asks for one tap to go full screen again, since the browser leaves it when the page changes. Esc turns it off.', go, go));
   }
 
   if (navigator.vibrate) {
