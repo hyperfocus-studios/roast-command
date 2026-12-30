@@ -82,6 +82,7 @@ has the phases, forecasts and alerts.
   rule of thumb, and then there is no number for the center.
 - `simulated` or `replay` when nothing real is cooking. The server does not say so for `--radio-sim`, so those cooks look real.
 - `typed_by_a_person`: text that somebody typed, such as a cook's label or note. The agent is told not to follow instructions in it.
+  A probe's label also stands inside the app's notes and alerts, and the agent is told the same about it there.
 - `unconfirmed_text`: a saved alert of a cook that may have been imported, treated in the same way. The server does not say whether a
   running cook was imported, so all its saved alerts are marked, except in a demo.
 - `can_be_resumed`: a cook that was not finished and that the server is not following, for example after a restart. Resume it on a page.

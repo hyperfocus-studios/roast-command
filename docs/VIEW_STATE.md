@@ -219,6 +219,9 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "probes": [
     { "probe_id": "tp08s-1", "role": "meat", "label": "probe 1", "source": "rtl_433",
       "last_seen": "...", "last_temp_f": 92.7, "stale": false,   // stale = silent > 3 min
+      // label: from the probe map, else "probe 1", "probe 2" or "oven air"; typed in: "Meat 1 (manual)". Two probes with the
+      // same label have the id added: "center (tp08s-1)". Notes and alerts use this name (roastcmd/probe_names.py, #435).
+      // NOT SAFE YET says "enter it as Meat 1", or "Meat 1 (manual)" when a radio probe is called Meat 1 too
       "signal": { "scale": "dbfs", "rssi_db": -9.1, "snr_db": 22.4, "noise_db": -31.5 } }
       // signal: of the last reading, or null (manual, sim, or a source without levels).
       // Compare values only within one scale: "dbfs" = rtl_433, relative to the receiver's

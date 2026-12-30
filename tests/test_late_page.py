@@ -128,7 +128,7 @@ def test_a_quiet_probe_warning_ends_when_the_probe_is_back(live):
     s.expect_probes({"rib-1": "meat"}, {}, s.now() - timedelta(minutes=30))
     s.check_probes()
     got = notices_on_connect(c, hub, f"/ws?cook={a}")
-    assert len(got) == 1 and got[0]["text"].startswith("Check rib-1: plug")
+    assert len(got) == 1 and got[0]["text"].startswith("Check probe 1: plug")
     s.ingest_reading(Reading(t=s.now(), probe_id="rib-1", role=ProbeRole.MEAT, temp_f=60, source="rtl_433"))
     assert notices_on_connect(c, hub, f"/ws?cook={a}", "end 2") == []
 

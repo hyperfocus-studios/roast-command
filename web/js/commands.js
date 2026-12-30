@@ -98,8 +98,7 @@ export const confirmProbe = (cookId, probeId) =>
 const WARN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="var(--rc-status-warn)" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="var(--rc-status-warn)" stroke-width="2.4" stroke-linecap="round"/></svg>';
 export function drawMoved(el, st) {
   const html = (st.moved_probes || []).map(m => {
-    const label = (st.probes || []).find(p => p.probe_id === m.probe_id)?.label;
-    const name = esc(label && label !== m.probe_id ? `${label} (${m.probe_id})` : m.probe_id);   // the warning names it by its id
+    const name = esc((st.probes || []).find(p => p.probe_id === m.probe_id)?.label || m.probe_id);   // as the warning names it
     return `<div class="note warn moved">${WARN_ICON}<span>Check that the tip of ${name} is in the center. Probe move suspected.</span>`
       + (st.can_control ? `<button type="button" data-probe="${esc(m.probe_id)}" aria-label="Confirm probe position: ${name}">Confirm probe position</button>` : '') + '</div>';
   }).join('');
