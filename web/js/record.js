@@ -96,8 +96,8 @@ function renderStats(s) {
 // Each group's share of its trophy levels, with its tier in words (Bronze, Silver, Gold) and what is left for the next one. Platinum is Gold in all five.
 function renderGroups(groups, pl) {
   $('groups').innerHTML = groups.map(g => {
-    const tier = g.tier ? `<i class="tag">${esc(g.tier.name)}</i>` : '';
-    const next = g.next ? `${plural(g.next.left, 'more level')} to ${esc(g.next.name)}.` : 'All levels earned.';
+    const tier = g.tier ? ` <i class="tag">${esc(g.tier.name)}</i>` : '';
+    const next = g.next ? `${plural(g.next.left, 'more level')} to ${esc(g.next.name)}.` : (g.levels_earned >= g.levels_total ? 'All levels earned.' : 'Gold reached.');
     return `<li><b>${esc(g.name)}${tier}</b><span class="gn">${num(g.levels_earned)} of ${plural(g.levels_total, 'level')}</span>` +
       `<div class="meter" role="img" aria-label="${esc(g.name)}: ${g.percent}% of levels earned"><i style="width:${g.percent}%"></i></div><span class="gnext">${next}</span></li>`;
   }).join('');

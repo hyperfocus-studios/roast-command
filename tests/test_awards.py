@@ -1253,18 +1253,18 @@ def test_every_group_has_its_levels_counted_from_trophies_that_are_not_hidden():
     res = awards.evaluate(_many(30), TODAY)
     assert [g["id"] for g in res["groups"]] == ["service", "accuracy", "completion", "craft", "discipline"]
     for g in res["groups"]:
-        mine = [t for t in res["trophies"] if t["group"] == g["id"] and not t["hidden"]]
+        mine = [t for t in res["trophies"] if t["group"] == g["id"] and not t["hidden"] and t["id"] != "wireless-duty"]
         assert g["levels_total"] == sum(len(t["levels"]) for t in mine) > 0
         assert g["levels_earned"] == sum(len(t["earned"]) for t in mine)
         assert g["percent"] == round(100 * g["levels_earned"] / g["levels_total"])
 
 
-def test_bronze_silver_and_gold_are_a_quarter_half_and_all_of_a_groups_levels():
+def test_bronze_silver_and_gold_are_a_quarter_half_and_three_quarters_of_a_groups_levels():
     res = awards.evaluate([], TODAY)
     # the levels needed are fixed by the catalog: pin them so a new trophy has to move them on purpose
     assert {g["id"]: [t["need"] for t in g["tiers"]] for g in res["groups"]} == {
-        "service": [5, 9, 18], "accuracy": [7, 14, 27], "completion": [3, 5, 10], "craft": [8, 15, 30], "discipline": [3, 6, 11]}
-    assert [(t["name"], t["percent"]) for t in res["groups"][0]["tiers"]] == [("Bronze", 25), ("Silver", 50), ("Gold", 100)]
+        "service": [5, 9, 14], "accuracy": [7, 14, 21], "completion": [2, 4, 6], "craft": [8, 15, 23], "discipline": [3, 6, 9]}
+    assert [(t["name"], t["percent"]) for t in res["groups"][0]["tiers"]] == [("Bronze", 25), ("Silver", 50), ("Gold", 75)]
     assert all(g["tier"] is None and not any(t["earned"] for t in g["tiers"]) for g in res["groups"])
     # one real cook earns 7 accuracy levels, exactly Bronze there, and nothing yet elsewhere
     one = awards.evaluate([cook(1)], TODAY)
@@ -1272,6 +1272,15 @@ def test_bronze_silver_and_gold_are_a_quarter_half_and_all_of_a_groups_levels():
     assert acc["levels_earned"] == 7 and acc["tier"] == {"id": "bronze", "name": "Bronze"}
     assert acc["next"] == {"id": "silver", "name": "Silver", "need": 14, "left": 7}
     assert _group(one, "service")["tier"] is None and _group(one, "service")["next"]["name"] == "Bronze"
+
+
+def test_wireless_duty_is_a_trophy_but_is_in_no_group_total():
+    res = awards.evaluate([{**cook(i), "wireless": True} for i in range(1, 6)], TODAY)
+    assert levels(res, "wireless-duty") == 2
+    comp = _group(res, "completion")
+    assert comp["levels_total"] == 7 and comp["levels_earned"] == sum(len(t["earned"]) for t in res["trophies"] if t["group"] == "completion" and t["id"] != "wireless-duty" and not t["hidden"])
+    # a cook with no Bluetooth probe can reach Gold in Completion: 6 of the 7 levels
+    assert [t["need"] for t in comp["tiers"]][-1] == 6
 
 
 def test_a_tier_is_dated_by_the_cook_that_reached_it():

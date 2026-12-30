@@ -123,8 +123,8 @@
     {
      "id": "gold",
      "name": "Gold",
-     "percent": 100,
-     "need": 18,
+     "percent": 75,
+     "need": 14,
      "earned": false,
      "earned_on": null,
      "cook_id": null
@@ -144,8 +144,8 @@
    "next": {
     "id": "gold",
     "name": "Gold",
-    "need": 27,
-    "left": 10
+    "need": 21,
+    "left": 4
    },
    "tiers": [
     {
@@ -169,8 +169,8 @@
     {
      "id": "gold",
      "name": "Gold",
-     "percent": 100,
-     "need": 27,
+     "percent": 75,
+     "need": 21,
      "earned": false,
      "earned_on": null,
      "cook_id": null
@@ -180,25 +180,20 @@
   {
    "id": "completion",
    "name": "Completion",
-   "levels_earned": 7,
-   "levels_total": 10,
-   "percent": 70,
+   "levels_earned": 6,
+   "levels_total": 7,
+   "percent": 86,
    "tier": {
-    "id": "silver",
-    "name": "Silver"
-   },
-   "next": {
     "id": "gold",
-    "name": "Gold",
-    "need": 10,
-    "left": 3
+    "name": "Gold"
    },
+   "next": null,
    "tiers": [
     {
      "id": "bronze",
      "name": "Bronze",
      "percent": 25,
-     "need": 3,
+     "need": 2,
      "earned": true,
      "earned_on": "2026-03-20",
      "cook_id": "20260320-1100-prime_rib-2"
@@ -207,19 +202,19 @@
      "id": "silver",
      "name": "Silver",
      "percent": 50,
-     "need": 5,
+     "need": 4,
      "earned": true,
-     "earned_on": "2026-12-05",
-     "cook_id": "20261205-0900-prime_rib-11"
+     "earned_on": "2026-11-26",
+     "cook_id": "20261126-1100-prime_rib-10"
     },
     {
      "id": "gold",
      "name": "Gold",
-     "percent": 100,
-     "need": 10,
-     "earned": false,
-     "earned_on": null,
-     "cook_id": null
+     "percent": 75,
+     "need": 6,
+     "earned": true,
+     "earned_on": "2026-12-05",
+     "cook_id": "20261205-0900-prime_rib-11"
     }
    ]
   },
@@ -261,8 +256,8 @@
     {
      "id": "gold",
      "name": "Gold",
-     "percent": 100,
-     "need": 30,
+     "percent": 75,
+     "need": 23,
      "earned": false,
      "earned_on": null,
      "cook_id": null
@@ -307,8 +302,8 @@
     {
      "id": "gold",
      "name": "Gold",
-     "percent": 100,
-     "need": 11,
+     "percent": 75,
+     "need": 9,
      "earned": false,
      "earned_on": null,
      "cook_id": null
@@ -320,9 +315,9 @@
   "id": "platinum",
   "name": "Platinum",
   "earned": false,
-  "groups_gold": 0,
+  "groups_gold": 1,
   "groups_total": 5,
-  "rule_text": "Gold in all five groups: every level of every trophy that is not hidden.",
+  "rule_text": "Gold in all five groups: three quarters of the levels of every trophy that is not hidden, not counting Wireless Duty.",
   "earned_on": null,
   "cook_id": null
  },

@@ -77,10 +77,12 @@ RANKS = (
 )
 
 # Group tiers and Platinum (#268, idea 3): each group's standing is the share of the levels of its permanent, non-hidden trophies
-# earned so far. Bronze, Silver and Gold are a quarter, half and all of them. Platinum is Gold in all five groups. Worked out
-# from the earned levels each time, so a cook logged before this rule existed counts. A hidden trophy is never needed for a tier.
+# earned so far. Bronze, Silver and Gold are a quarter, half and three quarters of them. Platinum is Gold in all five groups. Worked
+# out from the earned levels each time, so a cook logged before this rule existed counts. A hidden trophy is never needed for a
+# tier, and neither is Wireless Duty, which needs a Bluetooth probe the cook may not own.
+NOT_FOR_TIERS = frozenset({"wireless-duty"})   # earned and shown as a trophy, but its levels are in no group total
 GROUPS = (("service", "Service"), ("accuracy", "Accuracy"), ("completion", "Completion"), ("craft", "Craft"), ("discipline", "Discipline"))
-GROUP_TIERS = (("bronze", "Bronze", 25), ("silver", "Silver", 50), ("gold", "Gold", 100))   # (id, name, percent of the group's levels)
+GROUP_TIERS = (("bronze", "Bronze", 25), ("silver", "Silver", 50), ("gold", "Gold", 75))   # (id, name, percent of the group's levels)
 
 Facts = dict[str, Any]
 
@@ -911,7 +913,7 @@ def _group_standing(trophies: list[dict], order: dict[str, int]) -> tuple[list[d
     reached it; `order` ranks the counted cooks, oldest first, so two levels earned on one day keep their order."""
     groups = []
     for gid, gname in GROUPS:
-        mine = [t for t in trophies if t["group"] == gid and not t["hidden"]]
+        mine = [t for t in trophies if t["group"] == gid and not t["hidden"] and t["id"] not in NOT_FOR_TIERS]
         total = sum(len(t["levels"]) for t in mine)
         dated = sorted(((e["earned_on"], order[e["cook_id"]], e["cook_id"]) for t in mine for e in t["earned"]))
         tiers = []
@@ -931,7 +933,7 @@ def _group_standing(trophies: list[dict], order: dict[str, int]) -> tuple[list[d
     full = len(golds) == len(groups)
     last = max(golds, key=lambda t: (t["earned_on"], order[t["cook_id"]])) if full else None
     platinum = {"id": "platinum", "name": "Platinum", "earned": full, "groups_gold": len(golds), "groups_total": len(groups),
-                "rule_text": "Gold in all five groups: every level of every trophy that is not hidden.",
+                "rule_text": "Gold in all five groups: three quarters of the levels of every trophy that is not hidden, not counting Wireless Duty.",
                 "earned_on": last["earned_on"] if last else None, "cook_id": last["cook_id"] if last else None}
     return groups, platinum
 

@@ -625,7 +625,7 @@ It is listed in `custom_pull`, with the sentence the Record page shows; it still
  latest: [{id, name, group, level, levels, earned_on, cook_id, period?}],        // newest first, at most 5
  groups: [{id, name, levels_earned, levels_total, percent,                         // one per group, in page order; hidden trophies are not counted
            tier: {id, name} | null, next: {id, name, need, left} | null,           // the highest tier reached; the next one, null at Gold
-           tiers: [{id: "bronze"|"silver"|"gold", name, percent: 25|50|100, need, earned, earned_on, cook_id}]}],
+           tiers: [{id: "bronze"|"silver"|"gold", name, percent: 25|50|75, need, earned, earned_on, cook_id}]}],
  platinum: {id: "platinum", name, earned, groups_gold, groups_total, rule_text, earned_on, cook_id},   // Gold in all five groups
  trophies: [{id, name, group, kind: "permanent", rule_text, levels: [{level, need}],
              earned: [{level, earned_on, cook_id}], progress: {level, have, need, unit, detail} | null,
@@ -676,7 +676,8 @@ on one day, one unit for each such day).
 
 Group tiers and Platinum (rules version 9, #268): `groups` gives each of the five groups its share of the trophy levels earned,
 counting the levels of its permanent trophies that are not hidden (a hidden trophy never has to be found for a tier, and its levels are in
-neither number). Bronze, Silver and Gold are a quarter, half and all of those levels (`need` is the number of levels, rounded up). Platinum
+neither number). Wireless Duty is left out of the totals too: it needs a Bluetooth probe the cook may not own, so it is still a trophy
+but adds nothing to a group (`NOT_FOR_TIERS` in `awards.py`). Bronze, Silver and Gold are a quarter, half and three quarters of those levels (`need` is the number of levels, rounded up). Platinum
 is Gold in all five groups. Nothing is stored: tiers come from the earned levels each time, so cooks logged before this rule count, and a tier is
 dated by the cook that earned the level that reached it (`earned_on` and `cook_id` are null until it is reached). Recurring awards, seasonal and
 limited editions are not part of a group's tiers. A trophy added in a later rules version adds its levels to its group.
