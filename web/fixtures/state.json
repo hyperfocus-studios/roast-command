@@ -295,7 +295,7 @@
   },
   "notes": [
    "Expected rise in the rest: 1 F.",
-   "Check that tp08s-2 is in center. It reads 6 F hotter than tp08s-1."
+   "Check that Meat 2 is in center. It reads 6 F hotter than Meat 1."
   ]
  },
  "prediction_history": [
@@ -472,7 +472,7 @@
   "silent_since": null,
   "relink": []
  },
- "peak_temp_f": null,
+ "peak_temp_f": 119.3,
  "pull_alarm": null,
  "step_alerts": [],
  "moved_probes": [],

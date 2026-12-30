@@ -409,7 +409,7 @@ def test_plan_opens_and_closes(browser, site, page_name, w, h, button):
         "Profile": "Prime rib, medium-rare", "Cut": "Prime rib, 4 ribs, bone-in", "Weight": "9.6 lb",
         "Size": "9.5 in long, 23 in around", "Start temperature": "38°F", "Oven start": "Cold oven",
         "Method": "Low roast, rest, then sear", "Oven temperature": "250°F", "Pull at": "118°F",
-        "Doneness": "Medium-rare after carryover", "Rest": "30 min, uncovered", "Sear": "550°F, for 10 min",
+        "Doneness": "Medium-rare at carving", "Rest": "30 min, uncovered", "Sear": "550°F, for 10 min",
         "Sear preheat": "15 min, during the rest", "Dinner": "7:00 PM"}
     # read-only: closing is the only thing to press
     assert page.locator("dialog.plan").locator("button, input, select, a").count() == 1
@@ -476,7 +476,7 @@ def test_plan_for_a_chicken_has_no_sear(browser, site):
     assert rows["Cut"] == "Whole chicken" and rows["Oven start"] == "Preheated" and rows["Method"] == "Roast, then rest"
     assert rows["Sear"] == "No sear" and "Sear preheat" not in rows
     assert rows["Safe temperature"] == "165°F before serving"
-    assert rows["Doneness"] == "Rises to 165 while it rests: check before carving"
+    assert rows["Doneness"] == "Must reach 165 in the rest. Check for 165 before carving"
     assert page.evaluate("document.documentElement.scrollWidth") <= 360
     page.close()
 
@@ -1721,7 +1721,7 @@ def test_a_page_opened_after_a_resume_shows_its_probe_note(browser, live, page_n
     assert post("/api/cook/resume", {"cook_id": a})["ok"]
     time.sleep(1)                                         # the server has sent its notices, to no page
     page, problems = _late_page(browser, f"{base}/{page_name}?cook={a}")   # view-only
-    note = page.locator(".banner-warn", has_text="rib-1 is in cook")
+    note = page.locator(".banner-warn", has_text="Rib center is in cook")
     note.wait_for(timeout=10000)
     assert note.count() == 1
     page.reload()
@@ -1801,6 +1801,171 @@ def test_a_view_only_screen_silences_only_itself(browser, live):
     for page, problems in pages:
         assert not problems, problems
         page.close()
+
+
+def _two_screens(browser, base, cook, names=("", "phone.html"), key=True):
+    """Two screens on one cook, each with its own storage, connected and with sound on. With the 2D roast: with no
+    graphics card (CI) drawing the 3D one can freeze a page for 10 s, longer than these tests wait."""
+    out = []
+    for name in names:
+        page, problems = _live_page(browser)
+        page.route("**/roast3d/roast3d.js", lambda route: route.abort())
+        page.add_init_script("const W = WebSocket; window.WebSocket = class extends W { constructor(...a) { super(...a); window.__ws = this; } }")
+        q = "&".join(([f"cook={cook}"] if cook else []) + ([f"key={LIVE_KEY}"] if key else []))
+        page.goto(f"{base}/{name}?{q}")
+        page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live' && !!s.store.view.state)")
+        page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
+        out.append((page, problems))
+    return out
+
+
+def _close(screens):
+    for page, problems in screens:
+        assert not problems, problems
+        page.close()
+
+
+def _rings(page, text):
+    page.wait_for_function("t => [...document.querySelectorAll('.banner-alarm')].some(b => b.textContent.includes(t))", arg=text, timeout=20000)
+    assert page.evaluate(SOUNDING) is True
+
+
+def _quiet(page):
+    page.wait_for_function("!document.querySelector('.banner-alarm')", timeout=10000)
+    assert page.evaluate(SOUNDING) is False
+
+
+def _press_silence(page, text=""):
+    page.locator(".banner-alarm", has_text=text).locator("button", has_text="SILENCE").click()
+
+
+def test_silence_stops_a_step_alarm_on_every_screen(browser, live):   # #487
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    screens = _two_screens(browser, base, a)
+    (one, _), (two, _) = screens
+    _sear_overdue(post, a)
+    for page, _ in screens:
+        _rings(page, "Sear time is up")
+    _press_silence(one)
+    _quiet(one)
+    _quiet(two)
+    s = hub.find(a)
+    assert "sear-out" in s.steps_up and s.eng.phase_at(s.now()).value == "sear"     # heard, not done
+    for page, _ in screens:
+        assert "Sear time is up" in page.inner_text("#alarm")                       # and still on the page
+    assert any("Sear time is up" in n["text"] for n in one.evaluate("fetch('/api/notices').then(r => r.json())")["cooks"])
+    s.notice("Take roast out now. Sear time is up.", "alarm", step_alert="sear-out")   # raised again: it sounds again
+    for page, _ in screens:
+        _rings(page, "Sear time is up")
+    _close(screens)
+
+
+def test_silence_stops_a_pull_alarm_that_is_ringing_on_another_screen(browser, live):   # #487
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    screens = _two_screens(browser, base, a)
+    (one, _), (two, _) = screens
+    _overdue(post, a)
+    for page, _ in screens:
+        _rings(page, CHECK)
+    s = hub.find(a)
+    alarm = s.pull_alarms["check"]
+    _press_silence(two)
+    _quiet(two)
+    _quiet(one)
+    assert alarm.silenced
+    s.notice("Is the roast still in?", "alarm", pull_alarm=alarm.id)                # a repeat already on its way
+    for page, _ in screens:
+        page.wait_for_function("document.querySelector('#alarm').textContent.includes('Is the roast still in?')", timeout=10000)
+        assert page.locator(".banner-alarm").count() == 0
+    s.notice("Pull roast now", "alarm", pull_alarm="another")
+    for page, _ in screens:
+        _rings(page, "Pull roast now")
+    _close(screens)
+
+
+@pytest.mark.parametrize("cooks", [0, 2])
+def test_silence_stops_an_alarm_of_no_cook_and_leaves_a_cooks_own(browser, live, cooks):   # #487
+    base, hub, post = live
+    ids = [post("/api/cook", {**x, "probes": []})["cook_id"] for x in (RIB, LOIN)[:cooks]]
+    screens = _two_screens(browser, base, ids[0] if ids else None, names=("", ""))
+    (one, _), (two, _) = screens
+    hub._radio_notice("Radio has stopped", "alarm")
+    for cid, text in zip(ids, ("First cook's alarm", "Second cook's alarm")):
+        hub.notice(text, "alarm", cid)
+    for page, _ in screens:
+        page.wait_for_function(f"document.querySelectorAll('.banner-alarm, .banner-more').length === {3 if cooks else 1}", timeout=20000)
+        if cooks:
+            page.click(".banner-more")   # two show at once: the radio's, the oldest, is in the full list
+        _rings(page, "Radio has stopped")
+    _press_silence(one, "Radio has stopped")
+    for page, _ in screens:
+        page.wait_for_function(f"document.querySelectorAll('.banner-alarm').length === {cooks}", timeout=10000)
+        assert "Radio has stopped" not in page.inner_text(".banners")
+        assert page.evaluate(SOUNDING) is bool(cooks)
+    if cooks:
+        _press_silence(two, "Second cook's alarm")
+        one.wait_for_function("document.querySelectorAll('.banner-alarm').length === 1", timeout=10000)
+        _rings(one, "First cook's alarm")
+    _close(screens)
+
+
+def test_an_old_pages_silence_leaves_a_newer_alarm(browser, live):   # #487
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    screens = _two_screens(browser, base, a)
+    (one, _), (two, _) = screens
+    hub.notice("Older alarm", "alarm", a)
+    for page, _ in screens:
+        _rings(page, "Older alarm")
+    one.evaluate("window.__ws.onmessage = null")           # its connection hangs
+    hub.notice("Newer alarm", "alarm", a)
+    _rings(two, "Newer alarm")
+    _press_silence(one)
+    _quiet(one)
+    two.wait_for_timeout(1500)
+    _rings(two, "Newer alarm")
+    _close(screens)
+
+
+def test_a_page_that_was_away_hears_of_the_silence_when_it_reconnects(browser, live):   # #487
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    screens = _two_screens(browser, base, a)
+    (one, _), (two, _) = screens
+    hub.notice("Check the oven", "alarm", a)
+    for page, _ in screens:
+        _rings(page, "Check the oven")
+    two.evaluate("window.__ws.onmessage = null")
+    _press_silence(one)
+    two.wait_for_timeout(1000)
+    _rings(two, "Check the oven")
+    two.evaluate("window.__ws.close()")                    # it reconnects
+    _quiet(two)
+    _close(screens)
+
+
+def test_a_view_only_screen_hears_a_silence_and_sends_none(browser, live):   # #487
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    control, view = _two_screens(browser, base, a, names=("",)), _two_screens(browser, base, a, names=("phone.html",), key=False)
+    (one, _), (two, _) = control[0], view[0]
+    sent = []
+    two.on("request", lambda r: sent.append(r.url) if r.method == "POST" else None)
+    for text, press, other in (("First", two, one), ("Second", one, two)):
+        hub.notice(text, "alarm", a)
+        for page in (one, two):
+            _rings(page, text)
+        _press_silence(press)
+        _quiet(press)
+        if other is one:
+            one.wait_for_timeout(1000)
+            _rings(one, text)
+        else:
+            _quiet(two)
+    assert not sent
+    _close(control + view)
 
 
 def test_the_overview_says_that_a_pull_is_due(browser, live):   # #195
@@ -1893,7 +2058,7 @@ def test_overview_moves_a_probe_and_closes_a_cook(browser, live):
     page.click('#probes button[data-id="air-a"]')
     page.wait_for_function("document.querySelector('#msg').textContent.includes('now in')")
     assert hub.assignments.holders("air-a") == [a, b]
-    assert "Air-a now in \"Prime rib, medium-rare\", \"Top loin, low and slow\"." == page.inner_text("#msg")
+    assert "Oven A now in \"Prime rib, medium-rare\", \"Top loin, low and slow\"." == page.inner_text("#msg")
     page.select_option('#probes select[data-id="rib-1"]', f"remove|{a}")
     page.click('#probes button[data-id="rib-1"]')
     page.wait_for_function("document.querySelector('#msg').textContent.includes('unassigned')")
@@ -4491,8 +4656,10 @@ def test_roast_figures_are_readable_over_the_2d_and_the_3d_view(browser, site, t
         found[view] = page.evaluate(CONTRAST_JS, "#figs")
         for corner in ("#tag3d", "#legend3d"):   # #303: the tag and the color legend at the bottom of the view
             found[f"{view} {corner}"] = page.evaluate(CONTRAST_JS, corner)
-    page.evaluate("() => { document.querySelector('#figs').innerHTML = '<span>NO TEMPERATURE PROFILE YET</span>'; }")
-    found["no profile"] = page.evaluate(CONTRAST_JS, "#figs")
+    # replaced and measured in one step: the page redraws the figures at least every 10 s, which takes this text away
+    found["no profile"] = page.evaluate("""() => {
+      document.querySelector('#figs').innerHTML = '<span>NO TEMPERATURE PROFILE YET</span>';
+      return (""" + CONTRAST_JS + """)('#figs'); }""")
     ctx.close()
     assert len(found["2D"]) >= 6 and len(found["3D"]) >= 6 and len(found["no profile"]) == 1, found   # labels and values
     assert all(found[f"{v} {c}"] for v in ("2D", "3D") for c in ("#tag3d", "#legend3d")), found
@@ -6626,7 +6793,7 @@ def test_closed_settings_drawer_casts_no_shadow(browser, site):   # #331
 
 _JUMP = "2026-12-24T16:10:00-08:00"
 _MOVED = [{"probe_id": "tp08s-1", "t": _JUMP, "from_f": 85.7, "to_f": 108.0}]
-_WARNING = "Check center with another thermometer and enter reading. Probe move suspected: tp08s-1 jumped 22 F in 2 min."
+_WARNING = "Check center with another thermometer and enter reading. Probe move suspected: Meat 1 jumped 22 F in 2 min."
 
 
 def _doubtful(browser, site, page_name, w, h, control=True):
@@ -6715,7 +6882,7 @@ def test_the_banner_button_confirms_and_the_banner_goes_when_settled(browser, si
     assert [c[1]["cmd"] for c in sent] == ["confirm_probe"]
     page.close()
     # confirmed on another screen, or settled by a hand check: the banner goes here too
-    done = {"type": "notice", "id": "c/n2", "level": "info", "text": "Correct probe position confirmed: tp08s-1 at 4:12 PM.",
+    done = {"type": "notice", "id": "c/n2", "level": "info", "text": "Correct probe position confirmed: Meat 1 at 4:12 PM.",
             "t": st["now"], "cook_id": st["cook_id"], "cook_name": st["cook_name"], "confirmed_probe": "tp08s-1"}
     for msg in (done, {"type": "state", "state": {**st, "moved_probes": []}}):
         page, _, _ = _doubtful(browser, site, "phone.html", 390, 844)
@@ -6726,9 +6893,19 @@ def test_the_banner_button_confirms_and_the_banner_goes_when_settled(browser, si
         page.close()
 
 
+def test_a_probe_label_does_not_make_a_note_a_warning(browser, site):
+    page = browser.new_page()
+    page.goto(f"{site}/phone.html?fixture=1")
+    level = lambda n: page.evaluate("async n => (await import('./js/util.js')).noteLevel(n)", n)  # noqa: E731
+    assert level("Off-center is the slower spot (120 F, hot side 131 F): the pull waits for it.") == "info"
+    assert level("Check that hot side is in center. It reads 9 F hotter than off-center.") == "warn"
+    assert level("NOT SAFE YET: hot side jumped 22 F at 5:31 PM and may have moved, so it does not count.") == "warn"
+    page.close()
+
+
 def test_a_page_without_control_shows_the_doubt_but_no_button(browser, site):
     page, _, _ = _doubtful(browser, site, "phone.html", 390, 844, control=False)
-    assert "Probe move suspected." in page.inner_text("#moved") and page.locator("#moved button").count() == 0
+    assert "the tip of Meat 1 is in the center. Probe move suspected." in page.inner_text("#moved") and page.locator("#moved button").count() == 0
     assert page.locator(".banner-warn button").all_inner_texts() == ["Dismiss"]
     page.close()
 

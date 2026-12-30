@@ -21,6 +21,7 @@ call until the pull. It is never locked, because a late oven change moves the ri
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
@@ -30,6 +31,7 @@ from . import planner
 from .fit import NFIX, PRIOR_SD_OVEN_AMB_C, PRIOR_SD_OVEN_C, Fitter, FitResult, Obs, bin_readings, structural_sd_min, t0_prior
 from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status)
 from .oven import OvenSchedule, air_series, nominal_air, oven_check, sear_oven_state
+from .probe_names import first_word, typed_name
 from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, serve_rise_share, two_spots
 from .words import SEAR, STALLED, after, carve_check, clock, preheat
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in, roast_geometry, simulate, temp_at)
@@ -76,6 +78,17 @@ PULL_SHORT_F = 3.0
 PULL_READING_S = 120   # a probe reading this close to the pull is its temperature at the pull
 
 
+# Which meat reading is the start temperature (`start_reading_f`), in minutes from put-in.
+# PROVISIONAL: the last five were tuned on simulated readings, not measured: no real cook had a probe in air at put-in.
+START_BEFORE_MIN = 45.0
+START_NEAR_MIN = 5.0   # a typed-in reading this close before put-in counts as much as one after it
+START_AFTER_MIN = 8.0  # a probe has to be heard this soon after put-in to show the start temperature
+START_LATE_MIN = 30.0  # a probe pushed in up to here shows that its first readings were room air; later it is just a moved probe
+START_SAME_F = 1.0     # readings this close are the same but for noise
+START_FALL_MIN = 2.0   # a probe that fell more than that in this long is still cooling from room air
+START_AIR_F = 5.0      # this much warmer than the meat turns out to be: the probe was in the air
+
+
 MARKERS = ("door", "setpoint", CONFIRMED)   # kinds of note logged during a phase that do not start one
 
 
@@ -87,6 +100,63 @@ def _max_age(r: Reading) -> timedelta:
     return MANUAL_STALE_AFTER if r.source == "manual" else STALE_AFTER
 
 
+def _probe_start(rs: list[tuple[float, float]], end: float) -> tuple[float, float] | None:
+    """One probe's reading of the meat as it went in, or None if it does not show that (yet).
+
+    `rs`: its readings as (minutes from put-in, deg F), oldest first. `end`: now, in the same minutes.
+    """
+    # 1. A single reading below both its neighbors is a bad one, not the meat: raise it to the lower neighbor.
+    level = list(rs)
+    for i in range(1, len(rs) - 1):
+        level[i] = (rs[i][0], max(rs[i][1], min(rs[i - 1][1], rs[i + 1][1])))
+    # 2. It has to be heard in the first minutes after put-in.
+    since = [(m, f) for m, f in level if m >= 0]
+    early = [f for m, f in since if m <= START_AFTER_MIN]
+    if not early:
+        return None
+    # 3. Its coldest level since put-in is the meat, unless it only just got there and is still cooling from room air.
+    # "Just" is the last minutes up to now, and at least the reading before the coldest, however long ago that was.
+    at, coldest = min(since, key=lambda x: x[1])
+    if at >= end - START_FALL_MIN:
+        lately = [f for m, f in level if m >= end - START_FALL_MIN]
+        lately += [f for (_, f), (following, _) in zip(level, level[1:]) if following == at]
+        if max(lately) - coldest > START_SAME_F:
+            return None
+    # 4. Far colder later than in the first minutes: it was pushed in after them, when the meat may have warmed already.
+    if min(early) - coldest > START_AIR_F:
+        return None
+    # 5. The first reading near the coldest level: the coldest one itself is low by the noise.
+    return next((m, f) for m, f in since if f <= coldest + START_SAME_F)
+
+
+def start_reading_f(meat: list[Reading], t_in: datetime, now: datetime, entered_f: float | None) -> float | None:
+    """The meat's temperature as it went in, from the readings around put-in, or None to go by the entered one.
+
+    `meat`: meat readings up to now, oldest first. A probe also transmits while it lies in room air, and one reading cannot
+    show that (#529). But meat in the oven does not get colder, so each probe counts with its coldest level since put-in
+    (the first reading near it: the coldest one itself is low by the noise), and one much warmer than the others is left
+    out. The rest all read the meat, so the earliest of these readings is used. A typed-in reading was taken in the meat on
+    purpose, so it counts from just before put-in.
+    """
+    probes: dict[str, list[tuple[float, float]]] = {}
+    typed: list[tuple[float, float]] = []
+    for r in meat:
+        m = (r.t - t_in).total_seconds() / 60.0
+        if -START_BEFORE_MIN <= m <= START_LATE_MIN:
+            (typed if r.source == "manual" else probes.setdefault(r.probe_id, [])).append((m, r.temp_f))
+    found = [(m, f) for m, f in typed if -START_NEAR_MIN <= m <= START_AFTER_MIN]
+    end = (now - t_in).total_seconds() / 60.0
+    found += [x for rs in probes.values() if (x := _probe_start(rs, end)) is not None]
+    if found:
+        limit = min(f for _, f in found) + START_AIR_F
+        return min((x for x in found if x[1] <= limit), key=lambda x: x[0])[1]
+    # Nothing from after put-in: the newest from before it. A probe that reads warmer than the entered temperature may be
+    # in room air, so it does not count.
+    limit = (38.0 if entered_f is None else entered_f) + START_AIR_F
+    before = [x for x in typed if x[0] < 0] + [rs[-1] for rs in probes.values() if rs[-1][0] < 0 and rs[-1][1] <= limit]
+    return max(before, key=lambda x: x[0])[1] if before else None
+
+
 # A cut with a safe temperature also has to stay out of the oven for 3 min once it is there (USDA: 145 F, then a 3 min
 # rest) before the app says that it is at the serving temperature.
 SAFE_HOLD = timedelta(minutes=3)
@@ -94,8 +164,8 @@ SERVE_CLEAR_F = 1.0   # a probe that got to the serving temperature is there unt
 
 
 def _check_as(m: ProbeMove) -> str:
-    """Where a hand check goes: not on the line of the typed-in probe that is in doubt."""
-    return "Meat 2" if m.probe_id == "manual-meat-1" else "Meat 1"
+    """The typed-in probe a hand check goes to: not the one that is in doubt."""
+    return "manual-meat-2" if m.probe_id == "manual-meat-1" else "manual-meat-1"
 
 
 def unsafe_pull_note(cut: str, pull_f: float) -> str | None:
@@ -140,6 +210,8 @@ class CookEngine:
         # probe_id -> when the probe left this cook (moved to another one). Its readings stay in the
         # fit and the chart, but from then on the pull no longer waits for it or warns about it.
         self.released: dict[str, datetime] = {}
+        # what the notes call a probe. A cook session sets its own, which knows the labels
+        self.probe_name: Callable[[str], str] = typed_name
 
     # ------------------------------------------------------------------ inputs
     def add_reading(self, r: Reading) -> None:
@@ -290,6 +362,13 @@ class CookEngine:
                 ids.append(r.probe_id)
         return ids
 
+    def _entry(self, typed: str) -> str:
+        """Where to enter a hand check: "Meat 1", or "Meat 1 (manual)" when a radio probe is called Meat 1 too."""
+        name = typed_name(typed)
+        radio = [self.probe_name(p).casefold() for p in self.meat_probe_ids() if not p.startswith("manual-")]
+        clash = any(n == name.casefold() or n.startswith(f"{name.casefold()} (") for n in radio)   # "Meat 1 (tp08s-1)": two of them
+        return f"{name} (manual)" if clash else name
+
     # ------------------------------------------------------------------ predict
     def predict(self, now: datetime) -> Prediction:
         phase = self.phase_at(now)
@@ -391,14 +470,7 @@ class CookEngine:
         ids = self.meat_probe_ids()
         meat = [r for r in self.readings if r.role == ProbeRole.MEAT and r.t <= now]
         # start temp prior: a meat reading taken around the time it went in
-        first = None
-        for r in meat:
-            dtm = (r.t - t_in).total_seconds() / 60.0
-            if -45 <= dtm <= 8:
-                first = r.temp_f
-                if dtm >= -5:
-                    break
-        t0m, t0s = t0_prior(self.roast.start_temp_f, first)
+        t0m, t0s = t0_prior(self.roast.start_temp_f, start_reading_f(meat, t_in, now, self.roast.start_temp_f))
         ts, ys, used = [], [], []
         for pid in ids:
             rs = [r for r in meat if r.probe_id == pid and r.t >= t_in]
@@ -786,7 +858,7 @@ class CookEngine:
     def _silent_notes(self, silent: list[Reading], now: datetime, pull_now: bool) -> list[str]:
         """Name the probes the pull no longer waits for. A typed-in reading is a single check and not
         expected to repeat, so it is only mentioned when it could have held back the pull."""
-        return [f"Check the meat at {r.probe_id} with a thermometer and enter reading. "
+        return [f"Check the meat at {self.probe_name(r.probe_id)} with a thermometer and enter reading. "
                 f"No reading for {(now - r.t).total_seconds() / 60:.0f} min."
                 for r in silent if r.source != "manual" or (pull_now and r.temp_f < self.plan.pull_temp_f)]
 
@@ -796,11 +868,12 @@ class CookEngine:
             items = sorted(latest.values(), key=lambda r: r.temp_f)
             cool, hot = items[0], items[-1]
             if abs((hot.t - cool.t).total_seconds()) <= 20 * 60 and hot.temp_f - cool.temp_f > DISAGREE_F:
+                cool_name, hot_name = self.probe_name(cool.probe_id), self.probe_name(hot.probe_id)
                 if two_spots(self.roast.cut):
-                    return [f"{cool.probe_id} is the slower spot ({cool.temp_f:.0f} F, {hot.probe_id} "
+                    return [f"{first_word(cool_name, cool.probe_id)} is the slower spot ({cool.temp_f:.0f} F, {hot_name} "
                             f"{hot.temp_f:.0f} F): the pull waits for it."]
-                notes.append(f"Check that {hot.probe_id} is in center. It reads {hot.temp_f - cool.temp_f:.0f} F hotter than "
-                             f"{cool.probe_id}.")
+                notes.append(f"Check that {hot_name} is in center. It reads {hot.temp_f - cool.temp_f:.0f} F hotter than "
+                             f"{cool_name}.")
         return notes
 
     # --- phases after the low roast ---------------------------------------------
@@ -931,13 +1004,13 @@ class CookEngine:
         peaks, doubt, _ = safe_result([r for r in self.readings if r.t <= now], self.meat_probe_ids(), trusted, moves,
                                       self.first_jumps(look), pull, end, safe, held)
         if doubt is not None and self.confirmed_only(doubt, look):
-            return (f"NOT SAFE YET: {doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)}, so it does "
+            return (f"NOT SAFE YET: {self.probe_name(doubt.probe_id)} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)}, so it does "
                     f"not count, even with its position confirmed. Check {safe_spot(self.roast.cut)} with another "
-                    f"thermometer and enter it as {_check_as(doubt)}: it needs {safe:.0f} F.", False)
+                    f"thermometer and enter it as {self._entry(_check_as(doubt))}: it needs {safe:.0f} F.", False)
         if doubt is not None:
-            return (f"NOT SAFE YET: {doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)} and may "
+            return (f"NOT SAFE YET: {self.probe_name(doubt.probe_id)} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)} and may "
                     f"have moved, so it does not count. Check {safe_spot(self.roast.cut)} with another thermometer and "
-                    f"enter it as {_check_as(doubt)}: it needs {safe:.0f} F.", False)
+                    f"enter it as {self._entry(_check_as(doubt))}: it needs {safe:.0f} F.", False)
         low = min(peaks.values(), default=None)
         if low is not None and low < safe:
             lowest = min(peaks, key=peaks.__getitem__)
@@ -948,7 +1021,7 @@ class CookEngine:
                 old = max([spot, *(r for r in ignored if spot.t <= pull and r.temp_f < safe)], key=lambda r: r.t).t + HAND_OLD
                 note = (f"NOT SAFE YET: your hand check read {low:.0f} F at {clock(spot.t)}, needs {safe:.0f} F. Check "
                         f"{safe_spot(self.roast.cut)} again{f' after {clock(old)}' if ignored else ''} and enter it as "
-                        f"Meat {lowest.rsplit('-', 1)[1]}.")
+                        f"{self._entry(lowest)}.")
                 if ignored:   # a higher reading on that line did not count: say why, and what does
                     note += (f" Your {ignored[-1].temp_f:.0f} F at {clock(ignored[-1].t)} did not count: meat does not warm that fast.")
                 return note, False
