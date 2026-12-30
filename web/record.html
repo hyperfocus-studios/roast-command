@@ -36,6 +36,12 @@
     <div id="rank"></div>
   </section>
 
+  <section aria-labelledby="groupH" id="groupSec" hidden>
+    <h2 id="groupH">Group standing <small>levels earned in each group; hidden trophies and Wireless Duty are not counted</small></h2>
+    <ul class="gstand" id="groups"></ul>
+    <p class="platline" id="platinum"></p>
+  </section>
+
   <section aria-labelledby="numH" id="numSec" hidden>
     <h2 id="numH">Your numbers <small>counted cooks only</small></h2>
     <dl class="tiles" id="tiles"></dl>
@@ -87,6 +93,7 @@
         <li>Bars under a badge, and the numeral inside it, show the level. A dashed outline means not yet earned. A question mark is a hidden trophy.</li>
       </ul>
     </details>
+    <details id="customPull" hidden><summary id="customPullSum"></summary><p id="customPullWhy"></p><ul id="customPullList"></ul></details>
     <details id="skipped"><summary id="skippedSum"></summary><ul id="skippedList"></ul></details>
   </section>
 </main>

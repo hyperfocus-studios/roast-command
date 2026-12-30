@@ -13,12 +13,14 @@
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/look.css">
 <link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
 <link rel="stylesheet" href="css/phone.css">
 <link rel="stylesheet" href="css/settings.css">
 <link rel="stylesheet" href="css/icons.css">
 <link rel="stylesheet" href="css/nav.css">
 <script src="js/rail-boot.js"></script>
 <link rel="stylesheet" href="css/banners.css">
+<link rel="stylesheet" href="css/done.css">
 <link rel="stylesheet" href="css/plan.css">
 </head>
 <body>
@@ -26,6 +28,7 @@
   <div class="bar"><h1 class="brand">Roast Command</h1><span class="sp"></span><a class="cookslink" id="cooksLink" href="cooks.html" hidden>All cooks</a><span class="live" id="live"><i></i><span id="upd">connecting…</span></span></div>
   <div class="bar" style="font-weight:400;margin-top:-4px"><b class="cookname" id="cookName" hidden></b><span class="ph1" id="chip">--</span><span style="color:var(--ink3);font-size:14px" id="met"></span></div>
   <button type="button" class="planline" id="plan" aria-haspopup="dialog" hidden></button>
+  <p class="rc-note" id="access" role="status" hidden></p>
   <div class="lost" id="lost" hidden>CONNECTION LOST · RECONNECTING</div>
   <section class="card nocook" id="nocook" hidden><div class="lbl">No active cook</div><p style="color:var(--ink2)">Start or resume a cook on the setup screen.</p><a id="setupLink" href="setup.html">Open setup</a></section>
 

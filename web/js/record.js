@@ -93,9 +93,21 @@ function renderStats(s) {
   }).join('') : '<li class="rc-empty">Records appear after your first counted cook.</li>';
 }
 
+// Each group's share of its trophy levels, with its tier in words (Bronze, Silver, Gold) and what is left for the next one. Platinum is Gold in all five.
+function renderGroups(groups, pl) {
+  $('groups').innerHTML = groups.map(g => {
+    const tier = g.tier ? ` <i class="tag">${esc(g.tier.name)}</i>` : '';
+    const next = g.next ? `${plural(g.next.left, 'more level')} to ${esc(g.next.name)}.` : (g.levels_earned >= g.levels_total ? 'All levels earned.' : 'Gold reached.');
+    return `<li><b>${esc(g.name)}${tier}</b><span class="gn">${num(g.levels_earned)} of ${plural(g.levels_total, 'level')}</span>` +
+      `<div class="meter" role="img" aria-label="${esc(g.name)}: ${g.percent}% of levels earned"><i style="width:${g.percent}%"></i></div><span class="gnext">${next}</span></li>`;
+  }).join('');
+  $('platinum').textContent = !pl ? '' : pl.earned ? `Platinum earned ${day(pl.earned_on)}. Gold in all five groups.`
+    : `Platinum: ${pl.rule_text} ${pl.groups_gold} of ${pl.groups_total} groups at Gold so far.`;
+}
+
 export function render(a) {
   $('msg').textContent = '';
-  for (const id of ['rankSec', 'numSec', 'bestSec', 'latestSec', 'progSec', 'permSec', 'recSec', 'seaSec', 'whySec']) $(id).hidden = false;
+  for (const id of ['rankSec', 'groupSec', 'numSec', 'bestSec', 'latestSec', 'progSec', 'permSec', 'recSec', 'seaSec', 'whySec']) $(id).hidden = false;
   const r = a.rank;
   const nxt = r.next;
   const pct = nxt ? Math.min(100, Math.round(100 * (a.counted_cooks - (previous(r, a))) / Math.max(1, nxt.need - previous(r, a)))) : 100;
@@ -103,6 +115,7 @@ export function render(a) {
     `<p>${a.counted_cooks} counted cook${a.counted_cooks === 1 ? '' : 's'}. ${r.insignia.count} ${r.insignia.kind === 'bars' ? 'bar' : 'diamond'}${r.insignia.count === 1 ? '' : 's'}.</p>` +
     (nxt ? `<p>${nxt.left} more counted cook${nxt.left === 1 ? '' : 's'} to ${esc(nxt.name)}.</p><div class="meter" role="img" aria-label="${pct}% of the way to ${esc(nxt.name)}"><i style="width:${pct}%"></i></div>` : '<p>Highest rank.</p>') +
     '</div></div>' + (a.counted_cooks ? '' : '<p class="rc-empty">See "How a cook counts" below.</p>');
+  renderGroups(a.groups || [], a.platinum);
   renderStats(a.stats);
   $('latest').innerHTML = a.latest.length ? a.latest.map(e =>
     `<li><b>${esc(e.name)}</b><em>${e.levels > 1 ? 'Level ' + e.level + ' of ' + e.levels : 'Earned'}${e.period ? ' · ' + esc(e.period) : ''}</em><span>${esc(day(e.earned_on))}</span></li>`).join('')
@@ -121,6 +134,11 @@ export function render(a) {
       `<span class="rule">${esc(c.rule_text)}</span></div><span class="hist">Earned in ${c.periods_earned} ${c.period.kind}${c.periods_earned === 1 ? '' : 's'} so far.</span></div>`;
   }).join('');
   $('sea').innerHTML = (a.seasonal || []).map(seasonCard).join('');
+  const cp = a.custom_pull || [];
+  $('customPull').hidden = !cp.length;
+  $('customPullSum').textContent = `${cp.length} counted cook${cp.length === 1 ? '' : 's'} with a custom pull temperature`;
+  $('customPullWhy').textContent = cp.length ? cp[0].why : '';
+  $('customPullList').innerHTML = cp.map(c => `<li>${esc(c.label || c.cook_id)}</li>`).join('');
   const sk = a.skipped;
   $('skipped').hidden = !sk.length;
   $('skippedSum').textContent = `${sk.length} cook${sk.length === 1 ? '' : 's'} did not count`;
@@ -129,7 +147,7 @@ export function render(a) {
 
 // the cooks needed for the rank we are on, to draw the bar from this rank to the next
 const RANK_NEED = { cadet: 0, cook: 3, 'senior-cook': 8, 'roast-officer': 15, lieutenant: 25, commander: 40, 'fleet-commander': 60 };
-const previous = r => RANK_NEED[r.id] ?? 0;
+export const previous = r => RANK_NEED[r.id] ?? 0;
 
 async function load() {
   const r = FIXTURE ? await fetch('fixtures/awards.json') : await fetch('/api/awards' + (prefs.revealHidden ? '?reveal=hidden' : ''), { headers: KEY ? { 'X-Roast-Key': KEY } : {} });
