@@ -7,7 +7,7 @@ const get = n => cs.getPropertyValue(n).trim();
 const el = (t, a, ...k) => { const e = document.createElement(t); Object.assign(e, a || {}); e.append(...k); return e; };
 const lum = hex => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(x => x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
 const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
-const names = [...document.styleSheets].flatMap(s => { try { return [...s.cssRules]; } catch { return []; } }).flatMap(r => r.style ? [...r.style].filter(n => n.startsWith('--rc-')) : []);
+const names = [...new Set([...document.styleSheets].flatMap(s => { try { return [...s.cssRules]; } catch { return []; } }).flatMap(r => r.style ? [...r.style].filter(n => n.startsWith('--rc-')) : []))];   // every theme sets the same names: keep the first of each
 const swatch = n => el('div', {}, el('i', { style: `background:var(${n})` }), el('b', {}, n.replace('--rc-', '')), el('span', {}, get(n)));
 const isColor = v => /^#[0-9a-f]{6}$/i.test(v);
 const semantic = names.filter(n => /^--rc-(bg|line|grid|text|accent|status|series)/.test(n) && isColor(get(n)));
