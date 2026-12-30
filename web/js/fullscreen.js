@@ -35,8 +35,9 @@ export function armFullscreen() {
   document.body.append(hint);
   const go = (e) => {
     if (e.type === 'keydown' && e.key === 'Escape') return;   // Esc is a refused gesture and means "leave", not "enter"
-    // Settings' own button enters or leaves by itself; a menu link is about to change the page
-    if (e.target.closest?.('[data-fs-toggle], a[href]')) return;
+    // Settings' own button enters or leaves by itself; a menu link is about to change the page; Home's Open on phone button shows a code
+    // (it is hidden in full screen, so entering on that press would remove the button and the code)
+    if (e.target.closest?.('[data-fs-toggle], [data-act="phone"], a[href]')) return;
     hideHint();
     if (wantsFullscreen() && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
   };

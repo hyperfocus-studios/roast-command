@@ -5621,7 +5621,7 @@ def test_the_cook_screen_has_no_full_button(browser, site):
 
 
 def test_settings_turns_full_screen_on_and_off_and_remembers_it(browser, site):
-    page, problems = _open(browser, site, "settings.html", 1280, 900)
+    page, problems = _open(browser, site, "settings.html#display", 1280, 900)
     page.evaluate(_FS_STUB)
     page.locator("#settings button:text-is('Full screen')").click()
     assert page.evaluate("localStorage.getItem('rc-fullscreen')") == "on"
@@ -5662,7 +5662,7 @@ def test_the_dashboard_menu_key_shows_the_menu_in_full_screen_and_hides_it_again
     assert not page.locator("nav.rail").is_visible()
     page.evaluate("document.exitFullscreen()")
     page.wait_for_function("!document.fullscreenElement")
-    assert page.locator("header.top button:text-is('Menu')").count() == 0
+    key.wait_for(state="detached")   # fullscreenElement clears a moment before the fullscreenchange that removes the key
     page.close()
     assert not problems, "\n".join(problems)
 
@@ -5703,6 +5703,7 @@ def test_esc_as_the_first_key_does_not_use_up_the_full_screen_hint(browser, site
 def test_the_settings_button_turns_full_screen_on_when_the_choice_is_already_on(browser, site):
     """On a new page with the choice saved, pressing Settings' Full screen button must enter, not enter and then leave again."""
     page, problems = _real_full_screen_page(browser, site, "settings.html")
+    page.evaluate("location.hash = '#display'")   # the Full screen button lives in the Display section
     page.locator("#settings button:text-is('Full screen')").click()
     page.wait_for_function("!!document.fullscreenElement", timeout=3000)
     page.wait_for_timeout(300)
@@ -5729,6 +5730,19 @@ def test_the_first_press_on_a_dashboard_button_still_lands_after_entering_full_s
     page.locator("#probe").click()
     page.wait_for_function("!!document.fullscreenElement", timeout=3000)
     assert page.evaluate("__hit") == 1, page.evaluate("__ev")
+    page.context.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_first_press_on_open_on_phone_shows_the_code_and_does_not_enter_full_screen(browser, site):
+    """With the choice saved, the page-wide hint listener must leave Home's Open on phone button alone, or the button and its code vanish."""
+    page, problems = _real_full_screen_page(browser, site, "cooks.html")
+    page.wait_for_selector('#cards [data-act="phone"]')
+    page.locator('#cards [data-act="phone"]').first.click()
+    page.wait_for_timeout(300)
+    assert page.locator("#cards .rc-qr-panel").count() == 1
+    assert not page.evaluate("!!document.fullscreenElement")
+    assert page.locator(".fs-hint").count() == 1   # the hint is still waiting for a press elsewhere
     page.context.close()
     assert not problems, "\n".join(problems)
 
