@@ -3,7 +3,6 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 var(--font);overflow-x:clip}
 .rc-header{gap:20px}
 .rc-logo{white-space:normal}
-.chip{padding:.3em .9em;border-radius:99px;background:var(--rc-tint-info);color:var(--rc-status-info);border:1px solid var(--rc-edge-info);font-weight:700}
 main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:16px;padding:16px max(2vw,16px);max-width:1600px;margin:0 auto}
 .p{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:20px 22px}
 h1{font-size:clamp(28px,3vw,44px);line-height:1.05;margin:0 0 6px}
