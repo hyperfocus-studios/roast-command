@@ -19,17 +19,21 @@ def add_archive_routes(app: FastAPI, hub, may_control: Callable[[Request], bool]
                   400 if isinstance(e, ArchiveError) else 500)
         return j({"ok": False, "message": str(e)}, status)
 
-    def export(cook_id: str, raw: bool) -> bytes:
+    def export(cook_id: str, raw: bool, names: bool) -> bytes:
         s = hub.find(cook_id)  # a live cook is copied under its own session's lock
-        return export_cook(hub.store, cook_id, raw=raw, lock=s.lock if s is not None else None)
+        return export_cook(hub.store, cook_id, raw=raw, with_names=names, lock=s.lock if s is not None else None)
 
     @app.get("/api/cooks/{cook_id}/export")
     async def get_export(request: Request, cook_id: str):
         if not may_control(request):
             return j({"ok": False, "message": "control key required"}, 403)
         raw = request.query_params.get("raw", "").lower() in ("1", "true", "yes")
+        want = request.query_params.get("names", "1").lower()   # ?names=0 leaves the crew out; a word we don't know is not a yes
+        if want not in ("1", "true", "yes", "0", "false", "no"):
+            return j({"ok": False, "message": "names must be 1 or 0"}, 400)
+        names = want in ("1", "true", "yes")
         try:
-            data = await asyncio.to_thread(export, cook_id, raw)
+            data = await asyncio.to_thread(export, cook_id, raw, names)
         except (ArchiveError, OSError) as e:
             return fail(e)
         return Response(data, media_type="application/zip", headers={

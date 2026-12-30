@@ -97,6 +97,18 @@ probe (unchanged); the server says which cook holds each probe:
   simulated `fading` scenario goes to -34 dB, well past what can be received, so it makes the hint look more useful than it is.
   Each of our devices carries `probes`: `{probe_id, probe, label, role, cook_ids, temp_f, read_at}` for
   the probes mapped to it, with the cooks that hold them. Other devices carry `[]`. The Probes page and the Home card read this.
+  Each row also has `unnamed`: `[{probe, temp_f, read_at}]`, the probes of a supported model that are in no entry of the
+  probe map, for the control key only (`[]` without it). `temp_f` is null for an unplugged probe.
+* `POST /api/radio/name` gives one of those probes a new name, or moves an existing name to it (#114; the body and the codes are in
+  `docs/VIEW_STATE.md`). The change is saved in the probe map and used from the next packet, without a restart. It is refused, with
+  nothing changed, when the transmitter has been silent for 180 s, the probe is unplugged or already named, the name is taken,
+  or an active cook holds the name that would move: the pull alarm relies on that probe, so a running cook changes transmitter only
+  through the battery question. For the same reason no probe of a new id can be named while a running cook's transmitter of that model
+  has not been heard since the new id appeared: a named transmitter is never asked about. A done cook holds nothing back. It is also refused while a battery question is open about that transmitter or name (answer it
+  first), and when the map file was changed since the radio started. Undoing an accepted battery question is not built.
+* **An empty probe map is a new setup, not an error.** Without `--probes`, a missing `data/probes.json` counts as empty too. The radio
+  starts, a notice says to name the probes on the Probes page, and the file is written when the first one is named. A path given with
+  `--probes` that does not exist, a damaged file, and a file with no `probes` list still stop the radio with a message that names the file.
 * `GET /api/about` gives `{version, source}`: this copy's version and the address of its source code (`SOURCE_URL` in
   `roastcmd/__init__.py`, which a fork changes to its own; a release image opens its own tag, from the `ROAST_SOURCE_TAG` environment variable that the release build sets). Settings shows it as "Source and license". Fixture: `web/fixtures/about.json`.
 * `GET /api/radio/models` lists the supported probe models (`roastcmd/device_models.py`): `[{transport, model, name, band,
@@ -310,13 +322,14 @@ loin) with the radio readings routed by probe assignment. The simulated cook als
 cooks predict every `--every` minutes on every run, and the check exits 1 if either cook's
 predictions differ between alone and side by side. It checks both directions: the recorded cook
 must not pick up the other cook's readings, and the simulated cook, standing in for a live one,
-must not pick up the recorded cook's. It reads the cook and writes only to a temp folder.
+must not pick up the recorded cook's. A plan changed during the recorded cook (`plans.jsonl`) starts as it was and changes when it did,
+as in `--replay`. It reads the cook and writes only to a temp folder.
 `tests/test_two_cook_demo.py` does the same with a simulated cook.
 
 ## Copying a cook to another machine
 
 ```
-python -m roastcmd.archive export COOK_ID [-o FILE] [--raw]     # writes cook-COOK_ID.zip
+python -m roastcmd.archive export COOK_ID [-o FILE] [--raw] [--no-names]     # writes cook-COOK_ID.zip
 python -m roastcmd.archive import FILE
 ```
 
@@ -326,6 +339,9 @@ control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
 * The raw radio log is left out unless you ask for it (`--raw`, `?raw=1`), because it holds every nearby
   thermometer heard during the cook, not only yours, with their ids, so look before you share it. It comes from `data/radio/`, cut to the cook's time span (from 5 min before its first
   reading or event to 5 min after its last), or from the cook's folder for a cook from before. Nothing needs it unless the cook has no radio readings in `readings.jsonl`.
+* The names of the people on the cook (`roast.crew`, #221) are included by default. Leave them out with `--no-names` or `?names=0`. What
+  stays: names in the notes (`notes.txt`, timed notes, event notes) and in the cook's name, which is in the cook id and the zip's file name.
+  An import keeps the names it can read and drops the rest, never refusing the cook for them.
 * The cook's notes from the past cooks page (`notes.txt`, and `timed-notes.jsonl` for the ones with a time) and its kept alerts
   (`notices.jsonl`) go with it, and so does the history of its plan (`plans.jsonl`, `CONTRACT.md` "Cook storage"). A version from before
   alerts, timed notes or the plan history were exported refuses a zip that has them.
@@ -362,7 +378,15 @@ In a Docker container the server prints `<this machine's address>` in place of t
 knows its own network address. Fill in your host's address, or set `ROAST_PUBLIC_URL` (for example
 `http://roast.home:8433`) to have the links printed whole.
 
-Open the control URL on the device you will command from (the laptop or your phone). Anyone
+Open the control URL on the device you will command from (the laptop or your phone). To move a running cook to your phone,
+open Home on the computer using the control link the server printed (not `localhost`: a phone cannot reach it, and the view link
+gives a code with no control) and press **Open on phone** on the cook's card: scan the code with the phone's camera. A code
+made by a controlling viewer carries the key in the address fragment (`phone.html?cook=<id>#key=<key>`). A fragment is not sent
+to the server, and the server's own log has no line with it, but the page then opens `/ws?key=...`, so a reverse proxy's access
+log can have the key, as it can for `?key=`. The page removes the key from the address bar after saving it for the tab, but the
+browser's history keeps the full link, as it does for `?key=`. On a phone, **Open on phone** opens the phone page directly. Treat that code like the control URL: anyone who scans or photographs it can command
+the cook. It is not shown in full screen (the page's own or the browser window's). A view-only viewer's code has no key. The pages also accept the key as `#key=`
+where they accept `?key=`. Anyone
 with the view URL sees everything but cannot change the cook. The key is new each run; pass
 `--key` to fix it, or set `ROAST_KEY` (`--key` wins; empty means a new key each run). Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
 `/debrief.html` (past cooks), `/record.html`, `/notifications.html`, `/probes.html`, `/cookers.html`, `/settings.html`, `/faq.html`, `/assets/...`.

@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/look.css">
 <link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
 <link rel="stylesheet" href="css/cooks.css">
 <link rel="stylesheet" href="css/settings.css">
 <link rel="stylesheet" href="css/record.css">
@@ -22,18 +23,24 @@
 <script src="js/rail-boot.js"></script>
 </head>
 <body>
-<header>
-  <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" class="lg-ring" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" class="lg-flame"/><circle cx="12" cy="12" r="2" class="lg-core"/></svg>Roast Command</div>
+<header class="rc-header">
+  <div class="rc-logo">Roast Command</div>
   <span class="hdr">Record</span>
 </header>
 <main>
   <h1 class="pageh">Record</h1>
-  <p class="lede">Ranks and trophies from finished cooks. They reward an accurate forecast and a cook done properly, never speed.</p>
+  <p class="rc-lede">Ranks and trophies from finished cooks. They reward an accurate forecast and a cook done properly, never speed.</p>
   <p class="msg" id="msg" role="status"></p>
 
   <section aria-labelledby="rankH" id="rankSec" hidden>
     <h2 id="rankH">Rank</h2>
     <div id="rank"></div>
+  </section>
+
+  <section aria-labelledby="groupH" id="groupSec" hidden>
+    <h2 id="groupH">Group standing <small>levels earned in each group; hidden trophies and Wireless Duty are not counted</small></h2>
+    <ul class="gstand" id="groups"></ul>
+    <p class="platline" id="platinum"></p>
   </section>
 
   <section aria-labelledby="numH" id="numSec" hidden>
@@ -87,6 +94,7 @@
         <li>Bars under a badge, and the numeral inside it, show the level. A dashed outline means not yet earned. A question mark is a hidden trophy.</li>
       </ul>
     </details>
+    <details id="customPull" hidden><summary id="customPullSum"></summary><p id="customPullWhy"></p><ul id="customPullList"></ul></details>
     <details id="skipped"><summary id="skippedSum"></summary><ul id="skippedList"></ul></details>
   </section>
 </main>
