@@ -8,7 +8,7 @@ from roastcmd.engine import CookEngine
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
 from roastcmd.profiles import plan_for
 from roastcmd.session import CookSession
-from roastcmd.spikes import moved_probes
+from roastcmd.spikes import SETTLE_FOR, moved_probes, still_settling
 from roastcmd.store import CookStore
 
 T0 = datetime(2026, 12, 20, 16, 0, tzinfo=timezone(timedelta(hours=-8)))
@@ -93,10 +93,10 @@ def pork(tmp_path):
     return store, cid, s, said
 
 
-def slipped(tmp_path):
+def slipped(tmp_path, level=125):
     store, cid, s, said = pork(tmp_path)
     for m in range(0, 90):
-        s.ingest_reading(rd(m, 40 + m * 85 / 89))
+        s.ingest_reading(rd(m, 40 + m * (level - 40) / 89))
     for m in (90, 91):
         s.ingest_reading(rd(m, 148))
     return store, cid, s, said
@@ -121,9 +121,9 @@ def test_not_safe_until_checked(tmp_path):
     store, cid, s, _ = slipped(tmp_path)
     s.add_event(Phase.REST, T0 + timedelta(minutes=92))
     s.ingest_reading(rd(93, 149))
-    assert safety(s, 94).startswith("NOT SAFE YET: tp08s-1 jumped") and "Meat 1" in safety(s, 94)
+    assert safety(s, 94).startswith("NOT SAFE YET: probe 1 jumped") and "Meat 1" in safety(s, 94)
     # the same after a resume
-    assert safety(CookSession(store, cid, store.load_engine(cid)), 94).startswith("NOT SAFE YET: tp08s-1 jumped")
+    assert safety(CookSession(store, cid, store.load_engine(cid)), 94).startswith("NOT SAFE YET: probe 1 jumped")
     s.add_reading("m", 128, T0 + timedelta(minutes=95))
     assert "your hand check read 128 F" in safety(s, 96)
     s.add_reading("m", 146, T0 + timedelta(minutes=110))
@@ -349,6 +349,69 @@ def test_a_slip_in_small_steps_can_be_confirmed_and_found_again():
     assert m.began == at(11)
 
 
+OUT = [rd(0, 101.5), rd(.5, 102), rd(1, 125), rd(1.5, 95), rd(2, 80)]      # jumped, then taken out
+BACK = [(at(2.1), P1)]                                                     # put back and confirmed
+
+
+def after_confirming(*temps, every=.5):
+    return [*OUT, *[rd(2 + every * (i + 1), f) for i, f in enumerate(temps)]]
+
+
+@pytest.mark.parametrize("climb", [[90, 98, 102, 103], [84, 102.5, 103], [76, 74, 95, 103, 103.5]])
+def test_a_confirmed_probe_may_climb_back_to_where_it_was(climb):          # #467
+    rs = after_confirming(*climb, *[103.5 + i / 5 for i in range(12)])     # and on past the settling time
+    trusted, m = moved_probes(rs, BACK)
+    assert m == {} and trusted == [*OUT[:2], *rs[len(OUT):]]
+    assert moved_probes(rs)[1][P1].t == at(1)                              # unconfirmed: still in doubt
+
+
+def test_a_climb_past_where_it_was_warns_also_while_it_settles():
+    for climb in ([90, 98, 102, 125], [90, 109], [90, 98, 102, 107, 113]):
+        rs = after_confirming(*climb)
+        trusted, m = moved_probes(rs, BACK)
+        assert m[P1].to_f == climb[-1] and trusted[-1].temp_f <= 107
+    # no reading at the earlier level on the way: the slip is still one from there, not from the reading above it
+    for climb, every in (([90, 106, 111, 111, 111], .5), ([90, 106.9, 112.3, 112.3, 112.4], .2)):
+        trusted, m = moved_probes(after_confirming(*climb, every=every), BACK)
+        assert (m[P1].from_f, m[P1].to_f) == (102, climb[2]) and trusted[-1].temp_f == 90
+    assert moved_probes(after_confirming(90, 105, 105.5, 106, 106.5, 107, 107.5), BACK)[1] == {}
+
+
+def test_a_slip_after_the_settling_time_warns_up_to_the_earlier_level_too():
+    # it settled at 90, colder than before
+    rs = after_confirming(85, 90, 90, 90, 90, 90, 102)
+    m = moved_probes(rs, BACK)[1][P1]
+    assert (m.from_f, m.to_f, m.t) == (90, 102, at(5.5))
+    assert moved_probes(after_confirming(90, 98, 102, 102, 102, 125), BACK)[1][P1].from_f == 102
+
+
+def test_the_settling_time_runs_from_the_confirmation():
+    late = [rd(2 + i / 2, 80) for i in range(1, 5)]                        # still out until 4 min
+    climb = [rd(4.5, 98), rd(5, 102)]
+    assert moved_probes([*OUT, *late, *climb], BACK)[1]
+    assert moved_probes([*OUT, *late, *climb], [(at(4.1), P1)])[1] == {}
+
+
+def test_taken_out_again_while_it_settles_and_put_back_later():
+    rs = after_confirming(98, 102, 85, 80, 102)                            # the last one is past the settling time
+    assert rs[-1].t - BACK[0][0] > SETTLE_FOR and moved_probes(rs, BACK)[1] == {}
+
+
+def test_a_jump_while_it_settles_can_be_confirmed_and_climb_back_too():
+    rs = after_confirming(90, 125, 80, 98, 102)
+    assert moved_probes(rs, BACK)[1]
+    assert moved_probes(rs, [*BACK, (at(3.6), P1)])[1] == {}               # up to 102, not only to the 90 before this jump
+
+
+@pytest.mark.parametrize("temps, settling", [
+    ([], True), ([90], True), ([90, 98], True), ([90, 98, 102, 103], False),   # 1 F in half a minute is meat heating
+    ([76], True), ([80.2, 76], True),                                      # a rise of noise first, then still cooling
+    ([90, 98, 98.2], False), ([80, 80, 80, 80, 98], False),                # the last: past the settling time
+])
+def test_a_tip_that_still_changes_fast_is_still_settling(temps, settling):
+    assert still_settling(after_confirming(*temps), P1, BACK) is settling
+
+
 def test_only_the_named_probe_is_confirmed_and_typed_in_lines_too():
     rs = [rd(0, 125), rd(0, 125, "tp08s-2"), rd(1, 148), rd(1, 160, "tp08s-2")]
     assert set(moved_probes(rs, [(at(2), P1)])[1]) == {"tp08s-2"}
@@ -378,8 +441,8 @@ def test_after_the_confirmation_the_pull_alarm_is_the_normal_one(tmp_path):
     s.predict(at(91))
     s.silence_alarm(next(a.id for a in s.pull_alarms.values()))    # silencing "Time to pull?" must not silence the real one
     said.clear()
-    assert s.confirm_probe(P1) == "Correct probe position confirmed: tp08s-1 at 5:31 PM."
-    assert said == [("info", "Correct probe position confirmed: tp08s-1 at 5:31 PM.")]
+    assert s.confirm_probe(P1) == "Correct probe position confirmed: probe 1 at 5:31 PM."
+    assert said == [("info", "Correct probe position confirmed: probe 1 at 5:31 PM.")]
     s.clock.m = 92
     s.ingest_reading(rd(92, 148))
     p = s.predict(at(92))
@@ -416,6 +479,25 @@ def test_a_reading_from_the_wrong_spot_never_says_pull_after_a_confirmation(tmp_
         s.ingest_reading(rd(91.2 + i / 5, f))
         assert pull_doubt(s, 91.2 + i / 5) is not False, f
     assert pull_doubt(s, 93) is None and not [t for lv, t in said if t.startswith("Pull roast now")]
+
+
+def test_a_probe_still_climbing_back_does_not_say_pull_yet(tmp_path):    # #467
+    _, _, s, said = slipped(tmp_path, level=139)
+    s.clock = Clock(91)
+    for m, f in ((91.2, 100), (91.4, 98)):      # out
+        s.ingest_reading(rd(m, f))
+    s.predict(at(91.4))
+    said.clear()
+    s.clock.m = 91.5
+    s.confirm_probe(P1)
+    for m, f in ((91.6, 125), (91.8, 136), (92, 141)):
+        s.ingest_reading(rd(m, f))
+        assert pull_doubt(s, m) is not False, f
+    # the pull may be due, so its alarm asks for a check; the warning itself does not come back
+    assert [(lv, t) for lv, t in said if lv in ("alarm", "warn")] == [
+        ("alarm", "Check center with another thermometer before you pull. Probe move suspected.")]
+    s.ingest_reading(rd(92.2, 141.2))
+    assert pull_doubt(s, 92.2) is False         # it holds, over the 140 F pull temperature
 
 
 def test_a_confirmed_probe_that_reads_steady_or_is_checked_by_hand_says_pull(tmp_path):
@@ -474,7 +556,7 @@ def test_a_confirmed_probe_never_says_carve_now_for_pork(tmp_path):
 def test_undo_takes_the_confirmation_back_and_a_resume_keeps_it(tmp_path):
     store, cid, s, _ = confirmed(tmp_path)
     assert store.load_engine(cid).probe_moves()[1] == {}
-    assert "confirmed position of tp08s-1" in s.undo()
+    assert "confirmed position of probe 1" in s.undo()
     assert set(s.eng.probe_moves()[1]) == set(store.load_engine(cid).probe_moves()[1]) == {P1}
     s.confirm_probe(P1)
     with pytest.raises(ValueError, match="not in doubt"):
@@ -499,7 +581,7 @@ def test_a_confirmation_never_makes_it_safe(tmp_path, pull):
     for m in range(94, 110):
         s.ingest_reading(rd(m, 150))
     note = safety(s, 110)
-    assert note.startswith("NOT SAFE YET: tp08s-1 jumped") and "position confirmed" in note and "Meat 1" in note
+    assert note.startswith("NOT SAFE YET: probe 1 jumped") and "position confirmed" in note and "Meat 1" in note
     assert "may have moved" not in note
     t = db.debrief(store, cid)["temps"]
     assert t["reached_safe"] is None and "position was confirmed" in t["safe_why"]
