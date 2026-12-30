@@ -256,6 +256,12 @@ class SimRadio:
     def answer_relink(self, accept: bool, model=None, old_id=None, new_id=None) -> str:
         raise LookupError("no open question about a new transmitter")
 
+    def unnamed(self, model: str, device_id: str) -> list[dict]:
+        return []
+
+    def name_probe(self, model: str, device_id: str, probe: int, **_) -> tuple[str, str]:
+        raise LookupError("The probes are simulated, so they can't be named.")
+
     def stop(self) -> None:
         self.running = False
 

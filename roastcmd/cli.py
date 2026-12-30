@@ -228,6 +228,11 @@ class Session:
                                  text + (" Answer relink yes or relink no." if relink else ""), level))
         roles, labels = radio.roles(), radio.labels()   # the CLI's one cook holds every probe
         try:
+            if not len(radio.load_map()):   # nothing here can name one, and a cook without probes needs no radio
+                print(f"  ! radio: {probes_path} has no probes. Name them on the server's Probes page, or run: "
+                      "python -m roastcmd.ingest.rtl433 discover")
+                return False
+
             def watch() -> None:
                 radio.check_silence(self.core.radio_started)   # None until the cook holds probes
                 self.core.check_probes()

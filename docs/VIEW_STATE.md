@@ -18,7 +18,7 @@ Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones ca
 | `/done.html` | The completed-cook screen (`?cook=<id>`): result, stats and accomplishments of one finished cook, from the debrief and `GET /api/awards?cook=<id>`. The dashboard and phone pages open the same screen over themselves when a cook is marked done (`web/js/done.js`, opened by `banners.js`). Its fixtures are `web/fixtures/debrief.json` (the first finished cook) and the `this_cook` example in `web/fixtures/awards.json`. |
 | `/notifications.html` | Kept alerts of every cook and of the app (`GET /api/notices`). With `?cook=<id>`, just that cook's. An alert of a running cook (from the overview) links to its live screen, any other to its debrief. Its fixture is `web/fixtures/notices.json`. |
 | `/record.html` | Rank and trophies (`GET /api/awards`). Its fixture is `web/fixtures/awards.json`. |
-| `/probes.html` | Every device the radio hears and the supported models (`GET /api/radio/heard`, `GET /api/radio/models`, both in `docs/SERVER.md`). Its fixtures are `web/fixtures/heard.json` and `web/fixtures/models.json`. |
+| `/probes.html` | Every device the radio hears and the supported models (`GET /api/radio/heard`, `GET /api/radio/models`, both in `docs/SERVER.md`). With the control key it names a heard probe (`POST /api/radio/name`, below). Its fixtures are `web/fixtures/heard.json` and `web/fixtures/models.json`. |
 | `/cookers.html` | What each saved cooker's runs show (`GET /api/cookers/profiles`, in `docs/SERVER.md` "Cooker profiles"). `#<cooker id>` opens that one; without it, the cooker with the most runs. Its fixture is `web/fixtures/cookers.json`. |
 | `/settings.html` | Every setting of this browser. It reads `GET /api/awards` for the looks the Record unlocks. |
 | `/faq.html` | Questions and answers (static text, no data). `faq.html#<id>` opens that question. It is not on the phone bar; the setup page links to it (in a new tab) and Home has a link at the foot. |
@@ -501,6 +501,11 @@ Other endpoints:
   bad body; 404 when the radio is off or there is no such open question (answered already, or the old id
   came back). The radio is the server's, not a cook's, so no cook id is needed. The answer is a notice to
   the cooks holding those probes, and the question leaves `radio.relink` in the next `state`.
+* `POST /api/radio/name` names one probe of a transmitter the radio hears (#114): `{"model": str, "device_id": str, "probe": int,
+  "confirm": true}` with either `"name": str, "role": "meat" | "ambient"` (a new name, 40 characters or fewer) or `"probe_id": str`
+  (an existing name, which moves to this transmitter). Saves the probe map and uses it at once. Returns `{ok, message, probe_id}`;
+  needs the control key (403). 400 for a bad body or without `confirm: true`; 404 when the radio is off;
+  409 when it is refused, and then nothing has changed (the reasons are in `docs/SERVER.md`).
 * `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&...` takes any `Roast` or `CookPlan` field, with the
   same defaults as `POST /api/cook`, and returns the setup screen's numbers:
   `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}],
