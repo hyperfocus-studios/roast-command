@@ -12,6 +12,7 @@ The words on the pages have their own guide: [COPY_STYLE.md](COPY_STYLE.md).
 | The CSS the pages use | `web/css/tokens.css`, generated; do not edit by hand |
 | The file for Tokens Studio, Penpot and Figma | `web/tokens/tokens.studio.json`, generated |
 | Shared effects (scanlines, brackets, tags) | `web/css/look.css` |
+| Base rules the dashboard pages share (the button focus ring, `[hidden]`); link it after `look.css` | `web/css/base.css` |
 | Shared parts (the segmented choice, the empty note, the lede, the section title) | `web/css/components.css`, with `web/js/choice.js` for the behavior |
 | Icons (interface icons and cuts) | `web/js/icons.js` (the one place to edit), `web/css/icons.css` |
 | App icon and favicon | `web/icons/` |
@@ -58,17 +59,25 @@ Put the class on the element, in the HTML or in the script that builds it. A pag
 for the class in its own file (probes lets `.rc-empty` break long words). Not covered: the `h2` of the cooks look (18px,
 28px above), the TV page, the Settings lede (`main > .lede`) and the style guide's lede, which differ on purpose.
 
+## Navigation list (#511)
+
+A vertical list of links to the parts of one area, such as the sections of Settings. Structure in `web/css/components.css`:
+`<nav class="rc-navlist" aria-label="...">` of `<a href="#part">`, each holding `<span class="rc-navlist-t"><b>Name</b><small>what is in it</small></span>`.
+The current part carries `aria-current="page"` (a tint and a bar at the edge, not color alone). Links are real links, so each part has an address
+and Back works. A row is at least 48 px high. It sits beside the content on a wide screen; on a phone the page uses a
+chevron per row (`settings.css`) and the list is a page of its own. Not the app's side menu (`nav.js`, `nav.css`), which has its own file.
+
 ## Night, Day and High contrast
 
 `<html data-theme="day">`, `"contrast"` or `"mission"` switches the palette (Night is the default and has no attribute).
 `<html data-fx="off">` turns off scanlines and glow, and `<html data-motion="reduce">` turns off every animation and
-transition. Settings has a Look section (match this device, Night, Day, High contrast, Mission Ops, and a Scanlines and glow
-checkbox) and a Comfort section (Reduce motion). Match this device picks Day when the device asks for a light screen
+transition. Settings has an Appearance section (match this device, Night, Day, High contrast, Mission Ops, and a Scanlines and glow
+checkbox) and an Accessibility section (Reduce motion). Match this device picks Day when the device asks for a light screen
 and High contrast when it asks for more contrast. The choices are saved in this browser (`rc-theme`, `rc-fx`,
 `rc-motion`). `js/theme-boot.js` applies them before the page paints, so there is no flash. The 3D roast keeps its own
 colors in every theme and follows Reduce motion.
 
-Settings is a page (`settings.html`), never a dialog (#292): there is no focus trap, and a note can link to it. The page shows a sample of each theme's colors. A sample is any element with
+Settings is a page (`settings.html`), never a dialog (#292): there is no focus trap, and a note can link to it. Its sections have their own addresses (`settings.html#sound`, #511; `docs/NAVIGATION.md`). The page shows a sample of each theme's colors. A sample is any element with
 `data-preview="night|day|contrast|mission"`: `css/tokens.css` defines every semantic token again under that attribute, so a
 theme can be shown inside a page that is in another theme. A new theme gets its sample from the same generator.
 

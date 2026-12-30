@@ -40,6 +40,10 @@ MEAT_F_PER_MIN = 2.5
 SAME_SPOT_F = 5.0         # a probe taken out and put back may read this much more than before
 SAME_SPOT_FOR = timedelta(minutes=30)   # how long the earlier level stays a fair comparison
 COOLING_F = 0.5           # a tip that was just put back falls more than this from one reading to the next
+# After a confirmed position a tip may still climb back to the earlier level (#467). In the logged cooks, 8 tips
+# taken out of the meat came within 5 F of their new level in 1.6 to 3.6 minutes (median 2.3). That is in air;
+# a tip in meat should settle faster, but no log shows it.
+SETTLE_FOR = timedelta(minutes=2)
 AGREE_F = 2.0             # a hand check this close to the probe agrees with it (about a thermometer's accuracy)
 CHECK_FOR = timedelta(minutes=10)       # and the two readings must be this close in time
 HAND_RISE_F_PER_MIN = 1.0                # a higher typed-in reading is the same spot only if it rose this slowly (pork rests at most 0.7)
@@ -120,7 +124,8 @@ def confirmations(events: Iterable[PhaseEvent]) -> list[tuple[datetime, str]]:
 
 def still_settling(readings: Iterable[Reading], probe_id: str, confirmed: Iterable[tuple[datetime, str]]) -> bool:
     """Has this confirmed probe not yet shown the temperature where it is now? So until a reading after the confirmation,
-    and while the tip still cools from the wrong spot. The pull must not go by its reading as a certain one yet."""
+    while the tip still cools from the wrong spot, and within `SETTLE_FOR` while it changes faster than meat does. The pull
+    must not go by its reading as a certain one yet."""
     when = max((t for t, pid in confirmed if pid == probe_id), default=None)
     if when is None:
         return False
@@ -129,7 +134,12 @@ def still_settling(readings: Iterable[Reading], probe_id: str, confirmed: Iterab
     if first is None:
         return True
     steps = [b.temp_f - a.temp_f for a, b in zip(rs[max(0, first - 1):], rs[first:] if first else rs[1:])]
-    return bool(steps) and max(steps) <= 0 and steps[-1] < -COOLING_F
+    if not steps:
+        return False
+    if rs[-1].t - when <= SETTLE_FOR:
+        gap = (rs[-1].t - rs[-2].t).total_seconds() / 60.0
+        return steps[-1] < -COOLING_F or steps[-1] > max(COOLING_F, MEAT_F_PER_MIN * gap)
+    return max(steps) <= 0 and steps[-1] < -COOLING_F
 
 
 def moved_probes(readings: Iterable[Reading],
@@ -142,20 +152,27 @@ def moved_probes(readings: Iterable[Reading],
     Another probe left in the meat is no check either: it is in a different spot.
 
     `confirmed` (from `confirmations`): the cook looked and says that the probe is in the right place. Its readings count
-    again after that, and a new jump is one from the level it had then. Those between the jump and the confirmation still
-    do not count. This is for the pull only: leave `confirmed` out to judge the safe temperature, which needs another thermometer.
+    again after that, and a new jump is one from the level it had then. For `SETTLE_FOR` it may also climb back to the level
+    from before the jump (within `SAME_SPOT_F`), at any speed: a tip that was just put back warms up. Those between
+    the jump and the confirmation still do not count. This is for the pull only: leave `confirmed` out to judge the safe
+    temperature, which needs another thermometer.
     """
     trusted: list[Reading] = []
     recent: dict[str, list[Reading]] = {}   # trusted readings per probe within SAME_SPOT_FOR, and the last one
     last: dict[str, Reading] = {}
     moves: dict[str, ProbeMove] = {}
     settling: set[str] = set()   # confirmed, and not read higher since
+    climb: dict[str, tuple[datetime, float]] = {}   # confirmed: until when it may climb back, and how high
     waiting = sorted(confirmed, reverse=True)
 
     def confirm(until: datetime | None) -> None:
         while waiting and (until is None or waiting[-1][0] < until):
-            who = waiting.pop()[1]
-            if moves.pop(who, None):
+            when, who = waiting.pop()
+            if m := moves.pop(who, None):
+                top = max(x.temp_f for x in recent[who] if x.t <= m.began) + SAME_SPOT_F
+                end, before = climb.get(who, (m.t, top))
+                # jumped again while it could still climb back: where it was before the first jump still holds
+                climb[who] = when + SETTLE_FOR, max(top, before) if m.t <= end else top
                 recent[who] = [last[who]]   # compared with from here on, but itself not trusted
                 settling.add(who)
 
@@ -165,7 +182,9 @@ def moved_probes(readings: Iterable[Reading],
         confirm(r.t)
         pid = r.probe_id
         seen = recent.setdefault(pid, [])
-        if pid not in moves and seen:
+        before = last.get(pid)
+        climbing = pid in climb and pid not in moves and r.t <= climb[pid][0] and r.temp_f <= climb[pid][1]
+        if pid not in moves and seen and not climbing:
             move = _move(seen, r)
             if move is not None:
                 moves[pid] = move
@@ -182,6 +201,7 @@ def moved_probes(readings: Iterable[Reading],
                     for x in (o, r):
                         if moves.pop(x.probe_id, None):
                             recent[x.probe_id] = [x]   # carry on from here, not from before the jump
+                            climb.pop(x.probe_id, None)
                 elif pid not in moves:
                     moves[other] = replace(m, check=r)
         if pid not in moves:
@@ -191,6 +211,13 @@ def moved_probes(readings: Iterable[Reading],
                     recent[pid] = []   # put back, it still reads down from the wrong spot: that is not "where it was"
                 else:
                     settling.discard(pid)
+                    if not climbing:
+                        climb.pop(pid, None)   # it settled at a higher level than the earlier one
+            if climbing:   # the readings on the way up to the earlier level are not a level to compare with later
+                level = climb[pid][1] - SAME_SPOT_F
+                recent[pid] = [x for x in recent[pid] if x.temp_f >= min(r.temp_f, level)]
+                if before.temp_f < level < r.temp_f:   # passed it between two readings: a slip from here on is one from that level
+                    recent[pid].append(replace(before, temp_f=level))
             recent[pid] = [x for x in recent[pid] if r.t - x.t <= SAME_SPOT_FOR and x is not r] + [r]
     confirm(None)
     return trusted, moves
