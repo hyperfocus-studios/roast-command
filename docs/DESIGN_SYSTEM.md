@@ -89,16 +89,28 @@ style guide shows all of them. The cuts are named by the cut ids in `roastcmd/pr
 * Each state has its own shape, because a color is never the only signal.
 * Icons are hidden from screen readers. Put the word next to an icon, or an `aria-label` on a button that has only an icon.
 
-To add an icon, add its paths to `ICONS`; there is no build step. The PNG and ICO files in `web/icons/` are pictures of the SVG
-files beside them.
-The SVG files there cannot read the tokens, so their colors are typed in. When a color token they use changes, `tests/test_icons.py`
-fails. Run `python scripts/build_icons.py`: it puts the token values in the SVG files, then redraws the PNG and ICO files from them.
+To add an icon, add its paths to `ICONS`; there is no build step.
+
+**App icon and favicon.** The browser tab, the home screen, the landing page and the selfh.st listing show the same roast and countdown
+ring, in two drawings:
+
+* **96 px and up:** the full drawing, [`docs/brand/selfhst/roast-command.svg`](brand/selfhst/README.md). `scripts/build_icons.py` makes
+  `app-icon.svg` and `app-icon-maskable.svg` from it, so do not edit those two. The maskable one, also used for the Apple touch icon,
+  has the ground to the edges and the ring inside the middle 80%, because phones crop the icon or fill clear corners with black.
+* **16 to 64 px:** `web/icons/favicon.svg`, drawn by hand: 8 ring segments in place of 12, a larger roast, one string and no shadow. The
+  full drawing turns to dots at 16 px. If the full drawing changes, look at whether this one should too.
+
+The PNG and ICO files in `web/icons/` are pictures of the SVG files beside them.
+The SVG files there cannot read the tokens, so their colors are typed in. Two are tokens: the green of the time left (`phosphor.500`)
+and the meat (`red.700`). The others belong to the drawing and are not tokens; `ARTWORK` in the script lists them, and any other color
+stops it. When a token or the full drawing changes, `tests/test_icons.py` or `tests/test_build_icons.py`
+fails. Run `python scripts/build_icons.py`: it writes the SVG files, then redraws the PNG and ICO files from them.
 It draws with Chromium through Playwright, so it needs `requirements-browser.txt` and `python -m playwright install chromium`, not
-`requirements.txt`. Run it only when a token changes; it is not part of any build. `python scripts/build_icons.py --check` exits 1
-when an SVG color is not its token's. `tests/test_build_icons.py` checks that the SVG, PNG and ICO colors match the tokens.
-Every cut except the tri-tip is traced from a FLUX.2 klein 4B drawing (Apache 2.0 weights); the prime rib is also in the app
-icon. The rest is drawn by hand.
-The icon for the selfh.st listing is separate, in [`docs/brand/selfhst/`](brand/selfhst/README.md); the app does not use it.
+`requirements.txt`. Run it only after such a change; it is not part of any build. `python scripts/build_icons.py --check` exits 1
+when an SVG file is not what the script makes. `tests/test_build_icons.py` checks the colors in the SVG, PNG and ICO files.
+
+Every cut except the tri-tip is traced from a FLUX.2 klein 4B drawing (Apache 2.0 weights); the roast
+in the app icon is traced from another one. The rest is drawn by hand.
 
 ## Relation to Material 3
 
