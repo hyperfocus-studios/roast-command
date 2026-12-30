@@ -1,4 +1,5 @@
-"""web/fixtures/state.json and overview.json are what make_fixtures.py writes, with the fields the server sends (#483)."""
+"""web/fixtures/state.json and overview.json are what make_fixtures.py writes, with the fields the server sends (#483).
+cook_timeline.json is only checked for its top-level and radio fields."""
 import importlib.util
 import json
 from pathlib import Path
@@ -9,7 +10,7 @@ from roastcmd.engine import CookEngine
 from roastcmd.server.app import Hub
 from roastcmd.server.demo import SimRadio
 from roastcmd.session import CookSession
-from roastcmd.store import CookStore
+from roastcmd.store import CookStore, signal_from_dict, signal_to_dict
 
 FIXTURES = Path(__file__).resolve().parents[1] / "web" / "fixtures"
 _spec = importlib.util.spec_from_file_location("make_fixtures", FIXTURES / "make_fixtures.py")
@@ -48,7 +49,8 @@ def differences(new, old, at="", values=True):
 
 
 def other_fields(server, fixture, at=""):
-    """Fields that only one of them has. Every item of a fixture's list is held against the server's first."""
+    """Fields that only one of them has. Every item of a fixture's list is held against the server's first.
+    A value that is null or empty on one side is skipped: there are no fields in it to compare."""
     if isinstance(server, dict) and isinstance(fixture, dict):
         return [f"{at}.{k}" for k in sorted(set(server) ^ set(fixture))] + [
             d for k in sorted(set(server) & set(fixture)) for d in other_fields(server[k], fixture[k], f"{at}.{k}")]
@@ -100,6 +102,12 @@ def test_the_generator_still_makes_the_committed_file(made, name):
 def test_the_committed_file_has_the_fields_the_server_sends(server, name):
     assert name != "overview.json" or server[name]["cooks"][0]["attention"]     # so that its fields are compared too
     assert other_fields(server[name], read(name)) == [], f"change make_fixtures.py to match the server, then {AGAIN}"
+
+
+def test_the_sample_signals_are_as_the_server_sends_them():
+    # the simulated radio above has no signal strengths, so the server's answer has none to compare with
+    for signal in fx.SIGNALS.values():
+        assert signal_to_dict(signal_from_dict(signal)) == signal
 
 
 def test_the_timeline_has_the_fields_the_server_sends(server):
