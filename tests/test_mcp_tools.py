@@ -340,9 +340,11 @@ def test_answers_are_small_and_a_demo_says_so():
 
 def test_a_forecast_has_its_range_and_its_age():
     f = tools.get_cook(Fake(now="2026-12-24T16:20:00-08:00"))["forecast"]
-    assert f["pull_time"] == "2026-12-24T18:01:12-08:00" and f["age_min"] == 8 and "modeled" in f["kind"]
-    assert f["pull_time_80pct_range"] == ["2026-12-24T17:47:24-08:00", "2026-12-24T18:13:13-08:00"]
-    assert f["dinner_ready_80pct_range"] == ["2026-12-24T18:27:24-08:00", "2026-12-24T18:53:13-08:00"]
+    p = prediction()
+    pull, lo, hi = (datetime.fromisoformat(p[k]).replace(microsecond=0) for k in ("pull_time", "pull_time_lo", "pull_time_hi"))
+    assert f["pull_time"] == pull.isoformat() and f["age_min"] == 8 and "modeled" in f["kind"]
+    assert f["pull_time_80pct_range"] == [lo.isoformat(), hi.isoformat()]
+    assert f["dinner_ready_80pct_range"] == [(t + timedelta(minutes=40)).isoformat() for t in (lo, hi)]   # a 30 min rest and a 10 min sear
     assert all(r["pull_time_80pct_range"] for r in tools.get_history(Fake())["forecasts"])
     early = tools.get_cook(Fake(prediction=prediction(status="insufficient_data", minutes_vs_target=-40)))["forecast"]
     assert "versus_dinner_time" not in early
