@@ -26,7 +26,7 @@ Penpot yet. Shadow and font-family tokens are the likely rough spots (some impor
 string types). If an import breaks, change the generator, not the output file.
 
 ## Adding a theme
-Add a block under `themes` in `tokens.json` with only the semantic values that change and run the script. The
+Add a block under `themes` in `tokens.json` with only the semantic values that change (if one `series` color changes, set them all) and run the script. The
 contrast test picks it up from the file. To offer it in Settings, follow "Adding a theme" in `docs/DESIGN_SYSTEM.md`.
 
 ## Fonts
