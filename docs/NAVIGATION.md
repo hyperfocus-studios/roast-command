@@ -42,7 +42,7 @@ and the `fixture`, `play` and `speed` parameters (`settings.html?fixture=1#sound
 | Address | Holds |
 |---|---|
 | `#appearance` | Match this device, Night, Day, High contrast, Mission Ops (locked until earned), Scanlines and glow |
-| `#comfort` | Reduce motion, and the note on text size |
+| `#accessibility` | Reduce motion, and the note on text size |
 | `#sound` | Sound on, Volume, Sound set |
 | `#alerts` | Which alerts make a sound (Info, Warning) with a Play button each, and Vibrate on an alarm (where the browser can) |
 | `#units` | Weight in decimal pounds or pounds and ounces |

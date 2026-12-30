@@ -1,7 +1,7 @@
 // Settings (#60, #292): one place for the options of this browser, drawn into settings.html by js/settingspage.js.
 //   - sound on or off (the key in the header does the same), volume, which alert levels make a sound
 //   - which sound set, with a preview button for each level
-//   - appearance (night, day, high contrast, scanlines) and comfort (reduce motion)
+//   - appearance (night, day, high contrast, scanlines) and accessibility (reduce motion)
 //   - the unit for typing a weight on the setup page
 //   - phone vibration
 // The options are split into sections (#511), each with its own address: settings.html#sound. A wide screen shows a list of the
@@ -64,7 +64,7 @@ async function unlockedLooks() {
 // The sections, in the order of the list. [id, name, what it holds]. An id is an address (settings.html#<id>) and never changes.
 export const SECTIONS = [
   ['appearance', 'Appearance', 'Night, Day, High contrast, scanlines'],
-  ['comfort', 'Comfort', 'Reduce motion, text size'],
+  ['accessibility', 'Accessibility', 'Reduce motion, text size'],
   ['sound', 'Sound', 'On or off, volume, sound set'],
   ['alerts', 'Alerts', 'Which alerts make a sound or vibrate'],
   ['units', 'Units', 'Weight on the setup page'],
@@ -113,7 +113,7 @@ const BUILD = {
     p.append(row('Scanlines and glow', 'Turn off for a flatter, sharper screen. High contrast has neither.', fxc, fxc));
   },
 
-  comfort(p) {
+  accessibility(p) {
     const mo = check(getMotion() === 'reduce', v => setMotion(v ? 'reduce' : 'auto'), 'Reduce motion');
     p.append(row('Reduce motion', 'No animation or fades. Off follows your device setting. An alarm still shows its banner, its words and its sound.', mo, mo));
     p.append(note('Text size: use your browser zoom (Ctrl or Cmd and +). Every page reflows. High contrast is in ', link('appearance', 'Appearance'), '.'));
@@ -138,6 +138,7 @@ const BUILD = {
     vol.oninput = () => { prefs.volume = Number(vol.value); out.textContent = prefs.volume + '%'; save(); };
     vol.onchange = () => sound && sound.preview('warn');   // hear the level you picked
     p.append(row('Volume', 'Alerts and previews. An alarm never plays below ' + ALARM_FLOOR + '%.', el('div', { className: 'set-vol' }, vol, out), vol));
+    p.append(note('An alarm always shows its banner. It sounds unless Sound is off.'));
     p.append(sub('Sound set'));
     const now = currentSet();
     for (const [k, s] of Object.entries(SETS)) {
@@ -232,6 +233,7 @@ export function fillSettings(box, { sound } = {}) {
     const p = el('section', { className: 'set-panel', id: 'sec-' + id });   // not id=<hash>: the browser would scroll to it
     p.setAttribute('aria-labelledby', 'sec-' + id + '-h');
     const back = el('a', { className: 'set-back', href: '#', textContent: '‹ Settings' });   // a phone's way back to the list
+    back.onclick = e => { if (fromList) { e.preventDefault(); history.back(); } };   // came from the list: step back instead of adding a step
     const h = el('h2', { id: 'sec-' + id + '-h', tabIndex: -1, textContent: name });
     p.append(back, h);
     BUILD[id](p, { sound });
@@ -241,16 +243,23 @@ export function fillSettings(box, { sound } = {}) {
   box.append(nav, panels);
 
   const wide = matchMedia(WIDE);
-  let shown = null;
+  let shown = null, fromList = false;
   const route = (move) => {
     const want = location.hash.slice(1);
     const open = ids.includes(want) ? want : '';          // an unknown address is the same as none
     const id = open || (wide.matches ? ids[0] : '');       // what is on screen: a wide screen always has a section open
     box.dataset.view = id ? 'section' : 'list';
+    const inside = panels.contains(document.activeElement);   // focus in the section that is about to close would fall to <body>
     for (const [k, p] of panelOf) p.hidden = k !== id;
+    document.title = (id ? SECTIONS.find(s => s[0] === id)[1] + ' - ' : '') + 'Roast Command settings';
     for (const [k, a] of links) { if (k === id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
     if (move && id !== shown) {
       if (!wide.matches) { scrollTo(0, 0); (id ? panelOf.get(id).querySelector('h2') : links.get(shown) || nav).focus({ preventScroll: true }); }
+      else {
+        if (inside) panelOf.get(id).querySelector('h2').focus({ preventScroll: true });   // a click in the side list keeps its focus
+        if (panels.getBoundingClientRect().top < 0) panels.scrollIntoView();   // a short window: the new section's heading would sit above the top edge
+      }
+      fromList = shown === '' && !!id && !wide.matches;
     }
     shown = id;
   };

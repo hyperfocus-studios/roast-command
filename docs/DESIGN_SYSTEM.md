@@ -57,7 +57,7 @@ chevron per row (`settings.css`) and the list is a page of its own. Not the app'
 `<html data-theme="day">`, `"contrast"` or `"mission"` switches the palette (Night is the default and has no attribute).
 `<html data-fx="off">` turns off scanlines and glow, and `<html data-motion="reduce">` turns off every animation and
 transition. Settings has an Appearance section (match this device, Night, Day, High contrast, Mission Ops, and a Scanlines and glow
-checkbox) and a Comfort section (Reduce motion). Match this device picks Day when the device asks for a light screen
+checkbox) and an Accessibility section (Reduce motion). Match this device picks Day when the device asks for a light screen
 and High contrast when it asks for more contrast. The choices are saved in this browser (`rc-theme`, `rc-fx`,
 `rc-motion`). `js/theme-boot.js` applies them before the page paints, so there is no flash. The 3D roast keeps its own
 colors in every theme and follows Reduce motion.

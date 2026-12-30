@@ -4908,7 +4908,7 @@ def test_reduce_motion_in_settings_stops_every_animation_and_is_remembered(brows
     page, problems = _open(browser, site, page_name, 1280, 800)
     page.click(".cog")
     page.wait_for_url("**/settings.html*")
-    _section(page, "comfort")
+    _section(page, "accessibility")
     probe = "const d = document.createElement('div'); d.id = 'mo'; d.style.animation = 'rc-pulse 1s infinite'; d.style.transition = 'color 2s'; document.body.append(d);"
     page.evaluate(probe)
     assert page.evaluate("getComputedStyle(document.getElementById('mo')).animationName") != "none"   # the probe does animate by default
@@ -5038,13 +5038,13 @@ def test_settings_page_has_every_choice_and_the_saved_state_follows_the_browser(
     page, problems = _open(browser, site, "settings.html", 1280, 900)
     assert page.text_content("h1") == "Settings" and page.locator("main").count() == 1
     sections = [t.lower() for t in page.locator(".set-nav b").all_inner_texts()]
-    assert sections == ["appearance", "comfort", "sound", "alerts", "units", "record", "display", "about"]
+    assert sections == ["appearance", "accessibility", "sound", "alerts", "units", "record", "display", "about"]
     assert [t.lower() for t in page.locator(".set-panel h2").all_inner_texts()] == sections   # the list and the headings say the same
     for label in ("Match this device", "Night", "Day", "High contrast"):
         assert page.locator(f"input[aria-label='{label}']").count() == 1
     assert page.locator(".set-sw-one").count() == 6   # a sample for Night and Day under Match this device, then each theme, Mission Ops included
     page.locator("input[aria-label='High contrast']").check()
-    _section(page, "comfort")
+    _section(page, "accessibility")
     page.locator("input[aria-label='Reduce motion']").check()
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
     page.goto(f"{site}/cooks.html?fixture=1")   # another page, same browser: the cog leads to the page, which shows what was saved
@@ -5052,7 +5052,7 @@ def test_settings_page_has_every_choice_and_the_saved_state_follows_the_browser(
     page.click(".cog")
     page.wait_for_url("**/settings.html*")
     assert page.locator("input[aria-label='High contrast']").is_checked()   # a wide screen opens the first section
-    _section(page, "comfort")
+    _section(page, "accessibility")
     assert page.locator("input[aria-label='Reduce motion']").is_checked()
     page.close()
     assert not problems, "\n".join(problems)
@@ -5072,7 +5072,7 @@ def test_the_cog_on_the_settings_page_scrolls_to_the_top_and_is_marked_as_the_cu
     assert not problems, "\n".join(problems)
 
 
-SETTINGS_SECTIONS = ["appearance", "comfort", "sound", "alerts", "units", "record", "display", "about"]
+SETTINGS_SECTIONS = ["appearance", "accessibility", "sound", "alerts", "units", "record", "display", "about"]
 
 
 def _visible_panels(page, want=None):
@@ -5151,10 +5151,10 @@ def test_the_screen_size_decides_between_a_list_page_and_a_side_list(browser, si
     assert _visible_panels(page, ["appearance"]) == ["appearance"]
     page.set_viewport_size({"width": 390, "height": 844})           # narrowed with no section in the address: the list
     assert _visible_panels(page, []) == [] and page.locator(".set-nav").is_visible()
-    page.goto(f"{site}/settings.html?fixture=1#comfort")
-    assert _visible_panels(page, ["comfort"]) == ["comfort"] and not page.locator(".set-nav").is_visible()
+    page.goto(f"{site}/settings.html?fixture=1#accessibility")
+    assert _visible_panels(page, ["accessibility"]) == ["accessibility"] and not page.locator(".set-nav").is_visible()
     page.set_viewport_size({"width": 1280, "height": 900})          # widened: the section stays, with the list beside it
-    assert _visible_panels(page, ["comfort"]) == ["comfort"] and page.locator(".set-nav").is_visible()
+    assert _visible_panels(page, ["accessibility"]) == ["accessibility"] and page.locator(".set-nav").is_visible()
     page.close()
     assert not problems, "\n".join(problems)
 
@@ -5174,11 +5174,85 @@ def test_a_link_to_a_setting_opens_that_section_of_the_settings_page(browser, si
 
 
 def test_a_note_inside_the_settings_page_links_to_the_section_it_names(browser, site):   # #511
-    page, problems = _open(browser, site, "settings.html#comfort", 1280, 900)
-    page.locator("#sec-comfort .set-note a", has_text="Appearance").click()
+    page, problems = _open(browser, site, "settings.html#accessibility", 1280, 900)
+    page.locator("#sec-accessibility .set-note a", has_text="Appearance").click()
     assert _visible_panels(page, ["appearance"]) == ["appearance"]
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def test_keyboard_focus_follows_the_section_when_the_open_one_closes_on_a_wide_screen(browser, site):   # #521 review
+    page, problems = _open(browser, site, "settings.html#accessibility", 1280, 900)
+    page.locator("#sec-accessibility .set-note a", has_text="Appearance").focus()
+    page.keyboard.press("Enter")
+    assert _visible_panels(page, ["appearance"]) == ["appearance"]
+    assert page.evaluate("document.activeElement.id") == "sec-appearance-h"          # not <body>
+    page.goto(_url(site, "settings.html#sound"))
+    page.reload()
+    _ready(page)
+    page.locator("#sec-sound input[type=range]").focus()
+    page.evaluate("history.back()")                                                  # the section under focus closes
+    assert _visible_panels(page, ["appearance"]) == ["appearance"]
+    assert page.evaluate("document.activeElement.tagName") != "BODY"
+    page.locator(".set-nav a[href='#sound']").click()                                # a click in the list keeps its focus there
+    assert _visible_panels(page, ["sound"]) == ["sound"]
+    assert page.evaluate("document.activeElement.getAttribute('href')") == "#sound"
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_sound_section_says_that_sound_off_silences_the_alarm(browser, site):   # #521 review
+    page, problems = _open(browser, site, "settings.html#sound", 1280, 900)
+    assert "An alarm always shows its banner. It sounds unless Sound is off." in page.locator("#sec-sound").inner_text()
+    page.close()
+    page, problems2 = _open(browser, site, "settings.html#alerts", 1280, 900)
+    assert "An alarm always shows its banner. It sounds unless Sound is off." in page.locator("#sec-alerts").inner_text()
+    page.close()
+    assert not problems and not problems2
+
+
+@pytest.mark.parametrize("w", [768, 901])
+def test_the_look_rows_keep_room_for_their_text_on_a_tablet(browser, site, w):   # #521 review: the samples look at the panel, not the window
+    page, problems = _open(browser, site, "settings.html#appearance", w, 900)
+    widths = page.eval_on_selector_all("#sec-appearance .set-row .set-l", "els => els.map(e => Math.round(e.getBoundingClientRect().width))")
+    assert min(widths) >= 140, widths
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_settings_entry_in_the_phone_bar_goes_back_to_the_list_from_inside_a_section(browser, site):   # #521 review
+    page, problems = _open(browser, site, "settings.html#sound", 390, 844)
+    assert _visible_panels(page, ["sound"]) == ["sound"]
+    page.locator("nav.rail .cog").click()
+    assert _visible_panels(page, []) == [] and page.locator(".set-nav").is_visible()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_section_opened_on_a_short_window_is_not_left_above_the_top_edge(browser, site):   # #521 review
+    page, problems = _open(browser, site, "settings.html#appearance", 1024, 500)
+    page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+    page.locator(".set-nav a[href='#sound']").click()
+    assert _visible_panels(page, ["sound"]) == ["sound"]
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.querySelector('#sec-sound-h').getBoundingClientRect().top") >= 0
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_page_title_names_the_open_section_and_the_back_link_steps_back(browser, site):   # #521 review
+    page, problems = _open(browser, site, "settings.html#sound", 1280, 900)
+    assert page.title() == "Sound - Roast Command settings"
+    page.close()
+    page, problems2 = _open(browser, site, "settings.html", 390, 844)
+    page.locator(".set-nav a[href='#sound']").click()
+    _visible_panels(page, ["sound"])
+    n = page.evaluate("history.length")
+    page.locator("#sec-sound .set-back").click()
+    assert _visible_panels(page, []) == []
+    assert page.evaluate("history.length") == n                                      # no new history step
+    page.close()
+    assert not problems and not problems2
 
 
 def test_a_link_between_pages_keeps_the_part_of_the_page_it_names(browser, site):   # #511: withKey dropped the # before
@@ -5191,7 +5265,7 @@ def test_a_link_between_pages_keeps_the_part_of_the_page_it_names(browser, site)
 
 def test_splitting_settings_into_sections_keeps_every_key_it_saved_before(browser, site):   # #511
     page, problems = _open(browser, site, "settings.html", 1280, 900)
-    for name, label in (("appearance", "High contrast"), ("appearance", "Scanlines and glow"), ("comfort", "Reduce motion"), ("sound", "Command"),
+    for name, label in (("appearance", "High contrast"), ("appearance", "Scanlines and glow"), ("accessibility", "Reduce motion"), ("sound", "Command"),
                         ("alerts", "Info makes a sound"), ("units", "Weight in pounds and ounces")):
         _section(page, name)
         box = page.get_by_label(label, exact=True)
@@ -5207,7 +5281,7 @@ def test_splitting_settings_into_sections_keeps_every_key_it_saved_before(browse
 def test_the_settings_page_only_promises_that_look_and_comfort_leave_alarms_alone(browser, site):
     page, problems = _open(browser, site, "settings.html", 1280, 900)
     lede = page.inner_text(".lede")
-    assert "Appearance and Comfort never change alarm words, shapes or sounds." in lede
+    assert "Appearance and Accessibility never change alarm words, shapes or sounds." in lede
     assert "do not change with any of these" not in lede      # Sound off, on the same page, does silence alarms
     page.close()
     assert not problems, "\n".join(problems)
