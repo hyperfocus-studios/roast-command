@@ -35,7 +35,7 @@ from typing import Any
 from . import archive, debrief, profiles, timed_notes
 from .store import CookStore, _write_whole
 
-RULES_VERSION = 7
+RULES_VERSION = 8
 MIN_PULL_MIN = 30.0        # roast in to pull: shorter is a test click, not a cook
 FORECAST_WITHIN_MIN = 10.0
 PROMPT_PULL_MIN = 5.0
@@ -123,6 +123,11 @@ def per_cook(test: Callable[[Facts], bool]) -> Callable[[list[Facts]], list[str]
 
 def _full(f: Facts) -> bool:
     return f["full_method"]
+
+
+def _prompt(f: Facts) -> bool:
+    """Pulled within PROMPT_PULL_MIN after the coolest probe reached the pull temperature, never before it."""
+    return _full(f) and f["pull_after_reached_min"] is not None and 0 <= f["pull_after_reached_min"] <= PROMPT_PULL_MIN
 
 
 def _abs_le(key: str, limit: float) -> Callable[[Facts], bool]:
@@ -339,7 +344,7 @@ TROPHIES: tuple[Trophy, ...] = (
            per_cook(lambda f: _full(f) and f["in_window"] is True and f["window_min"] is not None and f["window_min"] <= MAX_WINDOW_MIN)),
     Trophy("prompt-pull", "Prompt Pull", "accuracy",
            "Pulled within 5 minutes after the coolest probe reached the pull temperature, never before it.", (1, 5, 15),
-           per_cook(lambda f: _full(f) and f["pull_after_reached_min"] is not None and 0 <= f["pull_after_reached_min"] <= PROMPT_PULL_MIN)),
+           per_cook(_prompt)),
     Trophy("early-call", "Early Call", "accuracy", "The forecast a quarter of the way through was within 15 minutes of the real pull.",
            (1, 5), per_cook(_abs_le("cp25_err", 15.0))),
     Trophy("final-call", "Final Call", "accuracy", "The forecast three quarters of the way through was within 5 minutes of the real pull.",
@@ -391,6 +396,9 @@ TROPHIES: tuple[Trophy, ...] = (
     Trophy("long-weekend-campaign", "Long Weekend Campaign", "service", "Counted cooks on three days in a row.", (1, 3),
            _long_weekend, unit="runs", hidden=True),
     Trophy("full-muster", "Full Muster", "craft", "A full-method cook of every cut the app plans.", (1,), _full_muster, unit="sets", hidden=True),
+    # The flag is the cook's own word, so it only unlocks this one trophy: no count, level or rank reads it elsewhere.
+    Trophy("made-it-work", "Made It Work", "craft", "A full-method cook of a budget cut, pulled on target.", (1,),
+           per_cook(lambda f: f.get("budget_cut") and _prompt(f) and _abs_le("error_min", FORECAST_WITHIN_MIN)(f)), hidden=True),
     # discipline: the safe way
     Trophy("safe-confirmed", "Safe Temperature Confirmed", "discipline",
            "A chicken or pork cook where every meat probe read the safe temperature or more during the rest.", (1, 5, 15),
@@ -641,6 +649,7 @@ def _facts(store: CookStore, cid: str, allow_sim: bool) -> dict:
     f["start_hour"] = start.hour if start else None
     f["start_on"] = start.date().isoformat() if start else None
     f["weight_lb"] = d["roast"].get("weight_lb")
+    f["budget_cut"] = d["roast"].get("cut_quality") == "budget"
     f["roast_min"] = _mins(start, pull)
     f["rest_min"] = d["rest"].get("minutes")
     # the longest one note, not their sum: the free-text note or any note with a time (#471)

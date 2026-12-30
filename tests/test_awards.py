@@ -22,7 +22,7 @@ def cook(i: int, day: str = "2026-12-01", **kw) -> dict:
          "done_on": day, "counted": True, "full_method": True, "why_not": None, "safe_cut": False, "reached_safe": None,
          "error_min": 4.0, "in_window": True, "window_min": 40.0, "pull_after_reached_min": 2.0, "cp25_err": 9.0, "cp75_err": 3.0,
          "dinner_late_min": 3.0, "cold_start": True, "start_hour": 11, "start_on": day, "weight_lb": 8.0, "roast_min": 300.0, "rest_min": 25.0,
-         "n_probes": 2, "all_probes_safe": False, "rest_safe_all": None, "notes_len": 0, "complete_record": True}
+         "n_probes": 2, "budget_cut": False, "all_probes_safe": False, "rest_safe_all": None, "notes_len": 0, "complete_record": True}
     f.update(kw)
     return f
 
@@ -332,10 +332,10 @@ def _at(m):
 
 
 def save_cook(store, profile="prime-rib-cold-start", cut="prime_rib", pull_m=200, rest_m=40, probes=(("tp08s-1", 118.0, 126.0),), source="rtl_433",
-              plan_changes=None, extra_readings=(), pull_temp=None, dropped=()):
+              plan_changes=None, extra_readings=(), pull_temp=None, dropped=(), cut_quality="unstated"):
     """probes: (id, temperature at the pull, highest in the rest). The pull is at minute `pull_m`, done `rest_m` after it."""
     plan = plan_for(profile, **(plan_changes or {}))
-    cid = store.create(Roast(9, 9, 19, ribs=4, cut=cut), plan, T0, "t")
+    cid = store.create(Roast(9, 9, 19, ribs=4, cut=cut, cut_quality=cut_quality), plan, T0, "t")
     for m, ph, sp in ((0, Phase.LOW_ROAST, 250), (pull_m, Phase.REST, None), (pull_m + rest_m, Phase.DONE, None)):
         store.append_event(cid, PhaseEvent(_at(m), ph, sp, ""))
     target = plan.pull_temp_f if pull_temp is None else pull_temp
@@ -998,3 +998,74 @@ def test_forecast_and_weight_wording_at_the_edges():
     assert text(weight_lb=10.1875)["heaviest-roast"]["text"] == "10 lb 3 oz"
     assert text(weight_lb=12.0)["heaviest-roast"]["text"] == "12 lb"
     assert text(weight_lb=12.5)["heaviest-roast"]["text"] == "12 lb 8 oz"
+
+
+# ------------------------------------------------------------------ Made It Work: a full-method budget cut, pulled on target
+
+def _mw(**kw) -> int:
+    return levels(awards.evaluate([cook(1, **kw)], TODAY), "made-it-work")
+
+
+def test_made_it_work_is_hidden_craft_with_one_level():
+    t = next(x for x in awards.TROPHIES if x.id == "made-it-work")
+    assert t.hidden and t.group == "craft" and t.levels == (1,)
+    assert t.rule == "A full-method cook of a budget cut, pulled on target."
+    assert levels(awards.evaluate([cook(1)], TODAY), "made-it-work") == 0
+    assert trophy(awards.evaluate([cook(1)], TODAY), "made-it-work")["veiled"]
+
+
+def test_made_it_work_needs_a_budget_cut_pulled_on_target_with_the_full_method():
+    assert _mw(budget_cut=True) == 1
+    assert _mw(budget_cut=True, error_min=10.0) == 1 and _mw(budget_cut=True, error_min=-10.0) == 1
+    assert _mw(budget_cut=True, error_min=11.0) == 0 and _mw(budget_cut=True, error_min=-11.0) == 0   # budget, pulled 11 minutes off
+    assert _mw(budget_cut=True, error_min=None) == 0
+    assert _mw(budget_cut=True, pull_after_reached_min=5.0) == 1
+    assert _mw(budget_cut=True, pull_after_reached_min=5.1) == 0
+    assert _mw(budget_cut=True, pull_after_reached_min=-0.5) == 0                                      # never before the pull temperature
+    assert _mw(budget_cut=True, pull_after_reached_min=None) == 0
+    assert _mw(budget_cut=False) == 0                                                                   # a standard or unstated cut that otherwise qualifies
+    assert _mw(budget_cut=True, full_method=False) == 0
+
+
+def test_the_budget_flag_adds_nothing_anywhere_else():
+    plain = [cook(i, day=f"2026-12-{i + 1:02d}") for i in range(12)]
+    flagged = [dict(f, budget_cut=True) for f in plain]
+    a, b = awards.evaluate(plain, TODAY), awards.evaluate(flagged, TODAY)
+    drop = lambda r: {**r, "trophies": [t for t in r["trophies"] if t["id"] != "made-it-work"]}   # noqa: E731
+    assert drop(a)["rank"] == drop(b)["rank"] and a["counted_cooks"] == b["counted_cooks"]
+    strip = lambda r: json.loads(json.dumps({k: v for k, v in drop(r).items() if k not in ("latest", "in_progress")}))   # noqa: E731
+    assert strip(a) == strip(b)
+    only = awards.evaluate([cook(1, budget_cut=True, counted=False, why_not="x")], TODAY)
+    assert levels(only, "made-it-work") == 0 and only["rank"]["id"] == "cadet"                       # a cook that does not count earns nothing
+
+
+def test_the_facts_of_a_real_cook_carry_the_flag(store):
+    assert _f(store, save_cook(store, cut_quality="budget"))["budget_cut"] is True
+    assert _f(store, save_cook(store, cut_quality="standard"))["budget_cut"] is False
+    assert _f(store, save_cook(store))["budget_cut"] is False
+    cid = save_cook(store)
+    path = store.path(cid) / "roast.json"
+    path.write_text(path.read_text(encoding="utf-8").replace('"cut_quality": "unstated"', '"cut_quality": "bogus"'), encoding="utf-8")
+    assert _f(store, cid)["budget_cut"] is False                                                       # a damaged value is simply not budget
+
+
+def test_a_trophy_added_later_is_earned_from_cooks_already_logged(store, monkeypatch):
+    """Nothing is stored per cook: the Record is worked out from the cook folders each time, so a new rule reaches the past."""
+    cids = [save_cook(store), save_cook(store, cut_quality="budget")]
+    awards._cache.clear()
+    before = {p.name for p in store.root.rglob("*")}
+    new = awards.Trophy("added-later", "Added Later", "craft", "A counted cook with a budget cut.", (1,),
+                        awards.per_cook(lambda f: f["budget_cut"]))
+    assert "added-later" not in {t["id"] for t in awards.evaluate(awards.all_facts(store), T0.date())["trophies"]}
+    monkeypatch.setattr(awards, "TROPHIES", (*awards.TROPHIES, new))
+    res = awards.evaluate(awards.all_facts(store), T0.date())
+    assert trophy(res, "added-later")["earned"] == [{"level": 1, "earned_on": trophy(res, "added-later")["earned"][0]["earned_on"], "cook_id": cids[1]}]
+    assert {p.name for p in store.root.rglob("*")} == before                                            # no file was written to remember it
+
+
+def test_setting_the_flag_by_hand_on_a_finished_cook_reaches_the_record_without_a_restart(store):
+    cid = save_cook(store)
+    assert awards.facts_for(store, cid)["budget_cut"] is False
+    path = store.path(cid) / "roast.json"
+    path.write_text(path.read_text(encoding="utf-8").replace('"cut_quality": "unstated"', '"cut_quality": "budget"'), encoding="utf-8")
+    assert awards.facts_for(store, cid)["budget_cut"] is True                                          # the cache stamp covers roast.json

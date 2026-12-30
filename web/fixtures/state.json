@@ -14,7 +14,8 @@
   "bone_in": true,
   "ribs": 4,
   "start_temp_f": 38.0,
-  "cut": "prime_rib"
+  "cut": "prime_rib",
+  "cut_quality": "unstated"
  },
  "plan": {
   "pull_temp_f": 118.0,

@@ -2309,6 +2309,38 @@ def test_setup_saves_an_oven_and_records_it_with_the_cook(browser, live_one_oven
     page.close()
 
 
+def test_setup_saves_the_cut_quality_and_keeps_it_out_of_the_plan(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    previews: list[str] = []
+    bodies: list[dict] = []
+    page.on("request", lambda r: previews.append(r.url) if "/api/plan_preview" in r.url else None)
+    page.on("request", lambda r: bodies.append(json.loads(r.post_data)) if r.url.endswith("/api/cook") and r.method == "POST" else None)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#profile:not([disabled])")
+    assert page.inner_text("#qualityL") == "Cut quality"
+    assert page.locator("#quality > button").all_inner_texts() == ["Not stated", "Standard", "Budget or tough cut"]
+    assert page.get_attribute("#quality [aria-checked=true]", "data-v") == "unstated"
+    page.click("#quality [data-v=budget]")
+    assert page.get_attribute("#quality [aria-checked=true]", "data-v") == "budget"
+    page.press("#quality [data-v=budget]", "ArrowLeft")                       # the arrow keys move the choice, as in the other groups
+    assert page.get_attribute("#quality [aria-checked=true]", "data-v") == "standard"
+    page.click("#quality [data-v=budget]")
+    page.fill("#length", "9")
+    page.wait_for_selector("#startBtn:not([disabled])")
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*", timeout=15000)
+    assert bodies[-1]["roast"]["cut_quality"] == "budget"
+    assert previews and not any("cut_quality" in u for u in previews)
+    cid = page.url.split("cook=")[1].split("&")[0]
+    assert json.loads((hub.store.path(cid) / "roast.json").read_text(encoding="utf-8"))["cut_quality"] == "budget"
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")                            # a new cook starts as Not stated
+    page.wait_for_selector("#profile:not([disabled])")
+    assert page.get_attribute("#quality [aria-checked=true]", "data-v") == "unstated"
+    assert not problems, problems
+    page.close()
+
+
 def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
     base, hub, post = live_one_oven
     hub.cookers.add("Top")
@@ -2335,15 +2367,15 @@ def _setup_choice_groups(page):
 
 
 def _radio_groups_are_sound(page, unit, others):
-    """Every setup group: radiogroup of radio buttons, the weight unit and ribs (which start at 4) marked, the others marked `others` (0 or 1)
+    """Every setup group: radiogroup of radio buttons, the weight unit, ribs (which start at 4) and cut quality (Not stated) marked, the others marked `others` (0 or 1)
     times, and exactly one Tab stop (on the marked button when there is one)."""
     for g in _setup_choice_groups(page):
         n = page.locator(f"#{g} > button").count()
         assert page.get_attribute(f"#{g}", "role") == "radiogroup", g
         assert n > 1 and page.locator(f"#{g} > button[role=radio]").count() == n, g
         assert page.locator(f"#{g} > button[tabindex='0']").count() == 1, g
-        assert page.locator(f"#{g} > [aria-checked=true]").count() == (1 if g in ("weightUnit", "ribs") else others), g
-        assert page.locator(f"#{g} > [aria-checked=true][tabindex='0']").count() == (1 if g in ("weightUnit", "ribs") else others), g
+        assert page.locator(f"#{g} > [aria-checked=true]").count() == (1 if g in ("weightUnit", "ribs", "quality") else others), g
+        assert page.locator(f"#{g} > [aria-checked=true][tabindex='0']").count() == (1 if g in ("weightUnit", "ribs", "quality") else others), g
         assert page.evaluate(f"document.getElementById('{g}').closest('label') === null"), g   # a label would name the first button
     assert page.get_attribute("#weightUnit [aria-checked=true]", "data-u") == unit
 
