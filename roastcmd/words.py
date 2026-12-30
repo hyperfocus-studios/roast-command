@@ -54,6 +54,11 @@ def preheat_at(target_f: float, t: datetime) -> str:
     return f"Heat oven to {target_f:.0f} F at {clock(t)}."
 
 
+def tent(uncovered: bool) -> str:
+    """For a rest that has run past the planned one to wait for dinner. `uncovered`: how the plan rests the roast."""
+    return f"{'Tent roast' if uncovered else 'Keep roast tented'} with foil until the sear. It cools while it waits for dinner."
+
+
 def sear_when(target: str) -> str:
     return after(f"When oven is at {target}", SEAR)
 

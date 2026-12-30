@@ -5451,6 +5451,15 @@ def test_a_rest_that_waits_for_a_later_dinner_counts_down_to_its_own_end(browser
     assert "preheat now" in t.lower() and "rest ends in" in t.lower()
     t, clock, _ = text(40, step="in", oven_f=495)             # hot early: ready, and still not time
     assert f"sear at {clock}".lower() in t.lower() and "sear now" not in t.lower() and (not phone or "Oven is hot. Leave meat probe in." in t)
+    for bare, foil in ((True, "Tent roast with foil"), (False, "Keep roast tented with foil")):   # past the planned rest
+        _change(page, f"st.plan.rest_uncovered = {str(bare).lower()};")
+        for step in ("wait", "heat", "in"):
+            t, _, _ = text(40, step=step, tent=True)
+            assert foil.lower() in t.lower() and "resting" not in t.lower() and "uncovered" not in t.lower()
+            assert not phone or f"{foil} until the sear. It cools while it waits for dinner." in t
+        assert not phone or ("tented after 30 min" if bare else "65 min, tented with foil") in page.inner_text("#steps")
+        t, _, _ = text(20, step="wait", tent=False)
+        assert "foil until" not in t
     page.close()
 
 

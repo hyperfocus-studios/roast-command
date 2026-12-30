@@ -642,7 +642,7 @@ def test_a_preheat_marked_before_the_pull():
     mark(eng, Phase.SEAR_PREHEAT, -2, 450)     # not the plan's 500
     mark(eng, Phase.REST, 0)
     assert eng.rest_oven(at(5)) == {"step": "heating", "rest_over": False, "marked": True, "target_f": 450, "oven_f": None,
-                                    "rest_end": at(20), "heat_at": None}
+                                    "rest_end": at(20), "heat_at": None, "tent": False}
     assert "Keep oven heating to 450 F." in forecast(eng, 5)[0]
     assert forecast(eng, 20)[0] is None and steps(eng, [20])[0][2] == SEAR_WHEN.replace("500", "450")
     air(eng, 21, 300)
@@ -656,7 +656,7 @@ def test_rest_oven_also_answers_in_the_preheat_phase():   # #298
     mark(eng, Phase.REST, 0)
     mark(eng, Phase.SEAR_PREHEAT, 5, 450)
     assert eng.rest_oven(at(6)) == {"step": "heating", "rest_over": False, "marked": True, "target_f": 450, "oven_f": None,
-                                    "rest_end": at(20), "heat_at": None}
+                                    "rest_end": at(20), "heat_at": None, "tent": False}
     air(eng, 7, 445)
     assert eng.rest_oven(at(8))["step"] == "in" and eng.rest_oven(at(8))["target_f"] == 450
     assert eng.rest_oven(at(25))["rest_over"] is True
@@ -1116,3 +1116,27 @@ def test_a_done_cook_no_longer_waits_for_dinner():
 def test_the_other_roast_in_the_oven_is_named_when_the_later_preheat_is_due():
     (m, _, text), = steps(waiting(), range(65), kitchen=Kitchen(roasting=("Pork loin",)))
     assert m == 50 and text == "If Pork loin is still in this oven, don't turn it up. " + HEAT
+
+
+@pytest.mark.parametrize("uncovered, line", [
+    (True, "Tent roast with foil until the sear. It cools while it waits for dinner."),
+    (False, "Keep roast tented with foil until the sear. It cools while it waits for dinner.")])
+@pytest.mark.parametrize("marked", [None, 5, 40])
+def test_a_roast_that_waits_past_its_planned_rest_goes_under_foil(uncovered, line, marked):
+    eng = waiting()   # planned rest over at 30, sear at 65
+    eng.plan.rest_uncovered = uncovered
+    if marked is not None:
+        mark(eng, Phase.SEAR_PREHEAT, marked)
+    for m in range(80):
+        notes = eng.predict(at(m)).notes
+        foil = 30 <= m < 65
+        assert eng.rest_oven(at(m))["tent"] is foil and (line in notes) is foil
+        assert not (foil and any("uncovered" in n for n in notes))
+
+
+@pytest.mark.parametrize("dinner, sear", [(None, 10), (40, 10), (20, 10), (75, 0)])
+def test_a_planned_rest_never_asks_for_foil(dinner, sear):
+    eng = waiting(dinner, sear=sear)
+    eng.plan.rest_uncovered = True
+    for m in range(80):
+        assert not (eng.rest_oven(at(m)) or {}).get("tent") and not any("foil" in n for n in eng.predict(at(m)).notes)

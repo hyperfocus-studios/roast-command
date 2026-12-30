@@ -250,7 +250,7 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
                                      // and for pork until it has risen in the rest (see below)
   "rest_oven": null,                 // in the rest and the preheat of a cook with a sear: what to do about the sear oven, e.g.
                                      // {"step": "heat", "rest_over": false, "marked": false, "target_f": 550, "oven_f": 252.1,
-                                     //  "rest_end": "...", "heat_at": null}
+                                     //  "rest_end": "...", "heat_at": null, "tent": false}
   "cookers": {}                      // the saved cookers plan.cookers names, by id: {"top-oven": {"name": "Top oven", "kind": "oven"}}
 }
 ```
@@ -294,7 +294,8 @@ Notes for page builders:
   (`web/js/rest-oven.js` has the words). It is worked out for each State, so it can be up to one forecast (30 s) newer than the note.
   `rest_end`: when the rest ends, the planned one or the one stretched for a later dinner: count down to it, not to the pull plus
   `rest_min`. `heat_at`: when to heat the oven in a stretched rest, null in a planned one. `step` is `wait` until then, if the
-  preheat is not marked and the oven is not hot.
+  preheat is not marked and the oven is not hot. `tent`: the planned rest is over and the roast is still waiting for dinner: say to tent
+  it with foil, or to keep it tented (`plan.rest_uncovered` says which). False in a planned rest and once `rest_over`.
   `rest_over`: that rest has ended. `marked`: the preheat was marked (always true in `sear_preheat`). `target_f`: the sear
   temperature, the one logged with the preheat if there is one. `oven_f`: the last oven reading, null with no recent one.
   `step`: `in` (the oven is at sear temperature: roast in when the rest ends, or now if `rest_over`), `heat` (it is not:
