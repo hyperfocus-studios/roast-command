@@ -277,12 +277,6 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
         return s
     pred = predict(now)
     ph = phase_at(now)
-    meat_since_pull = [r.temp_f for r in ALL_READ if r.role == ProbeRole.MEAT and PULL_T <= r.t <= now and r.probe_id == "tp08s-1"]
-    peak = None
-    if ph in (Phase.REST, Phase.SEAR_PREHEAT, Phase.SEAR, Phase.DONE):
-        peak = round(max(meat_since_pull), 1) if meat_since_pull else None
-    elif ph == Phase.LOW_ROAST and now > IN_T + timedelta(hours=1):
-        peak = None
     last_pkt = [r for r in ALL_READ if r.t <= now]
     s = {
         "now": iso(now), "speed": 1, "mode": "demo", "can_control": True, "cook_id": COOK_ID,
@@ -294,7 +288,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
         "probes": probes(now),
         "schedule": schedule(now, pred),
         "radio": radio(ph != Phase.SETUP, iso(last_pkt[-1].t) if last_pkt else None),
-        "peak_temp_f": peak, "pull_alarm": None, "step_alerts": [], "moved_probes": [], "rest_oven": engine_at(now).rest_oven(now), "cookers": {},
+        "peak_temp_f": pred["fitted_params"].get("peak_temp_f") if pred else None, "pull_alarm": None, "step_alerts": [], "moved_probes": [], "rest_oven": engine_at(now).rest_oven(now), "cookers": {},
     }
     if with_readings:
         s["readings"] = [reading_to_dict(r) for r in ALL_READ if r.t <= now]

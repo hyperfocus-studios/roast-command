@@ -1,5 +1,6 @@
 """web/fixtures/state.json and overview.json are what make_fixtures.py writes, with the fields the server sends (#483).
-cook_timeline.json is only checked for its top-level and radio fields."""
+cook_timeline.json is only checked for its top-level and radio fields and its expected peak (#505), and profiles.json is the
+server's profile list (#504)."""
 import importlib.util
 import json
 from pathlib import Path
@@ -7,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from roastcmd.engine import CookEngine
+from roastcmd.profiles import catalog
 from roastcmd.server.app import Hub
 from roastcmd.server.demo import SimRadio
 from roastcmd.session import CookSession
@@ -17,12 +19,12 @@ _spec = importlib.util.spec_from_file_location("make_fixtures", FIXTURES / "make
 fx = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(fx)
 
-AGAIN = "run python web/fixtures/make_fixtures.py and commit state.json, overview.json and cook_timeline.json"
+AGAIN = "run python web/fixtures/make_fixtures.py and commit state.json, overview.json, profiles.json and cook_timeline.json"
 NOW = fx.at(16, 12)
 
 # What the engine forecast, and the times worked out from it. They move with every engine change and a little between
 # machines (#42), so only their fields are compared, not their values.
-FORECAST = {"prediction", "prediction_history", "schedule", "status", "pull_time", "dinner_ready_time"}
+FORECAST = {"prediction", "prediction_history", "schedule", "status", "pull_time", "dinner_ready_time", "peak_temp_f"}
 
 
 def read(name):
@@ -119,9 +121,25 @@ def test_the_timeline_has_the_fields_the_server_sends(server):
         assert set(st["radio"]) == set(want["radio"]), st["now"]
 
 
+def test_the_profile_list_is_what_the_server_sends():
+    assert read("profiles.json") == json.loads(json.dumps(catalog())), AGAIN
+
+
+def test_the_expected_peak_is_the_engines_as_the_server_sends_it(server):
+    """Compared inside each state, not with a new forecast: that differs a little between machines (#42)."""
+    def engines(st):
+        return st["prediction"]["fitted_params"].get("peak_temp_f") if st["prediction"] else None
+
+    assert server["state.json"]["peak_temp_f"] == engines(server["state.json"]) is not None
+    timeline = [m["msg"]["state"] for m in read("cook_timeline.json")["messages"] if "state" in m["msg"]]
+    assert {st["phase"] for st in timeline if st["peak_temp_f"] is not None} == {"low_roast", "rest", "sear_preheat", "sear", "done"}
+    for st in [read("state.json"), *timeline]:
+        assert st["peak_temp_f"] == engines(st), f"{st['now']}: {AGAIN}"
+
+
 @pytest.mark.parametrize("name,path,value", [
     ("state.json", ("radio", "relink"), "gone"), ("state.json", ("probes", 1, "signal"), None),
-    ("state.json", ("prediction", "pull_time_lo"), "gone"), ("state.json", ("prediction", "core_forecast"), []),
+    ("state.json", ("prediction", "pull_time_lo"), "gone"), ("state.json", ("peak_temp_f",), None), ("state.json", ("prediction", "core_forecast"), []),
     ("overview.json", ("cooks", 1, "attention"), None), ("overview.json", ("cooks", 0, "attention"), "gone"),
     ("overview.json", ("cooks", 1, "profile", "safe_spot"), "gone"), ("overview.json", ("cooks", 1, "meat_f"), 90.0)])
 def test_a_stale_part_of_the_file_is_noticed(made, name, path, value):
@@ -141,5 +159,6 @@ def test_another_machines_forecast_is_not_a_difference(made):
     other["prediction"]["pull_time"] = "2026-12-24T18:03:00-08:00"
     other["prediction"]["core_forecast"].pop()
     other["schedule"][1]["start"] = "2026-12-24T18:03:00-08:00"
+    other["peak_temp_f"] += 0.4
     assert differences(made["state.json"], other) == []
     assert differences(made["overview.json"], json.loads(json.dumps(fx.overview(other)))) == []
