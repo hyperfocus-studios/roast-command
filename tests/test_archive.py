@@ -483,7 +483,7 @@ def test_bad_contents(tmp_path, good, name, kw, match):
 
 
 @pytest.mark.parametrize("name", ["roast.json", "plan.json", "readings.jsonl", "events.jsonl", "predictions.jsonl",
-                                  "rtl433_raw.jsonl", "export.json", "notices.jsonl"])
+                                  "rtl433_raw.jsonl", "export.json", "notices.jsonl", "plans.jsonl"])
 @pytest.mark.parametrize("data", [b"[1]", b"5", b"{", b"\xff\xfe{}", b'{"a": 1e999}', b'{"a":' + b"[" * 30000],
                          ids=["list", "number", "torn", "not-utf8", "overflow", "deep"])
 def test_bad_json_in_any_file(tmp_path, good, name, data):
@@ -639,6 +639,63 @@ def test_command_line(tmp_path, capsys):
     (tmp_path / "bad.zip").write_bytes(b"no")
     assert archive.main(["import", str(tmp_path / "bad.zip"), "--data", str(tmp_path / "b")]) == 1
     assert archive.main(["import", str(tmp_path / "none.zip"), "--data", str(tmp_path / "b")]) == 1
+
+
+# ---------------------------------------------------------------------- plan history (#132)
+
+def plan_change(**kw):
+    return {"t": T0.isoformat(), "field": "rest_min", "old": 30.0, "new": 45.0, "by": "cook", **kw}
+
+
+def test_the_plan_history_travels_with_the_cook(tmp_path):
+    src, dst = CookStore(tmp_path / "a"), CookStore(tmp_path / "b")
+    cid = make_cook(src)
+    names = lambda: zipfile.ZipFile(io.BytesIO(export_cook(src, cid))).namelist()   # noqa: E731
+    assert archive.PLANS not in names()              # the plan never changed: a version from before can import it
+    s = CookSession(src, cid, src.load_engine(cid))
+    s.set_rest_min(45)
+    s.set_dinner(NOW + timedelta(hours=4))
+    s.set_serve_temp(130)
+    import_cook(dst, export_cook(src, cid))
+    saved = (src.path(cid) / archive.PLANS).read_bytes()
+    assert (dst.path(cid) / archive.PLANS).read_bytes() == saved and saved.count(b"\n") == 3
+
+
+def test_damaged_plan_changes_do_not_stop_an_export(tmp_path):
+    src, dst = CookStore(tmp_path / "a"), CookStore(tmp_path / "b")
+    cid = make_cook(src)
+    fine = json.dumps(plan_change()).encode()
+    (src.path(cid) / archive.PLANS).write_bytes(b"\n".join([b'{"t": "2', b"\xff", json.dumps(plan_change(t=NAIVE)).encode(), fine]))
+    import_cook(dst, export_cook(src, cid))
+    assert (dst.path(cid) / archive.PLANS).read_bytes() == fine + b"\n"
+    (src.path(cid) / archive.PLANS).write_bytes(b"{")
+    assert archive.PLANS not in zipfile.ZipFile(io.BytesIO(export_cook(src, cid))).namelist()
+
+
+@pytest.mark.parametrize("kw", [
+    {"field": "dinner_time", "old": None, "new": T0.isoformat()}, {"field": "serve_temp_f", "old": None, "new": 130.0},
+    {"field": "cookers", "old": None, "new": {"sear": "oven"}}, {"field": "convection", "old": False, "new": True},
+    {"field": "from_a_later_version", "old": None, "new": "x", "more": 1}])
+def test_good_plan_changes_are_imported(tmp_path, good, kw):
+    line = json.dumps(plan_change(**kw)).encode()
+    store = CookStore(tmp_path)
+    cid = import_cook(store, zipped({**good[0], archive.PLANS: line})).cook_id
+    assert (store.path(cid) / archive.PLANS).read_bytes() == line
+
+
+@pytest.mark.parametrize("kw", [
+    {"t": NAIVE}, {"t": None}, {"t": "2099-01-01T00:00:00+00:00"}, {"field": 5}, {"field": ""}, {"by": [1]}, {"new": None},
+    {"new": 9000}, {"new": "45"}, {"field": "dinner_time", "new": NAIVE}, {"field": "dinner_time", "old": None, "new": 5},
+    {"field": "cookers", "old": None, "new": {"sear": 5}}, {"field": "profile", "old": None, "new": "x" * 2000},
+    {"field": "profile", "old": None, "new": [1]}])
+def test_bad_plan_changes_are_refused(tmp_path, good, kw):
+    refused(tmp_path, zipped({**good[0], archive.PLANS: json.dumps(plan_change(**kw)).encode()}), "plans.jsonl line 1")
+
+
+@pytest.mark.parametrize("gone", ["t", "field", "old", "new", "by"])
+def test_a_plan_change_without_a_part_is_refused(tmp_path, good, gone):
+    line = {k: v for k, v in plan_change().items() if k != gone}
+    refused(tmp_path, zipped({**good[0], archive.PLANS: json.dumps(line).encode()}), f"'{gone}' is missing")
 
 
 # ---------------------------------------------------------------------- timed notes (#463)
