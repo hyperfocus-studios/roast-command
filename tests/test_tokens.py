@@ -96,3 +96,10 @@ def test_every_text_pair_passes_wcag_aa_in_both_themes():
         for fg, bg in TEXT_PAIRS:
             r = _ratio(tok[fg], tok[bg])
             assert r >= 4.5, f"{theme}: {fg} {tok[fg]} on {bg} {tok[bg]} is {r:.2f}:1"
+
+
+def test_every_page_links_the_base_rules_right_after_look_css():
+    for page in (ROOT / "web").glob("*.html"):
+        links = re.findall(r'href="(css/[\w.-]+\.css)"', page.read_text(encoding="utf-8"))
+        if "css/look.css" in links and page.name != "styleguide.html":   # the style guide draws its own focus ring
+            assert links[links.index("css/look.css") + 1:][:1] == ["css/base.css"], page.name

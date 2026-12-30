@@ -14,6 +14,7 @@ import numpy as np
 from ..engine import CookEngine
 from ..models import Phase, PhaseEvent, ProbeRole, Reading
 from ..planner import has_sear
+from ..probe_names import name_probes
 from ..profiles import get_profile, plan_for
 from ..radio import ProbeAssignments
 from ..session import CookSession, VirtualClock
@@ -211,7 +212,7 @@ def replay_driver(hub, store: CookStore, src: CookStore, cid: str, speed: float 
 
 class SimRadio:
     """Stands in for `radio.RadioService` when the readings are simulated: the same `roles()`,
-    `labels()`, `start()`, `stop()` and (empty) `pending()`, so the hub routes each reading to the cook holding its
+    `labels()`, `names()`, `start()`, `stop()` and (empty) `pending()`, so the hub routes each reading to the cook holding its
     probe exactly as it does for rtl_433. The demo driver hands readings in with `deliver`."""
 
     def __init__(self, roles: dict[str, str], labels: dict[str, str]):
@@ -238,6 +239,9 @@ class SimRadio:
 
     def labels(self) -> dict[str, str]:
         return dict(self._labels)
+
+    def names(self) -> dict[str, str]:
+        return name_probes(self._roles, self._labels, numbered=False)
 
     def start(self, on_reading, on_watch=None, watch_every_s: float = 20.0) -> list[tuple[str, str]]:
         self._on, self.running = on_reading, True

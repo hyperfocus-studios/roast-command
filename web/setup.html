@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/look.css">
+<link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/components.css">
 <link rel="stylesheet" href="css/setup.css">
 <link rel="stylesheet" href="css/simulations.css">
@@ -24,7 +25,7 @@
   <div class="rc-logo">Roast Command</div>
   <span style="color:var(--ink2)" id="hdr">Pre-cook setup</span>
   <span class="sp"></span>
-  <span class="chip" id="ctlChip">View only</span>
+  <span class="rc-chip" id="ctlChip">View only</span>
 </header>
 <main>
   <section class="p" aria-label="Roast measurements">
@@ -81,7 +82,7 @@
       </div>
     </details>
     <div class="probesec" id="probeSec" aria-labelledby="probeH" hidden>
-      <h2 id="probeH">Probes for this cook</h2>
+      <h2 class="rc-title" id="probeH">Probes for this cook</h2>
       <p class="sub" id="probeSub"></p>
       <div class="picker" id="picker"></div>
       <p class="need" id="probeNeed" role="status" hidden>Select this roast's probes, or "No radio probes", to start the cook.</p>
@@ -98,12 +99,12 @@
       <div class="rl" id="rl"></div>
     </div>
     <div class="p">
-      <h2>Time by oven set point <small style="color:var(--ink3);font-weight:400">· tap a row to use it</small></h2>
+      <h2 class="rc-title">Time by oven set point <small style="color:var(--ink3);font-weight:400">· tap a row to use it</small></h2>
       <table class="tbl"><thead><tr><th>Oven</th><th>Median</th><th>80% range</th><th>Put in by</th></tr></thead><tbody id="tbl"></tbody></table>
       <p class="tblnote" id="rangeNote"></p>
     </div>
     <div class="p">
-      <h2>Back-planned schedule</h2>
+      <h2 class="rc-title">Back-planned schedule</h2>
       <div class="sched" id="sched"></div>
     </div>
     <div class="p roastpic">
