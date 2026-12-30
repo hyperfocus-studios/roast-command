@@ -550,9 +550,11 @@ missing or can't be read is a 400 (and listed with a `problem`).
   `error_min` is forecast minus actual: + means the forecast was too late. `late_min` is actual minus
   target: + means it happened late. A null value has its reason in the `why` beside it.
   Only forecasts made during the low roast and before the logged pull count. Each target comes from the
-  plan in force at the moment it is about (#132): the pull time and pull temperature at the pull, dinner when the cook was marked done, and the rest
-  when it ended. For a cut with a safe temperature, `temp_target_f` is the higher of the pull temperature at the pull and the last saved
-  one, so a change never makes the check easier. A moment that was not logged, and a cook with no plan history, use the plan as it was last saved, which is always what `plan` and `setup` hold. Alerts and notes are not worked out: they are read as saved.
+  plan in force at the moment it is about (#132): the pull time and pull temperature at the pull, dinner when the cook
+  was marked done, and the rest when it ended. For a cut with a safe temperature, `temp_target_f` is the higher of the
+  pull temperature at the pull and the last saved one, so a change never makes the check easier. A moment that was not
+  logged, and a cook with no plan history, use the plan as it was last saved, which is always what `plan` and `setup`
+  hold. Alerts and notes are not worked out: they are read as saved.
 * `POST /api/cooks/{cook_id}/notes` (control key) takes `{"text": str}`, at most 10,000 characters, and
   replaces the note in the cook's `notes.txt`. It returns `{ok, message, notes}` with the text as saved.
   Too long is a 400, or a 413 when the request is over 64 KB.

@@ -174,12 +174,22 @@ def _phases(eng: CookEngine) -> list[dict[str, Any]]:
             for (ph, t), end in zip(starts, ends) if ph != Phase.DONE]
 
 
+def plan_at_pull(plan: CookPlan, changes: list[PlanChange], pull: datetime) -> CookPlan:
+    """The plan in force at the pull. A pull temperature worked out from a serving temperature stops moving at the pull, and
+    its exact value is saved, and sometimes logged, just after it. So the app's lines after the pull are not changes, up to
+    a new serving temperature."""
+    if plan_at(plan, changes, pull).serve_temp_f is not None:
+        until = next((c.t for c in changes if c.field == "serve_temp_f" and c.t > pull), None)
+        changes = [c for c in changes if not (c.field == "pull_temp_f" and c.by == "app" and c.t > pull and (until is None or c.t < until))]
+    return plan_at(plan, changes, pull)
+
+
 def _plan_for_pull(eng: CookEngine, changes: list[PlanChange], pull: datetime | None) -> CookPlan:
     """The plan the pull is judged by: the one in force when the roast came out. For a cut with a safe temperature the pull
     temperature is the higher of that one and the last saved one, so a change can only make the check stricter."""
     if pull is None:
         return eng.plan
-    plan = plan_at(eng.plan, changes, pull)
+    plan = plan_at_pull(eng.plan, changes, pull)
     if profiles.safe_temp_f(eng.roast.cut) is not None:
         plan.pull_temp_f = max(plan.pull_temp_f, eng.plan.pull_temp_f)
     return plan

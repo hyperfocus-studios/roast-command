@@ -679,8 +679,15 @@ def _facts(store: CookStore, cid: str, allow_sim: bool) -> dict:
             reached is not None and pull is not None and reached <= pull
             and (pull - reached).total_seconds() / 60.0 <= LATE_PULL_MIN
             and rest is not None and rest >= _rest_needed(d, prof) - REST_SLACK_MIN
-            and _pull_temp_allowed(d["plan"], prof))
+            and _pull_temp_allowed(_pull_plan(store, cid, d), prof))
     return f
+
+
+def _pull_plan(store: CookStore, cid: str, d: dict) -> dict:
+    """The pull temperature the debrief judged the pull by, and the serving temperature in force then (#132): one typed
+    after the pull neither earns nor loses the full method."""
+    plan = debrief.plan_at_pull(store.load_plan(cid), store.plan_changes(cid), d["pull"]["t"])
+    return {"pull_temp_f": d["pull"]["temp_target_f"], "serve_temp_f": plan.serve_temp_f}
 
 
 def _rest_needed(d: dict, prof) -> float:

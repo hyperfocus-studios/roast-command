@@ -160,6 +160,37 @@ def test_a_cook_without_a_history_reads_as_before(store):
     assert d["rest"]["planned_min"] == d["plan"]["rest_min"] and not any(x["kind"] == "plan" for x in d["log"])
 
 
+def test_the_exact_worked_out_pull_saved_just_after_the_pull_is_the_one_in_force(store):
+    """The app logs a move of 1 F or more, dated when it saves the exact value: seconds after the pull."""
+    app = [line(10, "pull_temp_f", 118, 115, "app"), line(200.1, "pull_temp_f", 115, 116.2, "app")]
+    temps = [(100, 111), (190, 115.5), (195, 116.5)]
+    for later, saved in (([], {"pull_temp_f": 116.2, "serve_temp_f": 125.0}),
+                         ([line(210, "pull_temp_f", 116.2, 120), line(210, "serve_temp_f", 125, None)], {"pull_temp_f": 120.0}),
+                         ([line(210, "serve_temp_f", 125, 130), line(211, "pull_temp_f", 116.2, 121, "app")],
+                          {"pull_temp_f": 121.0, "serve_temp_f": 130.0})):
+        d = db.debrief(store, save(store, app + later, readings=temps, **saved))
+        assert (d["pull"]["temp_target_f"], d["pull"]["reached"]) == (116.2, at(195)), later
+
+
+def test_a_serving_temperature_set_after_the_pull_does_not_change_the_pull_it_was_judged_by(store):
+    cid = save(store, [line(210, "serve_temp_f", None, 125), line(210.1, "pull_temp_f", 120, 114, "app")], pull_temp_f=114.0, serve_temp_f=125.0)
+    assert db.debrief(store, cid)["pull"]["temp_target_f"] == 120
+
+
+@pytest.mark.parametrize("lines, saved, full", [
+    ([], {}, True),
+    ([line(210, "pull_temp_f", 90, 120)], {}, False),                                       # 90 F at the pull: not offered
+    ([line(210, "pull_temp_f", 120, 90)], {"pull_temp_f": 90.0}, True),
+    ([line(210, "pull_temp_f", 90, 95), line(210, "serve_temp_f", None, 125)], {"pull_temp_f": 95.0, "serve_temp_f": 125.0}, False),
+    ([line(210, "serve_temp_f", 125, None), line(210, "pull_temp_f", 114, 90)], {"pull_temp_f": 90.0}, True)])
+def test_full_method_goes_by_the_plan_at_the_pull(store, lines, saved, full):
+    events = [(0, Phase.LOW_ROAST), (200, Phase.REST), (290, Phase.SEAR), (300, Phase.DONE)]
+    hot = lines[0]["old"] if lines and lines[0]["field"] == "pull_temp_f" else 114 if lines else 120
+    cid = save(store, lines, events=events, readings=[(m, 60 + (hot + 0.5 - 60) * m / 195) for m in range(0, 196, 5)], **saved)
+    f = awards._facts(store, cid, allow_sim=False)
+    assert f["counted"] and f["pull_after_reached_min"] == 5 and f["full_method"] is full
+
+
 def test_awards_are_worked_out_again_when_the_history_changes(store):
     cid = save(store)
     before = awards._stamp(store.path(cid))
