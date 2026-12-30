@@ -1285,8 +1285,8 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         b = await body_of(request)
         cmd = str(b.get("cmd", "")).strip().lower()
         args = b.get("args") or {}
-        # an alarm named by its notice may be about no cook, or about one that was closed since
-        one_notice = cmd == "silence" and isinstance(args, dict) and "id" in args
+        # an alarm named by its notice may be about no cook, or about one that was closed since; a pull alarm has a cook
+        one_notice = cmd == "silence" and isinstance(args, dict) and "id" in args and (cook_id or not args.get("pull_alarm"))
         try:
             cook_id = cook_id if one_notice else hub.resolve(cook_id)
         except CookLookupError as e:

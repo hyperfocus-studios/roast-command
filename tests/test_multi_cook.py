@@ -328,6 +328,21 @@ def test_silencing_a_pull_alarm_stops_it_for_that_cook(live):
     assert not cmd(c, b, "silence").json()["ok"]   # which one?
 
 
+def test_a_pull_alarm_silenced_without_naming_its_cook_is_the_one_cooks(live, monkeypatch):   # #487
+    c, hub = live
+    a = start(c, RIB)
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()
+        for args in ({"pull_alarm": "p1"}, {"id": "n1", "t": "2030-01-01T18:30:00-08:00", "pull_alarm": "p1"}):
+            told = []
+            monkeypatch.setattr(hub.find(a), "silence_alarm", lambda alarm: told.append(alarm) or "alarm silenced")
+            assert cmd(c, None, "silence", args).json()["ok"]
+            assert told == ["p1"]
+            assert wait_for(ws, lambda m: m["type"] == "silenced") == {"type": "silenced", "cook_id": a, **args}
+        start(c, LOIN)
+        assert cmd(c, None, "silence", args).status_code == 409   # which one?
+
+
 def test_a_silence_reaches_every_socket_and_names_one_alarm(live):   # #487
     c, hub = live
     a, b = start(c, RIB), start(c, LOIN)
