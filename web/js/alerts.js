@@ -166,7 +166,7 @@ function onNotice(view) {
   for (const n of view.notices) {
     if (heard.has(nid(n))) continue;
     heard.add(nid(n));
-    if (String(n.id).startsWith('local-') || Date.now() - n.rx > FRESH_MS) continue;
+    if (String(n.id).startsWith('local-') || n.age_s != null || Date.now() - n.rx > FRESH_MS) continue;   // age_s: raised before this page connected
     if (n.level === 'alarm') startAlarm(n);
     else if (n.level === 'warn' && want && ready() && prefs.levels.warn) chime();
     else if (n.level === 'info' && want && ready() && prefs.levels.info) { const a = audio(); if (a) play(a, 'info'); }

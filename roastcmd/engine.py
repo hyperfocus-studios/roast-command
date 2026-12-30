@@ -943,8 +943,11 @@ class CookEngine:
             lowest = min(peaks, key=peaks.__getitem__)
             spot, ignored = held.get(lowest, (None, []))
             if spot is not None and spot.source == "manual" and lowest.startswith("manual-meat-"):   # the low number is a hand check: say which, and where to enter the next
+                # A low check from before the pull is dropped once it is too old, and then the ones it kept from counting are
+                # judged by themselves (`safecheck`): wait until those still too low are too old as well
+                old = max([spot, *(r for r in ignored if spot.t <= pull and r.temp_f < safe)], key=lambda r: r.t).t + HAND_OLD
                 note = (f"NOT SAFE YET: your hand check read {low:.0f} F at {clock(spot.t)}, needs {safe:.0f} F. Check "
-                        f"{safe_spot(self.roast.cut)} again{f' after {clock(spot.t + HAND_OLD)}' if ignored else ''} and enter it as "
+                        f"{safe_spot(self.roast.cut)} again{f' after {clock(old)}' if ignored else ''} and enter it as "
                         f"Meat {lowest.rsplit('-', 1)[1]}.")
                 if ignored:   # a higher reading on that line did not count: say why, and what does
                     note += (f" Your {ignored[-1].temp_f:.0f} F at {clock(ignored[-1].t)} did not count: meat does not warm that fast.")
@@ -1137,7 +1140,9 @@ class CookEngine:
             peak_f = round(max([peak_f] + seen), 1)
             if live and (sear_t is None or sear_t > now):
                 when = f" at {clock(peak_t)}" if peak_t > now else ""
-                notes.append(f"Expected peak: {peak_f:.0f} F{when}.")
+                # "without", not "before": the peak time is often after the planned sear (#302)
+                ahead = planner.has_sear(plan) and phase in (Phase.REST, Phase.SEAR_PREHEAT)
+                notes.append(f"Expected peak{' without the sear' if ahead else ''}: {peak_f:.0f} F{when}.")
         return Prediction(computed_at=now, status=status, pull_time=pull, pull_time_lo=pull, pull_time_hi=pull,
                           dinner_ready_time=ready, minutes_vs_target=None if mvt is None else round(mvt, 1),
                           recommendation=None, fitted_params={"phase": phase.value, "peak_temp_f": peak_f,
