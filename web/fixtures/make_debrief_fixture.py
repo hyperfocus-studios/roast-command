@@ -24,6 +24,7 @@ from roastcmd.server.app import jsonable  # noqa: E402
 from roastcmd.server.demo import demo_timeline  # noqa: E402
 from roastcmd.session import CookSession  # noqa: E402
 from roastcmd.store import CookStore  # noqa: E402
+from roastcmd import timed_notes  # noqa: E402
 
 TZ = timezone(timedelta(hours=-8))
 PREDICT_EVERY = timedelta(minutes=5)
@@ -58,6 +59,8 @@ def main() -> None:
             PhaseEvent(day + timedelta(minutes=70), Phase.LOW_ROAST, note="door"),
             Reading(day + timedelta(minutes=71), "manual-ambient-1", ProbeRole.AMBIENT, 262.0, "manual")))
         write_notes(store.path(cid), "Simulated cook.\nOven runs hot: try 240 next time.")
+        timed_notes.save(store.path(cid), {"id": "n-5f1c2a9b7d3e4f60a1b2c3d4", "t": "2026-11-26T16:10:00-08:00", "text": "Added a cup of water to the pan."},
+                         None, day + timedelta(days=1))
         record(store, 11, day - timedelta(days=12), "simulated-stop", until=day - timedelta(days=12) + timedelta(minutes=80))
         roast, plan, _ = demo_timeline(3, day - timedelta(days=30))
         store.create(roast, plan, day - timedelta(days=30))

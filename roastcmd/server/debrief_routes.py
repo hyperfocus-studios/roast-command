@@ -1,17 +1,18 @@
-"""Past cooks: the list, a cook's debrief, and its notes (docs/VIEW_STATE.md, "Past cooks")."""
+"""Past cooks: the list, a cook's debrief, its notes, and the timed notes in its log (docs/VIEW_STATE.md, "Past cooks")."""
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
 
-from .. import debrief
+from .. import debrief, timed_notes
 
 class MissingFile(ValueError):
     """A file of the cook is gone. The message holds a bare file name, so it is safe to show."""
@@ -40,6 +41,43 @@ def add_debrief_routes(app: FastAPI, hub: Any, can_control: Callable[[Request], 
     def save(cook_id: str, text: Any) -> str:
         check_id(cook_id)
         return debrief.write_notes(hub.store.path(cook_id), text)
+
+    def save_timed(cook_id: str, body: dict[str, Any]) -> list[dict[str, Any]]:
+        check_id(cook_id)
+        now = max(datetime.now().astimezone(), hub.clock.now())   # a demo's clock runs ahead
+        return timed_notes.save(hub.store.path(cook_id), body.get("note"), body.get("was"), now)
+
+    def delete_timed(cook_id: str, body: dict[str, Any]) -> list[dict[str, Any]]:
+        check_id(cook_id)
+        return timed_notes.delete(hub.store.path(cook_id), body.get("id"), body.get("was"))
+
+    def read_timed(cook_id: str) -> list[dict[str, Any]]:
+        return timed_notes.read(hub.store.path(cook_id))
+
+    async def change_timed(cook_id: str, request: Request, change: Callable[..., list[dict[str, Any]]], done: str) -> Response:
+        if not can_control(request):
+            return reply({"ok": False, "message": "control key required"}, 403)
+        raw = b""
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > BODY_MAX:
+                return reply({"ok": False, "message": f"a note can be at most {timed_notes.MAX_TEXT:,} characters"}, 413)
+        try:
+            body = json.loads(raw)
+            if not isinstance(body, dict):
+                raise ValueError("expected a JSON object")
+            try:
+                notes = await asyncio.to_thread(change, cook_id, body)
+            except timed_notes.Conflict as e:   # with the notes as they are now, so the page can show them
+                notes = await asyncio.to_thread(read_timed, cook_id)
+                return reply({"ok": False, "message": str(e), "timed_notes": debrief.log_notes(notes)}, 409)
+        except FileNotFoundError:
+            return reply({"ok": False, "message": f"no cook {cook_id!r}"}, 404)
+        except (ValueError, RecursionError) as e:
+            return reply({"ok": False, "message": str(e)}, 400)
+        except OSError as e:
+            return reply({"ok": False, "message": f"the note could not be saved: {e.strerror}"}, 500)
+        return reply({"ok": True, "message": done, "timed_notes": debrief.log_notes(notes)})
 
     @app.get("/api/cooks")
     async def get_cooks():
@@ -80,3 +118,11 @@ def add_debrief_routes(app: FastAPI, hub: Any, can_control: Callable[[Request], 
         except OSError as e:
             return reply({"ok": False, "message": f"notes could not be saved: {e.strerror}"}, 500)
         return reply({"ok": True, "message": "notes saved", "notes": text})
+
+    @app.post("/api/cooks/{cook_id}/timed_notes")
+    async def post_timed_note(cook_id: str, request: Request):
+        return await change_timed(cook_id, request, save_timed, "note saved")
+
+    @app.post("/api/cooks/{cook_id}/timed_notes/delete")
+    async def post_timed_note_delete(cook_id: str, request: Request):
+        return await change_timed(cook_id, request, delete_timed, "note deleted")

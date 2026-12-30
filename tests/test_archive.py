@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from roastcmd import archive, cli, debrief, notices
+from roastcmd import archive, cli, debrief, notices, timed_notes
 from roastcmd.archive import ArchiveError, TooLarge, export_cook, import_cook, is_imported, own_cooks
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
 from roastcmd.profiles import plan_for
@@ -639,3 +639,55 @@ def test_command_line(tmp_path, capsys):
     (tmp_path / "bad.zip").write_bytes(b"no")
     assert archive.main(["import", str(tmp_path / "bad.zip"), "--data", str(tmp_path / "b")]) == 1
     assert archive.main(["import", str(tmp_path / "none.zip"), "--data", str(tmp_path / "b")]) == 1
+
+
+# ---------------------------------------------------------------------- timed notes (#463)
+
+def timed(m, text, nid):
+    return {"id": nid, "t": (T0 + timedelta(minutes=m)).isoformat(), "text": text}
+
+
+def test_timed_notes_travel_with_the_cook(tmp_path):
+    src, dst = CookStore(tmp_path / "a"), CookStore(tmp_path / "b")
+    cid = make_cook(src)
+    names = lambda: zipfile.ZipFile(io.BytesIO(export_cook(src, cid))).namelist()   # noqa: E731
+    assert archive.TIMED_NOTES not in names()                                       # none written yet
+    now = T0 + timedelta(days=1)
+    timed_notes.save(src.path(cid), timed(30, "added water", "n-1"), None, now)
+    timed_notes.save(src.path(cid), timed(10, "two\nlines \u2028 °F", "n-2"), None, now)
+    import_cook(dst, export_cook(src, cid))
+    assert (dst.path(cid) / archive.TIMED_NOTES).read_bytes() == (src.path(cid) / archive.TIMED_NOTES).read_bytes()
+    assert [x for x in debrief.debrief(dst, cid)["log"] if x["kind"] == "note"] == debrief.log_notes(timed_notes.read(src.path(cid)))
+    assert [n["text"] for n in timed_notes.read(dst.path(cid))] == ["two\nlines \u2028 °F", "added water"]
+    for n in (timed(30, "added water", "n-1"), timed(10, "two\nlines \u2028 °F", "n-2")):
+        timed_notes.delete(src.path(cid), n["id"], n)
+    assert archive.TIMED_NOTES not in names()        # so a version from before them can import it again
+
+
+def test_a_damaged_timed_note_does_not_stop_an_export(tmp_path):
+    src, dst = CookStore(tmp_path / "a"), CookStore(tmp_path / "b")
+    cid = make_cook(src)
+    good_line = json.dumps(timed(5, "fine", "n-1")).encode()
+    far = json.dumps({**timed(5, "far", "n-2"), "t": "2090-01-01T00:00:00+00:00"}).encode()
+    (src.path(cid) / archive.TIMED_NOTES).write_bytes(b"\n".join([b'{"id": "n', b"\xff", far, good_line]))
+    import_cook(dst, export_cook(src, cid))
+    assert (dst.path(cid) / archive.TIMED_NOTES).read_bytes() == good_line + b"\n"
+
+
+def test_an_import_without_timed_notes_has_none(tmp_path, good):
+    store = CookStore(tmp_path)
+    assert archive.TIMED_NOTES not in good[0]
+    cid = import_cook(store, zipped(good[0])).cook_id
+    assert not (store.path(cid) / archive.TIMED_NOTES).exists() and debrief.debrief(store, cid)["log"]
+
+
+@pytest.mark.parametrize("change", [{"id": "../x"}, {"text": ""}, {"text": "a" * 1001}, {"text": 5}, {"t": "2026-12-19T12:00:00"}, {"t": None},
+                                    {"t": "2090-01-01T00:00:00+00:00"}])
+def test_bad_timed_notes_are_refused(tmp_path, good, change):
+    line = json.dumps({**timed(5, "fine", "n-1"), **change}).encode()
+    refused(tmp_path, zipped({**good[0], archive.TIMED_NOTES: line}), "timed-notes.jsonl line 1")
+
+
+def test_the_longest_timed_notes_fit_in_an_export():
+    line = json.dumps({"id": "n" * 64, "t": T0.isoformat(), "text": "\x01" * timed_notes.MAX_TEXT}, ensure_ascii=False)
+    assert timed_notes.MAX_NOTES * (len(line) + 1) < archive.MAX_FILE[archive.TIMED_NOTES]
