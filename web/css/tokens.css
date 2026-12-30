@@ -57,6 +57,9 @@
   --rc-series-probe3:var(--rc-color-violet-400);
   --rc-series-oven:var(--rc-color-orange-500);
   --rc-series-pull:var(--rc-color-red-400);
+  --rc-series-1:var(--rc-color-orange-500);
+  --rc-series-2:var(--rc-color-cyan-400);
+  --rc-series-3:var(--rc-color-violet-400);
   --rc-tint-good:#0f2419;
   --rc-tint-warn:#2a1f0a;
   --rc-tint-crit:#3a0d10;
@@ -151,6 +154,9 @@
   --rc-series-probe3:var(--rc-color-violet-400);
   --rc-series-oven:var(--rc-color-orange-500);
   --rc-series-pull:var(--rc-color-red-400);
+  --rc-series-1:var(--rc-color-orange-500);
+  --rc-series-2:var(--rc-color-cyan-400);
+  --rc-series-3:var(--rc-color-violet-400);
   --rc-tint-good:#0f2419;
   --rc-tint-warn:#2a1f0a;
   --rc-tint-crit:#3a0d10;
@@ -185,6 +191,9 @@
   --rc-series-probe3:var(--rc-color-violet-800);
   --rc-series-oven:var(--rc-color-orange-800);
   --rc-series-pull:var(--rc-color-red-900);
+  --rc-series-1:var(--rc-color-orange-800);
+  --rc-series-2:var(--rc-color-cyan-800);
+  --rc-series-3:var(--rc-color-violet-800);
   --rc-fx-glow:none;
   --rc-fx-glow-text:none;
   --rc-fx-overlay:radial-gradient(#0003 1px,#0000 1.2px) 0 0/4px 4px;
@@ -222,6 +231,9 @@
   --rc-series-probe3:#d9a8ff;
   --rc-series-oven:#ffa34d;
   --rc-series-pull:#ff7b72;
+  --rc-series-1:#ffa34d;
+  --rc-series-2:#4fd8ff;
+  --rc-series-3:#d9a8ff;
   --rc-fx-glow:none;
   --rc-fx-glow-text:none;
   --rc-fx-overlay:none;
@@ -259,6 +271,9 @@
   --rc-series-probe3:#b78cff;
   --rc-series-oven:#e76624;
   --rc-series-pull:#ff6b5e;
+  --rc-series-1:#e76624;
+  --rc-series-2:#4CC9E0;
+  --rc-series-3:#b78cff;
   --rc-tint-good:#0f2419;
   --rc-tint-warn:#2a1f0a;
   --rc-tint-crit:#3a0d10;
