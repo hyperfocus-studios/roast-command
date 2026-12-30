@@ -1402,10 +1402,14 @@ def test_two_live_cooks_each_page_shows_its_own(browser, live):
     page.wait_for_function("document.querySelector('#cookName').textContent === 'Top loin, low and slow'")
     assert page.evaluate("import('/js/commands.js').then(c => c.command('door', {})).then(r => r.ok)")
     assert [e.note for e in hub.find(b).eng.events] == ["door"] and hub.find(a).eng.events == []
-    # without a cook id, with two cooks: the overview; an unknown cook too
-    for url in (f"{base}/", f"{base}/phone.html", f"{base}/?cook=20300101-0000-nope"):
+    # without a cook id, with two cooks: the overview
+    for url in (f"{base}/", f"{base}/phone.html"):
         page.goto(url)
         page.wait_for_url("**/cooks.html", timeout=10000)
+    # an unknown cook is said, not sent away (#512): the page stays and offers the overview
+    page.goto(f"{base}/?cook=20300101-0000-nope")
+    page.wait_for_selector("#nocook:not([hidden])", timeout=10000)
+    assert "Cook not found" in page.inner_text("#nocook") and "/cooks.html" not in page.url
     assert sessionStorage_key(page) == LIVE_KEY
     assert not problems, problems
     page.close()
