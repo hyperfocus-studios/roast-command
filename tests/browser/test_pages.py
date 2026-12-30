@@ -478,7 +478,7 @@ def test_open_plan_follows_changes(browser, site):
 
 @pytest.mark.parametrize("page_name,w,h,shown", [("index.html", 1512, 860, "#pullat"), ("phone.html", 390, 844, "#coreS")])
 def test_a_change_is_read_after_a_slow_frame(browser, site, page_name, w, h, shown):
-    """The helper the tests below use: a page that takes 600 ms to draw a change is not read before it has (#311)."""
+    """The helper `_change`: a page that takes 600 ms to draw a change is not read before it has (#311)."""
     page = _open_state(browser, site, page_name, w, h, _state(), shown)
     page.evaluate("""() => {
         const frame = window.requestAnimationFrame.bind(window);
