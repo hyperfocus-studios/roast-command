@@ -18,7 +18,7 @@ Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones ca
 | `/done.html` | The completed-cook screen (`?cook=<id>`): result, stats and accomplishments of one finished cook, from the debrief and `GET /api/awards?cook=<id>`. The dashboard and phone pages open the same screen over themselves when a cook is marked done (`web/js/done.js`, opened by `banners.js`). Its fixtures are `web/fixtures/debrief.json` (the first finished cook) and the `this_cook` example in `web/fixtures/awards.json`. |
 | `/notifications.html` | Kept alerts of every cook and of the app (`GET /api/notices`). With `?cook=<id>`, just that cook's. An alert of a running cook (from the overview) links to its live screen, any other to its debrief. Its fixture is `web/fixtures/notices.json`. |
 | `/record.html` | Rank and trophies (`GET /api/awards`). Its fixture is `web/fixtures/awards.json`. |
-| `/probes.html` | Every device the radio hears and the supported models (`GET /api/radio/heard`, `GET /api/radio/models`, both in `docs/SERVER.md`). Its fixtures are `web/fixtures/heard.json` and `web/fixtures/models.json`. |
+| `/probes.html` | Every device the radio hears and the supported models (`GET /api/radio/heard`, `GET /api/radio/models`, both in `docs/SERVER.md`). With the control key it names a heard probe (`POST /api/radio/name`, below). Its fixtures are `web/fixtures/heard.json` and `web/fixtures/models.json`. |
 | `/cookers.html` | What each saved cooker's runs show (`GET /api/cookers/profiles`, in `docs/SERVER.md` "Cooker profiles"). `#<cooker id>` opens that one; without it, the cooker with the most runs. Its fixture is `web/fixtures/cookers.json`. |
 | `/settings.html` | Every setting of this browser. It reads `GET /api/awards` for the looks the Record unlocks. |
 | `/faq.html` | Questions and answers (static text, no data). `faq.html#<id>` opens that question. It is not on the phone bar; the setup page links to it (in a new tab) and Home has a link at the foot. |
@@ -392,18 +392,23 @@ Notes for page builders:
 * `prediction.status`: `insufficient_data` | `ahead` | `on_track` | `behind`. It stays `insufficient_data`, with no
   `recommendation`, until the coolest meat probe is a fifth of the way from its start to the pull temp;
   a note says at what temperature advice starts. The exception is a cook that is clearly late: from 20 min in, if
-  even `pull_time_lo` misses the target pull by more than the on-track band (10-20 min), it is `behind` and can have a
-  `recommendation` (never to lower the oven). It goes back to `insufficient_data` once `pull_time_lo` no longer
-  misses the target, for example after the oven is raised. Once the roast is 5 F or more past its pull temperature
+  even `pull_time_lo` misses the planned pull (`plan.buffer_min` before the latest one) by more than the on-track band
+  (10-20 min), it can have a `recommendation` (never to lower the oven) and is `behind`, or `on_track` if only the buffer is
+  at stake. It goes back to `insufficient_data` once `pull_time_lo` no longer misses the planned pull, for example after
+  the oven is raised. Once the roast is 5 F or more past its pull temperature
   (`pull_due.past_f`) and still in, it is `behind` with `minutes_vs_target` null, whatever the dinner time (#196), and
   `pull_due.well_past` is true. Both stay until it is less than 3 F past, so a wobble does not flip them. From the pull temperature on
-  it is never `ahead`: a roast that is ready long before dinner is `on_track` with `minutes_vs_target` null, until the coolest
+  it is never `ahead`: a roast that is ready before dinner is `on_track` with `minutes_vs_target` null, until the coolest
   reading is more than 2 F below the pull. A server restart forgets these margins and starts from the reading.
   If only a probe that may have moved says that the pull is due, it is `insufficient_data`: pages say "Check the probe".
-* `prediction.minutes_vs_target`: + is ahead, - is behind, null without a dinner time. Until the pull it compares the
-  forecast pull with the planned one, which is `plan.buffer_min` before the latest pull. From the pull on (rest, sear
-  preheat, sear, done) the buffer no longer counts: it is the dinner time minus `dinner_ready_time`, and `status` follows
-  it. So a cook with a buffer that is pulled exactly on plan goes from on track to ahead by the buffer (#243).
+* `prediction.minutes_vs_target`: + is ahead, - is behind, null without a dinner time. In every phase it is the dinner time
+  minus `dinner_ready_time`, and `status` and the text of `recommendation` follow it. `plan.buffer_min` is not in it (#243,
+  #262), so a cook with a 20 min buffer that goes exactly to plan reads 20 before and after the pull (and null while the pull
+  is due, see `status` above). `ahead` is more than `plan.buffer_min` plus the on-track band before dinner, `behind` is more than
+  the band after it, and anything between is `on_track`, so that cook is `on_track` in every phase.
+  Until the pull the pages show the buffer beside the dinner time, and it still guides the oven: `recommendation` aims to
+  have dinner ready that much early, so it can say to raise the oven while `status` is `on_track`; its reason names the
+  buffer when dinner itself is not late. `status` is never `ahead` while the forecast is late for that plan.
 * In the `setup` phase the last note compares the oven probe with the start the plan assumes (`oven.oven_check`). It
   is a warning when a cold-start oven is already hot, or a preheated one is holding away from its set point (and has
   stopped climbing or cooling). A preheated oven whose air has held near the set point for 5 min gets a note that the
@@ -496,6 +501,11 @@ Other endpoints:
   bad body; 404 when the radio is off or there is no such open question (answered already, or the old id
   came back). The radio is the server's, not a cook's, so no cook id is needed. The answer is a notice to
   the cooks holding those probes, and the question leaves `radio.relink` in the next `state`.
+* `POST /api/radio/name` names one probe of a transmitter the radio hears (#114): `{"model": str, "device_id": str, "probe": int,
+  "confirm": true}` with either `"name": str, "role": "meat" | "ambient"` (a new name, 40 characters or fewer) or `"probe_id": str`
+  (an existing name, which moves to this transmitter). Saves the probe map and uses it at once. Returns `{ok, message, probe_id}`;
+  needs the control key (403). 400 for a bad body or without `confirm: true`; 404 when the radio is off;
+  409 when it is refused, and then nothing has changed (the reasons are in `docs/SERVER.md`).
 * `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&...` takes any `Roast` or `CookPlan` field, with the
   same defaults as `POST /api/cook`, and returns the setup screen's numbers:
   `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}],
@@ -524,8 +534,8 @@ missing or can't be read is a 400 (and listed with a `problem`).
 |---|---|
 | `accuracy` | The headline. `error_min` is the error of the last forecast at or before `halfway` between roast in and pull. Also that `forecast`, and `in_window`: was the pull inside its 80% window |
 | `forecast` | `points`, at most one per 5 min for the chart, and `checkpoints` at 0, 25, 50, 75 and 100% of the way to the pull. Each has `computed_at`, `pull_time`, `pull_time_lo`, `pull_time_hi`, `error_min` |
-| `pull`, `dinner` | `t` (actual), `target`, `late_min`. The pull also has `reached`: when the coolest meat probe first read the pull temperature |
-| `phases`, `rest` | Time in each phase. `rest.minutes` is the whole time from the pull to the sear, or to done without one |
+| `pull`, `dinner` | `t` (actual), `target`, `late_min`. The pull also has `temp_target_f`, the pull temperature it is judged by, and `reached`: when the coolest meat probe first read it |
+| `phases`, `rest` | Time in each phase. `rest.minutes` is the whole time from the pull to the sear, or to done without one. `rest.planned_min` is the rest the plan asked for |
 | `temps` | For each meat probe `at_pull_f`, the highest reading in the rest `peak_f`, and `carryover_f` between them. `still_rising`: the rest ended before it peaked. `forecast_peak_f` is a prediction, not a reading. `reached_safe`: every probe that counts reached `safe_temp_f`; null when that is not known. `safe_why`: set when a probe that may have moved, with no hand check, is the reason, or when `reached_safe` is false: the probe that read lowest, what it read and when. `safe_skipped_f`: per typed-in line, the hand check before the pull that was below `safe_temp_f` and would have kept `reached_safe` false, but was left out. That takes every check on that line in the 10 min before the pull to read no more than 2 F below a probe that went on to reach it in the rest without a jump first. Each is compared with the probe's readings on both sides of it, the nearest within 10 min, and its warmest in the 30 min before |
 | `oven` | Set point against the middle (median) probe reading for each `periods` entry, once settled and without the readings from the recovery after each logged door opening (the model's recovery time, about 4.5 min at 250 F, 11 min at 500 F); `offset_f` over all of them; `heatup_min` for a cold start; the hottest reading for the sear. A period with only recovery readings has the `why` "Every settled oven reading was just after a door opening." `longest_hold` (the completed-cook screen calls it "Longest steady oven temperature", because it is not time at the set point): the longest stretch where the oven probe stayed within `within_f` (10 F) of its own settled median (`read_f`) at one set point (`setpoint_f`), as `{start, end, minutes, setpoint_f, read_f, within_f}`, or null with the reason in `hold_why`. It is measured from the oven's own reading, so an oven that reads 19 F high still holds. A logged door opening, a set point change, a silence longer than the stale limit or a reading outside the band ends a stretch, and the recovery readings after a door opening are not counted. |
 | `gaps` | Radio probes silent for longer than the stale limit, until the sear (meat) or done (oven); a cook never marked done ends at its last reading or button press |
@@ -553,6 +563,7 @@ missing or can't be read is a 400 (and listed with a `problem`).
   | `door` | A door opening. No other fields |
   | `reading` | A typed-in reading: `probe_id`, `temp_f` |
   | `gap` | An entry of `gaps`, at its start: `probe_id`, `end`, `minutes` |
+  | `plan` | A change someone made to the plan (#132): `field` (`dinner_time`, `pull_temp_f`, `serve_temp_f`, `rest_min` or `low_oven_f`), and its `old` and `new` value, null for one that was not set. The app's own moves of a pull temperature it works out are left out |
   | `alert` | A warning or an alarm from `alerts`: `level`, `text`, `count`, `last_t`. The repeats of a pull alarm (one `pull_alarm`) are one entry with the first time and text, counted in `count`, the latest at `last_t` |
   | `note` | A note someone wrote with a time (#463): `id`, `text`. Its text is untrusted, like a label |
 
@@ -562,8 +573,12 @@ missing or can't be read is a 400 (and listed with a `problem`).
 
   `error_min` is forecast minus actual: + means the forecast was too late. `late_min` is actual minus
   target: + means it happened late. A null value has its reason in the `why` beside it.
-  Only forecasts made during the low roast and before the logged pull count. The targets come from
-  the plan as it was last saved. Alerts and notes are not worked out: they are read as saved.
+  Only forecasts made during the low roast and before the logged pull count. Each target comes from the
+  plan in force at the moment it is about (#132): the pull time and pull temperature at the pull, dinner when the cook
+  was marked done, and the rest when it ended. For a cut with a safe temperature, `temp_target_f` is the higher of the
+  pull temperature at the pull and the last saved one, so a change never makes the check easier. A moment that was not
+  logged, and a cook with no plan history, use the plan as it was last saved, which is always what `plan` and `setup`
+  hold. Alerts and notes are not worked out: they are read as saved.
 * `POST /api/cooks/{cook_id}/notes` (control key) takes `{"text": str}`, at most 10,000 characters, and
   replaces the note in the cook's `notes.txt`. It returns `{ok, message, notes}` with the text as saved.
   Too long is a 400, or a 413 when the request is over 64 KB.

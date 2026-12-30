@@ -25,6 +25,7 @@ from roastcmd.engine import CookEngine  # noqa: E402
 from roastcmd.models import CrewMember, Phase, PhaseEvent, ProbeRole, Reading  # noqa: E402
 from roastcmd.server.app import jsonable  # noqa: E402
 from roastcmd.server.demo import demo_timeline  # noqa: E402
+from roastcmd.server.replay_check import StepClock  # noqa: E402
 from roastcmd.session import CookSession  # noqa: E402
 from roastcmd.store import CookStore  # noqa: E402
 from roastcmd import notices, timed_notes  # noqa: E402
@@ -41,18 +42,24 @@ RECORD_COOKS = [(123, datetime(2026, 9, 5, 4, 0, tzinfo=TZ), "prime_rib-6", {"ri
 
 
 def record(store: CookStore, seed: int, start: datetime, label: str, until: datetime | None = None,
-           silent: tuple[datetime, datetime] | None = None, extra: tuple = (), **timeline) -> str:
-    """Play a simulated cook through a CookSession, predicting every 5 minutes as the server would."""
+           silent: tuple[datetime, datetime] | None = None, extra: tuple = (), plans: tuple = (),
+           **timeline) -> str:
+    """Play a simulated cook through a CookSession, predicting every 5 minutes as the server would.
+    `plans` holds (time, change) for what the cook changes in the plan: change(session)."""
     roast, plan, items = demo_timeline(seed, start, **timeline)
-    s = CookSession(store, store.create(roast, plan, start, label), CookEngine(roast, plan))
+    clock = StepClock(start)
+    s = CookSession(store, store.create(roast, plan, start, label), CookEngine(roast, plan), clock=clock)
     due = start
-    for t, it in sorted([*items, *((x.t, x) for x in extra)], key=lambda x: x[0]):
+    for t, it in sorted([*items, *((x.t, x) for x in extra), *plans], key=lambda x: x[0]):
         if until and t > until:
             break
         while due <= t and s.eng.phase_start(Phase.DONE) is None:
             s.predict(due)
             due += PREDICT_EVERY
-        if isinstance(it, PhaseEvent):
+        clock.t = t
+        if callable(it):
+            it(s)
+        elif isinstance(it, PhaseEvent):
             s.add_event(it.phase, it.t, it.oven_setpoint_f, it.note)
             s.predict(t)
         elif not (silent and it.probe_id == "tp08s-2" and silent[0] < t < silent[1]):
@@ -77,7 +84,9 @@ def build() -> dict:
         drop = day + timedelta(minutes=95)
         cid = record(store, 7, day, "simulated-roast", silent=(drop, drop + timedelta(minutes=9)), extra=(
             PhaseEvent(day + timedelta(minutes=70), Phase.LOW_ROAST, note="door"),
-            Reading(day + timedelta(minutes=71), "manual-ambient-1", ProbeRole.AMBIENT, 262.0, "manual")))
+            Reading(day + timedelta(minutes=71), "manual-ambient-1", ProbeRole.AMBIENT, 262.0, "manual")), plans=(
+            (day + timedelta(minutes=110), lambda s: s.set_dinner(s.eng.plan.dinner_time + timedelta(minutes=30))),
+            (day + timedelta(minutes=111), lambda s: s.set_rest_min(40))))
         store.save_crew(cid, (CrewMember("Sam"), CrewMember("Alex")))
         write_notes(store.path(cid), "Simulated cook.\nOven runs hot: try 240 next time.")
         timed_notes.save(store.path(cid), {"id": "n-5f1c2a9b7d3e4f60a1b2c3d4", "t": "2026-11-26T16:10:00-08:00", "text": "Added a cup of water to the pan."},

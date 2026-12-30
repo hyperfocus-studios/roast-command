@@ -1,0 +1,44 @@
+name: Repo rules comment
+
+# Keeps one comment on each pull request, drafts included, with what `scripts/check.py --quick` found (#223).
+# Information only: it stays green when the check finds something. Lint and Tests are the checks that can fail.
+#
+# It runs the pull request's own code, so keep it on `pull_request` (never `pull_request_target`), for branches in this
+# repository only, and with no secrets. Titles, branch names and commit subjects are text that others choose: pass them
+# through `env`, never into a `run` line.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  # A newer push cancels the older run, so an old result cannot replace a newer one.
+  group: rules-comment-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  comment:
+    name: repo rules comment
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # All branches with their history: the check looks for the base branch, and for addresses new to it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      # The same version as lint.yml. If the install fails, the comment says that ruff is missing.
+      - run: python -m pip install ruff==0.17.8
+        continue-on-error: true
+      - run: python scripts/rules_comment.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
