@@ -12,6 +12,7 @@ The words on the pages have their own guide: [COPY_STYLE.md](COPY_STYLE.md).
 | The CSS the pages use | `web/css/tokens.css`, generated; do not edit by hand |
 | The file for Tokens Studio, Penpot and Figma | `web/tokens/tokens.studio.json`, generated |
 | Shared effects (scanlines, brackets, tags) | `web/css/look.css` |
+| Base rules the dashboard pages share (the button focus ring, `[hidden]`); link it after `look.css` | `web/css/base.css` |
 | Shared parts (the segmented choice so far) | `web/css/components.css`, with `web/js/choice.js` for the behavior |
 | Icons (interface icons and cuts) | `web/js/icons.js` (the one place to edit), `web/css/icons.css` |
 | App icon and favicon | `web/icons/` |

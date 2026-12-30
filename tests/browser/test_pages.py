@@ -6985,3 +6985,43 @@ def test_probes_page_says_not_known_for_a_bluetooth_thermometer_without_signal_o
     assert "no signal reading" in card and "Battery" in card and "not known" in card and "dBm" not in card
     page.close()
     assert not problems, "\n".join(problems)
+
+
+# The base rules every page shares live in css/base.css (the button focus ring); this fails on a page that lost them (#420)
+@pytest.mark.parametrize("page_name", ["index.html", "cooks.html", "debrief.html", "phone.html", "setup.html"])
+def test_base_rules_reach_every_page(browser, site, page_name):
+    page, problems = _open(browser, site, page_name, 1280, 900)
+    if page_name == "debrief.html":   # its list has no button: a cook's debrief has
+        page.locator("#cooks a").first.click()
+        page.wait_for_selector("#debrief:not([hidden])")
+    page.keyboard.press("Tab")   # keyboard use, so :focus-visible applies to a script focus
+    got = page.evaluate("""() => {
+      const b = [...document.querySelectorAll('button')].find(e => e.offsetParent && !e.disabled && !e.closest('[hidden],nav,.banner,.setpage,.seg,.rc-choice'));
+      b.focus();
+      const s = getComputedStyle(b);
+      const probe = document.body.appendChild(document.createElement('i'));
+      probe.style.color = 'var(--ink)';
+      const ink = getComputedStyle(probe).color;   // the pages draw the ring in --ink; look.css's generic ring uses --rc-text-hi
+      probe.remove();
+      return {focus: b.matches(':focus-visible'), style: s.outlineStyle, width: s.outlineWidth, offset: s.outlineOffset, ring: s.outlineColor, ink};
+    }""")
+    page.close()
+    assert not problems, "\n".join(problems)
+    assert got.pop("ring") == got.pop("ink")
+    assert got == {"focus": True, "style": "solid", "width": "2px", "offset": "2px"}
+
+
+@pytest.mark.parametrize("phase,shown", [("low_roast", True), ("rest", False)])
+def test_the_serving_temp_row_hides_once_the_roast_is_out(browser, site, phase, shown):
+    """css/base.css: `hidden` wins over `.drawer .row{display:flex}`."""
+    state = json.loads((ROOT / "web" / "fixtures" / "state.json").read_text(encoding="utf-8"))
+    state["phase"] = phase
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route("**/fixtures/state.json*", lambda r: r.fulfill(json=state))
+    page.goto(f"{site}/index.html?fixture=1")
+    _ready(page)
+    page.click("#ctlBtn")
+    page.wait_for_selector(".drawer.open")
+    page.wait_for_timeout(400)
+    assert page.locator("#svRow").is_visible() == shown
+    page.close()
