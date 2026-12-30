@@ -680,6 +680,10 @@ def test_standing_oven_advice_gives_way_to_one_that_is_clearly_better():
     assert _advice(late, 200, last=270.0).oven_setpoint_f == 300          # 20 min late at 270 F, 5 at 300 F
     assert _advice(late, 200, last=300.0).oven_setpoint_f == 300
     assert _advice(late, 200, last=200.0).oven_setpoint_f == 300          # advice for an early cook, now late
+    # standing advice short of the limit is judged by its own gain, not by what a bigger change would gain
+    r = _advice(lambda sp: -68 + 0.03 * (250 - sp), 60, last=240.0)       # 0.3 min at 240 F, 1.5 at 200 F
+    assert r.action.startswith("Keep") and "Too late for an oven change" in r.reason
+    assert _advice(lambda sp: -68 + 0.05 * (250 - sp), 60, last=225.0).oven_setpoint_f == 225
     r = _advice(lambda sp: 30 - 0.02 * (sp - 250), 200)
     assert r.action.startswith("Keep") and "Too late for an oven change" in r.reason
 
@@ -688,10 +692,9 @@ LOW_PULL = "Check pull temperature or set a serving temperature"
 
 
 @pytest.mark.scenario(163)
-@pytest.mark.parametrize("oven, retyped, serve, warned", [(200, False, None, True), (None, False, None, False),
-                                                          (245, False, None, False), (300, False, None, False),
-                                                          (200, True, None, False), (200, False, 130.0, False)])
-def test_a_typed_pull_is_questioned_after_the_oven_is_turned_well_down(oven, retyped, serve, warned):
+@pytest.mark.parametrize("oven, serve, warned", [(200, None, True), (None, None, False), (245, None, False),
+                                                 (300, None, False), (200, 130.0, False)])
+def test_a_typed_pull_is_questioned_after_the_oven_is_turned_well_down(oven, serve, warned):
     """#198: 118 F was picked for a 250 F oven. At 200 F the roast rises less after the pull. The pull itself stays."""
     plan = CookPlan(pull_temp_f=118, low_oven_f=250, sear_min=0, sear_preheat_min=0, rest_min=30, serve_temp_f=serve,
                     dinner_time=T0 + timedelta(hours=4))
@@ -701,11 +704,21 @@ def test_a_typed_pull_is_questioned_after_the_oven_is_turned_well_down(oven, ret
     now = T0 + timedelta(minutes=121)
     if oven:
         eng.add_event(PhaseEvent(T0 + timedelta(minutes=120), Phase.LOW_ROAST, oven_setpoint_f=oven, note="setpoint"))
-    if retyped:
-        eng.pull_typed_at = now
     p = eng.predict(now)
     assert any(n.startswith(LOW_PULL) for n in p.notes) == warned
     assert serve or plan.pull_temp_f == 118
+
+
+def test_a_pull_below_a_cuts_safe_minimum_is_not_blamed_on_the_oven():
+    """Pork pulled at 135 F is too low in any oven: that has its own note, and 10 F less in the oven hardly matters."""
+    plan = CookPlan(pull_temp_f=135, low_oven_f=250, sear_min=0, sear_preheat_min=0, rest_min=30,
+                    dinner_time=T0 + timedelta(hours=4))
+    eng = CookEngine(replace(ROAST, cut="pork_loin"), plan)
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=250))
+    _readings(eng, "m1", [(m, 40 + 45 * (m / 120) ** 1.5) for m in range(0, 121, 5)])
+    eng.add_event(PhaseEvent(T0 + timedelta(minutes=120), Phase.LOW_ROAST, oven_setpoint_f=240, note="setpoint"))
+    notes = eng.predict(T0 + timedelta(minutes=121)).notes
+    assert any(n.startswith("NOT SAFE") for n in notes) and not any(n.startswith(LOW_PULL) for n in notes)
 
 
 def test_status_classification():

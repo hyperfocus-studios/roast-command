@@ -123,7 +123,7 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     """Recommend an oven set point (or holding) to hit dinner_time - buffer.
 
     Changes < MIN_CHANGE_F, or that gain less than MIN_GAIN_MIN, are not recommended, and set points are rounded to 5 F.
-    A previously recommended (not yet applied) set point is kept until one HYSTERESIS_F away gets MIN_GAIN_MIN closer to the target:
+    A previously recommended (not yet applied) set point is kept until one HYSTERESIS_F away gets MIN_GAIN_MIN closer:
     late in a roast the oven hardly moves the pull, and the advice must not fade while the cook gets to it (#198). Once
     it gains less than KEEP_GAIN_MIN, the reason says that it is too late.
 
@@ -162,11 +162,11 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
         pull = outcome_for(s).pull
         return 1e9 if pull is None else abs((target - pull).total_seconds() / 60.0)
     sp = min(cands, key=lambda s: miss(s) + 0.02 * abs(s - current_sp))  # tie-break toward the smaller change
-    stay, need = miss(current_sp), MIN_GAIN_MIN
-    if last_rec_sp in cands and abs(last_rec_sp - current_sp) >= MIN_CHANGE_F and (
-            abs(sp - last_rec_sp) < HYSTERESIS_F or miss(last_rec_sp) < miss(sp) + MIN_GAIN_MIN):
-        sp, need = last_rec_sp, KEEP_GAIN_MIN
-    if stay < 1e9 and stay - min(map(miss, cands)) < need and any(abs(s - current_sp) >= MIN_CHANGE_F for s in cands):
+    stay = miss(current_sp)
+    if (last_rec_sp in cands and abs(last_rec_sp - current_sp) >= MIN_CHANGE_F and stay - miss(last_rec_sp) >= KEEP_GAIN_MIN
+            and (abs(sp - last_rec_sp) < HYSTERESIS_F or miss(last_rec_sp) - miss(sp) < MIN_GAIN_MIN)):
+        sp = last_rec_sp
+    elif stay < 1e9 and stay - miss(sp) < MIN_GAIN_MIN and any(abs(s - current_sp) >= MIN_CHANGE_F for s in cands):
         return too_late
     if abs(sp - current_sp) < MIN_CHANGE_F:
         return hold

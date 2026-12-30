@@ -125,7 +125,7 @@ class CookEngine:
         self._last_rec_sp: float | None = None
         self._last_rec_from_sp: float | None = None
         # when the cook typed the pull temperature during the roast: it was chosen for the oven as set then (else as it
-        # went in). Not saved, so a restart forgets it.
+        # went in). Saved in plan.json.
         self.pull_typed_at: datetime | None = None
         self._surely_late = False  # called behind before the forecast settled
         # what the last low-roast forecast said of the pull, so that a wobble does not flip the status; a restart forgets it
@@ -458,11 +458,15 @@ class CookEngine:
         step, _ = planner.pull_step(p, left_fld, fc.rho_pull, plan, cut)
         if step is None:
             return False
-        i = int(step)
-        _, rise = planner.serve_rises_f(p, left_fld[i:i + 1], fc.rho_pull, plan)
-        meant = plan.pull_temp_f + float(planner.counted_rise_f(cut, rise[0]))
-        _, pull_f = planner.pull_step(p, fld, fc.rho_pull, replace(plan, serve_temp_f=meant), cut, int(fc.now_step))
-        return pull_f - max(plan.pull_temp_f, coolest.temp_f if coolest else 0.0) >= PULL_SHORT_F
+        now_step, _ = planner.pull_step(p, fld, fc.rho_pull, plan, cut, int(fc.now_step))
+        if now_step is None:
+            return False
+
+        def rise_f(field: np.ndarray, at: float) -> float:
+            _, rise = planner.serve_rises_f(p, field[int(at):int(at) + 1], fc.rho_pull, plan)
+            return float(planner.counted_rise_f(cut, rise[0]))
+        past_f = max(0.0, coolest.temp_f - plan.pull_temp_f) if coolest else 0.0
+        return rise_f(left_fld, step) - rise_f(fld, now_step) - past_f >= PULL_SHORT_F
 
     def _outcome_fn(self, fc: _Forecast, now: datetime, median_shift_min: float):
         cache: dict[float, planner.SetpointOutcome] = {}

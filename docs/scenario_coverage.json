@@ -18,7 +18,7 @@
    "number": 166,
    "title": "Too fast",
    "status": "partial",
-   "gaps": "Run through the app ([result](https://github.com/hyperfocus-studios/roast-command/blob/master/scenarios/results/166-too-fast.md)): it saw at once that the roast was far ahead, but the pull alarm at the 118 F we picked is too late for an oven that hot (planned from a serving temperature it is in time, but no page offers that yet), and nothing says how to keep the roast warm for two hours. The lower-oven advice faded, fixed in #198. No sirloin profile, so top loin stood in."
+   "gaps": "Run through the app ([result](https://github.com/hyperfocus-studios/roast-command/blob/master/scenarios/results/166-too-fast.md)): it saw at once that the roast was far ahead, but the pull alarm at the 118 F we picked is too late for an oven that hot (planned from a serving temperature it is in time), and nothing says how to keep the roast warm for two hours. The lower-oven advice faded, fixed in #198. No sirloin profile, so top loin stood in."
   },
   {
    "number": 167,

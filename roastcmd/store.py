@@ -146,8 +146,10 @@ class CookStore:
     def save_roast(self, cid: str, roast: Roast) -> None:
         _write_whole(self.path(cid) / "roast.json", json.dumps(roast_to_dict(roast), indent=2))
 
-    def save_plan(self, cid: str, plan: CookPlan) -> None:
-        _write_whole(self.path(cid) / "plan.json", json.dumps(plan_to_dict(plan), indent=2))
+    def save_plan(self, cid: str, plan: CookPlan, pull_typed_at: datetime | None = None) -> None:
+        """``pull_typed_at``: when the pull temperature was typed during the roast (CookEngine.pull_typed_at)."""
+        typed = {"pull_typed_at": pull_typed_at.isoformat()} if pull_typed_at else {}
+        _write_whole(self.path(cid) / "plan.json", json.dumps(plan_to_dict(plan) | typed, indent=2))
 
     def _append(self, cid: str, name: str, obj: dict[str, Any]) -> None:
         with open(self.path(cid) / name, "a", encoding="utf-8") as f:
@@ -211,6 +213,11 @@ class CookStore:
         from .engine import CookEngine
         roast, plan, readings, events = self.load(cid)
         eng = CookEngine(roast, plan)
+        try:
+            typed = _dt(json.loads((self.path(cid) / "plan.json").read_text(encoding="utf-8")).get("pull_typed_at"))
+            eng.pull_typed_at = typed if typed and typed.tzinfo else None
+        except (TypeError, ValueError):
+            pass   # only a note depends on it
         for e in events:
             eng.add_event(e)
         for r in readings:

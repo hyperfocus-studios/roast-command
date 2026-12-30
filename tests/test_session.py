@@ -777,3 +777,30 @@ def test_the_final_rest_is_not_answered_as_a_pull_and_survives_a_resume(cook, m,
         clock.t = at(later)
         r.check_steps()
     assert got == [] and ("sear-in" in r.steps_up) is not final   # the sear step was due before the restart: still up, not sounded again
+
+
+def test_typing_a_pull_temperature_again_clears_the_cooler_oven_note(cook):
+    """#198: the note goes by the oven at the time the pull temperature was typed, also after a restart."""
+    store, cid, clock = cook
+    s = resume(store, cid, clock)
+    s.eng.plan.low_oven_f, s.eng.plan.sear_min, s.eng.plan.sear_preheat_min, s.eng.plan.rest_min = 250, 0, 0, 30
+    s.eng.plan.cold_start = s.eng.plan.rest_uncovered = False
+    s.set_pull_temp(118)
+    s.phase_change(Phase.LOW_ROAST, T0, 250)
+    for m in range(0, 121, 5):
+        clock.t = at(m)
+        s.ingest_reading(Reading(clock.t, "m1", ProbeRole.MEAT, 40 + 45 * (m / 120) ** 1.5, "manual"))
+    s.set_setpoint(200, clock.t)
+
+    def noted(x):
+        return any(n.startswith("Check pull temperature") for n in x.predict().notes)
+    clock.t = at(121)
+    assert noted(s) and noted(resume(store, cid, clock))
+    s.set_pull_temp(121)
+    assert not noted(s) and not noted(resume(store, cid, clock))
+    s.set_dinner(at(400))   # any other plan change keeps it
+    assert not noted(resume(store, cid, clock))
+    path = store.path(cid) / "plan.json"
+    for odd in ("nonsense", 5, "2026-12-01T12:00:00"):
+        path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | {"pull_typed_at": odd}), encoding="utf-8")
+        assert store.load_engine(cid).pull_typed_at is None
