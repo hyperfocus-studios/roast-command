@@ -6695,6 +6695,7 @@ def test_every_shared_header_page_uses_the_component_and_no_private_copy(browser
     assert {"cooks.html", "debrief.html", "setup.html", "settings.html"} <= set(pages), pages
     for name in pages:
         css = " ".join(re.findall(r'href="(css/[^"]+)"', (ROOT / "web" / name).read_text(encoding="utf-8")))
+        assert css.count("css/components.css") == 1, name   # a second link after the page CSS would beat it
         assert css.index("css/components.css") < min(css.index(c) for c in ("css/cooks.css", "css/debrief.css", "css/setup.css") if c in css), name
         page = browser.new_page(viewport={"width": 1280, "height": 800})
         page.goto(f"{site}/{name}?fixture=1")
@@ -6703,6 +6704,11 @@ def test_every_shared_header_page_uses_the_component_and_no_private_copy(browser
             return [hs.display, hs.paddingTop, hs.flexWrap, ls.fontSize, ls.fontWeight, sv.width, sv.height, document.querySelectorAll('.logo').length]; }""")
         assert r[:3] == ["flex", "14px", "wrap"] and r[3:7] == ["22px", "700", "30px", "30px"] and r[7] == 0, (name, r)
         page.close()
+        phone = browser.new_page(viewport={"width": 390, "height": 800})
+        phone.goto(f"{site}/{name}?fixture=1")
+        size = phone.evaluate("() => getComputedStyle(document.querySelector('header.rc-header > .rc-logo')).fontSize")
+        assert size == ("19px" if "css/cooks.css" in css else "22px"), (name, size)
+        phone.close()
 
 
 def test_every_page_logo_is_the_app_icon_from_one_rule(browser, site):   # the header logo is icons/favicon.svg, drawn by look.css
@@ -6717,6 +6723,6 @@ def test_every_page_logo_is_the_app_icon_from_one_rule(browser, site):   # the h
             page = ctx.new_page()
             page.goto(f"{site}/{name}?fixture=1")
             r = page.evaluate("""(sel) => { const l = document.querySelector(sel), b = getComputedStyle(l, '::before');
-                return [b.backgroundImage, b.width, l.querySelectorAll('svg').length]; }""", sel)
-            assert r[0].endswith('icons/favicon.svg")') and r[1] != "auto" and r[2] == 0, (name, theme, r)
+                return [b.backgroundImage, parseFloat(b.width), parseFloat(b.height), l.querySelectorAll('svg').length]; }""", sel)
+            assert r[0].endswith('icons/favicon.svg")') and r[1] >= 24 and r[2] >= 24 and r[3] == 0, (name, theme, r)
             ctx.close()
