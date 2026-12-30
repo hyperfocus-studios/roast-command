@@ -306,8 +306,9 @@ control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
   thermometer heard during the cook, not only yours, with their ids, so look before you share it. It comes from `data/radio/`, cut to the cook's time span (from 5 min before its first
   reading or event to 5 min after its last), or from the cook's folder for a cook from before. Nothing needs it unless the cook has no radio readings in `readings.jsonl`.
 * The cook's notes from the past cooks page (`notes.txt`, and `timed-notes.jsonl` for the ones with a time) and its kept alerts
-  (`notices.jsonl`) go with it. A version from before alerts or timed notes were exported refuses a zip that has them.
-* A damaged line in either `.jsonl` file is left out of the zip without a message, because an import would refuse the whole cook for
+  (`notices.jsonl`) go with it, and so does the history of its plan (`plans.jsonl`, `CONTRACT.md` "Cook storage"). A version from before
+  alerts, timed notes or the plan history were exported refuses a zip that has them.
+* A damaged line in any of these three `.jsonl` files is left out of the zip without a message, because an import would refuse the whole cook for
   it. The line stays in the cook's own folder, so back up the folder to keep it.
 * An import never replaces or merges with a cook. If the id is taken, the cook gets a new one (`...-2`).
 * An imported cook has an `imported.json` in its folder, with its original id and the import time. "Resume

@@ -16,6 +16,7 @@ import itertools
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import fields, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -24,12 +25,12 @@ from .alerts import (BY_CLOCK, FIRST_READING, PULL_SOON, PULL_WARN_MIN, Kitchen,
                      step_alerts)
 from .engine import STALE_AFTER, CookEngine
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number, check_serve_temp
-from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
+from .models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .oven import oven_check, oven_ready_notice
 from .planner import has_sear
 from .radio import RadioError  # noqa: F401  (was defined here; the radio itself is in radio.py)
 from .spikes import ProbeMove, SpikeFilter, confirm_note, confirmed_probe
-from .store import CookStore, _dt, signal_to_dict
+from .store import CookStore, _dt, plan_to_dict, signal_to_dict
 from .words import carve_check, clock
 
 PROBES = {
@@ -38,6 +39,7 @@ PROBES = {
     "o": ("manual-ambient-1", ProbeRole.AMBIENT), "a": ("manual-ambient-1", ProbeRole.AMBIENT),
 }
 PULL_SAVE_F = 0.5   # a pull temp worked out from a serving temperature is saved again when it has moved this far
+PULL_LOG_F = 1.0    # and goes in the plan history when it has moved this far since its last line there
 RESUME_STEPS_WITHIN = timedelta(minutes=30)  # a cook step that came due while the app was down is still told this long after
 RESUME_STEPS_WAIT = timedelta(seconds=20)    # and only once the pages have had time to connect again (they retry within 15 s)
 HISTORY_EVERY = timedelta(minutes=5)
@@ -110,6 +112,11 @@ class CookSession:
             self.probe_last[r.probe_id] = r
         self.spikes = SpikeFilter(eng.readings)
         self._saved_pull_f = eng.plan.pull_temp_f
+        try:   # the engine may have worked out another pull temp since the save
+            self._plan_was = store.load_plan(cid)   # as plan.json has it, to see what the next save changes
+        except Exception:   # only the history needs it
+            self._plan_was = replace(eng.plan)
+        self._logged_pull_f = self._plan_was.pull_temp_f
         self._skip_old_steps()
 
     # ------------------------------------------------------------------ events
@@ -220,6 +227,7 @@ class CookSession:
             if ph == Phase.SETUP:
                 self.eng.plan.low_oven_f = sp
                 self.store.save_plan(self.cid, self.eng.plan)
+                self._log_plan_changes()
                 self.changed("plan")
                 return f"planned low-oven set point now {sp:.0f} F"
             self.add_event(ph, t, sp, note="setpoint")
@@ -257,7 +265,34 @@ class CookSession:
     def _save_plan(self) -> None:
         self.store.save_plan(self.cid, self.eng.plan)
         self._saved_pull_f = self.eng.plan.pull_temp_f
+        self._log_plan_changes()
         self.changed("plan")
+
+    def _log_plan_changes(self) -> None:
+        """After every save of the plan: add what it changed to plans.jsonl (CONTRACT.md). A pull temp worked out from a
+        serving temperature is marked as the app's, and its small moves are left out. Never raises: a history line that
+        can't be written is a gap in a record, not a cook that stops."""
+        try:
+            was, plan = self._plan_was, replace(self.eng.plan)
+            self._plan_was = plan
+            derived = plan.serve_temp_f is not None   # typing a pull temp clears the serving temperature
+            before, after = plan_to_dict(was), plan_to_dict(plan)
+            lines = []
+            for name in (f.name for f in fields(CookPlan)):
+                old, by = before.get(name), "cook"
+                if name == "pull_temp_f" and derived:
+                    if abs(plan.pull_temp_f - self._logged_pull_f) < PULL_LOG_F:
+                        continue
+                    old, by = self._logged_pull_f, "app"
+                elif getattr(was, name) == getattr(plan, name):   # not the text: one time can be written in two zones
+                    continue
+                lines.append({"t": self.now().isoformat(), "field": name, "old": old, "new": after.get(name), "by": by})
+            if not derived or any(x["field"] == "pull_temp_f" for x in lines):
+                self._logged_pull_f = plan.pull_temp_f
+            if lines:
+                self.store.append_plan_changes(self.cid, lines)
+        except Exception:
+            pass
 
     def set_dinner(self, dt: datetime) -> str:
         with self.lock:
@@ -439,6 +474,7 @@ class CookSession:
             try:
                 self.store.save_plan(self.cid, self.eng.plan)
                 self._saved_pull_f = self.eng.plan.pull_temp_f
+                self._log_plan_changes()
             except OSError:  # tried again after the next prediction
                 pass
 

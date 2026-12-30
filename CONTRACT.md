@@ -78,6 +78,14 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   temperature. `engine.MARKERS` lists the notes that do not start a phase.
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
   `events.jsonl`, `predictions.jsonl`, `notices.jsonl` (the alerts raised during the cook, from #203), and `notes.txt` once someone writes a note (`timed-notes.jsonl` for notes with a time, #463; the engine never reads either). Every cook gets logged so it can be replayed in the backtester.
+  `plans.jsonl` (#132) holds how `plan.json` changed during the cook, one `{t, field, old, new, by}` per line, oldest first: `t` with its
+  time zone, `field` a `CookPlan` field, `old` and `new` as `plan.json` writes them (null for a value that is not set). `plan.json` stays the
+  current plan. `by` is `"cook"` for a change someone made, `"app"` for a pull temperature worked out from the serving temperature,
+  which is added only once it has moved 1 F since its last line (`session.PULL_LOG_F`). So an `old` pull can be up to 1 F from the `new` of the line before.
+  `CookSession` writes it after each save of the plan; a save that changes nothing adds no line. It is not in `events.jsonl` because the engine reads
+  every line there as a mark in the cook, and undo rewrites that file. The plan at a moment: for each field, the `old` of its first line after that
+  moment, or `plan.json` if there is none. A cook without the file never changed its plan or is from before it was kept.
+  Nothing reads the file yet, except export and import. A reader must skip damaged lines.
   `unlocks.json` in the cooks folder itself holds the looks the Record has unlocked (#258). A live server writes it the first time the
   Record or Settings is read after a look is earned, not at the moment the cook ends. A demo or replay server never reads or writes it.
   An unreadable file is kept as `unlocks.json.bad` and entries this version does not know are kept.

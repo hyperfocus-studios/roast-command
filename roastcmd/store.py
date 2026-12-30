@@ -13,6 +13,7 @@ from typing import Any
 from .models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Signal
 from .spikes import drop_spikes
 
+PLANS_FILE = "plans.jsonl"   # how plan.json changed during the cook; the format is in CONTRACT.md
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent / "data" / "cooks"
 
 
@@ -149,6 +150,18 @@ class CookStore:
     def save_plan(self, cid: str, plan: CookPlan) -> None:
         _write_whole(self.path(cid) / "plan.json", json.dumps(plan_to_dict(plan), indent=2))
 
+    def load_plan(self, cid: str) -> CookPlan:
+        return plan_from_dict(json.loads((self.path(cid) / "plan.json").read_text(encoding="utf-8")))
+
+    def append_plan_changes(self, cid: str, changes: list[dict[str, Any]]) -> None:
+        """Add lines to plans.jsonl. A last line cut short by a crash does not take the next one with it."""
+        with open(self.path(cid) / PLANS_FILE, "a+b") as f:   # every write goes to the end
+            if f.seek(0, os.SEEK_END):
+                f.seek(-1, os.SEEK_END)
+                if f.read(1) != b"\n":
+                    f.write(b"\n")
+            f.write("".join(json.dumps(c) + "\n" for c in changes).encode("utf-8"))
+
     def _append(self, cid: str, name: str, obj: dict[str, Any]) -> None:
         with open(self.path(cid) / name, "a", encoding="utf-8") as f:
             f.write(json.dumps(obj) + "\n")
@@ -195,7 +208,7 @@ class CookStore:
         if isinstance(raw, dict) and not isinstance(raw.get("cut", ""), str):
             raise ValueError(f"roast.json: cut must be text, not {raw['cut']!r}")
         roast = roast_from_dict(raw)
-        plan = plan_from_dict(json.loads((d / "plan.json").read_text(encoding="utf-8")))
+        plan = self.load_plan(cid)
         # cooks logged before the live filter existed can hold spikes
         readings = drop_spikes(reading_from_dict(x) for x in self._read_jsonl(d / "readings.jsonl"))
         events = [event_from_dict(x) for x in self._read_jsonl(d / "events.jsonl")]
