@@ -90,9 +90,10 @@ def live(tmp_path):
 
 def everything(api, cid):
     """Every tool, for a cook and without one."""
+    dinner = (datetime.now().astimezone() + timedelta(hours=3)).replace(microsecond=0).isoformat()   # a fixed 18:00 has passed by evening
     return [tools.list_cooks(api), tools.get_cook(api, cid), tools.get_history(api, cid), tools.get_debrief(api, cid),
-            tools.what_if(api, cid, oven_f=275, dinner_time="18:00", rest_min=20, rest_uncovered=True),
-            tools.plan_cook(api, "pork-loin", 4.2, 10, 12.5, "18:00"), tools.list_profiles(api),
+            tools.what_if(api, cid, oven_f=275, dinner_time=dinner, rest_min=20, rest_uncovered=True),
+            tools.plan_cook(api, "pork-loin", 4.2, 10, 12.5, dinner), tools.list_profiles(api),
             tools.list_profiles(api, "pork-loin"), tools.search_help("where does the probe go")]
 
 
