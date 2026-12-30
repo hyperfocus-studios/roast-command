@@ -271,10 +271,9 @@ boxes to a small and a large piece.
 
 ## 7. Fixtures and tests
 
-1. Run `python web/fixtures/make_fixtures.py`. Commit `web/fixtures/profiles.json`. Commit `state.json` and
-   `cook_timeline.json` only if something other than the last digits changed (#42); otherwise
-   `git checkout web/fixtures/state.json web/fixtures/cook_timeline.json`. Always run
-   `git checkout web/fixtures/overview.json`: the script rewrites it without its sample alerts (`attention`).
+1. Run `python web/fixtures/make_fixtures.py`. Commit `web/fixtures/profiles.json`. Commit `state.json`,
+   `overview.json` and `cook_timeline.json` only if something other than the last digits changed (#42); otherwise
+   restore them with `git checkout`.
 2. Add tests to `tests/test_engine.py`. `test_profile_is_valid` covers every profile by itself. For a
    variation, add to `test_profiles_differ_the_way_they_say`. For a new cut, write the equivalent of the
    `test_chicken_*` tests that apply:
