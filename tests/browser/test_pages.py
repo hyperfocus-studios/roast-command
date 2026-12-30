@@ -132,6 +132,7 @@ def _url(site, name):
 
 def _section(page, name):
     """Open a section of the Settings page from its list, the way a person does (the list is the page on a phone)."""
+    page.wait_for_selector(".set-nav", state="attached")   # settings.js adds the list and opens the section in one step (#554)
     if not page.locator(".set-nav").is_visible():   # a phone is inside a section: back to its list first
         page.locator(".set-panel:not([hidden]) .set-back").click()
     page.locator(f".set-nav a[href='#{name}']").click()
@@ -5718,6 +5719,22 @@ def test_a_link_between_pages_keeps_the_part_of_the_page_it_names(browser, site)
     assert got == ["/settings.html?fixture=1#sound", "/faq.html?fixture=1", "/debrief.html?cook=a&fixture=1#x"]
     page.close()
     assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("address,w", [("settings.html", 1280), ("settings.html", 390), ("settings.html#sound", 390)])
+def test_opening_a_section_waits_for_a_settings_page_that_draws_late(browser, site, address, w):   # #554
+    """`_section` itself: on a slow machine it can be called before settings.js has drawn the list."""
+    source = (ROOT / "web/js/settings.js").read_text(encoding="utf-8")
+    page = browser.new_page(viewport={"width": w, "height": 900})
+    page.route("**/js/settings.js*", lambda r: r.fulfill(body="await new Promise(go => { window.__draw = go; });\n" + source, content_type="text/javascript"))
+    page.goto(_url(site, address))
+    page.wait_for_function("!!window.__draw")
+    assert page.locator(".set-nav").count() == 0        # nothing is drawn yet
+    page.evaluate("void setTimeout(window.__draw, 500)")
+    page.set_default_timeout(10000)
+    _section(page, "alerts")
+    assert _visible_panels(page, ["alerts"]) == ["alerts"]
+    page.close()
 
 
 def test_splitting_settings_into_sections_keeps_every_key_it_saved_before(browser, site):   # #511
