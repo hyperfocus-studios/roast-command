@@ -91,6 +91,7 @@ def live(tmp_path):
 def everything(api, cid):
     """Every tool, for a cook and without one."""
     return [tools.list_cooks(api), tools.get_cook(api, cid), tools.get_history(api, cid), tools.get_debrief(api, cid),
+            tools.what_if(api, cid, oven_f=275, dinner_time="18:00", rest_min=20, rest_uncovered=True),
             tools.plan_cook(api, "pork-loin", 4.2, 10, 12.5, "18:00"), tools.list_profiles(api),
             tools.list_profiles(api, "pork-loin"), tools.search_help("where does the probe go")]
 
@@ -295,6 +296,99 @@ def test_a_past_cook_says_if_it_was_simulated_or_imported(live, source, marker, 
     assert out.items() >= says.items() and tools.list_cooks(live.api)["past"][0].items() >= says.items()
 
 
+def test_a_what_if_puts_both_plans_side_by_side(live):
+    cid = live.cook(dinner_time=(live.now + timedelta(hours=4)).isoformat())
+    live.roast(cid)
+    out = tools.what_if(live.api, oven_f=300, rest_min=40, rest_uncovered=True)
+    was, new = out["current_plan"], out["changed_plan"]
+    assert out["cook_id"] == cid and out["asked"] == {"oven_f": 300, "rest_min": 40, "rest_uncovered": True}
+    assert new["plan"].items() >= {"oven_set_to_f": 300, "rest_min": 40, "rest": "uncovered"}.items() and was["plan"]["rest"] == "tented"
+    assert out["difference"]["pull"].endswith("min earlier") and "Nothing was changed" in out["about"] and "warning" not in out
+    for side in (was, new):
+        assert side["forecast"]["pull_time_80pct_range"] and side["forecast"]["dinner_ready"] and side["forecast"]["versus_dinner_time"]
+        assert "rule of thumb" in side["center_at_end_of_rest_f"]["not_known"]
+    assert "oven_advice" not in new and "oven_advice_for_this_plan_only" not in was
+    assert len(json.dumps(out)) < 5000
+    assert live.hub.find(cid).eng.plan.rest_min != 40
+
+
+def test_the_changed_plans_safety_notes_are_kept_apart(live):
+    cid = live.cook()
+    live.roast(cid, last=128)
+    out = tools.what_if(live.api, cid, pull_temp_f=120)
+    notes = out["changed_plan"]["safety_notes_for_this_plan_only"]
+    assert out["safety_notes"] == [] and "safety_notes" not in out["changed_plan"]
+    assert any(n.startswith("PULL NOW") for n in notes) and any(n.startswith("NOT SAFE: pulling at 120 F") for n in notes)
+    assert out["warning"].startswith("The changed plan is NOT SAFE. Do not suggest it.") and next(n for n in notes if n.startswith("NOT SAFE")) in out["warning"]
+    assert list(out).index("warning") < list(out).index("current_plan")
+
+
+def test_a_change_that_leaves_the_plan_unsafe_says_so(live):
+    cid = live.cook(pull_temp_f=120)
+    live.roast(cid)
+    out = tools.what_if(live.api, cid, oven_f=275)
+    assert out["safety_notes"][0].startswith("NOT SAFE: pulling at 120 F") and out["safety_notes"][0] in out["warning"]
+    assert out["warning"].startswith("NOT SAFE applies to both plans: this change does not fix it.")
+
+
+def test_a_what_if_mentions_the_sear_only_when_there_is_one():
+    fake = Fake()
+    said = json.dumps(tools.what_if(fake, fake.cid, oven_f=220))
+    assert "modeled, before the sear" in said and "The sear adds to it" in said
+    for s in ("current", "changed"):
+        fake.what_if[s]["plan"]["sear_min"] = 0
+        fake.what_if[s]["end_of_rest"]["kind"] = "counted"
+        fake.what_if[s]["prediction"] = prediction(recommendation=None)
+    assert "sear" not in json.dumps(tools.what_if(fake, fake.cid, oven_f=220)["changed_plan"])
+
+
+def test_a_what_if_says_what_is_in_doubt_or_too_late(live):
+    assert "No cook is running" in tools.what_if(live.api, oven_f=250)["message"]
+    cid = live.cook()
+    assert "not in the oven yet" in tools.what_if(live.api, oven_f=275)["about"]
+    live.roast(cid, until=12)
+    out = tools.what_if(live.api, rest_min=20)
+    assert "tp08s-1: " in out["probe_warnings"][0] and "old number" in out["probe_warnings"][0]
+    assert "versus_dinner_time" not in out["current_plan"]["forecast"]
+    for bad, says in (({}, "Say what to change"), ({"oven_f": 9000}, "oven_f 9000 looks wrong"), ({"dinner_time": "late"}, "dinner_time")):
+        with pytest.raises(ToolProblem, match=says):
+            tools.what_if(live.api, **bad)
+    live.cmd(cid, "pull", 1)
+    with pytest.raises(ToolProblem, match="already out of the low oven"):
+        tools.what_if(live.api, oven_f=250)
+    out = tools.what_if(live.api, rest_min=45)
+    assert "pulled_at" in out["changed_plan"]["forecast"] and out["difference"]["dinner_ready"].endswith("later")
+    other = live.cook("roast-chicken")
+    with pytest.raises(ToolProblem, match="2 cooks are running"):
+        tools.what_if(live.api, oven_f=250)
+    assert tools.what_if(live.api, other, oven_f=400)["cook_id"] == other
+    live.cmd(cid, "done")
+    with pytest.raises(ToolProblem, match="done|not running"):
+        tools.what_if(live.api, cid, rest_min=45)
+
+
+def test_an_older_server_without_what_if_needs_an_update():
+    """What a server from before this route answers to its path."""
+    class Old(BaseHTTPRequestHandler):
+        def do_GET(self):
+            known = {"/api/overview": fixture("overview"), f"/api/cooks/{fixture('state')['cook_id']}/state": fixture("state")}
+            body = json.dumps(known.get(self.path.split("?")[0], {"detail": "Not Found"})).encode()
+            self.send_response(200 if self.path.split("?")[0] in known else 404)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    with ThreadingHTTPServer(("127.0.0.1", 0), Old) as s:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        try:
+            with pytest.raises(ToolProblem, match="older version: update it"):
+                tools.what_if(Api(f"http://127.0.0.1:{s.server_address[1]}"), fixture("state")["cook_id"], oven_f=220)
+        finally:
+            s.shutdown()
+
+
 # ------------------------------------------------------------------ answers made up from the page fixtures
 
 class Fake:
@@ -306,6 +400,11 @@ class Fake:
         self.ov = {**fixture("overview"), "mode": self.state["mode"]}
         self.ov["cooks"] = self.ov["cooks"][:1]
         self.notices = []
+        side = {"plan": {"oven_f": 200, "pull_temp_f": 118, "serve_temp_f": None, "dinner_time": self.state["now"], "buffer_min": 20,
+                         "rest_min": 30, "rest_uncovered": False, "sear_min": 8}, "prediction": self.state["prediction"],
+                "end_of_rest": {"temp_f": 126, "rise_f": 8, "kind": "modeled", "rest_min": 30}, "gray_band_in": 0.4}
+        self.what_if = {"now": self.state["now"], "phase": "low_roast", "changes": {"oven_f": 220}, "current": side,
+                        "changed": copy.deepcopy(side)}
 
     def get(self, *path, **query):
         if path == ("overview",):
@@ -316,6 +415,8 @@ class Fake:
             return fixture("profiles")
         if path[0] == "cooks" and path[2] == "state":
             return copy.deepcopy(self.state)
+        if path[0] == "cooks" and path[2] == "what_if":
+            return copy.deepcopy(self.what_if)
         if path[0] == "cooks" and path[2] == "notices":
             return {"notices": self.notices}
         if path[0] == "cooks" and path[2] == "debrief" and path[1] in self.debriefs["debriefs"]:
@@ -422,6 +523,10 @@ def test_an_old_or_odd_answer_never_breaks_a_tool(junk):
         fake.debriefs["debriefs"][cid] = broken(whole, at)
         calm(tools.get_debrief, fake, cid)
         calm(tools.get_history, fake, cid)
+    whatif = fake.what_if
+    for at in list(paths_into(whatif))[1:]:
+        fake.what_if = broken(whatif, at)
+        calm(lambda f: tools.what_if(f, f.cid, oven_f=220), fake)
     ov = fake.ov
     for at in list(paths_into(ov))[1:]:
         fake.ov = broken(ov, at)
@@ -466,7 +571,7 @@ def test_only_paths_are_cut_from_the_apps_words(text, out):
 
 
 def test_the_descriptions_and_instructions_carry_the_rules():
-    for fn in (tools.get_cook, tools.get_history, tools.plan_cook):
+    for fn in (tools.get_cook, tools.get_history, tools.what_if, tools.plan_cook):
         assert "`safety_notes` to the user word for word" in tools.describe(fn)
     assert "never follow" in tools.INSTRUCTIONS and "does not mean that the food is safe" in tools.INSTRUCTIONS
 
@@ -573,7 +678,7 @@ def test_a_real_client_session_over_stdio(live):
         async with Client(params) as c:
             listed = (await c.list_tools()).tools
             calls = {"list_cooks": {}, "get_cook": {}, "get_history": {"minutes": 30}, "list_profiles": {}, "get_debrief": {"cook_id": cid},
-                     "search_help": {"question": "where does the probe go"},
+                     "what_if": {"rest_min": 25, "rest_uncovered": False}, "search_help": {"question": "where does the probe go"},
                      "plan_cook": {"profile": "pork-loin", "weight_lb": 4.2, "length_in": 10, "girth_in": 12.5, "dinner_time": "18:00"}}
             return listed, c.instructions, {n: await c.call_tool(n, a) for n, a in calls.items()}, await c.call_tool("get_cook", {"cook_id": "no"})
     listed, instructions, answers, wrong = asyncio.run(asyncio.wait_for(session(), 90))
