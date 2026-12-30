@@ -139,7 +139,7 @@ export function chooseSet(k) { try { localStorage.setItem(PREF, k); } catch (e) 
 const buses = new WeakMap();
 // Per-set trim in dB for [info, warn, alarm, complete], measured with audio-mcp so every set lands near
 // -32 / -26 / -25 LUFS (the Plain set's levels) and switching sets doesn't change how loud an alarm is.
-const TRIM_DB = { plain: [0, 0, 0, -1.5], sonar: [-1.2, -1.5, -2.8, -2.5], command: [3.6, 2.2, 4.5, -0.6] };   // plain is the reference; `complete` is trimmed to the warning's loudest moment (measured with audio-mcp: -28.4, -25.3, -26.1 LUFS momentary)
+const TRIM_DB = { plain: [0, 0, 0, -1.5], sonar: [-1.2, -1.5, -2.8, -6.0], command: [3.6, 2.2, 4.5, -0.6] };   // plain is the reference; `complete` is kept at or below its set's alarm (momentary max / whole sound, LUFS, audio-mcp: plain -28.4 / -30.7 against -27.5 / -29.6, sonar -28.9 / -31.4 against -28.4 / -30.1, command -26.0 / -29.1 against -24.3 / -28.9)
 const bursts = new WeakMap();   // ctx -> the gain nodes of bursts that may still be sounding
 // Plays one phrase and returns its gain node. Every sound of the phrase goes through that node, so stopAll can fade it out.
 export function play(ctx, level, set = currentSet()) {

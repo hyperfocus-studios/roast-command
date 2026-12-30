@@ -93,14 +93,15 @@ function stats(d) {
     phases.map((x, i) => `<i style="flex:${x.minutes} 1 0;--k:${i}"></i>`).join('') + '</div>' +
     `<ul class="plegend">${phases.map((x, i) => `<li style="--k:${i}"><span class="sw" aria-hidden="true"></span>${esc(nm(x))} <b>${esc(mins(x.minutes))}</b></li>`).join('')}</ul>` : `<p class="x">No phase times were logged.</p>`;
   const o = d.oven || {}, lh = o.longest_hold;
-  const hold = lh ? `<b class="cnt" data-to="${Math.round(lh.minutes)}" data-unit=" min">${Math.round(lh.minutes)} min</b><small>${esc(`at the ${f0(lh.setpoint_f)}°F set point (oven probe about ${f0(lh.read_f)}°F, within ${f0(lh.within_f)}°F)`)}</small>`
+  const hold = lh ? `<b class="cnt" data-to="${Math.round(lh.minutes)}" data-unit=" min">${Math.round(lh.minutes)} min</b><small>${esc(`at the ${f0(lh.setpoint_f)}°F set point (oven probe reading ${f0(lh.read_f)}°F, within ${f0(lh.within_f)}°F)`)}</small>`
     : `<b>--</b><small>${esc(o.hold_why || 'No oven probe readings.')}</small>`;
-  const al = d.alerts || [], alarms = al.filter(x => x.level === 'alarm').length;
+  const al = d.alerts || [], alarms = al.filter(x => x.level === 'alarm').length, warns = al.length - alarms;
+  const split = [alarms && `${alarms} ${alarms === 1 ? 'alarm' : 'alarms'}`, warns && `${warns} ${warns === 1 ? 'warning' : 'warnings'}`].filter(Boolean).join(', ');
   const rr = d.readings_received;
   return `<div class="statgrid">
     <div class="stat rv" style="--i:8"><span>Readings received</span>${rr == null ? '<b>--</b>' : `<b class="cnt" data-to="${rr}">${num(rr)}</b>`}<small>${rr ? `from ${d.radio_probes || 'the'} radio probe${d.radio_probes === 1 ? '' : 's'}` : 'No radio readings were kept.'}</small></div>
-    <div class="stat rv" style="--i:9"><span>Longest the oven held its set point</span>${hold}</div>
-    <div class="stat rv" style="--i:10"><span>Alerts raised</span><b>${al.length ? num(al.length) : 'None'}</b><small>${al.length ? esc(alarms ? `${alarms} ${alarms === 1 ? 'alarm' : 'alarms'}, the rest warnings` : 'warnings, no alarms') : 'Nothing needed attention.'}</small></div>
+    <div class="stat rv" style="--i:9"><span>Longest steady oven temperature</span>${hold}</div>
+    <div class="stat rv" style="--i:10"><span>Alerts raised</span><b>${al.length ? num(al.length) : 'None'}</b><small>${al.length ? esc(split) : 'Nothing needed attention.'}</small></div>
   </div>
   <div class="phases rv" style="--i:11"><h3>Time in each phase</h3>${bar}</div>`;
 }
@@ -108,7 +109,7 @@ function stats(d) {
 function accomplishments(a, d) {
   if (!a) return '<p class="x">The Record has nothing for this cook.</p>';
   const out = [];
-  if (!a.counted) return `<p class="x">This cook is not counted in the Record: ${esc(a.why || 'it was not finished')}.</p>`;
+  if (!a.counted) return `<p class="x">This cook is not counted in the Record: ${esc(a.why || 'it was not finished').replace(/\.+$/, '')}.</p>`;
   const earned = a.earned || [];
   if (earned.length) {
     out.push(`<ul class="earned">${earned.map((e, i) => `<li class="award" style="--i:${14 + i}">${badge(e.group, e.levels, e.level)}<b>${esc(e.name)}</b><span>${esc(e.levels > 1 ? `Level ${e.level} of ${e.levels}` : 'Earned')}${e.period ? ' · ' + esc(e.period) : ''}</span></li>`).join('')}</ul>`);
@@ -148,7 +149,7 @@ export function pageHtml(d, { close, canControl }) {
     !unsafe && done && prefs.levels.complete && prefs.volume > 0 ? '<button type="button" class="btn" id="doneSound">Play the finish sound</button>' : '',
     close,
   ].join('');
-  return `<p class="eyebrow rv" style="--i:0">${unsafe ? 'Cook marked done' : done ? 'Mission complete' : 'Cook in progress'}</p>
+  return `<p class="eyebrow rv" style="--i:0">${unsafe ? 'Cook marked done' : done ? 'Cook complete' : 'Cook in progress'}</p>
     <h1 id="doneT" tabindex="-1" class="rv" style="--i:1">${esc(name)}</h1>
     <p class="sub rv" style="--i:2">${done ? esc(headline(d)) : 'This cook is not marked done yet, so there is no result to show.'}</p>
     ${unsafe && done ? notSafe(d, st) : ''}
@@ -197,8 +198,21 @@ function wireSound(root, auto) {
 }
 
 // ---------------------------------------------------------------- the dialog over the dashboard
-let current = null;
+let current = null, currentCook = null;
 export function isOpen() { return !!current; }
+export const openCook = () => currentCook;
+
+// The banners go to the top of <body> while the results are open. On the phone they sit inside the page column, which is made
+// inert and lies under the results; at the top level they stay above the results and can be pressed. Returns the way back.
+function liftBanners() {
+  const host = document.querySelector('.banners');
+  if (!host || host.parentNode === document.body) return () => {};
+  const mark = document.createComment('banners'), was = host.className;
+  host.before(mark);
+  host.classList.add('over');
+  document.body.append(host);
+  return () => { host.className = was; if (mark.isConnected) mark.replaceWith(host); else host.remove(); };
+}
 export function closeDone() { if (current) current(); }
 
 export async function openDone(cookId, { sound = false } = {}) {
@@ -211,17 +225,19 @@ export async function openDone(cookId, { sound = false } = {}) {
   el.setAttribute('aria-labelledby', 'doneT');
   el.innerHTML = '<div class="done-in"><p class="x" role="status">Loading the results…</p></div>';
   document.body.append(el);
+  const lowerBanners = liftBanners();
   const hidden = [...document.body.children].filter(c => c !== el && !c.classList.contains('banners') && !c.inert);
   for (const c of hidden) c.inert = true;   // the page behind is not reachable by keyboard or screen reader; banners stay, so an alarm is never hidden
   const close = () => {
     document.removeEventListener('keydown', onKey, true);
     for (const c of hidden) c.inert = false;
-    el.remove(); current = null;
+    el.remove(); current = null; currentCook = null;
+    lowerBanners();
     if (opener && opener.isConnected && opener.focus) opener.focus();
   };
   const onKey = e => { if (e.key === 'Escape' && !e.target.closest?.('.banners')) { e.preventDefault(); close(); } };
   document.addEventListener('keydown', onKey, true);
-  current = close;
+  current = close; currentCook = cookId;
   const inner = el.firstElementChild;
   try {
     const d = await loadDebrief(cookId);

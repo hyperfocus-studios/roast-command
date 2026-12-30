@@ -1047,7 +1047,7 @@ def test_done_cook_that_is_not_safe_does_not_say_carve_and_enjoy(browser, site):
     assert not problems, problems
     page, _ = _fixture_cook(browser, site, 1512, 860, lambda st: _done_chicken(st, unsafe=False))
     text = page.inner_text(".banners")
-    assert "Mission complete" in text and "The cook is marked done." in text and "Carve and enjoy" not in text
+    assert "Cook complete" in text and "The cook is marked done." in text and "Carve and enjoy" not in text
     page.close()
 
 
@@ -6843,7 +6843,7 @@ def _results_fixture(browser, site, mutate=None, w=1280, h=900, settings=None, r
 def test_results_page_shows_the_result_the_stats_and_the_accomplishments(browser, site):
     page, problems = _results_fixture(browser, site)
     text = page.text_content("#doneRoot")
-    for want in ("Mission complete", "Served at 6:01 PM, 13 min before the 6:15 PM dinner target", "Target 118°F", "133°F", "3,044", "117 min",
+    for want in ("Cook complete", "Served at 6:01 PM, 13 min before the 6:15 PM dinner target", "Target 118°F", "133°F", "3,044", "117 min",
                  "Low roast", "Steady Month", "Pork Rib Roast Campaign Medal", "2 more counted cooks to Roast Officer"):
         assert want in text, want
     assert page.locator("h1#doneT").evaluate("e => document.activeElement === e")   # a screen reader starts at the title
@@ -6878,7 +6878,7 @@ def test_results_do_not_celebrate_a_cook_that_is_not_safe_yet(browser, site, rea
     text = page.text_content("#doneRoot")
     assert ("NOT SAFE YET" if reached is False else "Safe temperature not confirmed") in text
     assert "165°F or higher" in text and "thermometer you trust" in text
-    assert "Mission complete" not in text and "Steady Month" not in text and page.locator("#doneSound").count() == 0
+    assert "Cook complete" not in text and "Steady Month" not in text and page.locator("#doneSound").count() == 0
     page.context.close()
 
 
@@ -6956,6 +6956,103 @@ def test_an_alarm_stays_above_the_results(browser, site):
     page.close()
 
 
+_FEED = """async () => {
+  const { initBanners } = await import('/js/banners.js');
+  const { store } = await import('/js/state.js');
+  sessionStorage.clear();
+  let f;
+  initBanners({ subscribe: g => { f = g; } }, { overlay: true });
+  const base = JSON.parse(JSON.stringify(store.view.state));
+  window.__feed = (phase, { unsafe = false, agoMin = 1, why = 'state' } = {}) => {
+    const st = JSON.parse(JSON.stringify(base)), now = Date.parse(base.now);
+    st.phase = phase; st.profile.safe_temp_f = 165;
+    st.events = st.events.filter(e => e.phase !== 'done');
+    if (phase === 'done') st.events.push({ t: new Date(now - agoMin * 60000).toISOString(), phase: 'done', oven_setpoint_f: null, note: '' });
+    st.prediction.notes = (unsafe ? ['NOT SAFE YET: peak so far 150 F, needs 165 F.'] : []).concat(st.prediction.notes.filter(n => !/^NOT SAFE/i.test(n)));
+    f({ notices: [], state: st }, why);
+  };
+}"""
+
+
+def _results_open(page):
+    page.wait_for_selector(".results-screen[role=dialog] #doneT", timeout=10000)
+
+
+def _results_closed(page):
+    page.wait_for_function("!document.querySelector('.results-screen')", timeout=10000)
+
+
+def test_results_that_are_open_do_not_hide_the_not_safe_warning_when_the_cook_turns_unsafe(browser, site):
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    page.evaluate(_FEED)
+    page.evaluate("__feed('low_roast'); __feed('done')")
+    _results_open(page)
+    page.evaluate("__feed('done', { unsafe: true })")   # done and safe, then the note turns NOT SAFE
+    _results_closed(page)
+    assert "not safe yet" in page.inner_text(".banners").lower()
+    assert not problems, problems
+    page.close()
+
+
+def test_a_cook_that_is_undone_and_done_again_while_not_safe_gets_the_warning(browser, site):
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    page.evaluate(_FEED)
+    page.evaluate("__feed('low_roast'); __feed('done')")
+    _results_open(page)
+    page.evaluate("__feed('low_roast')")   # undone on another screen: the results close with it
+    _results_closed(page)
+    page.evaluate("__feed('done', { unsafe: true })")
+    page.wait_for_selector(".banner-warn")
+    assert "not safe yet" in page.inner_text(".banner-warn").lower() and page.locator(".results-screen").count() == 0
+    assert not problems, problems
+    page.close()
+
+
+def test_a_cook_that_is_undone_and_done_again_safe_opens_the_results_again(browser, site):
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    page.evaluate(_FEED)
+    page.evaluate("__feed('low_roast'); __feed('done')")
+    _results_open(page)
+    page.keyboard.press("Escape")
+    page.evaluate("__feed('low_roast'); __feed('done')")
+    _results_open(page)
+    assert page.locator(".banner-complete").count() == 0
+    assert not problems, problems
+    page.close()
+
+
+def test_a_cook_that_finished_hours_ago_does_not_open_the_results_when_a_snapshot_arrives(browser, site):
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    page.evaluate(_FEED)
+    page.evaluate("__feed('low_roast'); __feed('done', { agoMin: 9 * 60, why: 'snapshot' })")   # a laptop that slept through "done"
+    page.wait_for_timeout(500)
+    assert page.locator(".results-screen").count() == 0 and page.locator(".banner-complete").count() == 0
+    page.evaluate("__feed('low_roast'); __feed('done', { agoMin: 2, why: 'snapshot' })")   # a recent one still does
+    _results_open(page)
+    assert not problems, problems
+    page.close()
+
+
+def test_on_the_phone_an_alarm_over_the_results_can_be_silenced(browser, site):
+    page, problems = _open(browser, site, "phone.html", 390, 844)
+    page.evaluate(_FEED)
+    page.evaluate("__feed('low_roast'); __feed('done')")
+    _results_open(page)
+    page.evaluate("""import('/js/banners.js').then(b => b.showBanner({ id: 'a', level: 'alarm', title: 'Alarm', text: 'Check the probe.', sticky: true,
+      actions: [{ label: 'SILENCE', run: () => { window.__silenced = true; } }] }))""")
+    page.wait_for_selector(".banner-alarm")
+    box = page.locator(".banner-alarm").bounding_box()
+    assert page.evaluate("([x, y]) => !!document.elementFromPoint(x, y).closest('.banner-alarm')", [box["x"] + 20, box["y"] + box["height"] / 2]), \
+        "the alarm is hidden behind the results"
+    page.get_by_role("button", name="SILENCE").click(timeout=3000)
+    assert page.evaluate("window.__silenced") is True
+    page.keyboard.press("Escape")
+    _results_closed(page)
+    assert page.evaluate("document.querySelector('.banners').parentElement.className").startswith("ph")   # the banners went home
+    assert not problems, problems
+    page.close()
+
+
 def _finish(post, cook, ago_in=240, ago_pull=60):
     now = datetime.now().astimezone()
     for name, ago in (("in", ago_in), ("pull", ago_pull)):
@@ -6974,7 +7071,7 @@ def test_marking_a_cook_done_opens_the_results_and_they_stay_reachable(browser, 
     page.wait_for_selector(".results-screen[role=dialog] #doneT", timeout=20000)
     page.wait_for_function("!document.querySelector('#doneAcc').textContent.includes('Loading')")
     text = page.text_content(".results-screen")
-    assert "Mission complete" in text and "Served at" in text and "Pulled" in text and "Accomplishments" in text
+    assert "Cook complete" in text and "Served at" in text and "Pulled" in text and "Accomplishments" in text
     assert "No new awards" in text or "not counted" in text or page.locator(".award").count()
     assert page.locator(".banner-complete").count() == 0   # the dialog took the banner's place, once
     page.keyboard.press("Escape")
