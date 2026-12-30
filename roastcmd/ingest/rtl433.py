@@ -46,7 +46,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from roastcmd.models import ProbeRole, Reading, Signal
-from roastcmd import device_models as _device_models
+from roastcmd import childguard, device_models as _device_models
 
 log = logging.getLogger(__name__)
 
@@ -1129,6 +1129,7 @@ class Rtl433Source:
                 ) from e
             self._proc = proc
             log.info("started rtl_433 (pid %s): %s", proc.pid, " ".join(self.command))
+            self._tie(proc)
             stderr_tail: list[str] = []
             t_err = threading.Thread(target=self._drain_stderr, args=(proc, stderr_tail),
                                      daemon=True)
@@ -1174,6 +1175,21 @@ class Rtl433Source:
             # Dongle unplugged / USB hiccup: wait, then try again.
             if self._stop.wait(self.restart_delay_s):
                 return
+
+    @staticmethod
+    def _tie(proc: subprocess.Popen[str]) -> None:
+        """On Windows, make rtl_433 end when this program does, however it ends, so that no leftover holds the USB receiver
+        (#274, see childguard). If that fails the radio runs anyway, and the log says so."""
+        why = ""
+        try:
+            if childguard.tie_to_parent(proc):
+                return
+        except Exception as e:  # noqa: BLE001 - the radio matters more than the tie
+            why = f" ({e!r})"
+        # a child that has already ended cannot be tied, and needs no tie
+        if sys.platform == "win32" and proc.poll() is None:
+            log.warning("rtl_433 (pid %s) could not be tied to this program%s: it may stay running and hold the USB receiver "
+                        "if this program is killed", proc.pid, why)
 
     def _opened(self, proc: subprocess.Popen[str]) -> None:
         if proc.poll() is None:

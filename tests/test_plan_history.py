@@ -178,5 +178,5 @@ def test_undo_leaves_the_plan_and_its_history_alone(s):
     s.phase_change(Phase.LOW_ROAST, s.now())
     s.set_rest_min(41)
     before = path(s).read_bytes()
-    assert s.undo().startswith("removed event low_roast")
+    assert s.undo().startswith("removed event: low roast")
     assert path(s).read_bytes() == before and s.eng.plan.rest_min == 41 and s.eng.events == []

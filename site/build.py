@@ -23,6 +23,7 @@ DEMO_PATHS = (
     ("roast3d/roast3d.js", "'/assets/", "'../assets/"),
     ("js/index.js", "'/roast3d/roast3d.js", "'../roast3d/roast3d.js"),
 )
+ICONS = ("favicon.svg", "favicon.ico", "apple-touch-icon.png")
 MODELS = ("roast_retro", "top_loin", "tri_tip", "pork_rack", "pork_loin", "chicken")
 
 
@@ -87,6 +88,9 @@ def build(out: Path) -> Path:
     shutil.copy2(ROOT / "web" / "css" / "tokens.css", out / "tokens.css")
     shutil.copy2(ROOT / "web" / "js" / "theme-boot.js", out / "theme-boot.js")
     shutil.copytree(ROOT / "web" / "fonts", out / "fonts", ignore=shutil.ignore_patterns("*.md"))
+    (out / "icons").mkdir()
+    for i in ICONS:   # the app's own favicon, so the two cannot differ
+        shutil.copy2(ROOT / "web" / "icons" / i, out / "icons")
     (out / "assets").mkdir()
     for m in MODELS:
         shutil.copy2(ROOT / "assets" / f"{m}.glb", out / "assets")

@@ -164,6 +164,29 @@ def test_style_guide_draws_every_icon_and_cut(browser, site):
     assert got["unknown"] == ""
 
 
+def test_style_guide_shows_each_color_once(browser, site):
+    """Every theme sets the same token names, so a name was drawn once per theme that sets it (#476)."""
+    css = (ROOT / "web/css/tokens.css").read_text(encoding="utf-8")
+    first_seen = list(dict.fromkeys(re.findall(r"--rc-([\w-]+)\s*:", css)))
+    page, _ = _open(browser, site, "styleguide.html", 1280, 900)
+    labels = lambda id_: page.locator(f"#{id_} b").all_inner_texts()   # noqa: E731
+    semantic = labels("semantic")
+    for shown, kinds in ((semantic, r"bg|line|grid|text|accent|status|series"), (labels("prims"), "color-")):
+        assert shown == [n for n in first_seen if re.match(kinds, n)] != [], "each name once, in the order of tokens.css"
+    # the swatches still follow the theme
+    card = page.locator("#semantic div", has=page.get_by_text("bg-card", exact=True)).locator("span")
+    drawn = set()
+    for theme in ("day", "contrast", "mission", "night"):
+        page.select_option("#theme", theme)
+        page.wait_for_timeout(100)   # the page redraws them in a timer
+        now = page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--rc-bg-card').trim()")
+        assert card.inner_text() == now, theme
+        assert labels("semantic") == semantic, theme
+        drawn.add(now)
+    assert len(drawn) == 4, "the theme did not change"
+    page.close()
+
+
 def test_dashboard_shows_the_cook(browser, site):
     page, _ = _open(browser, site, "index.html", 1512, 860)
     text = lambda sel: page.inner_text(sel).strip()   # noqa: E731
@@ -253,13 +276,16 @@ def _open_state(browser, site, page_name, w, h, state, button):
 
 
 def _change(page, js: str) -> None:
-    """Change the state in the page (`st`) and tell the subscribers, as a pushed state update does."""
+    """Change the state in the page (`st`) and tell the subscribers, as a pushed state update does. Returns once the page
+    has drawn it: the pages draw in the next animation frame, which can take longer than a fixed pause while the 3D
+    model loads (#311). A frame's callbacks run in the order they were asked for, so the one here runs after the page's."""
     page.evaluate("""async js => {
         const { store, localNotice } = await import('/js/state.js');
         new Function('st', js)(store.view.state);
         localNotice('info', 'changed');
+        await new Promise(drawn => requestAnimationFrame(drawn));
     }""", js)
-    page.wait_for_timeout(150)
+    page.wait_for_timeout(150)   # for what follows the drawing, such as a dialog that closes
 
 
 def _rows(page) -> dict[str, str]:
@@ -471,6 +497,20 @@ def test_open_plan_follows_changes(browser, site):
     # the cook ends: nothing to show
     _change(page, "st.cook_id = null")
     assert not page.is_visible("dialog.plan") and not page.is_visible("#plan")
+
+
+@pytest.mark.parametrize("page_name,w,h,shown", [("index.html", 1512, 860, "#pullat"), ("phone.html", 390, 844, "#coreS")])
+def test_a_change_is_read_after_a_slow_frame(browser, site, page_name, w, h, shown):
+    """The helper `_change`: a page that takes 600 ms to draw a change is not read before it has (#311)."""
+    page = _open_state(browser, site, page_name, w, h, _state(), shown)
+    page.evaluate("""() => {
+        const frame = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = f => frame(() => setTimeout(() => f(performance.now()), 600));
+    }""")
+    _change(page, "st.phase = 'rest'; st.peak_temp_f = 167.2; "
+                  "st.events.push({t: new Date(Date.now() - 6 * 60000).toISOString(), phase: 'rest', oven_setpoint_f: null, note: ''})")
+    assert "expected peak 167" in page.inner_text(shown)
+    page.close()
 
 
 def test_main_page_shows_the_expected_peak_in_the_rest_and_after_done(browser, site):
@@ -2376,6 +2416,9 @@ def test_dashboard_probe_chip_and_log_use_the_phone_words(browser, site):
 
     ok, log = chip()
     assert "PROBES" in ok and "PROBE " not in ok.replace("PROBES", "") and "connected" in log
+    entries = [e.strip() for e in re.split(r"\s+·\s+(?=\d+:\d\d:\d\d)", log.replace("\xa0", " "))]   # #246: 12-hour times, plain phase names
+    assert len(entries) > 5 and all(re.match(r"(1[0-2]|[1-9]):\d\d:\d\d [AP]M [A-Z]", e) for e in entries), entries
+    assert "PHASE low roast" in log and "low_roast" not in log
     weak, log = chip(signal={"scale": "dbfs", "rssi_db": -12.0, "snr_db": 4.0, "noise_db": -16.0})
     assert "PROBE WEAK ×1" in weak and "weak" in log        # the old chip said all fine here
     lost, log = chip(stale=True)
@@ -5770,9 +5813,11 @@ def test_header_status_chips_are_readable_in_every_theme(browser, site, theme):
     page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
     text = page.inner_text("#ann")
     assert "RADIO OFF" in text and "VIEW ONLY" in text
-    page.evaluate("document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class=\"a\">ALARM</span><span class=\"w\">WARN</span>')")
     page.add_style_tag(content=".ann span{animation:none!important}")   # the alarm chip blinks
-    chips = page.evaluate(CONTRAST_JS, "#ann")
+    # added and measured in one step: the page redraws the header at least every 10 s, which takes the added chips away
+    chips = page.evaluate("""() => {
+      document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class="a">ALARM</span><span class="w">WARN</span>');
+      return (""" + CONTRAST_JS + """)('#ann'); }""")
     ctx.close()
     names = [c[1] for c in chips]
     assert {"RADIO OFF", "VIEW ONLY", "ALARM", "WARN", "FIXTURE"} <= set(names), names

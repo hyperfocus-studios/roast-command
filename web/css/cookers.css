@@ -1,7 +1,7 @@
 /* Cookers page (cookers.html, #135): what each cooker's runs show. Loaded after cooks.css.
-   Colors go by role: the cooker on the page is --view, the one beside it --compare (the second probe's cyan, until the
-   design system has a color for it), a learned curve or forecast --model. */
-.ck{--view:var(--rc-series-oven);--compare:var(--rc-series-probe2);--model:var(--rc-series-probe3);max-width:1360px;container-type:inline-size}
+   Colors go by role: the cooker on the page is --view, the one beside it --compare, a learned curve or
+   forecast --model. They are the general line colors, in order (docs/DESIGN_SYSTEM.md, "Chart line colors"). */
+.ck{--view:var(--rc-series-1);--compare:var(--rc-series-2);--model:var(--rc-series-3);max-width:1360px;container-type:inline-size}
 .ck h1.pageh{margin:22px 0 8px;text-wrap:balance;overflow-wrap:anywhere}
 .ck h2{font:400 15px/1.4 var(--font);letter-spacing:.2em;text-transform:uppercase;color:var(--rc-text-hi);margin:0 0 6px;display:flex;flex-wrap:nowrap;gap:10px;text-wrap:balance}
 .ck h2::before{content:"";width:8px;height:8px;margin-top:6px;background:var(--rc-text-hi);flex:none}

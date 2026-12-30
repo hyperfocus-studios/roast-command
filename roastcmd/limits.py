@@ -13,6 +13,7 @@ from typing import Any
 
 from .models import CookPlan, Phase, Roast
 from .profiles import CUTS, cut_name, safe_temp_f, serve_rise_share
+from .words import clock
 
 PULL_TEMP_F = (90, 210)
 SETPOINT_F = (60, 700)       # 60-ish allows logging "oven off" as room temperature
@@ -79,6 +80,6 @@ def check_when(t: datetime, now: datetime) -> None:
     """Raise ValueError for an entry time in the future or too long ago. The engine simulates every
     minute since the roast went in, so a wrong year would take gigabytes and never finish."""
     if t > now + MAX_FUTURE:
-        raise ValueError(f"{t:%H:%M} is in the future")
+        raise ValueError(f"{clock(t)} is in the future")
     if t < now - MAX_BACKDATE:
-        raise ValueError(f"{t:%Y-%m-%d %H:%M} is more than {MAX_BACKDATE.total_seconds() / 3600:.0f} hours ago")
+        raise ValueError(f"{t:%Y-%m-%d} {clock(t)} is more than {MAX_BACKDATE.total_seconds() / 3600:.0f} hours ago")
