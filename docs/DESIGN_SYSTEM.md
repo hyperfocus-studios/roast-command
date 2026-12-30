@@ -61,6 +61,17 @@ screen in some states (an alarm, a battery-change question, a tooltip), so `test
 in `tests/browser/test_pages.py` puts the real markup for each state in the page and measures the text against what is
 behind it, in every theme. axe-core also runs clean on every page in Night and Day (run by hand, not part of CI).
 
+### Chart line colors
+
+* **Named colors** say what a line is: `series.probe1` to `series.probe3`, `series.oven` and `series.pull`. Use them when a line
+  is a probe, the oven or the pull line of a cook. Each keeps its color on every page, whatever order the lines are drawn in.
+* **General colors** only tell lines apart: `series.1` (orange), `series.2` (cyan) and `series.3` (violet). Use them, in that
+  order, when the lines are just the first, second and third in a comparison, such as two cookers on the Cookers page.
+
+Do not borrow a named color for a line that is something else. The general colors have the same values as the oven, second
+probe and third probe today, but each has its own value in `tokens.json`, so one set can change without the other.
+Add a fourth color only when a chart needs it.
+
 ## Type and figures
 
 * **Share Tech Mono** (regular only) is the face of the interface and of every number: countdowns, temperatures, clocks,
