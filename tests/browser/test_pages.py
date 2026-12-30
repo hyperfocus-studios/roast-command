@@ -6738,9 +6738,19 @@ def test_every_empty_note_is_the_shared_empty_note(browser, site):   # #420
         _, mt, mb, _, _, _, bstyle, radius, pt, pl = look.split("|")
         assert (mt, mb, bstyle, radius, pt, pl) == ("0px", "0px", "dashed", "6px", "16px", "18px"), look
     page.close()
-    for name in ("record.html", "probes.html", "cooks.html"):   # the same class in every page that has one
-        page, problems = _open(browser, site, name, 1280, 900)
-        assert not page.locator(".empty-note").count(), name
-        for look in _text_blocks(page, ".rc-empty"):
-            assert look.split("|")[6] == "dashed", (name, look)
-        page.close()
+
+
+@pytest.mark.parametrize("page_name,fixture,change,box", [
+    ("cooks.html", "debrief.json", {"cooks": []}, "#kitchen"),
+    ("probes.html", "heard.json", {"radio": False}, "#ours"),
+    ("record.html", "awards.json", {"counted_cooks": 0}, "#rank"),
+])
+def test_an_empty_note_has_the_dashed_box_on_each_page(browser, site, page_name, fixture, change, box):   # #420
+    data = {**json.loads((ROOT / "web" / "fixtures" / fixture).read_text(encoding="utf-8")), **change}
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route(f"**/fixtures/{fixture}", lambda r: r.fulfill(json=data))
+    page.goto(f"{site}/{page_name}?fixture=1")
+    page.wait_for_selector(f"{box} .rc-empty")
+    look = _text_blocks(page, f"{box} .rc-empty")[0].split("|")
+    page.close()
+    assert look[1:3] + look[6:] == ["0px", "0px", "dashed", "6px", "16px", "18px"], look
