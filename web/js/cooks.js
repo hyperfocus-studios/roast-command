@@ -3,10 +3,11 @@
 // are told to pick a cook (409, or the socket's `cooks` message) come here. Polls; no WebSocket.
 import { KEY, FIXTURE, getOverview } from './state.js';
 import { resumeCook, closeCook, assignProbe, relinkQuestions, relinkButtons, bindRelinkButtons } from './commands.js';
+import { phonePanelHtml } from './phone-link.js';
 import { pullTemp, T, $, esc, ampm, f0, f1, PHASE_NAME, withKey, cookLabel, pastPull } from './util.js';
 
 const POLL_MS = 5000;
-let ov = null, lastOk = 0, lost = false, confirming = '', busy = false;
+let ov = null, lastOk = 0, lost = false, confirming = '', busy = false, phoneFor = '';   // phoneFor: the cook whose "Open on phone" code is open
 
 const STATUS = { on_track: ['On track', 'good'], ahead: ['Ahead', 'good'], behind: ['Behind', 'warn'], insufficient_data: ['Learning', ''] };
 const nameOf = id => { const c = (ov?.cooks || []).find(x => x.cook_id === id); return c ? c.name || cookLabel(id) || id : cookLabel(id) || id; };
@@ -68,7 +69,7 @@ function renderCards(can) {
     const actions = sure
       ? `<div class="confirm" role="group" aria-label="Confirm close"><p>Close <b>${esc(c.name || c.cook_id)}</b>? The server stops following it. Its files stay, and you can resume it later.</p>
          <div class="row"><button type="button" class="danger" data-act="close-yes" data-id="${esc(c.cook_id)}">Close cook</button><button type="button" data-act="close-no" data-id="${esc(c.cook_id)}">Cancel</button></div></div>`
-      : `<div class="row"><a class="btn pri" href="${esc(cookLink('./', c.cook_id))}" aria-label="Dashboard for ${esc(c.name || c.cook_id)}">Dashboard</a><a class="btn" href="${esc(cookLink('phone.html', c.cook_id))}" aria-label="Phone page for ${esc(c.name || c.cook_id)}">Phone</a>${can ? `<button type="button" class="quiet" data-act="close" data-id="${esc(c.cook_id)}">Close…</button>` : ''}</div>`;
+      : `<div class="row"><a class="btn pri" href="${esc(cookLink('./', c.cook_id))}" aria-label="Dashboard for ${esc(c.name || c.cook_id)}">Dashboard</a><a class="btn" href="${esc(cookLink('phone.html', c.cook_id))}" aria-label="Phone page for ${esc(c.name || c.cook_id)}">Phone</a>${document.fullscreenElement ? '' : `<button type="button" data-act="phone" data-id="${esc(c.cook_id)}" aria-expanded="${phoneFor === c.cook_id}" aria-label="Open ${esc(c.name || c.cook_id)} on phone">Open on phone</button>`}${can ? `<button type="button" class="quiet" data-act="close" data-id="${esc(c.cook_id)}">Close…</button>` : ''}</div>`;
     return `<article class="card" data-cook="${esc(c.cook_id)}" aria-label="${esc(c.name || c.cook_id)}">
       <div class="top"><h3>${esc(c.name || c.cook_id)}</h3><span class="ph">${esc(phase)}</span></div>
       <div class="id">${label ? esc(label) + ' · ' : ''}${esc(c.cook_id)}</div>
@@ -81,6 +82,7 @@ function renderCards(can) {
       <div class="status ${st ? st[1] : ''}">${pastPull(due) || (st ? st[0] : 'No forecast yet')}</div>
       <div class="pl">${probes ? 'Probes: ' + probes : 'No radio probes'}</div>
       ${actions}
+      ${phoneFor === c.cook_id && !sure && !document.fullscreenElement ? `<div class="rc-qr-panel" role="group" aria-label="Open on phone">${phonePanelHtml({ cookId: c.cook_id, cookName: c.name, can, key: KEY })}</div>` : ''}
     </article>`;
   }).join(''));
 }
@@ -142,6 +144,7 @@ function plain(m) {
 document.addEventListener('click', async e => {
   const b = e.target.closest('button[data-act]'); if (!b || busy) return;
   const id = b.dataset.id, act = b.dataset.act;
+  if (act === 'phone') { phoneFor = phoneFor === id ? '' : id; render(); document.querySelector(`[data-act="phone"][data-id="${CSS.escape(id)}"]`)?.focus(); return; }
   if (act === 'close') { confirming = id; render(); document.querySelector('[data-act="close-no"]')?.focus(); return; }
   if (act === 'close-no') { confirming = ''; render(); document.querySelector(`[data-act="close"][data-id="${CSS.escape(id)}"]`)?.focus(); return; }
   busy = true; b.disabled = true;
@@ -163,6 +166,7 @@ document.addEventListener('click', async e => {
   }
 });
 
+document.addEventListener('fullscreenchange', render);   // the code is not shown in full screen
 $('newLink').href = withKey('setup.html'); $('emptyLink').href = withKey('setup.html');
 if (!KEY && !FIXTURE) msg('View only. Open the control URL (…/?key=…) printed by the server to close, resume or move probes.');
 bindRelinkButtons($('relinkQ'));

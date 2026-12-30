@@ -529,7 +529,15 @@ function schedule(full) {
 }
 // "COOKS" link to the overview, when this page follows one of several cooks
 function renderCooksLink() { /* the menu lists the running cooks; the header link is gone */ }
+// The address names a cook the server is not running (#512): say so, with the way to the cooks, instead of leaving the page empty
+function renderMissing() {
+  if (!V.missing) return false;
+  const n = $('nocook'); n.innerHTML = `<div><h1>Cook not found</h1><p>It may be closed.</p><a href="${esc(withKey('cooks.html'))}">Open all cooks</a></div>`;
+  n.hidden = false; document.querySelector('.app').inert = true; setDrawer(false);
+  return true;
+}
 function render(full) {
+  if (renderMissing()) return;
   renderAnn();
   renderCooksLink();
   const st = V.state;

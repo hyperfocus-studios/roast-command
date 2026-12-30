@@ -41,6 +41,7 @@ def test_vendor_and_local_data_are_errors_but_their_readme_and_gitkeep_are_not()
     assert _errors(["web/vendor/three.module.js"])
     assert _errors(["data/probes.json"])
     assert not _errors(["web/vendor/README.md", "data/cooks/.gitkeep"])
+    assert not _errors(["web/vendor/qrcode-generator/qrcode.mjs", "web/vendor/qrcode-generator/LICENSE"])   # the QR library has its own folder (#512)
 
 
 def test_engine_change_is_a_note_not_a_failure():

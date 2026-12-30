@@ -13,7 +13,7 @@ you meant, and the dashboard lost its way around.
 |---|---|---|
 | `cooks.html` | **Home**: the running cooks, probe health, "Kitchen so far" figures and the latest results | Home |
 | `index.html?cook=<id>` | The cook's dashboard (laptop and TV) | the cook's entry under "Running now" |
-| `phone.html?cook=<id>` | The cook's phone page | none; opened from the cook's card on Home (its Phone button) |
+| `phone.html?cook=<id>` | The cook's phone page | none; opened from the cook's card on Home (its Phone button), or on a phone by scanning the card's "Open on phone" code |
 | `setup.html` | Start or resume a cook | Start a cook (control link only) |
 | `debrief.html` | Past cooks and each cook's debrief | Past cooks |
 | `record.html` | **Record**: rank, trophies and totals | Record |
@@ -93,3 +93,18 @@ overview.
 - A count or dot on the Notifications entry for unread alerts. Only that an alert happened is kept, not whether it was seen.
 - Achievements on Home (#35) and the logbook inside Past cooks (#66).
 - Visual design beyond the menu itself, onboarding and the guided start (#50).
+
+## Open on phone (#512)
+
+Each running cook's card on Home has an **Open on phone** button. It opens a QR code for `phone.html?cook=<id>` on this
+server's address, drawn in the browser (no outside service sees it). Rules:
+
+- **The key.** A viewer who controls the cook gets a code that also carries the key, in the part after `#`
+  (`phone.html?cook=<id>#key=<key>`), which the browser never sends to the server. `js/state.js` saves it for the tab and takes
+  it out of the address bar, like `?key=`, which still works. A view-only viewer's code carries no key. The words beside the
+  code never show the key.
+- **Full screen.** The button and the code are not drawn in full screen: a TV shows the page to the room.
+- **Localhost.** On `localhost` or `127.0.0.1` there is no code, only a line that says to open Home at the address the server
+  printed, because a phone cannot reach the computer's own name.
+- **Messages.** The phone page says "View only: no control key" when it has no key, and every cook page says "Cook not found"
+  (with a link to all cooks) when its `?cook=` names a cook the server is not running, instead of going to Home.

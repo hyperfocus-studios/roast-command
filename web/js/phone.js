@@ -6,6 +6,7 @@ import { initAlerts } from './alerts.js';
 import { mountNav, setHere } from './nav.js';
 import { initBanners } from './banners.js';
 import { initWake } from './wake.js';
+import { accessNote } from './access-note.js';
 import { pullTemp, atServe, MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, pullDue, pullNow, pullCount, pastPull, warnNotes, notYetSafe, phaseTimes, finalRest, searEnd, withKey, dinnerLine, restEnd, linkStatus, ageText, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { restOvenText } from './rest-oven.js';
 
@@ -37,8 +38,15 @@ const STI = {
 };
 const NEXT = { setup: ['in', 'Roast is in · oven on'], low_roast: ['pull', 'Pulled the roast'], rest: ['preheat', 'Oven on for the sear'], sear_preheat: ['sear', 'Roast in for the sear'], sear: ['done', 'Out · served'] };
 
+function renderAccess() {
+  const html = accessNote(V, { viewOnly: true });
+  $('access').hidden = !html; if ($('access').dataset.html !== html) { $('access').innerHTML = html; $('access').dataset.html = html; }
+  if (V.missing) { $('main').hidden = true; $('nocook').hidden = true; }
+}
 function render() {
   const st = V.state;
+  renderAccess();
+  if (V.missing) return;   // the cook is gone: the note says so, and the page shows nothing of it
   $('lost').hidden = V.conn !== 'lost';
   const nc = (V.overview?.cooks || []).length; $('cooksLink').hidden = !(COOK || nc > 1);
   $('live').classList.toggle('off', V.conn === 'lost');

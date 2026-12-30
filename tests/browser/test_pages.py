@@ -6683,3 +6683,140 @@ def test_probes_page_says_not_known_for_a_bluetooth_thermometer_without_signal_o
     assert "no signal reading" in card and "Battery" in card and "not known" in card and "dBm" not in card
     page.close()
     assert not problems, "\n".join(problems)
+
+
+# ---------------------------------------------------------------- Open on phone (#512)
+_LAN = "http://roast.test"   # a name a phone could reach; the test server is on 127.0.0.1, which the panel refuses
+
+
+def _lan_page(browser, site, path, *, control=True, key=""):
+    """Open Home or the phone page under a non-loopback host name (the browser is sent to the test server)."""
+    port = site.rsplit(":", 1)[1]
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    ctx.route(f"{_LAN}:{port}/**", lambda r: r.continue_(url=r.request.url.replace("roast.test", "127.0.0.1")))
+    page = ctx.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    if not control:
+        overview = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))
+        page.route("**/fixtures/overview.json", lambda r: r.fulfill(json={**overview, "can_control": False}))
+    page.goto(f"{_LAN}:{port}/{path}" + (f"&key={key}" if key else ""))
+    return page, ctx, errors, f"{_LAN}:{port}"
+
+
+def _open_phone_panel(page):
+    page.wait_for_selector("#cards .card")
+    page.locator('#cards [data-act="phone"]').first.click()
+    return page.locator("#cards .rc-qr-panel").first
+
+
+def test_phone_url_builder_puts_the_key_after_the_hash_and_only_when_given(browser, site):
+    page = browser.new_page()
+    page.goto(f"{site}/faq.html")
+    got = page.evaluate("""import('/js/phone-link.js').then(m => [
+        m.phoneUrl('http://192.168.1.23:8433', 'tri tip-1'), m.phoneUrl('http://192.168.1.23:8433', 'tri tip-1', 'a&b=c#d'),
+        m.isLoopback('localhost'), m.isLoopback('127.0.0.1'), m.isLoopback('[::1]'), m.isLoopback('192.168.1.23'), m.isLoopback('roast.home')])""")
+    assert got[0] == "http://192.168.1.23:8433/phone.html?cook=tri%20tip-1"
+    assert got[1] == "http://192.168.1.23:8433/phone.html?cook=tri%20tip-1#key=a%26b%3Dc%23d"
+    assert got[2:] == [True, True, True, False, False]
+    page.close()
+
+
+def test_home_open_on_phone_code_carries_the_key_in_the_fragment_for_a_controller(browser, site):
+    page, ctx, errors, base = _lan_page(browser, site, "cooks.html?fixture=1", key="s3cret")
+    panel = _open_phone_panel(page)
+    cook = page.evaluate("fetch('fixtures/overview.json').then(r => r.json()).then(o => o.cooks[0].cook_id)")
+    drawn = panel.locator("svg.rc-qr path").get_attribute("d")
+    expect = page.evaluate("([o, c]) => import('/js/phone-link.js').then(m => [m.qrSvg(m.phoneUrl(o, c, 's3cret'), 'x'), m.qrSvg(m.phoneUrl(o, c), 'x')])", [base, cook])
+    assert f'd="{drawn}"' in expect[0] and f'd="{drawn}"' not in expect[1]   # the code is the one for the link with the key
+    text = panel.inner_text()
+    assert "control key" in text and "s3cret" not in text and "#key" not in text   # the key is in the code, never in the words
+    assert page.evaluate("location.search.includes('key') || location.hash.includes('key')") is False
+    ctx.close()
+    assert not errors
+
+
+def test_home_open_on_phone_code_for_a_view_only_viewer_has_no_key(browser, site):
+    page, ctx, errors, base = _lan_page(browser, site, "cooks.html?fixture=1", control=False, key="s3cret")
+    panel = _open_phone_panel(page)
+    cook = page.evaluate("fetch('fixtures/overview.json').then(r => r.json()).then(o => o.cooks[0].cook_id)")
+    drawn = panel.locator("svg.rc-qr path").get_attribute("d")
+    plain = page.evaluate("([o, c]) => import('/js/phone-link.js').then(m => m.qrSvg(m.phoneUrl(o, c), 'x'))", [base, cook])
+    assert f'd="{drawn}"' in plain   # the code is the one for the link without a key, though the tab holds a key
+    assert "view only" in panel.inner_text()
+    ctx.close()
+    assert not errors
+
+
+def test_home_open_on_phone_refuses_a_localhost_address_and_hides_in_full_screen(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{site}/cooks.html?fixture=1")
+    panel = _open_phone_panel(page)
+    assert panel.locator("svg").count() == 0 and "not localhost" in panel.inner_text()
+    page.close()
+    page, ctx, errors, _ = _lan_page(browser, site, "cooks.html?fixture=1", key="s3cret")
+    _open_phone_panel(page)
+    page.evaluate("document.documentElement.requestFullscreen()")
+    page.wait_for_function("!!document.fullscreenElement")
+    page.wait_for_function("document.querySelectorAll('#cards .rc-qr-panel, #cards [data-act=phone]').length === 0")
+    page.evaluate("document.exitFullscreen()")
+    page.wait_for_function("!document.fullscreenElement")
+    page.wait_for_selector('#cards [data-act="phone"]')
+    ctx.close()
+    assert not errors
+
+
+def test_the_key_in_the_address_fragment_is_saved_and_removed_and_the_query_key_still_works(browser, site):
+    for tail in ("#key=frag-key", "&key=query-key"):
+        page = browser.new_page()
+        page.goto(f"{site}/phone.html?fixture=1&cook=x{tail}")
+        _ready(page, settle=False)
+        assert page.evaluate("sessionStorage.getItem('roastKey')") == tail.split("=")[1]
+        assert page.evaluate("location.hash + location.search") == "?fixture=1&cook=x"
+        page.close()
+    page = browser.new_page()   # another fragment, such as a page anchor, is left alone
+    page.goto(f"{site}/phone.html?fixture=1#top")
+    _ready(page, settle=False)
+    assert page.evaluate("location.hash") == "#top"
+    page.close()
+
+
+def _live_phone(browser, site, *, can_control=True, close_code=None, cook="tri-tip"):
+    """The phone page against a pretend server: it gets the fixture's state, or the socket closes with `close_code`."""
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    state = json.loads((ROOT / "web" / "fixtures" / "state.json").read_text(encoding="utf-8"))
+    state["can_control"] = can_control
+
+    def server(ws):
+        if close_code:
+            ws.close(code=close_code, reason="")
+        else:
+            ws.send(json.dumps({"type": "snapshot", "state": state}))
+    page.route_web_socket("**/ws*", server)
+    page.route("**/api/overview", lambda r: r.fulfill(json={"cooks": [], "probes": [], "resumable": [], "can_control": can_control, "now": state["now"], "mode": "live"}))
+    page.goto(f"{site}/phone.html?cook={cook}")
+    return page
+
+
+def test_phone_says_view_only_when_there_is_no_key(browser, site):
+    page = _live_phone(browser, site, can_control=False)
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    note = page.locator("#access")
+    assert note.is_visible() and "View only: no control key" in note.inner_text() and "control link" in note.inner_text()
+    page.close()
+    page = _live_phone(browser, site, can_control=True)
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    assert page.locator("#access").is_hidden()
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,box", [("phone.html", "#access"), ("index.html", "#nocook")])
+def test_a_page_says_when_the_cook_in_its_address_is_not_found(browser, site, page_name, box):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.route_web_socket("**/ws*", lambda ws: ws.close(code=4404, reason=""))
+    page.route("**/api/overview", lambda r: r.fulfill(json={"cooks": [], "probes": [], "resumable": [], "can_control": False, "now": "2026-01-01T00:00:00Z", "mode": "live"}))
+    page.goto(f"{site}/{page_name}?cook=nope")
+    page.wait_for_function(f"document.querySelector('{box}').textContent.includes('Cook not found')")
+    assert page.url.split("?")[0].endswith(page_name)   # it stayed, instead of going to the overview
+    assert page.locator(f"{box} a", has_text="Open all cooks").get_attribute("href") == "/cooks.html"
+    page.close()

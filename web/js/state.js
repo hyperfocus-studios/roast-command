@@ -13,11 +13,17 @@
 import { T, esc, withKey } from './util.js';
 
 const q = new URLSearchParams(location.search);
-if (q.get('key')) {
-  sessionStorage.setItem('roastKey', q.get('key'));
-  // keep the key out of the address bar (and out of screenshots of the TV)
+// The key arrives as ?key=<key> (the control URL the server prints) or as #key=<key> (the link of the "Open on phone" QR on
+// Home, docs/SERVER.md). A fragment is never sent to the server, so it stays out of its logs. Either way it is saved for the tab
+// and taken out of the address bar (and out of screenshots of the TV).
+const frag = new URLSearchParams(location.hash.slice(1));
+const arrived = q.get('key') || frag.get('key');
+if (arrived) {
+  sessionStorage.setItem('roastKey', arrived);
   q.delete('key');
-  history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+  let hash = location.hash;
+  if (frag.has('key')) { frag.delete('key'); hash = frag.toString() ? '#' + frag : ''; }   // any other fragment (a page anchor) is left as it was
+  history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + hash);
 }
 // fetch() throws before sending when a header has a character outside Latin-1 (an emoji, or a curly
 // quote from a phone keyboard), and the key travels in the X-Roast-Key header. Such a key cannot
@@ -40,7 +46,7 @@ let muted = false;      // while a seek rebuilds the page, nothing is announced 
 const subs = new Set();
 const view = {
   state: null, series: {}, roles: {}, notices: [], conn: 'connecting', mode: FIXTURE ? (PLAY ? 'play' : 'fixture') : 'live',
-  key: KEY, cookId: COOK, overview: null, get canControl() { return !!(this.state && this.state.can_control); },
+  key: KEY, cookId: COOK, missing: false, overview: null, get canControl() { return !!(this.state && this.state.can_control); },
   player: null,      // SCRUB only: { t0, from, to, pos, seek(ms) }; the replay clock, the same place however it was reached
   over: new Set(),   // alerts that are over, as alertKey(): their notices are gone; alerts.js and banners.js take down the rest
   lastMsgAt: 0, lastReadingAt: 0,
@@ -140,7 +146,10 @@ export function localNotice(level, text) {
 function setConn(c) { if (view.conn !== c) { view.conn = c; emit('conn'); } }
 
 // ---------------------------------------------------------------- live
-let ws = null, backoff = 1000, sentAway = false, onCooks = toOverview;
+// A page that names a cook, and the server says that cook is not active (4404): say so on the page and stop, instead of sending
+// the person away without a word. With no cook named, or with several active (4409), the overview is where to pick one.
+const cookMissing = code => { if (code === 4404 && COOK) { view.missing = true; emit('missing'); } else toOverview(); };
+let ws = null, backoff = 1000, sentAway = false, onCooks = cookMissing;
 function connect() {
   const p = new URLSearchParams();
   if (KEY) p.set('key', KEY);
