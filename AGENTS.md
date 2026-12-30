@@ -87,7 +87,11 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
   nothing visible changes, write "no visible change". Keep the template's Screenshots section.
 - If a PR changes wording in many places, list the before and after text instead, and add screenshots only where the new
   text wraps or changes the layout. The list also covers text with no page to photograph, such as an alarm.
-- From the command line, attach the images with `gh pr edit <number> --attach before.png --attach after.png` (GitHub
+- Mark what changed, so a reviewer does not have to search for it: `python scripts/mark_changes.py before.png after.png
+  marked.png` joins the two and puts a numbered box around each difference (needs `requirements-dev.txt`). Attach
+  `marked.png` instead of the two pictures, look at it first, and say in one line what each number is. If nearly
+  everything changed, such as a new color theme, attach the plain pictures.
+- From the command line, attach the images with `gh pr edit <number> --attach marked.png` (GitHub
   CLI 2.99 or later), not links to a temporary branch: a deleted branch takes the images with it.
 - Labels: one `area:` label (`engine`, `server`, `dashboard`, `radio`, `3d`), plus one of `bug`,
   `enhancement`, `accuracy`, `security`, `tests`, `ci`, `dependencies` or `documentation`. `scenario`

@@ -1,3 +1,5 @@
-# Optional: only `python scripts/check.py --coverage` needs this; requirements.txt does not.
-# Exact version, like the others, so the number does not move because of a tooling update.
+# Optional: tools for working on the repo; requirements.txt does not need them.
+# Exact versions, like the others, so a result does not move because of a tooling update.
+# coverage: python scripts/check.py --coverage. pillow: python scripts/mark_changes.py (screenshots for a PR).
 coverage==7.18.0
+pillow==12.0.0
