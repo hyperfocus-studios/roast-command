@@ -607,6 +607,8 @@ def test_an_expected_peak_says_that_it_leaves_out_the_sear(sear_min):   # #302
     cid, d = next((k, d) for k, d in fake.debriefs["debriefs"].items() if d["temps"]["forecast_peak_f"] is not None)
     d["plan"]["sear_min"] = sear_min
     assert ("leaves_out" in tools.get_debrief(fake, cid)["forecast_peak_f"]) is (sear_min > 0)
+    d["phases"] = [p for p in d["phases"] if p["phase"] != "sear"]      # served without the sear: nothing was left out
+    assert "leaves_out" not in tools.get_debrief(fake, cid)["forecast_peak_f"]
 
 
 @pytest.mark.parametrize("estimated", [True, False])

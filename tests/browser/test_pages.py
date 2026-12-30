@@ -513,21 +513,24 @@ def test_an_expected_peak_says_when_it_leaves_out_the_sear(browser, site, page_n
     page.close()
 
 
-@pytest.mark.parametrize("sear_min", [10.0, 0.0])
-def test_a_debrief_forecast_peak_says_when_it_leaves_out_the_sear(browser, site, sear_min):   # #302
+@pytest.mark.parametrize("sear_min,logged", [(10.0, True), (10.0, False), (0.0, False)])
+def test_a_debrief_forecast_peak_says_when_it_leaves_out_the_sear(browser, site, sear_min, logged):   # #302
     page, problems = _open(browser, site, "debrief.html", 390, 844)
 
     def planned(fixture):
         for d in fixture["debriefs"].values():
             d["plan"]["sear_min"] = sear_min
             d["temps"]["forecast_peak_f"] = 128.2
+            d["phases"] = [p for p in d["phases"] if p["phase"] != "sear"]
+            if logged:
+                d["phases"].append({"phase": "sear", "start": d["start"], "end": None, "minutes": None})
         return fixture
     page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=planned(r.fetch().json())))
     page.reload()
     page.locator("#list a").first.click()
     page.wait_for_selector("#debrief:not([hidden])")
     text = page.inner_text("#temps")
-    assert "Forecast peak" in text and ("Forecast peak without the sear" in text) is (sear_min > 0)
+    assert "Forecast peak" in text and ("Forecast peak without the sear" in text) is logged
     page.close()
     assert not problems, "\n".join(problems)
 
