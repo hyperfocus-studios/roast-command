@@ -61,7 +61,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="--radio-sim: packets this many times as often (default 1). The app's own time limits stay in "
                          "real time, so a probe only goes stale and the battery-change question only appears at speed 1 "
                          "or so (the question takes 10 real minutes)")
-    ap.add_argument("--probes", default=None, help="probe map from `discover` (default data/probes.json)")
+    ap.add_argument("--probes", default=None, help="probe map from `discover` (default data/probes.json, which the Probes page makes "
+                    "when there is none)")
     ap.add_argument("--gain", type=float)
     ap.add_argument("--demo", action="store_true", help="synthetic cook on a virtual clock")
     ap.add_argument("--replay", metavar="COOK_ID", help="replay a recorded cook on a virtual clock")
@@ -144,7 +145,9 @@ def main(argv: list[str] | None = None) -> int:
             if cids and not input(f"Resume unfinished cook{'s' if len(cids) > 1 else ''} {', '.join(cids)}? "
                                   "(y/n) [y]: ").strip().lower().startswith("n"):
                 a.resume = cids
-        radio = {"exe": a.exe, "probes": a.probes or "data/probes.json", "gain": a.gain} if a.radio else None
+        # With no --probes, a missing data/probes.json is a new setup: the Probes page fills it. A path given here must exist.
+        radio = {"exe": a.exe, "probes": a.probes or "data/probes.json", "gain": a.gain,
+                 "new_ok": a.probes is None} if a.radio else None
         if a.radio_args and radio:
             radio["args"] = split_args(a.radio_args)
         if a.radio_sim:

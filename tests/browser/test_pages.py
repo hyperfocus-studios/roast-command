@@ -132,6 +132,7 @@ def _url(site, name):
 
 def _section(page, name):
     """Open a section of the Settings page from its list, the way a person does (the list is the page on a phone)."""
+    page.wait_for_selector(".set-nav", state="attached")   # settings.js adds the list and opens the section in one step (#554)
     if not page.locator(".set-nav").is_visible():   # a phone is inside a section: back to its list first
         page.locator(".set-panel:not([hidden]) .set-back").click()
     page.locator(f".set-nav a[href='#{name}']").click()
@@ -982,14 +983,21 @@ def test_the_countdown_reaches_zero_with_the_pull_alarm(browser, site, page_name
 
 
 @pytest.mark.parametrize("page_name,status,w", [("index.html", "#status", 1512), ("phone.html", "#st", 390)])
-def test_status_line_gives_only_the_dinner_time(browser, site, page_name, status, w):
+def test_status_line_gives_the_dinner_time_and_the_buffer_until_the_pull(browser, site, page_name, status, w):
     page, problems = _open(browser, site, page_name, w, 860)
-    page.wait_for_function("s => /^Dinner at \\d+:\\d\\d [AP]M$/.test(document.querySelector(s + ' span').textContent)", arg=status)
-    page.evaluate("""async () => {
+    page.wait_for_function("s => /^Dinner at \\d+:\\d\\d [AP]M · 20 min buffer$/.test(document.querySelector(s + ' span').textContent)", arg=status)
+    change = """async ([phase, buffer]) => {
       const s = await import('/js/state.js');
-      s.store.view.state.phase = 'done';
+      s.store.view.state.phase = phase;
+      s.store.view.state.plan.buffer_min = buffer;
       s.localNotice('info', 'poke');
-    }""")
+    }"""
+    for phase, buffer in (("low_roast", 0), ("rest", 20)):   # no buffer in the plan, or the pull is over
+        page.evaluate(change, ["low_roast", 45])
+        page.wait_for_function("s => / · 45 min buffer$/.test(document.querySelector(s + ' span').textContent)", arg=status)
+        page.evaluate(change, [phase, buffer])
+        page.wait_for_function("s => /^Dinner at \\d+:\\d\\d [AP]M$/.test(document.querySelector(s + ' span').textContent)", arg=status)
+    page.evaluate(change, ["done", 20])
     page.wait_for_function("s => /^Served \\d+:\\d\\d [AP]M$/.test(document.querySelector(s + ' span').textContent)", arg=status)
     assert not problems, problems
     page.close()
@@ -3825,6 +3833,32 @@ def test_the_debrief_log_is_in_order_and_filters_by_keyboard(browser, site):   #
     page.close()
 
 
+def test_the_debrief_says_what_changed_in_the_plan(browser, site):   # #132
+    page, _ = _debrief_with_log(browser, site, 1280, 900)
+    log = page.inner_text("#log")
+    assert "Dinner time changed from 6:15 PM to 6:45 PM" in log and "Planned rest changed from 30 min to 40 min" in log
+    assert "Dinner target 6:45 PM, changed from 6:15 PM at 4:00 PM" in page.inner_text("#times")
+    assert "Plan 40 min of rest, changed from 30 min at 4:01 PM" in page.inner_text("#phases")
+    assert "Pull temperature" not in page.inner_text("#times")
+    page.close()
+
+    def more(log):
+        def x(t, field, old, new):
+            return {"t": f"2026-11-26T{t}:00-08:00", "kind": "plan", "field": field, "old": old, "new": new}
+        return [*log, x("16:30", "pull_temp_f", 121.6, 118.0), x("16:31", "serve_temp_f", 130, None), x("16:32", "serve_temp_f", None, 131),
+                x("16:33", "low_oven_f", 225.2, 224.9), x("16:34", "dinner_time", "2026-11-26T23:00:00-08:00", "2026-11-27T01:00:00-08:00"),
+                x("23:30", "rest_min", 40, 20)]            # long after the cook: in the log, not beside the rest
+    page, _ = _debrief_with_log(browser, site, 390, 844, more)
+    log = page.inner_text("#log")
+    for said in ("Pull temperature changed from 122°F to 118°F", "Serving temperature removed, was 130°F", "Serving temperature set to 131°F",
+                 "Planned oven temperature changed from 225.2°F to 224.9°F", "from Thu, Nov 26, 2026, 11:00 PM to Fri, Nov 27, 2026, 1:00 AM",
+                 "Planned rest changed from 40 min to 20 min"):
+        assert said in log, said
+    assert "Changed from 122°F at 4:30 PM" in page.inner_text("#times") and "Plan 40 min of rest, changed from 30 min" in page.inner_text("#phases")
+    assert page.evaluate("document.documentElement.scrollWidth") <= 391
+    page.close()
+
+
 def test_the_debrief_log_past_midnight_repeated_alarms_and_empty_filters(browser, site):
     def night(log):
         return [{"t": "2026-11-26T23:50:00-08:00", "kind": "phase", "phase": "low_roast", "from": None},
@@ -4841,7 +4875,7 @@ def test_probes_page_says_each_transmitters_health_in_words_and_keeps_neighbors_
     assert page.locator("#ours .tx").count() == len(ours)
     assert page.locator("#ours .tx.h-weak .st").inner_text().strip().endswith("weak")   # a word, not only a color
     assert "weaker than its best" in page.inner_text("#ours .tx.h-weak .hint")
-    assert page.locator("#others li").count() == len(fx["devices"]) - len(ours)       # the neighbors are not in our list
+    assert page.locator("#others > li").count() == len(fx["devices"]) - len(ours)       # the neighbors are not in our list
     assert "our transmitters" in page.inner_text("#oursH").lower() and "Meat 1" in page.inner_text("#ours")
     assert "Prime rib" in page.inner_text("#ours")                                    # the cook that holds the probe
     assert "not reported" in page.inner_text("#ours").lower()                         # no battery level is invented
@@ -5718,6 +5752,22 @@ def test_a_link_between_pages_keeps_the_part_of_the_page_it_names(browser, site)
     assert got == ["/settings.html?fixture=1#sound", "/faq.html?fixture=1", "/debrief.html?cook=a&fixture=1#x"]
     page.close()
     assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("address,w", [("settings.html", 1280), ("settings.html", 390), ("settings.html#sound", 390)])
+def test_opening_a_section_waits_for_a_settings_page_that_draws_late(browser, site, address, w):   # #554
+    """`_section` itself: on a slow machine it can be called before settings.js has drawn the list."""
+    source = (ROOT / "web/js/settings.js").read_text(encoding="utf-8")
+    page = browser.new_page(viewport={"width": w, "height": 900})
+    page.route("**/js/settings.js*", lambda r: r.fulfill(body="await new Promise(go => { window.__draw = go; });\n" + source, content_type="text/javascript"))
+    page.goto(_url(site, address))
+    page.wait_for_function("!!window.__draw")
+    assert page.locator(".set-nav").count() == 0        # nothing is drawn yet
+    page.evaluate("void setTimeout(window.__draw, 500)")
+    page.set_default_timeout(10000)
+    _section(page, "alerts")
+    assert _visible_panels(page, ["alerts"]) == ["alerts"]
+    page.close()
 
 
 def test_splitting_settings_into_sections_keeps_every_key_it_saved_before(browser, site):   # #511
@@ -7848,7 +7898,7 @@ def _results_fixture(browser, site, mutate=None, w=1280, h=900, settings=None, r
 def test_results_page_shows_the_result_the_stats_and_the_accomplishments(browser, site):
     page, problems = _results_fixture(browser, site)
     text = page.text_content("#doneRoot")
-    for want in ("Cook complete", "Served at 6:01 PM, 13 min before the 6:15 PM dinner target", "Target 118°F", "133°F", "3,044", "117 min",
+    for want in ("Cook complete", "Served at 6:01 PM, 43 min before the 6:45 PM dinner target", "Target 118°F", "133°F", "3,044", "117 min",
                  "Low roast", "Steady Month", "Pork Rib Roast Campaign Medal", "2 more counted cooks to Roast Officer"):
         assert want in text, want
     assert page.locator("h1#doneT").evaluate("e => document.activeElement === e")   # a screen reader starts at the title
@@ -7861,7 +7911,7 @@ def test_results_page_shows_the_result_the_stats_and_the_accomplishments(browser
 def test_results_say_what_is_missing_and_never_call_a_miss_a_loss(browser, site):
     def bare(d):
         d["pull"].update(t=None, reached=None, why="No pull was logged.")
-        d["dinner"].update(t="2026-11-26T18:55:00-08:00", late_min=40.0)
+        d["dinner"].update(t="2026-11-26T19:25:00-08:00", late_min=40.0)
         d["accuracy"].update(error_min=31.0, in_window=False)
         d["oven"].update(longest_hold=None, hold_why="No set point had settled oven readings.")
         d["temps"]["probes"] = []
@@ -7870,7 +7920,7 @@ def test_results_say_what_is_missing_and_never_call_a_miss_a_loss(browser, site)
     page, _ = _results_fixture(browser, site, bare)
     text = page.text_content("#doneRoot")
     assert "No pull was logged." in text and "No set point had settled oven readings." in text and "No probe readings after the pull." in text
-    assert "40 min after the 6:15 PM dinner target" in text and "outside the 80% window" in text
+    assert "40 min after the 6:45 PM dinner target" in text and "outside the 80% window" in text
     assert not LOSS_WORDS.search(text), LOSS_WORDS.search(text).group(0)
     page.context.close()
 
@@ -8288,3 +8338,143 @@ def test_no_results_button_while_the_cook_is_not_safe_or_not_done(browser, site,
     page.wait_for_timeout(500)
     assert not page.locator("#resBtn").is_visible()
     page.close()
+
+
+# --- naming a heard probe on the Probes page (#114) ---
+
+NAME_201 = "#others [data-jack*='201']"
+
+
+def _name_dialog(page):
+    page.click(NAME_201)
+    page.wait_for_selector("#npDlg[open]")
+
+
+@pytest.fixture
+def live_no_probes(tmp_path):
+    """A server whose probe list is still empty."""
+    yield from _serve(tmp_path, {"version": 1, "probes": []})
+
+
+def _hear_201(hub, temp_1_c=21.0, temp_2_c=4.0, dev=201):
+    from datetime import datetime
+    hub.radio._heard(json.dumps({"model": "Thermopro-TP12", "id": dev, "temperature_1_C": temp_1_c, "temperature_2_C": temp_2_c}),
+                     datetime.now().astimezone(), None)
+
+
+@pytest.mark.parametrize("w, h", [(1280, 900), (390, 844)])
+def test_a_new_setup_names_its_first_probe_on_the_probes_page(browser, live_no_probes, w, h):
+    base, hub, _ = live_no_probes
+    page = browser.new_page(viewport={"width": w, "height": h})
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.goto(f"{base}/probes.html?key={LIVE_KEY}")
+    page.wait_for_selector("#setup:not([hidden])")
+    assert "Switch on a transmitter" in page.inner_text("#setup") and page.locator("#ours").is_hidden()
+    _hear_201(hub)
+    page.wait_for_selector(NAME_201, timeout=8000)
+    assert "name its probes" in page.inner_text("#setup")
+    page.locator(NAME_201).first.focus()
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#npDlg[open]")
+    facts = page.inner_text("#npDlg .facts")
+    assert "Thermopro-TP12" in facts and "201" in facts and "69.8°F" in facts
+    assert page.evaluate("document.activeElement.id") == "npName" and page.locator("#npKind").is_hidden()
+    page.keyboard.type("<b>Center</b>")
+    assert page.is_disabled("#npSave")                       # not confirmed yet
+    page.keyboard.press("Enter")
+    assert hub.radio.roles() == {}
+    page.check("#npMine")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth && document.querySelector('#npDlg').scrollWidth <= document.querySelector('#npDlg').clientWidth")
+    page.click("#npSave")
+    page.wait_for_selector("#npDlg:not([open])", state="attached")
+    page.wait_for_selector("#ours .tx")
+    assert "<b>Center</b> now reads probe 1 of id 201." in page.inner_text("#msg")
+    assert "<b>Center</b>" in page.inner_text("#ours") and page.locator("#setup").is_hidden()
+    assert hub.radio.labels() == {"tp08s-1": "<b>Center</b>"}
+    assert page.locator("#ours [data-jack]").count() == 1    # probe 2 of the same transmitter is next
+    page.wait_for_function("document.activeElement.id === 'msg'")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_an_existing_name_moves_only_when_no_cook_holds_it(browser, live):
+    base, hub, post = live
+    post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})
+    _hear_201(hub)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/probes.html?key={LIVE_KEY}")
+    page.wait_for_selector(NAME_201)
+    _name_dialog(page)
+    page.check("#npMine")
+    page.fill("#npName", "Center")
+    assert "new batteries" in page.inner_text("#npWhy") and page.is_disabled("#npSave")   # rib-1's own was never heard
+    _hear_201(hub, dev=56)                                   # it is on the air too, so 201 is another one
+    page.wait_for_function("!document.querySelector('#npWhy').textContent", timeout=8000)
+    page.check("#npOld")
+    assert page.evaluate("document.querySelector('#npPick option[value=rib-1]').disabled")
+    page.select_option("#npPick", "loin-1")
+    assert "stops reading probe 1 of id 57" in page.inner_text("#npEffect")
+    page.check("#npMine")
+    page.click("#npSave")
+    page.wait_for_function("document.querySelector('#msg').textContent.includes('now reads probe 1 of id 201')")
+    assert {a.probe_id: a.id for a in hub.radio.probe_map.assignments}["loin-1"] == "201"
+    page.close()
+
+
+def test_the_name_dialog_shows_the_servers_refusal_and_stays_open(browser, live):
+    base, hub, _ = live
+    _hear_201(hub)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/probes.html?key={LIVE_KEY}")
+    page.wait_for_selector(NAME_201)
+    _name_dialog(page)
+    page.fill("#npName", "LOIN-1")
+    page.check("#npMine")
+    page.click("#npSave")
+    page.wait_for_function("document.querySelector('#npErr').textContent.includes('already used')")
+    assert page.locator("#npDlg[open]").count() == 1 and page.is_enabled("#npSave")
+    page.close()
+
+
+def test_naming_is_only_for_the_control_link(browser, live_no_probes):
+    base, hub, _ = live_no_probes
+    _hear_201(hub)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/probes.html")
+    page.wait_for_selector("#setup:not([hidden])")
+    assert "control link" in page.inner_text("#setup") and page.locator("[data-jack]").count() == 0
+    page.close()
+
+
+def test_the_name_button_keeps_the_focus_through_a_refresh_and_after_cancel(browser, site):
+    first, second = _heard_fixture(), _heard_fixture()
+    second["devices"][2]["unnamed"][0]["temp_f"] = 75.0
+    page, problems, refresh = _probes_page_with_answers(browser, site, [first, second, first])
+    page.focus(NAME_201)
+    refresh()
+    assert "75.0" in page.inner_text("#others")
+    assert "201" in page.evaluate("document.activeElement.dataset.jack")
+    _name_dialog(page)
+    refresh()                                                # the button behind the dialog is replaced
+    assert "68.4°F" in page.inner_text("#npNow")
+    page.keyboard.press("Escape")
+    page.wait_for_function("(document.activeElement.dataset.jack || '').includes('201')")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_transmitter_that_goes_quiet_while_the_dialog_is_open_cannot_be_saved(browser, site):
+    first, second = _heard_fixture(), _heard_fixture()
+    second["devices"][2].update(seconds_since=200.0, status="lost")
+    page, problems, refresh = _probes_page_with_answers(browser, site, [first, second])
+    _name_dialog(page)
+    page.fill("#npName", "Center")
+    page.check("#npMine")
+    assert page.is_enabled("#npSave")
+    refresh()
+    assert page.is_disabled("#npSave") and "gone quiet" in page.inner_text("#npWhy")
+    page.keyboard.press("Escape")
+    assert page.locator("[data-jack]").count() == 0          # lost ones and unplugged probes offer no button
+    page.close()
+    assert not problems, "\n".join(problems)
