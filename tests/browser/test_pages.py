@@ -6683,3 +6683,23 @@ def test_probes_page_says_not_known_for_a_bluetooth_thermometer_without_signal_o
     assert "no signal reading" in card and "Battery" in card and "not known" in card and "dBm" not in card
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def _pages_with_shared_header():
+    """Every page in web/ that has a <header class="rc-header">, found by reading the files (#420)."""
+    return sorted(p.name for p in (ROOT / "web").glob("*.html") if 'class="rc-header"' in p.read_text(encoding="utf-8"))
+
+
+def test_every_shared_header_page_uses_the_component_and_no_private_copy(browser, site):   # #420
+    pages = _pages_with_shared_header()
+    assert {"cooks.html", "debrief.html", "setup.html", "settings.html"} <= set(pages), pages
+    for name in pages:
+        css = " ".join(re.findall(r'href="(css/[^"]+)"', (ROOT / "web" / name).read_text(encoding="utf-8")))
+        assert css.index("css/components.css") < min(css.index(c) for c in ("css/cooks.css", "css/debrief.css", "css/setup.css") if c in css), name
+        page = browser.new_page(viewport={"width": 1280, "height": 800})
+        page.goto(f"{site}/{name}?fixture=1")
+        r = page.evaluate("""() => { const h = document.querySelector('header.rc-header'), l = h.querySelector(':scope > .rc-logo');
+            const hs = getComputedStyle(h), ls = getComputedStyle(l), sv = getComputedStyle(l.querySelector('svg'));
+            return [hs.display, hs.paddingTop, hs.flexWrap, ls.fontSize, ls.fontWeight, sv.width, sv.height, document.querySelectorAll('.logo').length]; }""")
+        assert r[:3] == ["flex", "14px", "wrap"] and r[3:7] == ["22px", "700", "30px", "30px"] and r[7] == 0, (name, r)
+        page.close()
