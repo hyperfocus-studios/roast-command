@@ -145,6 +145,12 @@ class CookSession:
             self.notice_about[nid] = about
         self.emit({"type": "notice", "id": nid, "level": level, "text": text, "t": self.now(), **extra})
 
+    def end_notices(self, kind: str, what: str) -> None:
+        """The notices that depend on (kind, what) no longer hold: tell the pages, so they take them down."""
+        for nid in [n for n, a in self.notice_about.items() if a == (kind, what)]:
+            del self.notice_about[nid]
+            self.emit({"type": "notice_over", "id": nid})
+
     def changed(self, reason: str) -> None:
         self.emit({"type": "state", "reason": reason})
 
@@ -172,6 +178,7 @@ class CookSession:
             self.notice(f"Ignored a bad reading from {self.probe_name(spike.probe_id)}: {spike.temp_f:.0f} F at "
                         f"{clock(spike.t)}. The next one didn't back it up.")
         if back:
+            self.end_notices("quiet", r.probe_id)
             self.notice(f"{first_word(self.probe_name(r.probe_id), r.probe_id)} is back: {r.temp_f:.1f} F")
             self.changed("probe")
 

@@ -571,6 +571,8 @@ class Hub:
                     sl.dirty = sl.predict_now = True   # the pages' text and the rest note change with the alarm, not up to 30 s later
             elif ev["type"] == "alarm_over":
                 self._notices.append({**ev, "cook_id": sl.cid})
+            elif ev["type"] == "notice_over":
+                self._notices.append({"type": "notice_over", "id": f"{sl.cid}/{ev['id']}", "cook_id": sl.cid})
             else:
                 sl.dirty = True
                 if ev.get("reason") in ("event", "plan", "undo"):
@@ -817,6 +819,8 @@ class Hub:
             self._recent = [(at, x) for at, x in self._recent if now - at < RECENT_S]
             if n["type"] == "notice":
                 self._recent.append((now, n))
+            elif n["type"] == "notice_over":
+                self._recent = [(at, x) for at, x in self._recent if x["id"] != n["id"]]
             else:
                 key = "pull_alarm" if "pull_alarm" in n else "step_alert"
                 self._recent = [(at, x) for at, x in self._recent

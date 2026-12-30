@@ -1824,6 +1824,22 @@ def test_a_warning_from_before_the_page_makes_no_sound_and_no_second_banner(brow
     page.context.close()
 
 
+def test_a_quiet_probe_warning_goes_from_an_open_page_when_the_probe_is_back(browser, live):   # #560
+    from roastcmd.models import ProbeRole, Reading
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
+    s = hub.find(a)
+    s.expect_probes({"rib-1": "meat"}, {}, s.now() - timedelta(minutes=30))
+    s.check_probes()
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/?cook={a}")
+    page.locator(".banner-warn", has_text="plug, distance, and batteries").wait_for(timeout=10000)
+    s.ingest_reading(Reading(t=s.now(), probe_id="rib-1", role=ProbeRole.MEAT, temp_f=60, source="rtl_433"))
+    page.locator(".banner-warn", has_text="plug, distance, and batteries").wait_for(state="detached", timeout=10000)
+    assert not problems, problems
+    page.close()
+
+
 def test_a_warning_from_before_the_page_stays_for_the_time_that_is_left(browser, live):   # #470
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]

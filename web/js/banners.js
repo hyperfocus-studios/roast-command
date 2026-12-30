@@ -160,7 +160,7 @@ function noticeBanner(n, canControl) {
   const id = 'notice-' + n.id + '|' + n.t;
   if (n.age_s != null && dismissed().includes(id)) return;
   const dismiss = { label: 'Dismiss', run: () => { if (n.level === 'warn') markDismissed(id); } };
-  const b = { id, level: n.level, text: noticeText(n), html: noticeHtml(n), ends: alertKey(n), age: n.age_s != null ? Date.now() - n.rx : 0, actions: [dismiss] };
+  const b = { id, level: n.level, text: noticeText(n), html: noticeHtml(n), ends: alertKey(n) || 'notice|' + n.id, age: n.age_s != null ? Date.now() - n.rx : 0, actions: [dismiss] };
   if (n.moved_probe) {
     b.moved = { cook: n.cook_id, probe: n.moved_probe, at: T(n.moved_at) };
     if (canControl) b.actions = [{ label: 'Confirm probe position', run: () => confirmProbe(n.cook_id, n.moved_probe) }, dismiss];
