@@ -40,7 +40,7 @@
     "2026-12-24_1340_xmas"
    ],
    "last_seen": "2026-12-24T16:11:09-08:00",
-   "last_temp_f": 244.7
+   "last_temp_f": 259.7
   },
   {
    "probe_id": "tp08s-3",
@@ -98,14 +98,14 @@
     "visual": "rib_roast"
    },
    "meat_f": 85.7,
-   "oven_f": 244.7,
+   "oven_f": 259.7,
    "oven_setpoint_f": 250.0,
    "pull_temp_f": 118.0,
    "serve_temp_f": null,
    "status": "on_track",
-   "pull_time": "2026-12-24T18:01:15.921243-08:00",
+   "pull_time": "2026-12-24T17:58:46.125313-08:00",
    "pull_due": null,
-   "dinner_ready_time": "2026-12-24T18:41:15.921243-08:00",
+   "dinner_ready_time": "2026-12-24T18:38:46.125313-08:00",
    "probe_ids": [
     "tp08s-1",
     "tp08s-2",

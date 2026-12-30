@@ -1,5 +1,4 @@
 /* Probes page (probes.html) and the probe card on Home. Health is a word and a shape, never color alone. */
-.lede{color:var(--ink2);margin:0 0 10px;max-width:64ch}
 section{margin-top:22px}
 section h2 small{font-weight:400;color:var(--ink3);font-size:13px;margin-left:.6em}
 .txs{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr))}
@@ -31,7 +30,7 @@ section h2 small{font-weight:400;color:var(--ink3);font-size:13px;margin-left:.6
 .others{list-style:none;margin:0;padding:0;display:grid;gap:6px;color:var(--ink2)}
 .others>li{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;border:1px solid var(--line);border-radius:6px;padding:8px 12px}
 .others small{color:var(--ink3)}
-.empty-note{color:var(--ink2);background:var(--panel);border:1px dashed var(--line);border-radius:6px;padding:16px 18px;overflow-wrap:anywhere}
+.rc-empty{overflow-wrap:anywhere}
 .tablewrap{overflow-x:auto}
 table.models{border-collapse:collapse;width:100%;min-width:480px}
 table.models th,table.models td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);font-weight:400}
