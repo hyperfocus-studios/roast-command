@@ -732,7 +732,7 @@ def test_only_the_apps_own_probe_names_are_not_marked_as_typed(label, own):   # 
 
 
 def test_the_debrief_pull_temperature_is_the_one_in_force_at_the_pull(live):   # #132
-    cid = live.cook(profile="reverse-sear", pull_temp_f=118)
+    cid = live.cook(profile="prime-rib-preheated", pull_temp_f=118)
     live.roast(cid, last=119, until=6)
     live.cmd(cid, "pull", 5)
     assert tools.get_debrief(live.api, cid)["pull"]["pull_temp_f"] == 118
