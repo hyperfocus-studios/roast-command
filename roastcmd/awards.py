@@ -40,7 +40,7 @@ from .models import Phase, ProbeRole
 from .safecheck import RECENT
 from .store import CookStore, _write_whole
 
-RULES_VERSION = 9
+RULES_VERSION = 10
 MIN_PULL_MIN = 30.0        # roast in to pull: shorter is a test click, not a cook
 FORECAST_WITHIN_MIN = 10.0
 PROMPT_PULL_MIN = 5.0

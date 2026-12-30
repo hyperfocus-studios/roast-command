@@ -4930,9 +4930,6 @@ def test_the_setup_cut_quality_points_at_its_faq_answer_and_fits_a_phone(browser
     assert not problems, "\n".join(problems)
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
-
-
 @pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission", "ember"])
 def test_faq_text_and_links_are_readable_in_every_theme(browser, site, theme):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})

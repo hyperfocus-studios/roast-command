@@ -1353,9 +1353,9 @@ def _many(n: int) -> list[dict]:
     return [cook(i, day=f"2026-{i // 28 + 1:02d}-{i % 28 + 1:02d}") for i in range(n)]
 
 
-def test_the_rules_version_moved_with_the_group_tiers():
-    assert awards.RULES_VERSION == 9
-    assert awards.evaluate([], TODAY)["rules_version"] == 9
+def test_the_rules_version_moved_with_the_made_it_work_trophy():   # 9 came with the group tiers
+    assert awards.RULES_VERSION == 10
+    assert awards.evaluate([], TODAY)["rules_version"] == 10
 
 
 def test_every_group_has_its_levels_counted_from_trophies_that_are_not_hidden():
