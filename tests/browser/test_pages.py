@@ -171,8 +171,8 @@ def test_style_guide_shows_each_color_once(browser, site):
     page, _ = _open(browser, site, "styleguide.html", 1280, 900)
     labels = lambda id_: page.locator(f"#{id_} b").all_inner_texts()   # noqa: E731
     semantic = labels("semantic")
-    for shown in (semantic, labels("prims")):
-        assert shown == [n for n in first_seen if n in shown] != [], "each name once, in the order of tokens.css"
+    for shown, kinds in ((semantic, r"bg|line|grid|text|accent|status|series"), (labels("prims"), "color-")):
+        assert shown == [n for n in first_seen if re.match(kinds, n)] != [], "each name once, in the order of tokens.css"
     # the swatches still follow the theme
     card = page.locator("#semantic div", has=page.get_by_text("bg-card", exact=True)).locator("span")
     drawn = set()
