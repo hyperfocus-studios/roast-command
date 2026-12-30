@@ -13,7 +13,7 @@ The words on the pages have their own guide: [COPY_STYLE.md](COPY_STYLE.md).
 | The file for Tokens Studio, Penpot and Figma | `web/tokens/tokens.studio.json`, generated |
 | Shared effects (scanlines, brackets, tags) | `web/css/look.css` |
 | Base rules the dashboard pages share (the button focus ring, `[hidden]`); link it after `look.css` | `web/css/base.css` |
-| Shared parts (the segmented choice, the page header and logo, and the chip so far) | `web/css/components.css`, with `web/js/choice.js` for the behavior |
+| Shared parts (the segmented choice, the page header and logo, the chip, the empty note, the lede, the section title) | `web/css/components.css`, with `web/js/choice.js` for the behavior |
 | Icons (interface icons and cuts) | `web/js/icons.js` (the one place to edit), `web/css/icons.css` |
 | App icon and favicon | `web/icons/` |
 | Fonts (B612 Mono for the large page titles and cook names, Share Tech Mono for everything else; both OFL 1.1) | `web/fonts/` |
@@ -44,6 +44,20 @@ For a choice of one value call `choice(group, on)` from `web/js/choice.js`, wher
 chosen. One call does everything and is safe after every redraw: radio roles, one Tab stop, and the arrow keys, Home and
 End (keys held with Alt, Ctrl or Meta are left to the browser). A row of toggle buttons that keeps `aria-pressed`, such
 as the pull temperature, takes the class only. Tabs keep their own keys.
+
+## Text blocks (#420)
+
+Three small classes in `web/css/components.css`, used instead of a copy in each page's file:
+
+| Class | For | Used by |
+|---|---|---|
+| `.rc-empty` | the dashed note that stands in for a list with nothing in it (a `<p>` or an `<li>`) | notifications, probes, record, the Kitchen card on cooks |
+| `.rc-lede` | the intro paragraph under a page title | faq, notifications, probes, record |
+| `.rc-title` | a section heading (`<h2>`) on a page outside the cooks look | debrief, setup (and the Simulations panel on it) |
+
+Put the class on the element, in the HTML or in the script that builds it. A page that needs a small difference adds a rule
+for the class in its own file (probes lets `.rc-empty` break long words). Not covered: the `h2` of the cooks look (18px,
+28px above), the TV page, the Settings lede (`main > .lede`) and the style guide's lede, which differ on purpose.
 
 ## Chip (#420)
 

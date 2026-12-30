@@ -12,6 +12,12 @@
 .rc-choice.wrap{display:inline-flex;flex-wrap:wrap;max-width:100%}
 .rc-choice.wrap>button{flex:1 1 auto;min-width:min-content;overflow-wrap:break-word}
 @media (prefers-reduced-motion:no-preference){:root:not([data-motion=reduce]) .rc-choice>button{transition:background-color .12s}}
+
+/* Text blocks. .rc-empty: the dashed note that stands in for a list with nothing in it (a <p> or an <li>). .rc-lede: the
+   intro paragraph under a page title. .rc-title: a section heading (h2) on a page that is not in the cooks look. */
+.rc-empty{color:var(--ink2);margin:0;background:var(--panel);border:1px dashed var(--line);border-radius:6px;padding:16px 18px}
+.rc-lede{color:var(--ink2);margin:0 0 10px;max-width:64ch}
+.rc-title{font-size:15px;color:var(--ink2);font-weight:600;margin:0 0 12px}
 /* Chip (#420): a small rounded status label, info-colored by default (the "Control" / "View only" key, a cook card's phase).
    <span class="rc-chip">. A page adds its own size, padding or case; wrapping is the page's choice (cooks.css sets nowrap).
    Not the TV dashboard's .chip and .ann chips (command.css, sized by --u), nor the phone's .ph1 (weight 600). */
