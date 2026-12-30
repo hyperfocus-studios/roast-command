@@ -50,9 +50,10 @@ HOLDING_SLOPE_F_PER_MIN = 0.75
 HOLDING_SLOPE_WINDOW_MIN = 20.0
 # An oven settling toward its set point slows down as it gets close, so near the band it drifts slower than the
 # limit above and is still not holding (#113). At its present pace it would arrive in about its own time constant:
-# 60 min in the model (COOL_TAU_MIN). Twice that leaves room for slower ovens. A drift that would take longer
-# counts as holding. A judgment value, not fitted to any cook.
-CLOSING_MAX_MIN = 120.0
+# 60 min in the model (COOL_TAU_MIN), 36 and 42 min in the two ovens measured for #135. 90 leaves room for slower
+# ovens. A drift that would take longer counts as holding. A higher limit warns later about an oven that levels off
+# at the wrong temperature. A judgment value, not fitted to any cook.
+CLOSING_MAX_MIN = 90.0
 CLOSING_PARTS = 4                # 5 min each in a full window: a thermostat cycle nearly always turns back between them
 COLD_MAX_F = 100.0               # a cold start from warmer than this heats the roast sooner than forecast
 OFF_TARGET_MIN = 10.0            # holding this long outside the band: it will not get there by waiting

@@ -89,7 +89,7 @@ def test_an_oven_cycling_away_from_the_set_point_warns(swing, period):
 
 
 @pytest.mark.parametrize("side", [60, -60])
-@pytest.mark.parametrize("tau", [20, 45, 60, 90])
+@pytest.mark.parametrize("tau", [20, 45, 60, 80])
 def test_an_oven_settling_slowly_toward_the_set_point_is_not_called_off_target(tau, side):
     """#113: from either side it slows down as it gets close, in whole degrees as the probes send them."""
     end = round(tau * math.log(60 / 25)) + 20
@@ -100,12 +100,12 @@ def test_an_oven_settling_slowly_toward_the_set_point_is_not_called_off_target(t
 
 
 def test_the_slowest_settling_that_counts_as_on_its_way():
-    """CLOSING_MAX_MIN: 120 min is still on its way. At 180 min waiting is no answer, so it warns."""
+    """CLOSING_MAX_MIN: 80 min is still on its way. At 120 min waiting is no answer, so it warns."""
     seen = {}
-    for tau in (120, 180):
+    for tau in (80, 120):
         rs = air(lambda m: round(200 + 60 * math.exp(-m / tau)), 100)
         seen[tau] = [state(HOT, rs, m) for m in range(8, 101)]
-    assert "off_target" not in seen[120] and set(seen[180]) == {"off_target"}
+    assert "off_target" not in seen[80] and set(seen[120]) == {"off_target"}
 
 
 @pytest.mark.parametrize("start", [20, 28, 40])
@@ -149,7 +149,7 @@ def test_an_oven_that_settles_at_the_wrong_temperature_still_warns():
     assert all(state(HOT, rs, m) == "off_target" for m in range(math.ceil(reach) + 20, 61))
 
 
-@pytest.mark.parametrize("temp, by", [(lambda m: 240 + 60 * math.exp(-m / 60), 46), (lambda m: 160 - 90 * math.exp(-m / 15), 55)])
+@pytest.mark.parametrize("temp, by", [(lambda m: 240 + 60 * math.exp(-m / 60), 30), (lambda m: 160 - 90 * math.exp(-m / 15), 51)])
 def test_leveling_off_at_the_wrong_temperature_warns_before_it_has_quite_stopped(temp, by):
     """While it still moves toward the set point it looks like it is on its way, which must not last."""
     rs = air(lambda m: round(temp(m)), 90)
