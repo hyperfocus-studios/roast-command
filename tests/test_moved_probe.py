@@ -738,6 +738,27 @@ def test_two_confirmed_slips_are_both_left_out(tmp_path):
     assert skipped(s, 65) == [*range(41, 48)]                 # as it was then
 
 
+def test_a_probe_confirmed_where_it_now_sits_keeps_its_readings(tmp_path):
+    _, _, s = cooking(tmp_path, (60, 100))                    # it stays 22 F higher
+    before = s.eng.predict(at(85)).pull_time
+    confirm(s, 80)
+    assert skipped(s, 100) == [81, 82]                        # only the two minutes of settling
+    assert abs((s.eng.predict(at(85)).pull_time - before).total_seconds()) < 180
+
+
+@pytest.mark.parametrize("left, out", [(6, True), (16, False)])
+def test_a_probe_that_goes_part_of_the_way_back_counts_as_where_it_is_closest_to(tmp_path, left, out):
+    _, _, s = cooking(tmp_path, (60, 70), back=lambda m: left if m > 70 else 0.0)
+    confirm(s, 70.5)
+    assert (61 in skipped(s, 100)) is out
+
+
+def test_a_long_slip_is_left_out_though_the_meat_is_hotter_when_the_probe_goes_back(tmp_path):
+    _, _, s = cooking(tmp_path, (20, 75))                     # back at 91 F, from 53 F when it slipped
+    confirm(s, 75.5)
+    assert skipped(s, 100) == [*range(21, 78)]
+
+
 def test_a_confirmation_with_no_slip_before_it_leaves_nothing_out(tmp_path):
     _, _, s = cooking(tmp_path, (60, 70))
     confirm(s, 50)

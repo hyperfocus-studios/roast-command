@@ -77,7 +77,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   not count as having reached the safe temperature until a hand check (`CookEngine.unchecked_moves`, also in the debrief). The cook can confirm the probe's position (#455): an
   event with the note `probe_confirmed <probe id>`. That makes it trusted for the pull (`CookEngine.probe_moves`), not for the safe
   temperature. The forecast then leaves out that probe's readings from the start of the slip to the confirmation, and for radio probes the
-  2 minutes after it (`CookEngine._without_slips`, #466); the log and the chart keep them. `engine.MARKERS` lists the notes that do not start a phase.
+  2 minutes after it (`CookEngine._without_slips`, #466). If the probe did not go back, only those 2 minutes are left out. The log and the chart keep them. `engine.MARKERS` lists the notes that do not start a phase.
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
   `events.jsonl`, `predictions.jsonl`, `notices.jsonl` (the alerts raised during the cook, from #203), and `notes.txt` once someone writes a note (`timed-notes.jsonl` for notes with a time, #463; the engine never reads either). Every cook gets logged so it can be replayed in the backtester.
   `CookStore.load` skips a damaged line of `readings.jsonl` (`bad_readings` lists them, and a resume warns); damage to `roast.json`, `plan.json` or an event refuses the cook.

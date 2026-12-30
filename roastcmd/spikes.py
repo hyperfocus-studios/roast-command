@@ -143,7 +143,7 @@ def still_settling(readings: Iterable[Reading], probe_id: str, confirmed: Iterab
 
 
 def moved_probes(readings: Iterable[Reading], confirmed: Iterable[tuple[datetime, str]] = (),
-                 slips: list[tuple[str, datetime, datetime]] | None = None) -> tuple[list[Reading], dict[str, ProbeMove]]:
+                 slips: list[tuple[ProbeMove, datetime]] | None = None) -> tuple[list[Reading], dict[str, ProbeMove]]:
     """(meat readings that can be trusted, probe_id -> its move while it is in doubt).
 
     `readings`: a cook's readings since the roast went in, oldest first. Only rises count: a reading that
@@ -157,8 +157,8 @@ def moved_probes(readings: Iterable[Reading], confirmed: Iterable[tuple[datetime
     the jump and the confirmation still do not count. This is for the pull only: leave `confirmed` out to judge the safe
     temperature, which needs another thermometer.
 
-    `slips`, if given, is filled in with (probe id, `ProbeMove.began`, when it was confirmed) for each move that a
-    confirmation ended, oldest first (#466).
+    `slips`, if given, is filled in with (the move, when it was confirmed) for each move that a confirmation
+    ended, oldest first (#466).
     """
     trusted: list[Reading] = []
     recent: dict[str, list[Reading]] = {}   # trusted readings per probe within SAME_SPOT_FOR, and the last one
@@ -173,7 +173,7 @@ def moved_probes(readings: Iterable[Reading], confirmed: Iterable[tuple[datetime
             when, who = waiting.pop()
             if m := moves.pop(who, None):
                 if slips is not None:
-                    slips.append((who, m.began, when))
+                    slips.append((m, when))
                 top = max(x.temp_f for x in recent[who] if x.t <= m.began) + SAME_SPOT_F
                 end, before = climb.get(who, (m.t, top))
                 # jumped again while it could still climb back: where it was before the first jump still holds

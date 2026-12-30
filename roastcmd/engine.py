@@ -107,6 +107,14 @@ def unsafe_pull_note(cut: str, pull_f: float) -> str | None:
             f"Raise the pull temp to at least {safe - fixed:.0f} F.")
 
 
+def _came_back(after: list[Reading], m: ProbeMove, when: datetime) -> bool:
+    """Did a slipped probe go back to its earlier spot, by the time its position was confirmed? `after`: its readings since
+    the slip began. Yes if it then reads lower than at the top of the slip by half the jump or more. The earlier level
+    itself is no test: the meat goes on heating during a long slip."""
+    settled = next((r for r in after if r.t > when + SETTLE_FOR), after[-1])
+    return max(r.temp_f for r in after if r.t <= when) - settled.temp_f >= (m.to_f - m.from_f) / 2
+
+
 @dataclass
 class _Forecast:
     """Everything derived from one fit, reused by the planner."""
@@ -383,18 +391,25 @@ class CookEngine:
         """These readings as the forecast uses them: without a probe's readings from the start of a slip up to the
         confirmation of its position (#466). They were taken in the wrong spot. The chart, the log and the safe
         temperature still use them. A slip that is not confirmed, or that a hand check cleared, leaves nothing out.
+        Nor does one that the probe did not come back from: those readings are from where it is now, and without
+        them the forecast would go by the old spot.
 
-        The `SETTLE_FOR` after the confirmation is left out too, as a tip put back cold reads far too low at first.
+        The `SETTLE_FOR` after the confirmation is always left out, as a tip put back cold reads far too low at first.
         Typed-in readings then do count: they are taken once the thermometer is steady, and the next may be far off."""
         confirmed = self._confirmations(now)
         if not confirmed:
             return readings
-        slips: list[tuple[str, datetime, datetime]] = []
-        moved_probes(self._readings_in_cook(now), confirmed, slips)
+        slips: list[tuple[ProbeMove, datetime]] = []
+        cook = self._readings_in_cook(now)
+        moved_probes(cook, confirmed, slips)
+        out: list[tuple[str, datetime, datetime]] = []   # probe, after, up to and including
+        for m, when in slips:
+            rs = [r for r in cook if r.role == ProbeRole.MEAT and r.probe_id == m.probe_id and r.t > m.began]
+            out.append((m.probe_id, m.began if _came_back(rs, m, when) else when, when))
 
         def left_out(r: Reading) -> bool:
             settle = timedelta(0) if r.source == "manual" else SETTLE_FOR
-            return any(r.probe_id == pid and began < r.t <= when + settle for pid, began, when in slips)
+            return any(r.probe_id == pid and after < r.t <= when + settle for pid, after, when in out)
 
         return [r for r in readings if not left_out(r)]
 
