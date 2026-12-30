@@ -730,3 +730,11 @@ def test_the_final_rest_has_no_expected_peak(estimated):   # #361: the sear is b
                                         ("Meat 1", False), ("center (tp08s-1)", False)])
 def test_only_the_apps_own_probe_names_are_not_marked_as_typed(label, own):   # roastcmd/probe_names.py
     assert tools._label(label) == (label if own else {"typed_by_a_person": label})
+
+
+def test_a_dinner_time_in_the_current_minute_is_said_plainly_not_refused_later():
+    now = datetime.fromisoformat("2026-12-24T18:00:20-08:00")
+    with pytest.raises(ToolProblem, match="this minute.*later time"):
+        tools._dinner("18:00", now)
+    assert tools._dinner("18:01", now) == "2026-12-24T18:01:00"
+    assert tools._dinner("17:59", now) == "2026-12-25T17:59:00"   # a minute earlier still means tomorrow

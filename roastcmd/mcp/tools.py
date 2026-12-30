@@ -602,6 +602,8 @@ def _dinner(text: str | None, now: datetime | None) -> str | None:
         return given.isoformat()
     m = _clock(text, "dinner_time", now, now)
     assert m is not None
+    if m < now:     # the clock time is this very minute: the server compares to the second and would say it has passed
+        raise ToolProblem(f"dinner_time {text.strip()} is this minute, so there is no time left to plan for. Give a later time.")
     return m.replace(tzinfo=None).isoformat()
 
 
