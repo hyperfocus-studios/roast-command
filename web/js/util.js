@@ -20,7 +20,6 @@ export const nextClock = (hhmm, now) => { const [h, m] = hhmm.split(':').map(Num
 export const isoLocal = ms => { const d = new Date(ms), o = -d.getTimezoneOffset(), s = o >= 0 ? '+' : '-'; return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:00${s}${p2(Math.floor(Math.abs(o) / 60))}:${p2(Math.abs(o) % 60)}`; };
 // '' for today, 'tomorrow' or a weekday otherwise (local dates)
 export const dayWord = (ms, now) => { const a = new Date(ms), b = new Date(now); a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0); const n = Math.round((a - b) / 86400000); return n === 0 ? '' : n === 1 ? 'tomorrow' : a.toLocaleDateString(undefined, { weekday: 'long' }); };
-export const hhmmss = ms => { const d = new Date(ms); return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()); };
 export const f1 = v => (v == null || isNaN(v) ? '--' : Number(v).toFixed(1));
 export const f0 = v => (v == null || isNaN(v) ? '--' : Math.round(v).toString());
 export const durHM = m => { if (m == null || isNaN(m)) return '--'; m = Math.round(m); return Math.floor(m / 60) + 'h ' + p2(m % 60) + 'm'; };

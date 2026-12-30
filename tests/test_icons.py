@@ -13,12 +13,13 @@ ICONS_JS, CUTS_JS = JS.split("export const CUTS", 1)
 PAGES = sorted(p for p in WEB.glob("*.html"))
 COLORS = json.loads((WEB / "tokens" / "tokens.json").read_text(encoding="utf-8"))["color"]
 
-# The core tokens each file in web/icons is drawn with. These files cannot read the page's CSS variables.
-APP_ICON = {"black", "red.700", "phosphor.500", "phosphor.600", "phosphor.300"}   # page, first cell, lit cells, dim cells, roast
-FILE_TOKENS = {
-    "app-icon.svg": APP_ICON,
-    "app-icon-maskable.svg": APP_ICON,
-    "favicon.svg": {"black", "red.700", "phosphor.500"},
+# The drawing's own colors, which are not tokens: ground, passed segment, now segment, outline, crust, bone.
+ARTWORK = {"#0b2a1b", "#1c4630", "#ff5a47", "#1c0f0a", "#d9923c", "#f6efdc"}
+# The core tokens each file in web/icons is drawn with, beside ARTWORK. These files cannot read the page's CSS variables.
+FILE_COLORS = {
+    "app-icon.svg": {"phosphor.500", "red.700"},   # time left, meat
+    "app-icon-maskable.svg": {"phosphor.500", "red.700"},
+    "favicon.svg": {"phosphor.500", "red.700"},
 }
 
 
@@ -36,15 +37,15 @@ def _token(name):
 
 
 def test_every_standalone_icon_has_its_tokens_listed():
-    assert {p.name for p in (WEB / "icons").glob("*.svg")} == set(FILE_TOKENS)
+    assert {p.name for p in (WEB / "icons").glob("*.svg")} == set(FILE_COLORS)
 
 
-@pytest.mark.parametrize("name", FILE_TOKENS)
-def test_standalone_icons_use_exactly_their_token_colors(name):
+@pytest.mark.parametrize("name", FILE_COLORS)
+def test_standalone_icons_use_exactly_their_token_and_artwork_colors(name):
     """A token change fails here instead of leaving the app icon and favicon behind."""
     svg = (WEB / "icons" / name).read_text(encoding="utf-8")
     used = {c.lower() for c in re.findall(r'(?<=fill=")[^"]+|(?<=stroke=")[^"]+|#[0-9a-fA-F]{3,8}\b', svg)}
-    assert used == {_token(t) for t in FILE_TOKENS[name]}, "recolor the SVG, then redraw the PNG and ICO files (docs/DESIGN_SYSTEM.md, Icons)"
+    assert used == {_token(t) for t in FILE_COLORS[name]} | ARTWORK, "run scripts/build_icons.py (docs/DESIGN_SYSTEM.md, Icons)"
 
 
 def test_cut_pictures_are_named_by_real_cut_ids():

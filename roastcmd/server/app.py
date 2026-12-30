@@ -24,7 +24,7 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
 from .. import SOURCE_URL, __version__, device_models, notices as notices_mod
-from .. import planner, profiles
+from .. import planner, profiles, what_if
 from ..alerts import STEP_PHASES, Kitchen, active_alarm
 from ..archive import is_imported, own_cooks
 from ..cli import PHASE_CMDS, parse_clock
@@ -36,6 +36,7 @@ from ..models import Cooker, CookPlan, Phase, Reading, Roast
 from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict
+from ..words import skipped_readings
 from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
 from .guard import BodyTooLarge, Guard, read_json
@@ -50,6 +51,7 @@ ASSETS_DIR = ROOT / "assets"
 
 LIVE_PREDICT_EVERY_S = 30.0       # real seconds
 VIRTUAL_PREDICT_EVERY = timedelta(minutes=1)
+MAX_WHAT_IFS_WAITING = 8           # one what-if runs at a time: anyone on the network may ask
 READINGS_EVERY_S = 1.0
 STATE_HEARTBEAT_S = 60.0
 TICK_S = 0.2
@@ -1109,6 +1111,7 @@ class Hub:
             return cid, []
         with _load_errors(cid):
             eng = self.store.load_engine(cid)
+            bad = self.store.bad_readings(cid)
         notes: dict[str, str] = {}   # probe id -> note
         with self._mx:
             with _load_errors(cid):   # before a probe is given: a cook that does not load must not hold any
@@ -1136,6 +1139,11 @@ class Hub:
         self._settle_new(s)
         for pid, text in notes.items():
             s.notice(text, "warn", about=("lost", pid))
+        if bad:
+            s.notice(skipped_readings([b.line for b in bad]), "warn")
+            logging.getLogger("roastcmd.server").warning(
+                "cook %s: skipped %d damaged line(s) of readings.jsonl: %s%s", cid, len(bad),
+                "; ".join(f"line {b.line}: {b.why}" for b in bad[:5]), "; ..." if len(bad) > 5 else "")
         return cid, list(notes.values())
 
     def shutdown(self) -> None:
@@ -1230,6 +1238,27 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
             note += f"{' ' if note else ''}The pull is never set below {pull:.0f} F, so it may be served hotter."
     return jsonable({"prior_minutes": {k: main[k] for k in ("p10", "p50", "p90")},
                      "put_in_by": main["put_in_by"], "table": table, "pull_temp_f": pull, "notes": [note] if note else []})
+
+
+def what_if_changes(q: dict[str, str], now: datetime) -> what_if.Changes:
+    """The query of a what-if. An unknown name is refused: skipping a typo would answer a question that nobody asked."""
+    known = [f.name for f in fields(what_if.Changes)]
+    if unknown := sorted(set(q) - {*known, "key"}):
+        raise ValueError(f"there is no change {unknown[0]!r}: use {', '.join(known)}")
+    out: dict[str, Any] = {}
+    for k in (k for k in known if q.get(k, "") != ""):
+        if k == "dinner_time":
+            out[k] = parse_dinner(q[k], now)
+        elif k == "rest_uncovered":
+            if q[k].strip().lower() not in ("1", "true", "yes", "y", "on", "0", "false", "no", "n", "off"):
+                raise ValueError("rest_uncovered must be true or false")
+            out[k] = _flag(q[k])
+        else:
+            try:
+                out[k] = float(q[k])
+            except ValueError:
+                raise ValueError(f"{k} must be a number, not {q[k]!r}") from None
+    return what_if.Changes(**out)
 
 
 # ---------------------------------------------------------------------- app
@@ -1479,6 +1508,40 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         except (ValueError, TypeError) as e:
             return j({"ok": False, "message": str(e)}, 400)
         return j(out)
+
+    what_if_slot, what_ifs = asyncio.Semaphore(1), 0
+
+    @app.get("/api/cooks/{cook_id}/what_if")
+    async def get_what_if(request: Request, cook_id: str):
+        """The forecast as it is and with some changes (what_if.py). Read only, so it needs no key."""
+        nonlocal what_ifs
+
+        def answer():
+            with s.lock:        # only the copy: an alarm never waits for the forecasts
+                now, eng = s.now(), what_if.copy_engine(s.eng)
+            try:
+                what_if.check(eng, now, changes)
+            except ValueError as e:
+                return j({"ok": False, "message": str(e)}, 400)
+            return j({"cook_id": cook_id, **what_if.compare(eng, now, changes)})
+        try:
+            hub.resolve(cook_id)
+            s = hub.find(cook_id)
+            if s is None:       # closed a moment ago
+                raise CookLookupError(f"no active cook {cook_id!r}", hub.cook_ids(), 404)
+            changes = what_if_changes(dict(request.query_params), s.now())
+        except CookLookupError as e:
+            return not_found(e)
+        except (ValueError, TypeError, OverflowError) as e:
+            return j({"ok": False, "message": str(e)}, 400)
+        if what_ifs >= MAX_WHAT_IFS_WAITING:
+            return j({"ok": False, "message": "too many what-if questions at once. Try again in a few seconds"}, 503)
+        what_ifs += 1
+        try:
+            async with what_if_slot:
+                return await asyncio.to_thread(answer)
+        finally:
+            what_ifs -= 1
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket):

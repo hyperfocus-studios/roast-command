@@ -1,7 +1,7 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY, SCRUB, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions, drawMoved, bindMoved } from './commands.js';
-import { pullTemp, atServe, MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, allOvens, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, finalRest, searEnd, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName, PHASE_NAME, isMarker } from './util.js';
+import { pullTemp, atServe, MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, allOvens, hm, ampm, hms, clock, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, finalRest, searEnd, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName, PHASE_NAME, isMarker } from './util.js';
 import { lookFor } from './looks.js';
 import { restOvenText } from './rest-oven.js';
 import { initAlerts, soundKey, placeKey } from './alerts.js';
@@ -493,7 +493,7 @@ function renderLog(d) {
     if (n === 'door') E.push([t, 'OVEN', 'w:door opened · heat loss logged']);
     else if (n === 'setpoint') E.push([t, 'OVEN', `set point -> ${f0(e.oven_setpoint_f)} F`]);
     else if (/^probe_confirmed /.test(n)) E.push([t, 'PROBES', `correct probe position confirmed · ${e.note.trim().slice(16)}`]);
-    else E.push([t, 'PHASE', `${e.phase}${e.oven_setpoint_f != null ? ' · set point ' + f0(e.oven_setpoint_f) + ' F' : ''}${e.note ? ' · ' + e.note : ''}`]);
+    else E.push([t, 'PHASE', `${(e.phase === 'low_roast' ? roastName(d.plan) : PHASE_NAME[e.phase] || e.phase).toLowerCase()}${e.oven_setpoint_f != null ? ' · set point ' + f0(e.oven_setpoint_f) + ' F' : ''}${e.note ? ' · ' + e.note : ''}`]);
   }
   for (const n of V.notices) E.push([T(n.t) ?? now, n.level === 'alarm' ? 'ALARM' : 'NOTICE', (n.level === 'alarm' ? 'a:' : n.level === 'warn' ? 'w:' : 'i:') + noticeText(n)]);
   if (st.prediction) {
@@ -508,13 +508,13 @@ function renderLog(d) {
     if (e) { const ln = linkStatus(st, p, now, s); E.push([e[0], p.source === 'manual' ? 'MANUAL' : 'RF433', `${p.probe_id} ${f1(e[1])} F · ${['ok', 'typed', 'out'].includes(ln.state) ? '' : 'w:'}${ln.text}`]); }
   }
   const r = st.radio || {};
-  E.push([now - 4000, 'RADIO', `rtl_433 ${r.running ? 'listening 433.92 MHz' : 'idle'} · gain ${r.gain ?? '--'} dB${r.last_packet ? ' · last pkt ' + hhmmss(T(r.last_packet)) : ''}`]);
+  E.push([now - 4000, 'RADIO', `rtl_433 ${r.running ? 'listening 433.92 MHz' : 'idle'} · gain ${r.gain ?? '--'} dB${r.last_packet ? ' · last pkt ' + clock(T(r.last_packet)) : ''}`]);
   E.push([now - 9000, 'SYS', `link ${V.conn} · ${V.mode} · ${Object.values(V.series).reduce((a, s) => a + s.length, 0)} samples buffered`]);
   E.push([now - 15000, 'THERM', `2D conduction model · ${(P.profile || []).length} depth nodes · ${(P.core_forecast || []).length} forecast pts`]);
   E.sort((a, b) => b[0] - a[0]);
   const one = E.slice(0, 16).map(([t, k, m]) => {
     const pre = m.slice(0, 2), cls = { 'w:': 'w', 'a:': 'a', 'i:': 'i' }[pre];
-    return `${hhmmss(t)} <b>${k}</b> ${cls ? `<span class="${cls}">${esc(m.slice(2))}</span>` : esc(m)}`;
+    return `${clock(t)} <b>${k}</b> ${cls ? `<span class="${cls}">${esc(m.slice(2))}</span>` : esc(m)}`;
   }).join('&nbsp;&nbsp;&nbsp;·&nbsp;&nbsp;&nbsp;');
   $('log').innerHTML = one + '&nbsp;&nbsp;&nbsp;·&nbsp;&nbsp;&nbsp;' + one;
 }

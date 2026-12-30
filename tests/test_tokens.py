@@ -59,6 +59,15 @@ def _resolve(theme):
     return {k: val(v) for k, v in sem.items()}
 
 
+def test_a_theme_with_its_own_line_colors_sets_all_of_them():
+    """A color a theme leaves out falls back to Night's, which may not suit that theme's background."""
+    data = json.loads((ROOT / "web" / "tokens" / "tokens.json").read_text(encoding="utf-8"))
+    for theme, block in data["themes"].items():
+        if "series" in block:
+            missing = set(data["semantic"]["series"]) - set(block["series"])
+            assert not missing, f"{theme} leaves out series colors: {sorted(missing)}"
+
+
 def _lum(h):
     c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
     c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
@@ -75,7 +84,7 @@ TEXT_PAIRS = (
     + [(s, b) for s in ("status.good", "status.warn", "status.crit", "status.info") for b in ("bg.page", "bg.card", "bg.raised")]
     + [(s, b) for s in ("status.good", "status.warn", "status.crit", "status.info", "text.primary", "text.secondary") for b in ("tint.good", "tint.warn", "tint.crit", "tint.info") if s.startswith("text") or s.split(".")[1] == b.split(".")[1]]
     + [("status.good", "tint.good"), ("status.warn", "tint.warn"), ("status.crit", "tint.crit"), ("status.info", "tint.info")]
-    + [(s, b) for s in ("series.probe1", "series.probe2", "series.probe3", "series.oven", "series.pull") for b in ("bg.card", "bg.raised")]   # chart labels are drawn in these
+    + [(s, b) for s in ("series.probe1", "series.probe2", "series.probe3", "series.oven", "series.pull", "series.1", "series.2", "series.3") for b in ("bg.card", "bg.raised")]   # chart labels are drawn in these
     + [("text.on-accent", "accent-solid"), ("text.on-crit", "status.crit-solid"), ("text.on-warn", "status.warn")]
 )
 

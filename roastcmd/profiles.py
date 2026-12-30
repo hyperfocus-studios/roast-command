@@ -29,6 +29,9 @@ class Cut:
     carryover_f: float | None = None
     # Starting surface heat (W/m2K) in a conventional oven, instead of physics.H_CONVENTIONAL.
     surface_h: float | None = None
+    # Section at the thickest part, where the probe goes, over the average one (weight / length). 1 = an even piece.
+    # More = a tapered cut, which the engine then sizes from its weight as well when it is flat (physics.roast_geometry).
+    taper: float = 1.0
     # True = logged cooks, or simulated ones that follow the oven advice, back the roast times. Otherwise the range
     # shown before the cook stays cautious and wide (planner.setup_range_minutes). A new cut has to opt in.
     timing_checked: bool = False
@@ -107,11 +110,11 @@ CUTS = {c.id: c for c in (
         girth_hint="around the middle, between two loops of twine if it is tied, with the tape snug but not "
                    "pressing in", example=(4.2, 10.0, 12.5)),
     # Bottom sirloin tri-tip: a boomerang-shaped plate about 2 in thick that tapers to a point. No safe_temp_f, like the
-    # other beef: medium-rare is below the USDA minimum by choice. Roundness is 0.42 for the example, below the 0.62
-    # the model allows, so the engine sizes it from the girth alone (physics.py): for a 2 in thick piece that is about
-    # the radius of a plate, which is why it is experimental (#158). The probe goes into the thickest part, from the side.
-    # The model's full rise for a serving temperature, like the other beef: that inherits the same doubt (#158).
-    Cut("tri_tip", "tri-tip roast", serve_rise_share=1.0, timing_checked=True,
+    # other beef: medium-rare is below the USDA minimum by choice. The probe goes into the thickest part, from the side.
+    # taper: the four logged ones (2 cooks, 2026-12-22 and 27) need 1.36 to 1.55 to time their pulls from the measured
+    # oven air at the default surface heat. Two cooks, in two different ovens, so it is still experimental (#158).
+    # The model's full rise for a serving temperature, like the other beef: that is no better checked.
+    Cut("tri_tip", "tri-tip roast", serve_rise_share=1.0, timing_checked=True, taper=1.4,
         probe_hint="from the side into the thickest part, with the tip halfway up",
         length_hint="tip to tip, along the longest side", girth_hint="around the thickest part, near the wide end",
         example=(2.5, 11.0, 13.5)),
@@ -208,9 +211,8 @@ PROFILES = (
         name="Tri-tip, reverse sear",
         description="Experimental: go by the meat temperature, not the forecast time. "
                     "Tri-tip in a preheated 250°F oven, a short uncovered rest, then a hot sear.",
-        # The "about" figures are profile_check's for a piece 2 in thick (--size 3.56 11 12.9: its section is the weight
-        # divided by the length, so the example's own size simulates a tapered piece as 1.2 in thick all through).
-        # The thin ends of a real tri-tip come out warmer: simulated as 1.2 in thick, the 110 pull carves at about 128.
+        # The "about" figures are profile_check's for a piece 1.9 in thick at the probe (--size 2.54 11 12.9). The thin
+        # ends of a real tri-tip come out warmer: simulated as 1.2 in thick, the 110 pull carves at about 128.
         # Two real ones (2026-12-22, out at 114-116) peaked at 124 and 125, 4-5 F under the 115 figure.
         pull_options=((105.0, "Rare: estimated 122 at carving"),
                       (110.0, "Medium-rare: estimated 125 at carving, the thin ends warmer (recommended)"),
