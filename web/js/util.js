@@ -66,6 +66,33 @@ export function noteLevel(n) {
 
 // The pull is due and the roast is still in (VIEW_STATE pull_due), or null.
 export const pullDue = P => (P && P.fitted_params && P.fitted_params.pull_due) || null;
+// A meat reading has reached the pull temperature, from a probe that can be trusted: this is when the alarm sounds.
+export const pullNow = P => { const due = pullDue(P); return !!due && due.reading && !due.doubt; };
+// The clock on the way to the pull, in seconds down to zero, where it meets the alarm. The alarm waits for a reading and the
+// forecast is some seconds off, so in the last 5 minutes the clock never jumps: it runs a little fast or slow to end with the
+// forecast, slows through the last 15 seconds, and waits at 1 for the alarm, which takes it to zero. A forecast that moves by
+// more than a minute is shown at once. `now` is the cook's clock in ms; `again` redraws while the last seconds run off.
+const SLEW_S = 300, JUMP_S = 60, EASE_S = 15, RUN_OFF_S = 20, RUN_OFF_RATE = 12;
+let pc = null;   // {cook, left, now, off}: what the clock showed last; off is when the alarm came, on the browser's clock
+export function pullCount(cookId, P, seconds, now, again) {
+  if (pc && pc.cook !== cookId) pc = null;
+  if (pullNow(P)) {
+    if (!pc || pc.left > RUN_OFF_S) return hms(0);
+    if (pc.off == null) pc.off = performance.now();
+    const s = Math.max(0, pc.left - (performance.now() - pc.off) / 1000 * RUN_OFF_RATE);
+    if (s > 0 && again) setTimeout(again, 80);
+    return hms(s);
+  }
+  if (seconds == null || isNaN(seconds) || pullDue(P)) { pc = null; return hms(seconds); }
+  const dt = pc && pc.off == null ? (now - pc.now) / 1000 : -1;
+  let left = seconds;
+  if (dt >= 0 && dt < 5 && pc.left <= SLEW_S && Math.abs(seconds - pc.left + dt) <= JUMP_S) {
+    const rate = pc.left < EASE_S ? Math.max(0.3, pc.left / EASE_S) : Math.min(2, Math.max(0.5, pc.left / Math.max(1, seconds + dt)));
+    left = pc.left - dt * rate;
+  }
+  pc = { cook: cookId, left: Math.max(1, left), now, off: null };
+  return hms(pc.left);
+}
 // The status in words when the roast is well past its pull: how far, not how many minutes behind dinner. A probe that may
 // have moved is no proof of that, so then it goes by the model, or says to check the probe. Else ''.
 export function pastPull(d) {

@@ -12,6 +12,7 @@ The words on the pages have their own guide: [COPY_STYLE.md](COPY_STYLE.md).
 | The CSS the pages use | `web/css/tokens.css`, generated; do not edit by hand |
 | The file for Tokens Studio, Penpot and Figma | `web/tokens/tokens.studio.json`, generated |
 | Shared effects (scanlines, brackets, tags) | `web/css/look.css` |
+| Shared parts (the segmented choice so far) | `web/css/components.css`, with `web/js/choice.js` for the behavior |
 | Icons (interface icons and cuts) | `web/js/icons.js` (the one place to edit), `web/css/icons.css` |
 | App icon and favicon | `web/icons/` |
 | Fonts (B612 Mono for the large page titles and cook names, Share Tech Mono for everything else; both OFL 1.1) | `web/fonts/` |
@@ -30,6 +31,18 @@ the generated files are out of date, and `tests/test_tokens.py` makes the same c
 
 The old names (`--bg`, `--panel`, `--ink`, `--p1`, `--warn` and so on) are still defined as aliases of the new ones, so
 older CSS keeps working. New CSS should use the `--rc-*` names.
+
+## Segmented choice (#420)
+
+A row of buttons where one is chosen (weight unit, bone-in or boneless, the set-point bands). The structure is in
+`web/css/components.css`; a page adds only its own font, color and padding. Markup: a `<div class="rc-choice">` of
+`<button>`s, named by a visible label that is not a `<label>` (a `<label>` around the group would name the first
+button). Add `wrap` where the buttons may wrap to a second line.
+
+For a choice of one value call `choice(group, on)` from `web/js/choice.js`, where `on(button)` says which button is
+chosen. One call does everything and is safe after every redraw: radio roles, one Tab stop, and the arrow keys, Home and
+End (keys held with Alt, Ctrl or Meta are left to the browser). A row of toggle buttons that keeps `aria-pressed`, such
+as the pull temperature, takes the class only. Tabs keep their own keys.
 
 ## Night, Day and High contrast
 
