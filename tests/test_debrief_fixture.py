@@ -82,3 +82,7 @@ def test_every_record_on_the_record_page_opens_a_cook_in_the_fixture(committed):
     records = json.loads((FIXTURES / "awards.json").read_text(encoding="utf-8"))["stats"]["records"]
     assert records
     assert [r["cook_id"] for r in records if r["cook_id"] not in committed["debriefs"]] == [], AGAIN
+    by_id = {r["id"]: r for r in records}
+    heaviest, longest = by_id["heaviest-roast"], by_id["longest-rest"]
+    assert committed["debriefs"][heaviest["cook_id"]]["weight_lb"] == heaviest["value"], AGAIN
+    assert committed["debriefs"][longest["cook_id"]]["rest"]["minutes"] == longest["value"], AGAIN

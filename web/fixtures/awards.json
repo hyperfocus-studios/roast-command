@@ -1979,7 +1979,7 @@
    {
     "id": "closest-forecast",
     "name": "Closest forecast",
-    "value": 0.8,
+    "value": 0.6,
     "unit": "min",
     "text": "1 min off the forecast",
     "earned_on": "2026-12-12",
