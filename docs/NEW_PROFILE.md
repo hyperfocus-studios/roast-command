@@ -57,8 +57,9 @@ python -c "from roastcmd.models import *; from roastcmd import planner; from mat
 
 - **Roundness** should be 0.62 to 1. Below 0.62 the piece is flatter than the model allows for and it
   clamps the thickness. Above 1 is impossible: the measurements do not belong to one solid piece. Prime
-  rib gives 0.64 and chicken 0.65. Tri-tip (0.42) is the one exception so far: the engine sizes it from the girth
-  alone, and it is experimental (#158).
+  rib gives 0.64 and chicken 0.65. Tri-tip (0.42) is the one exception so far. It
+  tapers, so the section where the probe goes is larger than the average that weight and length give: its cut sets
+  `taper` (1.4), and the engine sizes it from its weight as well as its girth (#158).
 - **Minutes**: p50 should fall inside published times for that weight, oven and pull temperature. Try a
   small, a typical and a large piece, and at least two sources. The numbers above give 93 min, with the default
   surface heat; the chicken profile gives 79, because its cut sets its own `surface_h`.
@@ -111,6 +112,7 @@ at the end: the first one is the default.
 | `timing_checked` | Planner | True once logged cooks, or simulated ones that follow the oven advice, back the roast times. Until then leave the default, False: the range of roast times shown before the cook stays cautious and wide. Prime rib is True from simulations alone; chicken is False. |
 | `serve_rise_share` | Engine | Share of the model's rise after the pull (the rest, and the sear if there is one) to count on when a cook is planned from a serving temperature, or `carryover_f` if that is more, but never more than the model's rise. Default None: no serving temperature for this cut. 1.0 for solid beef; 0.5 for pork (provisional, #128). Leave it out for a bird. |
 | `serve_min_pull_f` | Engine | F. The lowest pull the engine may choose for a serving temperature. Set it for any cut with both `safe_temp_f` and `serve_rise_share`; 135 for pork (provisional, #128). |
+| `taper` | Engine, `profile_check` | The section at the thickest part over the average one (weight / length). Default 1, an even piece. Set it only for a cut that thins out toward the ends, from logged roasts: tri-tip is 1.4, from two cooks (#158). To find it, take the roast's measured oven air and the default surface heat, and look for the value that puts the pull at the logged time. |
 | `probe_hint` | Setup page, CLI | Where the tip goes. It completes "Insert it ...". |
 | `probe2_hint` | Setup page, CLI, engine | Only for a second muscle that heats differently, such as a thigh. It also turns off the "off-center" warning when two probes disagree. Leave it out for a uniform cut. |
 | `length_hint`, `girth_hint` | Setup page, CLI | How to measure, if people could do it in another way. They follow "Length: " and "Girth: " in the CLI, and "Measure it: " and "Measure " on the setup page. |
@@ -137,9 +139,9 @@ It simulates the roast, rest and sear in 3D. Run it for a small, a typical and a
 - It is a simulation, without bones or a fat cap. A logged cook overrules it. It can't do a cut that is not solid,
   such as a bird: use published rests for those. For a solid cut with a `carryover_f` it checks that the simulated
   rise is at least that much.
-- It gives the piece one thickness from end to end. `tests/test_profile_check.py` runs it for every profile
-  whose cut has no `probe2_hint` (so not chicken), so a cut
-  that tapers needs a size there in `SIM_SIZE`, as tri-tip has.
+- It gives the piece one thickness from end to end, the one at its thickest part (see `taper`). The thin ends of a real
+  one come out warmer. `tests/test_profile_check.py` runs it for every profile whose cut has no `probe2_hint` (so not
+  chicken), at the cut's `example` or the size in `SIM_SIZE`.
 
 ## 4. Temperatures and food safety
 
@@ -356,7 +358,7 @@ Fill in the template. As well as the points in [AGENTS.md](../AGENTS.md), includ
 ## Checklist
 
 - [ ] Kind A, B or C decided; nothing from kind D needed
-- [ ] New cut: roundness 0.62-1, p50 inside published times
+- [ ] New cut: roundness 0.62-1 (or a `taper` from logged roasts), p50 inside published times
 - [ ] `profile_check` run for three sizes, with no unexplained `CHECK` line
 - [ ] Sources noted; `safe_temp_f` and `carryover_f` set, or a maintainer agreed to leave them out
 - [ ] Every pull option reaches `safe_temp_f` after carryover
