@@ -590,7 +590,8 @@ profile's, at least 3 minutes for pork, and at most 2 hours, so planning no rest
 discipline trophies need a full-method cook. A recurring award, once reached in a period, stays reached. A holiday
 dinner finished before 3 am belongs to the day before. A limited edition that closed unearned is no longer listed.
 The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, `predictions.jsonl`,
-`readings.jsonl`, `notes.txt` or `imported.json` changes.
+`readings.jsonl`, `notes.txt`, `timed-notes.jsonl` or `imported.json` changes. The two note awards count the free-text note
+or any one note with a time that has at least 10 characters; short notes are not added together.
 
 ```
 {rules_version, counted_cooks,
@@ -650,7 +651,7 @@ true). Anything else for `reveal` is ignored. The Record page asks for it only w
 (`revealHidden` in `rc-settings`, off by default, turned on only after an inline spoiler question) is on. A revealed trophy never appears in
 `in_progress`. The Record page fetches the awards again on the `rc-prefs` event when that option changes, so turning it on or off
 changes the page without a reload. A veiled trophy's `id` is not hidden: it is the trophy's key in the page and in this fixture, and it
-is only a short name for the trophy, but anyone reading the API can see which ids exist. `rules_version` is 6.
+is only a short name for the trophy, but anyone reading the API can see which ids exist. `rules_version` is 7.
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
 `completion`, `craft`, `discipline` (and `season` for editions in `latest`). A holiday is judged on the cook's own calendar date.
