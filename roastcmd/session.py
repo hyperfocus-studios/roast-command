@@ -86,6 +86,7 @@ class CookSession:
         self.listeners: list[Listener] = []
         self.undo_stack: list[tuple[str, object]] = []
         self._ids = itertools.count(1)
+        self.notice_about: dict[str, tuple[str, str]] = {}   # notice id -> what it depends on, see notice()
         # probe health, from every reading (radio, manual, sim)
         self.probe_last: dict[str, Reading] = {}
         # the radio probes this cook holds; the radio itself belongs to the hub or CLI (radio.py)
@@ -133,9 +134,14 @@ class CookSession:
             except Exception:  # a broken UI must not break the cook
                 pass
 
-    def notice(self, text: str, level: str = "info", **extra: Any) -> None:
-        self.emit({"type": "notice", "id": f"n{next(self._ids)}", "level": level, "text": text,
-                   "t": self.now(), **extra})
+    def notice(self, text: str, level: str = "info", about: tuple[str, str] | None = None, **extra: Any) -> None:
+        """`about`: what the notice depends on when no message says that it is over: ("quiet", probe id), ("lost", probe
+        id) for a probe this cook no longer holds, ("phase", phase), or ("once", "") for something that happened and is
+        done with. The server reads it from `notice_about` to leave out one that no longer holds (#470)."""
+        nid = f"n{next(self._ids)}"
+        if about:
+            self.notice_about[nid] = about
+        self.emit({"type": "notice", "id": nid, "level": level, "text": text, "t": self.now(), **extra})
 
     def changed(self, reason: str) -> None:
         self.emit({"type": "state", "reason": reason})
@@ -418,7 +424,7 @@ class CookSession:
                 self.emit({"type": "alarm_over", "step_alert": FIRST_READING})
             self.notice(ask, "warn", step_alert=FIRST_READING)
         for level, text in due:
-            self.notice(text, level)
+            self.notice(text, level, about=("phase", Phase.SETUP.value))
         for level, text, m in moved:   # the pages put the Confirm button on it, and take it down once that move is settled
             self.notice(text, level, moved_probe=m.probe_id, moved_at=m.t)
         self.check_steps(now)
@@ -587,6 +593,6 @@ class CookSession:
                     quiet.append((pid, since))
         for pid, since in quiet:
             self.notice(f"Check {pid}: plug, distance, and batteries. "
-                        f"No reading for {int((now - since).total_seconds()) // 60} min.", "warn")
+                        f"No reading for {int((now - since).total_seconds()) // 60} min.", "warn", about=("quiet", pid))
         if quiet:
             self.changed("probe")

@@ -20,6 +20,7 @@ import json
 import os
 import re
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
@@ -1687,6 +1688,85 @@ def test_a_page_that_missed_the_end_of_an_alarm_catches_up(browser, live, own):
     assert page.evaluate(SOUNDING) is False
     assert not problems, problems
     page.close()
+
+
+def _late_page(browser, url):
+    """A page that counts the sounds it plays, with its sound unlocked by a tap."""
+    ctx = browser.new_context(viewport={"width": 1512, "height": 860}, timezone_id="America/Los_Angeles")
+    page = ctx.new_page()
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.add_init_script("""const W = WebSocket; window.WebSocket = class extends W { constructor(...a) { super(...a); window.__ws = this; } };
+      window.__tones = 0;
+      for (const C of [OscillatorNode, AudioBufferSourceNode]) { const s = C.prototype.start; C.prototype.start = function (...a) { window.__tones++; return s.apply(this, a); }; }""")
+    page.goto(url)
+    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live' && !!s.store.view.state)")
+    return page, problems
+
+
+@pytest.mark.parametrize("page_name", ["", "phone.html"])
+def test_a_page_opened_after_a_resume_shows_its_probe_note(browser, live, page_name):   # #470
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
+    b = post("/api/cook", {**LOIN, "probes": ["loin-1", "air-b"]})["cook_id"]
+    assert post("/api/probes/assign", {"probe_id": "rib-1", "cook_id": b, "action": "move"})["ok"]
+    assert post(f"/api/cooks/{a}/close", {})["ok"]
+    assert post("/api/cook/resume", {"cook_id": a})["ok"]
+    time.sleep(1)                                         # the server has sent its notices, to no page
+    page, problems = _late_page(browser, f"{base}/{page_name}?cook={a}")   # view-only
+    note = page.locator(".banner-warn", has_text="rib-1 is in cook")
+    note.wait_for(timeout=10000)
+    assert note.count() == 1
+    page.reload()
+    note.wait_for(timeout=10000)                          # not dismissed: still there after a reload
+    note.locator("button", has_text="Dismiss").click()
+    page.reload()
+    page.wait_for_function("import('/js/state.js').then(s => s.store.view.notices.length > 0)", timeout=10000)
+    page.wait_for_timeout(500)
+    assert note.count() == 0
+    assert not problems, problems
+    page.context.close()
+
+
+def test_a_warning_from_before_the_page_makes_no_sound_and_no_second_banner(browser, live):   # #470
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    hub.notice("Check the drip pan", "warn", a)
+    time.sleep(0.6)
+    page, problems = _late_page(browser, f"{base}/?cook={a}")
+    page.locator(".banner-warn", has_text="drip pan").wait_for(timeout=10000)
+    assert page.evaluate("import('/js/alerts.js').then(a => { a.soundApi.set(true); })") is None
+    page.mouse.click(5, 5)
+    page.wait_for_function("import('/js/alerts.js').then(a => a.soundApi.isOn())", timeout=10000)
+    page.wait_for_timeout(500)                            # the test chime of switching the sound on
+    page.evaluate("window.__ws.onmessage = null")         # the network is gone, and a warning comes meanwhile
+    hub.notice("Check the foil", "warn", a)
+    page.wait_for_timeout(600)
+    tones = page.evaluate("window.__tones")
+    page.evaluate("window.__ws.close()")                  # it reconnects
+    page.locator(".banner-warn", has_text="foil").wait_for(timeout=10000)
+    page.wait_for_timeout(500)
+    assert page.locator(".banner-warn", has_text="drip pan").count() == 1 and page.locator(".banner-more").count() == 0
+    assert page.evaluate("window.__tones") == tones
+    hub.notice("Check the rack", "warn", a)               # a new one still sounds
+    page.wait_for_function("t => window.__tones > t", arg=tones, timeout=10000)
+    assert not problems, problems
+    page.context.close()
+
+
+def test_a_warning_from_before_the_page_stays_for_the_time_that_is_left(browser, live):   # #470
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    hub.notice("Check the drip pan", "warn", a)
+    time.sleep(0.6)
+    with hub._mx:
+        hub._recent = [(at - (15 * 60 - 8), n) for at, n in hub._recent]
+    page, problems = _late_page(browser, f"{base}/?cook={a}")
+    note = page.locator(".banner-warn", has_text="drip pan")
+    note.wait_for(timeout=7000)
+    note.wait_for(state="detached", timeout=15000)
+    assert not problems, problems
+    page.context.close()
 
 
 def test_a_view_only_screen_silences_only_itself(browser, live):
