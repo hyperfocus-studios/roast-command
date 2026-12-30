@@ -83,7 +83,7 @@ overview.
 
 An app added to the home screen (`docs/SERVER.md` "Add to the home screen") has no address bar, and on an iPhone no back
 button. It opens Home, and every page linked from another draws the menu, so Home is one tap away. Probes, Cookers and the FAQ are not on
-the phone bar, but Home links to them. `sounds.html` has its own link to the dashboard. A page linked from nowhere (`styleguide.html`)
+the phone bar, but Home links to them (to Probes only when a radio is set up). `sounds.html` has its own link to the dashboard. A page linked from nowhere (`styleguide.html`)
 cannot be reached in the app.
 
 The manifest asks for `standalone`, not `fullscreen`: the phone keeps its own clock and battery line, and a TV or

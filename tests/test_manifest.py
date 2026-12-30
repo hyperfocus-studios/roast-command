@@ -58,6 +58,6 @@ def test_the_server_sends_the_manifest_without_a_key_or_cookies(client):
     assert KEY not in r.text and "set-cookie" not in r.headers
 
 
-def test_the_installed_app_opens_view_only(client):
+def test_the_start_page_loads_and_a_viewer_without_a_key_has_no_control(client):
     assert client.get(MANIFEST["start_url"]).status_code == 200
     assert client.get("/api/overview").json()["can_control"] is False

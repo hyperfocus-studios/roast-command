@@ -416,10 +416,11 @@ its home screen or app list. An installed app opens Home (`/cooks.html`) with no
 it was added from: if the computer's address changes, add it again. There is no service worker and no offline mode, so with
 the server stopped the app shows the browser's own error page.
 
-**The installed app is view only.** The control key is kept for one browser tab (`sessionStorage`), and the manifest
-never holds a key, so the app opens without one and has no address bar to give it one. An iPhone copies only cookies into a
-new home-screen app, and the key is not a cookie ([WebKit](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/)). To
-control the cook, open the control link in the browser.
+**Opened from its icon, the app is view only.** The control key is kept for one browser tab or app window (`sessionStorage`),
+and the manifest never holds a key. An iPhone copies only cookies into a new home-screen app, and the key is not a cookie
+([WebKit](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/)). To control the cook, open the control link: the
+window it opens in has control until it closes. That is usually the browser. On Android with HTTPS, Chrome can open the link in
+the installed app instead ([web.dev](https://web.dev/articles/webapks)); that window then has control.
 
 What works on plain `http://<lan-ip>:8433`, the usual address at home, and what needs HTTPS or `localhost`:
 
