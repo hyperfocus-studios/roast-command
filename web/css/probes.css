@@ -1,5 +1,4 @@
 /* Probes page (probes.html) and the probe card on Home. Health is a word and a shape, never color alone. */
-.lede{color:var(--ink2);margin:0 0 10px;max-width:64ch}
 section{margin-top:22px}
 section h2 small{font-weight:400;color:var(--ink3);font-size:13px;margin-left:.6em}
 .txs{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr))}
@@ -29,9 +28,9 @@ section h2 small{font-weight:400;color:var(--ink3);font-size:13px;margin-left:.6
 .cnt{margin-right:.7em;color:var(--ink3)}
 .cnt.h-connected{color:var(--good)}.cnt.h-weak{color:var(--warn)}.cnt.h-lost,.cnt.h-not_heard{color:var(--crit)}
 .others{list-style:none;margin:0;padding:0;display:grid;gap:6px;color:var(--ink2)}
-.others li{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;border:1px solid var(--line);border-radius:6px;padding:8px 12px}
+.others>li{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;border:1px solid var(--line);border-radius:6px;padding:8px 12px}
 .others small{color:var(--ink3)}
-.empty-note{color:var(--ink2);background:var(--panel);border:1px dashed var(--line);border-radius:6px;padding:16px 18px;overflow-wrap:anywhere}
+.rc-empty{overflow-wrap:anywhere}
 .tablewrap{overflow-x:auto}
 table.models{border-collapse:collapse;width:100%;min-width:480px}
 table.models th,table.models td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);font-weight:400}
@@ -51,3 +50,26 @@ table.models small{color:var(--ink3);font-weight:400}
 
 .tx h3 .ico,.prl-n .ico{display:inline-flex;vertical-align:-4px;margin-right:6px}
 .prl-n .ico svg{width:20px;height:20px}
+
+/* a probe without a name, and the dialog that names it */
+.jack button{grid-column:1/-1;justify-self:start;margin-top:4px}
+.others .prl{flex:1 0 100%;margin-top:4px}
+.setup{color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px 18px;margin:0;overflow-wrap:anywhere}
+.np{color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px;width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+.np::backdrop{background:rgb(0 0 0 / .6)}
+.np h2{margin:0 0 8px}
+.np p{margin:0}.np p:empty{display:none}
+.np form{display:grid;gap:14px}
+.np .facts{margin:0}
+.np fieldset{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:0 20px}
+.np fieldset label,.np-mine{display:flex;align-items:center;gap:10px;min-height:44px}
+.np legend{color:var(--ink3);font-size:14px;padding:0}
+.np-row{display:grid;gap:10px}
+.np-row label{display:grid;gap:4px;color:var(--ink3);font-size:14px}
+.np-row input,.np-row select{font:600 16px var(--font);color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:5px;min-height:44px;padding:0 10px;width:100%;min-width:0;box-sizing:border-box}
+.np-row select option{background:var(--panel2)}
+.np input[type=checkbox],.np input[type=radio]{width:22px;height:22px;flex:none;accent-color:var(--rc-accent-solid)}
+.np input:focus-visible,.np select:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.np-err{color:var(--warn)}
+.np-btns{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px}
+.np-btns button:disabled{opacity:.5;cursor:default}

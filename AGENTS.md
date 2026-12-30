@@ -18,7 +18,8 @@ python -m roastcmd.server --demo --open    # simulated cook in the browser, no h
 
 `scripts/check.py` compares your branch with `master`. To run `--quick` before every push and have commit
 subjects checked, opt in once with `python scripts/check.py --install-hooks` (skip one with `--no-verify`).
-`--quick` is ruff and the rules only. The rules also note commit emails that are new to `master`'s history,
+`--quick` is ruff and the rules only; on a PR, a workflow puts what it finds in one comment and updates it on each
+push (information only). The rules also note commit emails that are new to `master`'s history,
 author and committer that differ, and one line if any commit is unsigned (notes only; the commit-msg hook also
 notes a new address as you commit, and the fix is `git commit --amend --no-edit --reset-author` for the last
 commit). `python scripts/check.py --coverage` runs the unit tests under coverage (`requirements-dev.txt`) and
@@ -50,7 +51,7 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
 - **Units at module boundaries:** temperatures in degrees F (`_f`), lengths in inches (`_in`),
   weights in pounds (`_lb`). Physics code may use SI internally.
 - **Datetimes are always timezone-aware.** The engine rejects naive ones.
-- **`web/vendor/` is vendored three.js.** Do not edit it; see `web/vendor/README.md`.
+- **`web/vendor/` is vendored code** (three.js, and the QR library in `web/vendor/qrcode-generator/`). Do not edit it; see `web/vendor/README.md`.
 - **`data/` is local.** Cook logs and the probe map are gitignored; do not commit them.
 - **Engine changes need numbers.** If a change touches the heat model, fitter or planner, run
   the backtest before and after and put both results in the PR.
@@ -138,10 +139,10 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 - The admin override is never used to merge past a red check, whatever the approval state.
 - An agent merges only a PR its maintainer has told it to merge.
 - When reviewing, check that CI is green on the current head, and do not repeat locally what it already ran.
-  Merge `master` into a scratch worktree, run `python scripts/check.py --quick` there (CI does not check the repo
-  rules), and spend the time on the PR's claims: run the tests that cover them, reproduce the bug, try the edge
-  cases. For engine changes, check the before and after backtest numbers: green CI does not show a loss of
-  accuracy. Check the claims rather than trusting the description, and say what you did not run.
+  Merge `master` into a scratch worktree, run `python scripts/check.py --quick` there (CI shows the repo rules in a
+  comment but does not enforce them), and spend the time on the PR's claims: run the tests that cover them, reproduce
+  the bug, try the edge cases. For engine changes, check the before and after backtest numbers: green CI does not show
+  a loss of accuracy. Check the claims rather than trusting the description, and say what you did not run.
 - Run a full suite locally only for what CI cannot answer, such as anything on macOS, browser tests on Windows, or a
   failure seen on one machine only. If `master` has changed the same area since CI last ran, ask the author to
   merge `master` into the PR branch before you approve, so that CI runs again.

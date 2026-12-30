@@ -48,7 +48,8 @@
       "device_id": "56",
       "first_heard": "2026-12-24T13:41:02-08:00",
       "last_heard": "2026-12-24T16:11:57-08:00",
-      "seconds_since": 9.0
+      "seconds_since": 9.0,
+      "unnamed": []
     },
     {
       "transport": "rtl_433",
@@ -85,7 +86,8 @@
       "device_id": "3508",
       "first_heard": "2026-12-24T13:41:05-08:00",
       "last_heard": "2026-12-24T16:11:20-08:00",
-      "seconds_since": 46.0
+      "seconds_since": 46.0,
+      "unnamed": []
     },
     {
       "transport": "rtl_433",
@@ -110,7 +112,19 @@
       "device_id": "201",
       "first_heard": "2026-12-24T14:02:11-08:00",
       "last_heard": "2026-12-24T16:11:50-08:00",
-      "seconds_since": 16.0
+      "seconds_since": 16.0,
+      "unnamed": [
+        {
+          "probe": 1,
+          "temp_f": 68.4,
+          "read_at": "2026-12-24T16:11:50-08:00"
+        },
+        {
+          "probe": 2,
+          "temp_f": null,
+          "read_at": "2026-12-24T16:11:50-08:00"
+        }
+      ]
     },
     {
       "transport": "rtl_433",
@@ -135,7 +149,14 @@
       "device_id": "777",
       "first_heard": "2026-12-24T15:20:41-08:00",
       "last_heard": "2026-12-24T16:01:21-08:00",
-      "seconds_since": 645.0
+      "seconds_since": 645.0,
+      "unnamed": [
+        {
+          "probe": 1,
+          "temp_f": 71.1,
+          "read_at": "2026-12-24T16:01:21-08:00"
+        }
+      ]
     }
   ],
   "summary": {

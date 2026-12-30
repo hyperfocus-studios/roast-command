@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/look.css">
 <link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
 <link rel="stylesheet" href="css/cooks.css">
 <link rel="stylesheet" href="css/settings.css">
 <link rel="stylesheet" href="css/faq.css">
@@ -21,13 +22,13 @@
 <script src="js/rail-boot.js"></script>
 </head>
 <body>
-<header>
-  <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" class="lg-ring" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" class="lg-flame"/><circle cx="12" cy="12" r="2" class="lg-core"/></svg>Roast Command</div>
+<header class="rc-header">
+  <div class="rc-logo">Roast Command</div>
   <span class="hdr">FAQ</span>
 </header>
 <main>
   <h1 class="pageh">FAQ</h1>
-  <p class="lede">Short answers about measuring, probes, the forecast and the software. Tap a question to open it.</p>
+  <p class="rc-lede">Short answers about measuring, probes, the forecast and the software. Tap a question to open it.</p>
 
   <section aria-labelledby="sizeH">
     <h2 id="sizeH">Weight and size</h2>
@@ -43,6 +44,20 @@
       <div class="a">
         <p>Measure around the thickest part, with string or a tape, cold from the fridge just before it goes in. Measure both with care. A girth that is too large can even make the forecast earlier.</p>
         <p>Where the tape goes depends on the cut. The setup page shows how, with an extra hint under the girth box for some cuts. If the setup page warns about the girth, check the girth, the weight, and the length.</p>
+      </div>
+    </details>
+    <details class="q" id="cut-quality">
+      <summary>Which cut quality do I choose?</summary>
+      <div class="a">
+        <p>Go by the grade or label on the package. If you do not know, leave it on Not stated. Your choice does not change the plan or the forecast.</p>
+        <p>For beef, these are the common labels:</p>
+        <ul>
+          <li><strong>Budget or tough:</strong> USDA Select or lower, beef with no grade, or any cut sold for braising or tacos.</li>
+          <li><strong>Typical:</strong> USDA Choice.</li>
+          <li><strong>Premium:</strong> USDA Prime, Wagyu, or Japanese A4 and A5.</li>
+        </ul>
+        <p>A tough cut is Budget or tough whatever its grade: a Prime chuck roast is still a tough cut. Wagyu is a breed, not a grade.</p>
+        <p>These are US beef grades, plus the top Japanese ones. For pork and chicken, go by how the cut is sold: a cut sold for braising or slow cooking is Budget or tough, one sold as heritage or premium is Premium, and anything else is Typical.</p>
       </div>
     </details>
   </section>
@@ -121,7 +136,7 @@
       <summary>Where is the source code, and what is the license?</summary>
       <div class="a">
         <p>The source code is at <a href="https://github.com/hyperfocus-studios/roast-command">github.com/hyperfocus-studios/roast-command</a>. Roast Command is free software under the GNU Affero General Public License, version 3. You can run it, change it and share it.</p>
-        <p>The version you are running has a "Source and license" link at the bottom of Settings, which opens the source for that version.</p>
+        <p>The version you are running has a "Source and license" link in the <a data-page="settings.html#about" href="settings.html#about">About section of Settings</a>, which opens the source for that version.</p>
       </div>
     </details>
   </section>

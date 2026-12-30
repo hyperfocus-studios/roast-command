@@ -22,8 +22,10 @@ html[data-theme="day"][data-fx="on"] body::after{opacity:.1}
 .rc-caps{text-transform:uppercase;letter-spacing:.14em}
 .rc-num{color:var(--rc-text-hi);text-shadow:var(--rc-fx-glow-text)}
 
-/* logo: colored by tokens so it follows the theme */
-.lg-ring{stroke:var(--rc-accent)}
+/* The page logo mark is the app icon (icons/favicon.svg, the 16 to 64 px cut), drawn once here for every page's logo:
+   .rc-logo (shared header), .logo (TV dashboard) and .brand (phone). Each sets its own size. Its colors are fixed, so it needs no theme rule. */
+.rc-logo::before,.logo::before,.brand::before{content:"";flex:none;background:url(../icons/favicon.svg) center/contain no-repeat;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+/* the setup page's probe diagram colors its shapes with these two */
 .lg-flame{fill:var(--rc-status-crit-solid)}
 .lg-core{fill:var(--rc-text-hi)}
 
@@ -59,7 +61,7 @@ h1.brand{font-size:inherit;font-weight:inherit}
 :root[data-theme="contrast"]{color-scheme:dark}
 :root[data-theme="contrast"] :where(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline-width:3px}
 
-/* Reduce motion (Settings > Comfort): no animation, no transitions. The checkbox and the device setting (Off follows it)
+/* Reduce motion (Settings > Accessibility): no animation, no transitions. The checkbox and the device setting (Off follows it)
    are the same rule, so the alarm card, the connection bar and everything else stop either way. */
 html[data-motion="reduce"] *,html[data-motion="reduce"] *::before,html[data-motion="reduce"] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 @media (prefers-reduced-motion:reduce){html *,html *::before,html *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

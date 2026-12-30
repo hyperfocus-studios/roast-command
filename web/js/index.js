@@ -529,7 +529,15 @@ function schedule(full) {
 }
 // "COOKS" link to the overview, when this page follows one of several cooks
 function renderCooksLink() { /* the menu lists the running cooks; the header link is gone */ }
+// The address names a cook the server is not running (#512): say so, with the way to the cooks, instead of leaving the page empty
+function renderMissing() {
+  if (!V.missing) return false;
+  const n = $('nocook'); n.innerHTML = `<div><h1>Cook not found</h1><p>It may be closed.</p><a href="${esc(withKey('cooks.html'))}">Open all cooks</a></div>`;
+  n.hidden = false; document.querySelector('.app').inert = true; setDrawer(false);
+  return true;
+}
 function render(full) {
+  if (renderMissing()) return;
   renderAnn();
   renderCooksLink();
   const st = V.state;
@@ -677,21 +685,38 @@ $('rec').addEventListener('click', e => {
   else if (b.dataset.act === 'sp') run('setpoint', { setpoint_f: parseFloat(b.dataset.sp) }, 'Oven ' + b.dataset.sp + '°F', `Logged: you set the oven to ${b.dataset.sp}°F?`);
   else if (b.dataset.act === 'in') run('in', { setpoint_f: parseFloat(b.dataset.sp) }, 'Roast in', PH_Q.in);
 });
-$('fsBtn').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); };
 $('setupLink').href = withKey('setup.html'); $('setupLink2').href = withKey('setup.html'); $('pastLink').href = withKey('debrief.html');
 bindControlVisibility();
 // keep the TV awake
-async function wake() { try { if (navigator.wakeLock && document.visibilityState === 'visible') await navigator.wakeLock.request('screen'); } catch (e) { /* not allowed */ } }
+let wakeLock = null;
+async function wake() {
+  try {
+    if (navigator.wakeLock && !V.missing && !wakeLock && document.visibilityState === 'visible') {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch (e) { /* not allowed */ }
+}
 document.addEventListener('visibilitychange', wake); wake();
+store.subscribe((v, why) => { if (why === 'missing' && wakeLock) wakeLock.release().catch(() => {}); });   // a closed cook does not keep the TV awake
 
 renderLegend();
 mountNav('cook:' + COOK);
 initAlerts(store, { keyClass: 'tbtn', askMount: document.querySelector('header.top') });   // sound is switched on the Settings page; the key shows in full screen, and until the first tap while sound is locked
-// the menu and its Settings are out of reach in full screen (the TV), so the sound key shows in the header there
+// the menu and its Settings are hidden in full screen (the TV): the sound key and a Menu key show in the header there.
+// Menu shows the menu again without leaving full screen, so a touch screen or a mouse needs no keyboard to move on.
+const menuKey = Object.assign(document.createElement('button'), { type: 'button', className: 'tbtn', textContent: 'Menu' });
+menuKey.setAttribute('aria-pressed', 'false');
+menuKey.onclick = () => { menuKey.setAttribute('aria-pressed', String(document.documentElement.classList.toggle('rc-menu'))); };
 document.addEventListener('fullscreenchange', () => {
   const k = soundKey();
-  if (!k) return;
-  if (document.fullscreenElement) document.querySelector('header.top').append(k); else { k.remove(); placeKey(); }
+  if (document.fullscreenElement) {
+    if (k) document.querySelector('header.top').append(k);
+    document.querySelector('header.top').append(menuKey);
+  } else {
+    document.documentElement.classList.remove('rc-menu'); menuKey.setAttribute('aria-pressed', 'false'); menuKey.remove();
+    if (k) { k.remove(); placeKey(); }
+  }
 });
 store.subscribe(v => { if (v.state?.cook_id) setHere('cook:' + v.state.cook_id); });   // the menu marks this cook
 if (SCRUB) import('./scrub.js');   // the demo's scrub bar, only for ?fixture=1&play=1

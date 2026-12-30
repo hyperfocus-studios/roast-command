@@ -165,7 +165,7 @@ opens the view link can see the cook; start it with `--host 127.0.0.1` to preven
 | `mockups/` | Early design directions |
 | `site/` | The public landing page ([how to build it](site/README.md)) |
 | `scenarios/` | Cooking stories and simulated cooks for testing the app ([docs](scenarios/README.md)) |
-| `scripts/` | `check.py` (lint, tests and repo rules, as CI runs them), `post_roast.py` (the post-roast report), `real_cooks.py` (the local list of real cooks it uses) and `build_tokens.py` (the design token build) |
+| `scripts/` | `check.py` (lint, tests and repo rules, as CI runs them), `rules_comment.py` (the repo rules comment on a pull request), `post_roast.py` (the post-roast report), `real_cooks.py` (the local list of real cooks it uses) and `build_tokens.py` (the design token build) |
 | `scripts/hooks/` | Git hooks that `python scripts/check.py --install-hooks` installs: checks before a push, and a limit on commit subject length |
 | `tests/` | The unit tests (`python -m pytest`) and `tests/browser/`, the browser tests |
 | `Dockerfile`, `compose.yaml` | Run it in a container ([docs/SELF_HOSTING.md](docs/SELF_HOSTING.md)) |
