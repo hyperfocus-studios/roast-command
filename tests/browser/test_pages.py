@@ -6832,3 +6832,19 @@ def test_base_rules_reach_every_page(browser, site, page_name):
     assert not problems, "\n".join(problems)
     assert got.pop("ring") == got.pop("ink")
     assert got == {"focus": True, "style": "solid", "width": "2px", "offset": "2px"}
+
+
+@pytest.mark.parametrize("phase,shown", [("low_roast", True), ("rest", False)])
+def test_the_serving_temp_row_hides_once_the_roast_is_out(browser, site, phase, shown):
+    """css/base.css: `hidden` wins over `.drawer .row{display:flex}`."""
+    state = json.loads((ROOT / "web" / "fixtures" / "state.json").read_text(encoding="utf-8"))
+    state["phase"] = phase
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route("**/fixtures/state.json*", lambda r: r.fulfill(json=state))
+    page.goto(f"{site}/index.html?fixture=1")
+    _ready(page)
+    page.click("#ctlBtn")
+    page.wait_for_selector(".drawer.open")
+    page.wait_for_timeout(400)
+    assert page.locator("#svRow").is_visible() == shown
+    page.close()
