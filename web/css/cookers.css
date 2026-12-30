@@ -9,6 +9,7 @@
 .ck-sub{color:var(--ink2);font-size:15px;max-width:75ch}.ck-sub:empty{display:none}
 .ck-lede{font-size:19px;line-height:1.4;max-width:62ch}.ck-lede:empty{display:none}
 .ck button{font:16px var(--font);letter-spacing:0;text-transform:none;border-radius:var(--rc-radius-md);color:var(--ink2);white-space:normal}
+.ck .rc-choice>button{border-radius:0}   /* the shared choice has its own corners; these stay square as before (#420) */
 
 /* choosing a cooker */
 .ck-top{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center}
@@ -37,11 +38,6 @@
 .ck-cook input{width:24px;height:24px;min-height:0;padding:0;accent-color:var(--p1);cursor:pointer}
 .ck-cook.busy label{opacity:.5}.ck-cook.busy label,.ck-cook.busy input{cursor:default}
 .ck-msg{color:var(--ink)}.ck-msg:empty{display:none}
-.ck-seg{display:inline-flex;flex-wrap:wrap;max-width:100%;border:1px solid var(--line);border-radius:5px;overflow:hidden}
-.ck .ck-seg button{flex:1 1 auto;min-height:48px;border:0;border-right:1px solid var(--line);border-radius:0;min-width:min-content;overflow-wrap:break-word}
-.ck .ck-seg button:last-child{border-right:0}
-.ck .ck-seg button[aria-pressed=true],.ck .ck-seg button[aria-selected=true]{background:var(--rc-tint-info);color:var(--ink);box-shadow:inset 0 -3px 0 var(--p1)}
-.ck .ck-seg button:focus-visible{outline-offset:-3px}
 .ck-ctl{margin:12px 0 6px}
 .ck-state{display:inline-flex;align-items:center;gap:9px;border:1px solid var(--rc-edge-good);background:var(--rc-tint-good);color:var(--good);padding:3px 12px;margin-bottom:12px}
 .ck-state.learning{border-color:var(--line);background:var(--rc-bg-raised);color:var(--ink2)}
@@ -104,5 +100,5 @@ html:has(#sel:not([hidden])){scroll-padding-top:76px}
   .ck .ck-tests button{grid-template-columns:minmax(0,1fr);gap:4px}
   .ck-facts dd{font-size:clamp(17px,5.4vw,26px)}
   .ck th,.ck td{padding:7px 5px;font-size:14px}
-  #whenT{min-height:4.5em}.ck .ck-seg button{padding:0 10px}.ck h2{letter-spacing:.12em}
+  #whenT{min-height:4.5em}.ck .rc-choice>button{padding:0 10px}.ck h2{letter-spacing:.12em}
 }

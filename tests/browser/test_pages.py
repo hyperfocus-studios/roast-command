@@ -887,6 +887,40 @@ def test_an_overdue_pull_says_so_and_never_on_track(browser, site, page_name, st
     page.close()
 
 
+@pytest.mark.parametrize("page_name,w", [("index.html", 1280), ("phone.html", 390), ("phone.html", 320)])
+def test_the_countdown_reaches_zero_with_the_pull_alarm(browser, site, page_name, w):
+    """The clock ran out before the alarm, then jumped back to 10 or 20 seconds with the next forecast."""
+    page, problems = _open(browser, site, page_name, w, 844)
+
+    def forecast(left_s, due=None):
+        """A new forecast, then what the clock says after the next second."""
+        page.evaluate("""async ([left, due]) => {
+          const s = await import('/js/state.js'), v = s.store.view, P = v.state.prediction;
+          P.pull_time = new Date(v.now() + left * 1000).toISOString();
+          P.fitted_params.pull_due = due;
+          s.localNotice('info', 'poke');
+        }""", [left_s, due])
+        page.wait_for_timeout(1300)
+        h, m, s = page.locator("#count").text_content().split(":")
+        return int(h) * 3600 + int(m) * 60 + int(s)
+
+    now = {"reading": True, "estimated": False, "doubt": False, "past_f": 0.1, "estimate_f": 119, "read_f": 118.1, "read_min": 0, "since": None}
+    first = forecast(12)
+    assert 8 <= first <= 12
+    late = forecast(-20)   # the forecast has run out, and no reading is there yet
+    assert 1 <= late <= first
+    assert 1 <= forecast(25) <= late   # it moves out again: no jump back up
+    assert forecast(0, now) == 0   # the alarm takes it to zero
+    assert page.locator("#countL").text_content() == "Pull from oven now"
+    assert forecast(0, {**now, "doubt": True}) == 0   # a probe that may have moved never says to pull
+    assert page.locator("#countL").text_content() != "Pull from oven now"
+    assert 290 <= forecast(300) <= 300
+    assert 395 <= forecast(400) <= 400   # a forecast that really moved is shown at once
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not problems, problems
+    page.close()
+
+
 @pytest.mark.parametrize("page_name,status,w", [("index.html", "#status", 1512), ("phone.html", "#st", 390)])
 def test_status_line_gives_only_the_dinner_time(browser, site, page_name, status, w):
     page, problems = _open(browser, site, page_name, w, 860)
@@ -2332,6 +2366,93 @@ def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
     page.close()
 
 
+SETUP_RADIO_GROUPS = ["weightUnit", "ribs", "bone", "cold", "uncovered", "conv"]   # #420; the groups that must be there
+SETUP_CHOICE_EXCEPTIONS = ("pull", "by")                                            # ordinary buttons that keep aria-pressed
+
+
+def _setup_choice_groups(page):
+    """Every `.rc-choice` on the setup page but the exceptions, found in the page, so a group added later without `choice()` fails too."""
+    ids = page.evaluate("[...document.querySelectorAll('.rc-choice')].map(e => e.id)")
+    assert all(ids), "a .rc-choice without an id"
+    groups = [g for g in ids if g not in SETUP_CHOICE_EXCEPTIONS]
+    assert set(SETUP_RADIO_GROUPS) <= set(groups), (SETUP_RADIO_GROUPS, groups)
+    return groups
+
+
+def _radio_groups_are_sound(page, unit, others):
+    """Every setup group: radiogroup of radio buttons, the weight unit and ribs (which start at 4) marked, the others marked `others` (0 or 1)
+    times, and exactly one Tab stop (on the marked button when there is one)."""
+    for g in _setup_choice_groups(page):
+        n = page.locator(f"#{g} > button").count()
+        assert page.get_attribute(f"#{g}", "role") == "radiogroup", g
+        assert n > 1 and page.locator(f"#{g} > button[role=radio]").count() == n, g
+        assert page.locator(f"#{g} > button[tabindex='0']").count() == 1, g
+        assert page.locator(f"#{g} > [aria-checked=true]").count() == (1 if g in ("weightUnit", "ribs") else others), g
+        assert page.locator(f"#{g} > [aria-checked=true][tabindex='0']").count() == (1 if g in ("weightUnit", "ribs") else others), g
+        assert page.evaluate(f"document.getElementById('{g}').closest('label') === null"), g   # a label would name the first button
+    assert page.get_attribute("#weightUnit [aria-checked=true]", "data-u") == unit
+
+
+def test_setup_choice_groups_are_radio_groups_after_a_redraw_and_without_profiles(browser, site):   # #420
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    _radio_groups_are_sound(page, "lb", others=1)
+    assert page.get_attribute("#ribs", "aria-labelledby") == "ribsL" and page.inner_text("#ribsL") == "Ribs (bones)"
+    for g in ("pull", "by"):                                   # listed exceptions: ordinary buttons that keep aria-pressed
+        assert page.locator(f"#{g} [role=radio]").count() == 0 and page.locator(f"#{g} [aria-pressed]").count() > 1, g
+    page.click("#weightUnit [data-u=lb_oz]")                    # a redraw of the unit
+    _radio_groups_are_sound(page, "lb_oz", others=1)
+    page.select_option("#profile", "pork-loin")                 # a redraw of the method
+    _radio_groups_are_sound(page, "lb_oz", others=1)
+    page.close()
+    assert not problems, problems
+    page = browser.new_page(viewport={"width": 1280, "height": 900})   # the profiles do not load
+    page.route("**/fixtures/profiles.json", lambda r: r.fulfill(status=500, body="{}"))
+    page.goto(f"{site}/setup.html?fixture=1")
+    page.wait_for_function("document.querySelector('#msg').textContent.includes('Could not')")
+    _radio_groups_are_sound(page, "lb", others=0)               # nothing is known to mark except the unit
+    page.click("#weightUnit [data-u=lb_oz]")
+    _radio_groups_are_sound(page, "lb_oz", others=0)
+    page.close()
+
+
+def test_setup_choice_keys_move_the_choice_and_ignore_modifier_keys(browser, site):   # #420
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    cold = lambda: page.locator("#cold [aria-checked=true]").get_attribute("data-v")   # noqa: E731
+    start = cold()
+    page.locator("#cold [tabindex='0']").focus()
+    page.keyboard.press("ArrowRight")
+    moved = cold()
+    assert moved != start and page.evaluate("document.activeElement.parentElement.id") == "cold"
+    for chord in ("Alt+ArrowLeft", "Control+ArrowLeft", "Meta+ArrowLeft", "Alt+Home", "Control+End"):
+        page.keyboard.press(chord)
+        assert cold() == moved, chord
+    page.keyboard.press("ArrowLeft")
+    assert cold() == start
+    page.keyboard.press("End")
+    assert page.locator("#cold [aria-checked=true]").evaluate("e => e === e.parentElement.lastElementChild")
+    assert page.locator("#cold > [tabindex='0']").count() == 1
+    page.close()
+    assert not problems, problems
+
+
+def test_cookers_set_point_bands_are_radios_and_keep_their_padding(browser, site):   # #420
+    page, problems = _cookers(browser, site)
+    assert page.get_attribute("#bands", "role") == "radiogroup" and page.get_attribute("#bands", "aria-label") == "Set point"
+    n = page.locator("#bands > button").count()
+    assert n > 2 and page.locator("#bands > [role=radio]").count() == n
+    assert page.locator("#bands > [aria-checked=true]").count() == 1 and page.locator("#bands > [tabindex='0']").count() == 1
+    assert page.evaluate("getComputedStyle(document.querySelector('#bands > button')).paddingLeft") == "17.6px"
+    assert page.evaluate("getComputedStyle(document.querySelector('#bands > button')).borderRadius") == "0px"   # square, as before the shared class
+    page.locator("#bands > [tabindex='0']").focus()
+    page.keyboard.press("Alt+ArrowRight")
+    assert page.locator("#bands > [aria-checked=true]").get_attribute("data-b") == "0"
+    page.keyboard.press("ArrowRight")                           # the page redraws the group: still one mark, one stop, focus kept
+    assert page.locator("#bands > [aria-checked=true]").get_attribute("data-b") == "1"
+    assert page.locator("#bands > [tabindex='0']").count() == 1 and page.evaluate("document.activeElement.dataset.b") == "1"
+    page.close()
+    assert not problems, problems
+
+
 def test_setup_weight_unit_converts_and_is_remembered(browser, site):
     page, problems = _open(browser, site, "setup.html", 1280, 900)
     lb, lb_oz = "#weightUnit [data-u=lb]", "#weightUnit [data-u=lb_oz]"
@@ -2339,9 +2460,9 @@ def test_setup_weight_unit_converts_and_is_remembered(browser, site):
     def boxes():
         return page.input_value("#weight"), page.input_value("#weightOz")
 
-    assert boxes()[0] == "9.6" and page.is_hidden("#weightOz") and page.get_attribute(lb, "aria-pressed") == "true"
+    assert boxes()[0] == "9.6" and page.is_hidden("#weightOz") and page.get_attribute(lb, "aria-checked") == "true"
     page.click(lb_oz)                                 # the example converts, and stays an example
-    assert boxes() == ("9", "9.6") and page.get_attribute(lb_oz, "aria-pressed") == "true"
+    assert boxes() == ("9", "9.6") and page.get_attribute(lb_oz, "aria-checked") == "true"
     page.select_option("#profile", "pork-loin")
     assert boxes() != ("9", "9.6") and float(boxes()[0]) >= 1     # another cut's example, split too
     page.fill("#weight", "4")                         # the ounces were the example's: they are not added to the cook's 4 lb

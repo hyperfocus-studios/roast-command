@@ -3,7 +3,7 @@
 Shared by the CLI (`roastcmd.cli.Session`) and the web server (`roastcmd.server`). No printing:
 everything a UI needs to show is returned as text or sent to listeners as events:
 
-    {"type": "readings", "readings": [Reading, ...]}
+    {"type": "readings", "readings": [Reading, ...], "pull_reached": bool}   (pull_reached: from the radio only)
     {"type": "state", "reason": str}            # events / plan / prediction / probe health changed
     {"type": "notice", "id": str, "level": "info"|"warn"|"alarm", "text": str, "t": datetime}
 
@@ -148,8 +148,11 @@ class CookSession:
             back = bool(keep) and r.probe_id in self.radio_dropped
             if keep:
                 self.radio_dropped.discard(r.probe_id)
+            # the pull alarm comes from a forecast: ask for one now, not at the next turn up to 30 s later
+            due = self.prediction.fitted_params.get("pull_due") if self.prediction else None
+            reached = bool(keep) and not (due and due["reading"]) and self.eng.pull_reached(self.now())
         if keep:
-            self.emit({"type": "readings", "readings": keep})
+            self.emit({"type": "readings", "readings": keep, "pull_reached": reached})
         if spike is not None:
             self.notice(f"Ignored a bad reading from {spike.probe_id}: {spike.temp_f:.0f} F at "
                         f"{clock(spike.t)}. The next one didn't back it up.")
@@ -219,7 +222,7 @@ class CookSession:
             ph = self.eng.phase_at(t)
             if ph == Phase.SETUP:
                 self.eng.plan.low_oven_f = sp
-                self.store.save_plan(self.cid, self.eng.plan)
+                self.store.save_plan(self.cid, self.eng.plan, self.eng.pull_typed_at)
                 self.changed("plan")
                 return f"planned low-oven set point now {sp:.0f} F"
             self.add_event(ph, t, sp, note="setpoint")
@@ -255,7 +258,7 @@ class CookSession:
         return text
 
     def _save_plan(self) -> None:
-        self.store.save_plan(self.cid, self.eng.plan)
+        self.store.save_plan(self.cid, self.eng.plan, self.eng.pull_typed_at)
         self._saved_pull_f = self.eng.plan.pull_temp_f
         self.changed("plan")
 
@@ -271,6 +274,7 @@ class CookSession:
             cleared = self.eng.plan.serve_temp_f is not None
             self.eng.plan.pull_temp_f = float(f)
             self.eng.plan.serve_temp_f = None   # a typed pull temp is meant to stay
+            self.eng.pull_typed_at = self.now()
             self._save_plan()
         return f"pull temp {float(f):.0f} F" + (" (no longer planned from a serving temperature)" if cleared else "")
 
@@ -445,7 +449,7 @@ class CookSession:
         moved = abs(self.eng.plan.pull_temp_f - self._saved_pull_f)
         if moved >= PULL_SAVE_F or (moved and self.eng.phase_at(now) not in (Phase.SETUP, Phase.LOW_ROAST)):
             try:
-                self.store.save_plan(self.cid, self.eng.plan)
+                self.store.save_plan(self.cid, self.eng.plan, self.eng.pull_typed_at)
                 self._saved_pull_f = self.eng.plan.pull_temp_f
             except OSError:  # tried again after the next prediction
                 pass
