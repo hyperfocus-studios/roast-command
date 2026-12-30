@@ -185,6 +185,26 @@ def test_the_forecast_ends_when_the_probe_reaches_the_pull(rate, ends):
         assert (eng.predict(now).pull_time - now).total_seconds() / 60 == pytest.approx(left, abs=0.5)
 
 
+@pytest.mark.parametrize("rate,ends", [(0.3, 120), (0.9, 120), (0.3, 200), (0.9, 200)])
+def test_a_radio_gap_near_the_pull_does_not_bring_the_model_back(rate, ends):
+    eng = _near_the_pull(rate, ends)
+    eng.readings = [r for r in eng.readings if not 1.6 < ends - (r.t - T0).total_seconds() / 60 < 4.6]
+    now = T0 + timedelta(minutes=ends - 1.5)
+    assert (eng.predict(now).pull_time - now).total_seconds() / 60 == pytest.approx(1.5, abs=0.5)
+
+
+def test_a_probe_that_may_have_moved_does_not_lead_the_forecast(monkeypatch):
+    eng = _engine()
+    pull_f = eng.plan.pull_temp_f
+    _readings(eng, "tp08s-1", [(m, 40 + 40 * m / 89) for m in range(90)])
+    _readings(eng, "tp08s-1", [(90 + k / 5, pull_f - 8 + 0.2 * k) for k in range(35)])   # slipped, and now heating fast
+    now = T0 + timedelta(minutes=96.8)
+    assert "tp08s-1" in eng.probe_moves(now)[1]
+    pull = eng.predict(now).pull_time
+    monkeypatch.setattr(CookEngine, "_near_shift", lambda *a: 0.0)
+    assert abs((pull - eng.predict(now).pull_time).total_seconds()) < 1
+
+
 def test_pull_reached_goes_by_the_coolest_probe_in_the_low_roast():
     eng = _engine()
     pull_f = eng.plan.pull_temp_f

@@ -707,7 +707,7 @@ class CookEngine:
         for window in NEAR_WINDOWS_MIN:
             rs = [r for r in meat_now if r.probe_id == coolest.probe_id and r.t >= now - timedelta(minutes=window)]
             if len(rs) < 5 or (rs[-1].t - rs[0].t).total_seconds() < window * 60 / 2:
-                return 0.0
+                continue   # a radio gap: a longer window still has the line
             slope, icpt = np.polyfit([(r.t - now).total_seconds() / 60 for r in rs], [r.temp_f for r in rs], 1)
             if slope * window >= NEAR_RISE_F:
                 left = max(0.0, float((self.plan.pull_temp_f - icpt) / slope))
