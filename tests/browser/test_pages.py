@@ -7790,7 +7790,7 @@ def _results_fixture(browser, site, mutate=None, w=1280, h=900, settings=None, r
 def test_results_page_shows_the_result_the_stats_and_the_accomplishments(browser, site):
     page, problems = _results_fixture(browser, site)
     text = page.text_content("#doneRoot")
-    for want in ("Cook complete", "Served at 6:01 PM, 13 min before the 6:15 PM dinner target", "Target 118°F", "133°F", "3,044", "117 min",
+    for want in ("Cook complete", "Served at 6:01 PM, 43 min before the 6:45 PM dinner target", "Target 118°F", "133°F", "3,044", "117 min",
                  "Low roast", "Steady Month", "Pork Rib Roast Campaign Medal", "2 more counted cooks to Roast Officer"):
         assert want in text, want
     assert page.locator("h1#doneT").evaluate("e => document.activeElement === e")   # a screen reader starts at the title
@@ -7803,7 +7803,7 @@ def test_results_page_shows_the_result_the_stats_and_the_accomplishments(browser
 def test_results_say_what_is_missing_and_never_call_a_miss_a_loss(browser, site):
     def bare(d):
         d["pull"].update(t=None, reached=None, why="No pull was logged.")
-        d["dinner"].update(t="2026-11-26T18:55:00-08:00", late_min=40.0)
+        d["dinner"].update(t="2026-11-26T19:25:00-08:00", late_min=40.0)
         d["accuracy"].update(error_min=31.0, in_window=False)
         d["oven"].update(longest_hold=None, hold_why="No set point had settled oven readings.")
         d["temps"]["probes"] = []
@@ -7812,7 +7812,7 @@ def test_results_say_what_is_missing_and_never_call_a_miss_a_loss(browser, site)
     page, _ = _results_fixture(browser, site, bare)
     text = page.text_content("#doneRoot")
     assert "No pull was logged." in text and "No set point had settled oven readings." in text and "No probe readings after the pull." in text
-    assert "40 min after the 6:15 PM dinner target" in text and "outside the 80% window" in text
+    assert "40 min after the 6:45 PM dinner target" in text and "outside the 80% window" in text
     assert not LOSS_WORDS.search(text), LOSS_WORDS.search(text).group(0)
     page.context.close()
 
