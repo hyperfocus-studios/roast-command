@@ -30,6 +30,7 @@ from ..alerts import STEP_PHASES, Kitchen, active_alarm
 from ..archive import is_imported, own_cooks
 from ..cli import PHASE_CMDS, parse_clock
 from ..cooker_runs import CookerRuns, cooks_with_cookers, set_cooker
+from ..cooker_test import CookerTests
 from ..cookers import CookerExists, CookerStore, NoCooker, cooker_to_dict, cookers_dir
 from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_serve_temp, check_when
@@ -43,6 +44,7 @@ from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
 from .guard import BodyTooLarge, Guard, read_json
 from .notices_routes import add_notices_routes
+from .cooker_test_routes import add_cooker_test_routes
 from .simulation_routes import add_simulation_routes
 from .archive_routes import add_archive_routes
 from .launch import unfinished_cooks
@@ -207,6 +209,7 @@ class Hub:
         self.radio_dir = radio_dir(store)
         self.cookers = CookerStore(cookers_dir(store))
         self.cooker_runs = CookerRuns(store, self.cookers)
+        self.cooker_tests = CookerTests(self.cookers)   # goes on with a test the last server had running
         self.assignments = ProbeAssignments(None)
         self.radio_last: dict[str, Reading] = {}  # every mapped probe's last reading, assigned or not
         if radio:
@@ -406,6 +409,10 @@ class Hub:
     def _on_radio_reading(self, r: Reading) -> None:
         """From the radio thread: to every active cook holding the probe, else to unassigned.jsonl."""
         self.radio_last[r.probe_id] = r
+        try:   # a test of an empty oven is not a cook: it takes a copy, whoever holds the probe
+            self.cooker_tests.feed(r)
+        except Exception:
+            logging.getLogger("roastcmd.server").exception("a reading for the cooker test was lost")
         with self._mx:
             to = [self.slots[c].session for c in self.assignments.holders(r.probe_id) if c in self.slots]
         if not to:
@@ -1063,6 +1070,8 @@ class Hub:
         """Delete a cooker and keep its cooks and runs, moved to another cooker if one is named. The hub lock keeps a
         new cook from naming it in between."""
         with self._mx:
+            if self.cooker_tests.running() == cooker_id:
+                raise CookBusy("an empty-oven test is running here. Finish or cancel it first")
             if move_to is not None and (move_to == cooker_id or self.cookers.get(move_to) is None):
                 raise ValueError("move_to must be another saved cooker")   # before anything is deleted
             c = self.cookers.remove(cooker_id, any(cooker_id in used.values() for _, used in cooks_with_cookers(self.store)))
@@ -1505,6 +1514,8 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     @app.get("/api/cookers/profiles")
     async def get_cooker_profiles():
         return j(await asyncio.to_thread(hub.cooker_runs.catalog, set(hub.cook_ids())))
+
+    add_cooker_test_routes(app, hub, lambda request: has_key(key_of(request)), j)
 
     @app.get("/api/cookers/cooks")
     async def get_cooker_cooks():
