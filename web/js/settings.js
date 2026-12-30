@@ -14,11 +14,12 @@
 //   settingsHref('sound')   // 'settings.html#sound', for a link from another page
 import { SETS, currentSet, chooseSet } from './soundsets.js';
 import { prefs, save, ALARM_FLOOR } from './prefs.js';
+import { fullscreenOffered, rememberFullscreen } from './fullscreen.js';
 import { getAbout } from './state.js';
 import { withKey } from './util.js';
 import { THEMES, UNLOCKABLE, getTheme, setTheme, getFx, setFx, getMotion, setMotion } from './theme.js';
 
-const LEVELS = [['info', 'Info', 'Something happened, nothing to do'], ['warn', 'Warning', 'Action needed soon, such as a pull in 15 min']];
+const LEVELS = [['info', 'Info', 'Something happened, nothing to do'], ['warn', 'Warning', 'Action needed soon, such as a pull in 15 min'], ['complete', 'Cook complete', 'A short finish sound when a cook is marked done']];
 let uid = 0;
 
 function el(tag, props = {}, ...kids) {
@@ -196,9 +197,14 @@ const BUILD = {
   display(p) {
     // read the state when it is clicked: the button stays on screen, so a value read at draw time goes stale
     const go = Object.assign(el('button', { type: 'button', textContent: document.fullscreenElement ? 'Leave full screen' : 'Full screen' }), {
-      onclick: () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); } });
+      onclick: () => {
+        const on = !document.fullscreenElement;
+        rememberFullscreen(on);   // the choice follows every page of this device
+        (on ? document.documentElement.requestFullscreen() : document.exitFullscreen()).catch(() => {});
+      } });
+    go.setAttribute('data-fs-toggle', '');   // the page-wide "tap to enter" listener leaves a press on this button alone
     document.addEventListener('fullscreenchange', () => { go.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; });   // Esc leaves it too; the page is drawn once, so this is added once
-    p.append(row('Full screen', 'For a TV. The menu hides while it is on; Esc leaves. Not remembered between visits.', go, go));
+    p.append(row('Full screen', 'For a TV. Applies to every page on this device. The menu hides on the dashboard only. Each page asks for one tap to go full screen again, since the browser leaves it when the page changes. Esc turns it off.', go, go));
   },
 
   about(p) {
@@ -212,7 +218,7 @@ const BUILD = {
 };
 
 // The sections that exist on this screen: Display only where the browser has full screen and the screen is not a phone.
-const available = id => id !== 'display' || (!!document.documentElement.requestFullscreen && matchMedia('(min-width: 601px)').matches);
+const available = id => id !== 'display' || fullscreenOffered();
 
 // Settings, into `box`: a list of the sections (a nav, one link each, marked with aria-current) and one panel for each section.
 // `sound` ({ isOn(), isWanted(), set(on), preview(level, set) }) comes from alerts.js, which owns the audio context.
