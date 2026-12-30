@@ -3149,6 +3149,8 @@ def test_a_note_with_a_time_is_added_corrected_and_deleted_in_the_log(browser, l
     page.reload()
     page.wait_for_selector("#log li")
     assert page.locator("#log li").all_inner_texts() == shown                                    # the page's order is the server's
+    under = lambda d: page.locator(f"#log h3:has-text('Mar {d}') + ol").inner_text()   # noqa: E731
+    assert "in the pan" in under(2) and "in the pan" not in under(1)                             # and under its own day
     page.keyboard.press("Tab")
     page.focus("#log button")
     page.keyboard.press("Enter")
@@ -3158,6 +3160,7 @@ def test_a_note_with_a_time_is_added_corrected_and_deleted_in_the_log(browser, l
     assert page.input_value("#noteDay") == "2026-03-01"
     page.click("#noteForm button[type=submit]")
     page.wait_for_selector("#log li:has-text('11:00 PM') >> text=water in the pan")
+    assert "in the pan" in under(1) and "in the pan" not in under(2)
     assert page.evaluate("document.documentElement.scrollWidth") <= 391
     page.click("#log button")
     page.click("#noteDelete")

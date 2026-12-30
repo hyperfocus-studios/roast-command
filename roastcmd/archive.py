@@ -197,7 +197,7 @@ def export_cook(store: CookStore, cid: str, raw: bool = False, now: datetime | N
         files |= {n: (d / n).read_bytes() for n in names if n not in (ALERTS, TIMED_NOTES)}
     if ALERTS in names:   # has a lock of its own, and is never rewritten: no need to hold up the session for it
         files[ALERTS] = read_bytes(d)
-    if TIMED_NOTES in names:   # the same
+    if TIMED_NOTES in names:   # has a lock of its own too, and is only ever replaced whole
         files[TIMED_NOTES] = timed_notes.read_bytes(d)
     if raw and RAW not in names:
         files[RAW] = _raw_from_radio_log(store, cid, limit=min(MAX_FILE[RAW], MAX_TOTAL - sum(map(len, files.values()))))
