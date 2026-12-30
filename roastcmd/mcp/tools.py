@@ -718,15 +718,13 @@ def what_if(api: Api, cook_id: str | None = None, **changes: Any) -> dict[str, A
     unsafe = [n for n in safety_new if n.upper().startswith("NOT SAFE")]
     warning = ("The changed plan is NOT SAFE. Do not suggest it." if any(n not in safety for n in unsafe) else
                "NOT SAFE applies to both plans: this change does not fix it.") + " The app says: " + " ".join(unsafe) if unsafe else None
-    moved, buffer = _moved(st), _num(_d(was.get("plan")).get("buffer_min"), 0)
+    moved = _moved(st)
     doubts = [f"{p.get('probe')}: {w}" if isinstance(p.get("probe"), str) else w
               for p in (_probe(_d(x), now, moved) for x in _l(st.get("probes"))) for w in _l(p.get("warnings"))]
     about = ["Both plans are modeled for this moment, not measured. Nothing was changed: to make the change, the user makes it in the app "
              "and at the oven."]
     if phase == "setup":
         about.append("The roast is not in the oven yet: the times are an estimate from its size, as if it went in now.")
-    elif phase == "low_roast" and buffer and any("versus_dinner_time" in _d(s.get("forecast")) for s in (current, changed)):
-        about.append(f"versus_dinner_time is against the plan, which has dinner ready {buffer:g} min before the dinner time.")
     elif phase != "low_roast" and "rest_uncovered" in changes:
         about.append("The model counts the whole rest as uncovered or tented, not only the part from now on.")
     asked = {k: _num(v) if k not in ("dinner_time", "rest_uncovered") else v for k, v in _d(out.get("changes")).items()}

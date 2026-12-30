@@ -66,16 +66,16 @@
  ],
  "prediction": {
   "computed_at": "2026-12-24T16:12:00-08:00",
-  "status": "on_track",
+  "status": "ahead",
   "pull_time": "2026-12-24T18:01:15.921243-08:00",
   "pull_time_lo": "2026-12-24T17:47:19.957368-08:00",
   "pull_time_hi": "2026-12-24T18:13:18.280428-08:00",
   "dinner_ready_time": "2026-12-24T18:41:15.921243-08:00",
-  "minutes_vs_target": -1.3,
+  "minutes_vs_target": 18.7,
   "recommendation": {
    "oven_setpoint_f": 250.0,
    "action": "Keep oven at 250 F",
-   "reason": "Projected 1 min behind the dinner target.",
+   "reason": "Projected 19 min ahead of the dinner target.",
    "gray_band_note": ""
   },
   "core_forecast": [

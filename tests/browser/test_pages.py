@@ -1271,7 +1271,7 @@ def test_overview_in_fixture_mode(browser, site, w, h):
     assert cards.count() == 2
     assert [cards.nth(i).locator("h3").text_content() for i in range(2)] == ["Prime rib, medium-rare", "Top loin, low and slow"]
     first = cards.nth(0).inner_text()
-    assert "85.7°F" in first and "245°F" in first and "On track" in first and "pull at 118°F" in first
+    assert "85.7°F" in first and "245°F" in first and "Ahead" in first and "pull at 118°F" in first
     assert cards.nth(0).locator("a", has_text="Dashboard").get_attribute("href") == "/?cook=2026-12-24_1340_xmas&fixture=1"
     assert cards.nth(1).locator("a", has_text="Phone").get_attribute("href") == "/phone.html?cook=2026-12-24_1455_loin&fixture=1"
     # the links name their cook for screen readers

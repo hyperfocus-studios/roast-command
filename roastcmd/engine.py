@@ -330,7 +330,7 @@ class CookEngine:
             pi = planner.put_in_time(roast, plan, plan.low_oven_f)
             if pi:
                 put = pi["put_in_at"]
-                mvt = (tgt - pull).total_seconds() / 60.0
+                mvt = (tgt - pull).total_seconds() / 60.0 + plan.buffer_min
                 lead = (put - now).total_seconds() / 60.0
                 if lead >= 0:
                     action = (f"Put the roast in the cold oven and turn it on to {plan.low_oven_f:.0f} F at {clock(put)}"
@@ -574,13 +574,15 @@ class CookEngine:
         settle_f = start_f + SETTLED_RISE * (plan.pull_temp_f - start_f)
         settled = enough and (pull_now or (coolest is not None and coolest.temp_f >= settle_f))
         tgt = planner.target_pull_time(plan)
-        mvt = (tgt - pull).total_seconds() / 60.0 if tgt else None
+        mvt = (tgt - pull).total_seconds() / 60.0 + plan.buffer_min if tgt else None   # of dinner, not of the plan (#262)
         # too early to trust the middle of the forecast, but even its early end misses the target: by the
         # on-track band to make the call, then by anything at all to keep it, so it does not come and go
         self._surely_late = (enough and not settled and tgt is not None and lo > tgt + timedelta(
             minutes=0.0 if self._surely_late else planner.status_tolerance_min(float(p10))))
         can_advise = settled or self._surely_late
-        status = planner.classify(mvt, float(p50), can_advise)
+        status = planner.classify(mvt, float(p50), can_advise, plan.buffer_min)
+        if status == Status.AHEAD and not settled:   # advice this early is only for a roast late for its plan
+            status = Status.ON_TRACK
 
         pull_due = None
         well_past = False
@@ -669,8 +671,9 @@ class CookEngine:
         if not enough:
             notes.append("Early forecast.")
         elif self._surely_late:
+            misses = lo > tgt + timedelta(minutes=plan.buffer_min)
             notes.append("Still learning how fast this roast heats, but even the early end of the estimate "
-                         "misses the dinner target.")
+                         + ("misses the dinner target." if misses else f"cuts into your {plan.buffer_min:.0f} min buffer."))
         elif not settled:
             notes.append(f"Early forecast until coolest meat probe reads {settle_f:.0f} F.")
         if fit.chi2_red > 6 and fit.n_points >= 4:

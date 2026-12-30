@@ -7,7 +7,8 @@ Timeline (Alton Brown style reverse sear):
 
 dinner_ready = pull + max(rest, sear_preheat) + sear: the oven preheats during the rest. We aim for the low roast to finish
 ``buffer_min`` before it strictly needs to, so the target pull time is
-dinner_time - buffer - max(rest, preheat) - sear.
+dinner_time - buffer - max(rest, preheat) - sear. The buffer only guides the oven: the status and every number shown are
+measured against the dinner time itself (#262).
 
 A plan with ``sear_min`` 0 has no sear: pull, rest, serve.
 """
@@ -88,14 +89,16 @@ def status_tolerance_min(remaining_min: float) -> float:
     return float(np.clip(0.1 * max(remaining_min, 0.0), 10.0, 20.0))
 
 
-def classify(minutes_vs_target: float | None, remaining_min: float, enough_data: bool) -> Status:
+def classify(minutes_vs_target: float | None, remaining_min: float, enough_data: bool, buffer_min: float = 0.0) -> Status:
+    """``minutes_vs_target`` is against the dinner time. ``buffer_min``: the buffer still to keep, 0 from the pull on. A
+    roast that `recommend` calls late for its plan is never ahead: "Ahead" beside "Raise oven" would contradict it."""
     if not enough_data:
         return Status.INSUFFICIENT_DATA
     if minutes_vs_target is None:
         return Status.ON_TRACK
     tol = status_tolerance_min(remaining_min)
     if minutes_vs_target > tol:
-        return Status.AHEAD
+        return Status.AHEAD if minutes_vs_target - buffer_min >= -tol else Status.ON_TRACK
     if minutes_vs_target < -tol:
         return Status.BEHIND
     return Status.ON_TRACK
@@ -120,7 +123,8 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
               remaining_min: float, outcome_for: Callable[[float], SetpointOutcome],
               last_rec_sp: float | None, enough_data: bool, cut: str = "prime_rib",
               pull_due: bool = False) -> Recommendation | None:
-    """Recommend an oven set point (or holding) to hit dinner_time - buffer.
+    """Recommend an oven set point (or holding) to hit dinner_time - buffer. The reason counts from dinner_time, like the
+    status beside it, and names the buffer when that is all a hotter oven would win back (#262).
 
     Changes < MIN_CHANGE_F, or that gain less than MIN_GAIN_MIN, are not recommended, and set points are rounded to 5 F.
     A previously recommended (not yet applied) set point is kept until one HYSTERESIS_F away gets MIN_GAIN_MIN closer:
@@ -132,10 +136,11 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     target = target_pull_time(plan)
     if target is None or pull_median is None or not enough_data:
         return None
-    diff = (target - pull_median).total_seconds() / 60.0   # + = ahead
+    diff = (target - pull_median).total_seconds() / 60.0   # + = ahead of the plan, buffer included: picks the oven
+    vs_dinner = diff + plan.buffer_min                     # + = ahead of dinner: what the cook reads
     tol = status_tolerance_min(remaining_min)
     hold = Recommendation(oven_setpoint_f=current_sp, action=f"Keep oven at {current_sp:.0f} F",
-                          reason=_diff_text(diff) + ".")
+                          reason=_diff_text(vs_dinner) + ".")
     sear = has_sear(plan)
     catch_up = ("When you pull, start the sear preheat and shorten the rest." if sear
                 else "Dinner will be a little late. The pull is about due, so go by the thermometer." if pull_due
@@ -143,13 +148,18 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     ahead_tol = tol + AHEAD_SLACK_MIN
     if -tol <= diff <= ahead_tol:
         return hold
-    todo = f"Rest roast longer after the pull, up to {90 if sear else 30} min. Roast is {diff:.0f} min early." if diff > 0 else catch_up
+    said = _diff_text(vs_dinner)
+    if diff < 0 and vs_dinner > -1:
+        said += f", short of your {plan.buffer_min:.0f} min buffer"
+    dinner_late = vs_dinner < -tol      # as `classify` has it; else only the buffer is at stake, and dinner is on track
+    todo = (f"Rest roast longer after the pull, up to {90 if sear else 30} min. Roast is {vs_dinner:.0f} min early." if diff > 0
+            else catch_up if dinner_late else f"{said}.")
     too_late = replace(hold, reason=f"{todo} Too late for an oven change to help.")
     if remaining_min < MIN_REMAINING_FOR_CHANGE_MIN:
         return too_late
     lo, hi = plan.oven_min_f, plan.oven_max_f
     if diff < 0 and current_sp >= hi:
-        hold.reason = _diff_text(diff) + f". The oven is already as hot as the plan allows. {catch_up}"
+        hold.reason = f"{said}. The oven is already as hot as the plan allows." + (f" {catch_up}" if dinner_late else "")
         return hold
     # The oven can be set outside the plan's limits, so the limits alone could lower it for a late cook
     # or raise it for an early one.
@@ -173,10 +183,10 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     best = outcome_for(sp)
     verb = "Raise" if sp > current_sp else "Lower"
     new_diff = (target - best.pull).total_seconds() / 60.0 if best.pull else None
-    reason = _diff_text(diff)
+    reason = said
     if new_diff is not None:
-        reason += f"; at {sp:.0f} F: {_diff_text(new_diff).lower().replace('projected ', '')}"
-    if sp >= hi and diff < 0 and (new_diff or 0) < -tol:
+        reason += f"; at {sp:.0f} F: {_diff_text(new_diff + plan.buffer_min).lower().replace('projected ', '')}"
+    if sp >= hi and diff < 0 and new_diff is not None and new_diff + plan.buffer_min < -tol:
         reason += ". " + catch_up.rstrip(".")
     if sp <= lo and diff > 0 and (new_diff or 0) > tol:
         reason += ". Still early at the minimum: plan a longer rest"
@@ -387,7 +397,7 @@ def oven_for_start(roast: Roast, plan: CookPlan, start: datetime, start_f: float
     It goes by the median: the slow side would ask for a much hotter oven one minute after the planned one was still
     fine. ``late``: the planned oven would miss dinner. ``feasible``: the oven returned would not. Both are about dinner
     itself, so a late start may use up the buffer (``buffer_used_min``, at the planned oven). `recommend` aims at dinner
-    minus the buffer, so once the roast is in it can call the same start behind (#262). ``no_margin``: not late, but
+    minus the buffer, so once the roast is in it can ask for a hotter oven to win that back, with the status on track. ``no_margin``: not late, but
     about an even chance of it if the oven stays as planned (`NO_MARGIN_SHARE`).
     """
     tgt = target_pull_time(plan)

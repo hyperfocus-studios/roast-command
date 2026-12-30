@@ -102,7 +102,7 @@
    "oven_setpoint_f": 250.0,
    "pull_temp_f": 118.0,
    "serve_temp_f": null,
-   "status": "on_track",
+   "status": "ahead",
    "pull_time": "2026-12-24T18:01:15.921243-08:00",
    "pull_due": null,
    "dinner_ready_time": "2026-12-24T18:41:15.921243-08:00",
