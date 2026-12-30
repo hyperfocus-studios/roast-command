@@ -4339,7 +4339,7 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
     page.close()
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission", "ember"])
 def test_roast_figures_are_readable_over_the_2d_and_the_3d_view(browser, site, theme):
     """#285: the 3D view is black in every theme, while the 2D roast has the card's color behind it."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 720})
@@ -4630,7 +4630,7 @@ CONTRAST_CASES = {
 }
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission", "ember"])
 @pytest.mark.parametrize("page_name", sorted(CONTRAST_CASES))
 def test_alarm_and_status_text_is_readable_in_every_theme(browser, site, page_name, theme):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
@@ -5000,7 +5000,7 @@ DAY_PAGE = "b6c0a1"   # color.sage.300 in tokens.json, the Day page color
 def test_settings_theme_samples_keep_their_size(browser, site, w):
     page, problems = _open(browser, site, "settings.html", w, 900)
     dots = page.eval_on_selector_all(".set-sw-one i", "els => els.map(e => Math.round(e.getBoundingClientRect().width))")
-    assert len(dots) == 18 and set(dots) == {10}, dots   # the dots stay round, the label gives way instead
+    assert len(dots) == 21 and set(dots) == {10}, dots   # the dots stay round, the label gives way instead
     assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
     page.close()
     assert not problems, "\n".join(problems)
@@ -5013,7 +5013,7 @@ def test_settings_page_has_every_choice_and_the_saved_state_follows_the_browser(
     assert sections[:3] == ["look", "comfort", "sound"] and "sound set" in sections
     for label in ("Match this device", "Night", "Day", "High contrast"):
         assert page.locator(f"input[aria-label='{label}']").count() == 1
-    assert page.locator(".set-sw-one").count() == 6   # a sample for Night and Day under Match this device, then each theme, Mission Ops included
+    assert page.locator(".set-sw-one").count() == 7   # a sample for Night and Day under Match this device, then each theme, Mission Ops and Ember included
     page.locator("input[aria-label='High contrast']").check()
     page.locator("input[aria-label='Reduce motion']").check()
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
@@ -5074,7 +5074,7 @@ def test_the_settings_page_has_no_link_to_itself_left_over_from_the_popup(browse
     assert not problems, "\n".join(problems)
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission", "ember"])
 @pytest.mark.parametrize("w,h", [(1280, 900), (390, 844)])
 def test_settings_page_text_and_theme_samples_are_readable_and_fit(browser, site, theme, w, h):
     ctx = browser.new_context(viewport={"width": w, "height": h})
@@ -5207,6 +5207,24 @@ def test_a_locked_look_is_listed_with_how_to_earn_it_and_cannot_be_picked(browse
     # Night, Day and High contrast are never locked
     assert all(page.get_by_label(n, exact=True).is_enabled() for n in ("Night", "Day", "High contrast"))
     page.close()
+
+
+def test_ember_is_listed_with_its_rank_and_can_be_picked_once_unlocked(browser, site):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    page.goto(f"{site}/settings.html?fixture=1")                      # the fixture has Mission Ops open and Ember not yet
+    radio = page.get_by_label("Ember", exact=True)
+    page.wait_for_function("/Locked/.test(document.querySelector('main').innerText)")
+    assert radio.is_disabled() and not page.get_by_label("Mission Ops", exact=True).is_disabled()
+    assert "Reach the rank of Roast Officer: 15 counted cooks. 7 to go." in page.inner_text("main")
+    _unlock_mission(page, True)
+    page.goto(f"{site}/settings.html?fixture=1")
+    page.wait_for_function("!document.querySelector('input[aria-label=\"Ember\"]').disabled")
+    page.get_by_label("Ember", exact=True).check()
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "ember"
+    page.goto(f"{site}/index.html?fixture=1")
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "ember"
+    ctx.close()
 
 
 def test_the_record_page_follows_the_reveal_option_without_a_reload(browser, live):
@@ -5892,7 +5910,7 @@ def test_closing_the_controls_returns_focus_to_control(browser, site):   # #416 
     assert focused == "ctlBtn"
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission", "ember"])
 @pytest.mark.parametrize("w", [430, 390, 360, 320])
 def test_phone_core_temperature_keeps_its_unit_over_100f(browser, site, theme, w):
     # #337: the Core number was a fixed 52px, so "123.3°F" ran out of its card and the F was cut off
@@ -5922,7 +5940,7 @@ def test_phone_core_temperature_keeps_its_unit_over_100f(browser, site, theme, w
     ctx.close()
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission", "ember"])
 def test_header_status_chips_are_readable_in_every_theme(browser, site, theme):
     """#345: RADIO OFF and VIEW ONLY sat on a fixed dark background, so in Day their text was 1.9 to 1."""
     st = _state(radio={"enabled": False}, can_control=False)

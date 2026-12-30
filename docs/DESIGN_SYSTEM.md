@@ -46,21 +46,21 @@ as the pull temperature, takes the class only. Tabs keep their own keys.
 
 ## Night, Day and High contrast
 
-`<html data-theme="day">`, `"contrast"` or `"mission"` switches the palette (Night is the default and has no attribute).
+`<html data-theme="day">`, `"contrast"`, `"mission"` or `"ember"` switches the palette (Night is the default and has no attribute).
 `<html data-fx="off">` turns off scanlines and glow, and `<html data-motion="reduce">` turns off every animation and
-transition. Settings has a Look section (match this device, Night, Day, High contrast, Mission Ops, and a Scanlines and glow
+transition. Settings has a Look section (match this device, Night, Day, High contrast, Mission Ops, Ember, and a Scanlines and glow
 checkbox) and a Comfort section (Reduce motion). Match this device picks Day when the device asks for a light screen
 and High contrast when it asks for more contrast. The choices are saved in this browser (`rc-theme`, `rc-fx`,
 `rc-motion`). `js/theme-boot.js` applies them before the page paints, so there is no flash. The 3D roast keeps its own
 colors in every theme and follows Reduce motion.
 
 Settings is a page (`settings.html`), never a dialog (#292): there is no focus trap, and a note can link to it. The page shows a sample of each theme's colors. A sample is any element with
-`data-preview="night|day|contrast|mission"`: `css/tokens.css` defines every semantic token again under that attribute, so a
+`data-preview="night|day|contrast|mission|ember"`: `css/tokens.css` defines every semantic token again under that attribute, so a
 theme can be shown inside a page that is in another theme. A new theme gets its sample from the same generator.
 
 Night, Day and High contrast are never locked. A theme changes colors only: alarm and warning words, shapes and
 meanings are the same in every theme. Mission Ops (cyan on blue-black) is the first unlockable theme (#258): the Record unlocks it
-at the rank of Senior Cook (8 counted cooks). The live server saves the unlock the first time it is earned, so it never locks again (a demo
+at the rank of Senior Cook (8 counted cooks), and Ember (warm sand on brown-black, never the Warning yellow) at Roast Officer (15). The live server saves the unlock the first time it is earned, so it never locks again (a demo
 or replay server saves nothing), and Settings shows it locked, with how to earn it, until then. Settings never changes a look you have already saved. Text size is left to the browser zoom,
 because the dashboard is laid out to fit the screen.
 

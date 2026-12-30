@@ -2022,6 +2022,16 @@
    "need": 8,
    "left": 0,
    "how": "Reach the rank of Senior Cook: 8 counted cooks."
+  },
+  {
+   "id": "ember",
+   "name": "Ember",
+   "unlocked": false,
+   "rank_id": "roast-officer",
+   "rank_name": "Roast Officer",
+   "need": 15,
+   "left": 7,
+   "how": "Reach the rank of Roast Officer: 15 counted cooks."
   }
  ]
 }

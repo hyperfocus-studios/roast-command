@@ -949,6 +949,15 @@ def test_mission_ops_unlocks_at_senior_cook_and_a_later_rank_keeps_it_open():
     assert themes(more)["mission"]["unlocked"]
 
 
+def test_ember_unlocks_at_roast_officer_and_is_not_open_at_senior_cook():
+    need = next(r[2] for r in awards.RANKS if r[0] == "roast-officer")
+    senior = awards.evaluate([cook(i, f"2026-01-{i:02d}") for i in range(1, 9)], TODAY)
+    t = themes(senior)["ember"]
+    assert not t["unlocked"] and t["left"] == need - 8 and "Roast Officer" in t["how"] and themes(senior)["mission"]["unlocked"]
+    at = awards.evaluate([cook(i, f"2026-01-{i:02d}") for i in range(1, need + 1)], TODAY)
+    assert themes(at)["ember"]["unlocked"] and themes(at)["ember"]["left"] == 0
+
+
 def test_cooks_that_do_not_count_do_not_unlock_a_look():
     facts = [cook(i, f"2026-01-{i:02d}", counted=False, why_not="x") for i in range(1, 30)]
     assert not themes(awards.evaluate(facts, TODAY))["mission"]["unlocked"]
