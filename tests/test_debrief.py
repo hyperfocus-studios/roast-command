@@ -794,6 +794,20 @@ def test_a_low_check_repeated_in_the_rest_next_to_a_radio_probe(store, first, sa
     assert chicken_temps(store, rs)["safe_skipped_f"] == skipped
 
 
+def test_a_check_at_the_pull_keeps_an_earlier_one_in_line_from_being_left_out(store):
+    # the probe reads 158 at 66 and 160 at the pull: both checks are in line, but the one at the pull always counts
+    assert reached_both(store, [*radio(60, 84, 155), typed(66, 157), typed(70, 162)]) is False
+
+
+def test_a_check_after_the_time_the_note_names_counts(store):
+    # the 150 F is too old after 1:19 PM, but the 158 F it kept from counting is not until 1:21 PM
+    rs = [typed(69, 150), typed(71, 158)]
+    (note,), _ = live_notes(store, rs, [72])
+    assert "again after 1:21 PM" in note, note
+    assert reached_both(store, [*rs, typed(79.5, 170)]) is False
+    assert reached_both(store, [*rs, typed(81.5, 170)]) is True
+
+
 def test_two_lines_with_a_low_check_do_not_clear_each_other(store):
     rs = [f(m, t) for m, t in [(69, 150), (71, 167)] for f in (typed, lambda m, t: meat(m, t, "manual-meat-2", "manual"))]
     assert reached_both(store, rs) is False

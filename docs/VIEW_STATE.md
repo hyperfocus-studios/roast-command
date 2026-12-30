@@ -329,7 +329,9 @@ Notes for page builders:
 * The safe-temperature note and the debrief use one rule (`roastcmd/safecheck.py`, #235). The hand checks from the
   10 minutes before the pull and those in the rest are judged together, per typed-in line (#424). A line can hold different
   spots, so the lowest reading on it counts (#346): a higher one replaces it only if it rose 1 F a minute or less since
-  then (resting pork rises at most 0.7), or the low one is more than 10 minutes old. A lower one always replaces it. So
+  then (resting pork rises at most 0.7), or the low one is more than 10 minutes old. A lower one always replaces it. A check from
+  before the pull that is more than 10 minutes older than the line's newest reading is dropped first, and the later ones are then
+  judged by themselves, so it cannot hide a low one in the rest; the time to check again allows for that. So
   138 F a minute before the pull and 147 F a minute after it is "NOT SAFE YET", and an early safe check cannot hide a later
   low one. A low check from before the pull is left out only when it, and every other check on its line in those 10 minutes,
   was in line with a probe that reached the safe temperature in the rest. A check at the pull itself is never left out. When the

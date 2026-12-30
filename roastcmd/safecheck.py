@@ -58,6 +58,7 @@ def safe_result(readings: Iterable[Reading], meat_ids: Iterable[str], trusted: l
         if by_hand and newest is not None:
             early[pid] = [r for r in before if pull - r.t <= RECENT]
             counted |= {id(r) for r in early[pid] if newest.t - r.t <= HAND_OLD}
+    # two passes: the first finds the lines that a low check holds back, the one at the end judges without the checks left out
     lines: dict[str, tuple[Reading, list[Reading]]] = {}
     safe_peaks([r for r in trusted if id(r) in counted], moves, safe_f, lines)
     confirmed = {r.probe_id for r in trusted if id(r) in in_rest and r.temp_f >= safe_f
