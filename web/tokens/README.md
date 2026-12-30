@@ -5,8 +5,8 @@
 
 | File | For |
 |---|---|
-| `../css/tokens.css` | the app: `--rc-*` custom properties, night by default, `:root[data-theme="day"]`, `"contrast"` and `"mission"` for the other themes |
-| `tokens.studio.json` | designers: Tokens Studio sets `core`, `night`, `day` and two themes, Night and Day (High contrast and Mission Ops are not exported) |
+| `../css/tokens.css` | the app: `--rc-*` custom properties, night by default, `:root[data-theme="day"]`, `"contrast"`, `"mission"` and `"ember"` for the other themes |
+| `tokens.studio.json` | designers: Tokens Studio sets `core`, `night`, `day` and two themes, Night and Day (High contrast, Mission Ops and Ember are not exported) |
 
 ## Two tiers
 - **core**: raw values (`color.phosphor.500`, `color.sage.300`). Name says what it is.
