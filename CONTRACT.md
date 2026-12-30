@@ -81,7 +81,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   `plans.jsonl` (#132) holds how `plan.json` changed during the cook, one `{t, field, old, new, by}` per line, oldest first: `t` with its
   time zone, `field` a `CookPlan` field, `old` and `new` as `plan.json` writes them (null for a value that is not set). `plan.json` stays the
   current plan. `by` is `"cook"` for a change someone made, `"app"` for a pull temperature worked out from the serving temperature,
-  which is added only once it has moved 1 F since its last line (`session.PULL_LOG_F`). So an `old` pull can be up to 1 F from the `new` of the line before.
+  which is added for its first move and then only once it has moved 1 F since its last line, also across a restart (`session.PULL_LOG_F`). So an `old` pull can be up to 1 F from the `new` of the line before.
   `CookSession` writes it after each save of the plan; a save that changes nothing adds no line. It is not in `events.jsonl` because the engine reads
   every line there as a mark in the cook, and undo rewrites that file. The plan at a moment: for each field, the `old` of its first line after that
   moment, or `plan.json` if there is none. A cook without the file never changed its plan or is from before it was kept.

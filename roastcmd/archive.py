@@ -364,11 +364,12 @@ def _check_timed_note(d: dict[str, Any], now: datetime) -> datetime:
 
 
 def _check_plan_change(d: dict[str, Any], now: datetime) -> datetime:
-    """One line of plans.jsonl, as CookSession writes it. A field this version does not know is kept."""
+    """One line of plans.jsonl, as CookSession writes it. A field this version does not know may have any simple value."""
     field = d["field"]
     if not (isinstance(field, str) and field):
         raise ValueError("field must be a short text")
-    _check_text(d, "field", "by")
+    _check_text({"by": d["by"]}, "by")
+    _check_text(d, "field")
     for k in ("old", "new"):
         v = d[k]
         if v is None and (field not in PLAN_LIMITS or field in OPTIONAL):

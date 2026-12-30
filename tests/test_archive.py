@@ -692,7 +692,7 @@ def test_bad_plan_changes_are_refused(tmp_path, good, kw):
     refused(tmp_path, zipped({**good[0], archive.PLANS: json.dumps(plan_change(**kw)).encode()}), "plans.jsonl line 1")
 
 
-@pytest.mark.parametrize("gone", ["t", "field", "old", "new"])
+@pytest.mark.parametrize("gone", ["t", "field", "old", "new", "by"])
 def test_a_plan_change_without_a_part_is_refused(tmp_path, good, gone):
     line = {k: v for k, v in plan_change().items() if k != gone}
     refused(tmp_path, zipped({**good[0], archive.PLANS: json.dumps(line).encode()}), f"'{gone}' is missing")

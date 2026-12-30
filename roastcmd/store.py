@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import time
@@ -152,6 +153,21 @@ class CookStore:
 
     def load_plan(self, cid: str) -> CookPlan:
         return plan_from_dict(json.loads((self.path(cid) / "plan.json").read_text(encoding="utf-8")))
+
+    def last_logged_pull(self, cid: str) -> float | None:
+        """The pull temp in the last usable line about it in plans.jsonl, or None. Damaged lines are skipped."""
+        try:
+            lines = (self.path(cid) / PLANS_FILE).read_bytes().split(b"\n")
+        except OSError:   # no file: the plan never changed
+            return None
+        for line in reversed(lines):
+            try:
+                d = json.loads(line)
+                if d["field"] == "pull_temp_f" and math.isfinite(d["new"]):
+                    return float(d["new"])
+            except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
+                continue
+        return None
 
     def append_plan_changes(self, cid: str, changes: list[dict[str, Any]]) -> None:
         """Add lines to plans.jsonl. A last line cut short by a crash does not take the next one with it."""

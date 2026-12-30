@@ -120,6 +120,24 @@ def test_a_resumed_cook_goes_on_with_the_history(s):
     assert changes(s) == [("rest_min", 30.0, 41.0, "cook"), ("rest_min", 41.0, 42.0, "cook")]
 
 
+@pytest.mark.parametrize("logged", [True, False], ids=["a line before", "no line yet"])
+def test_small_moves_of_a_worked_out_pull_add_up_across_resumes(s, logged):
+    if logged:
+        s.set_pull_temp(121)
+    first = s.eng.plan.pull_temp_f
+    s.set_serve_temp(130)
+    with open(path(s), "ab") as f:                         # damaged lines after the last good one are skipped
+        f.write(b'\xff\n[1]\n{"field": "pull_temp_f", "new": NaN}\n{"field": "pull_temp_f", "new": "9"}\n{"fie')
+    for n in range(1, 4):
+        s = resume(s)
+        s.eng.plan.pull_temp_f = first + 0.6 * n
+        s._saved_pull_f = first + 0.6 * (n - 1)
+        s._save_derived_pull(s.now())
+    good = [json.loads(x) for x in path(s).read_bytes().split(b"\n") if x.startswith(b'{"t"')]
+    assert [(x["old"], x["new"]) for x in good if x["by"] == "app"] == (
+        [(first, first + 1.2)] if logged else [(first, first + 0.6), (first + 0.6, first + 1.8)])
+
+
 def test_a_history_that_cannot_be_written_does_not_stop_anything(s):
     path(s).mkdir()                                        # open() fails on every platform
     heard = []

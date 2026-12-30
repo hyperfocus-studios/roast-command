@@ -114,9 +114,9 @@ class CookSession:
         self._saved_pull_f = eng.plan.pull_temp_f
         try:   # the engine may have worked out another pull temp since the save
             self._plan_was = store.load_plan(cid)   # as plan.json has it, to see what the next save changes
+            self._logged_pull_f = store.last_logged_pull(cid)   # None: no line about it yet
         except Exception:   # only the history needs it
-            self._plan_was = replace(eng.plan)
-        self._logged_pull_f = self._plan_was.pull_temp_f
+            self._plan_was, self._logged_pull_f = replace(eng.plan), None
         self._skip_old_steps()
 
     # ------------------------------------------------------------------ events
@@ -281,13 +281,14 @@ class CookSession:
             for name in (f.name for f in fields(CookPlan)):
                 old, by = before.get(name), "cook"
                 if name == "pull_temp_f" and derived:
-                    if abs(plan.pull_temp_f - self._logged_pull_f) < PULL_LOG_F:
+                    last = self._logged_pull_f   # the first move always gets a line, so a resume knows where to count from
+                    if plan.pull_temp_f == was.pull_temp_f if last is None else abs(plan.pull_temp_f - last) < PULL_LOG_F:
                         continue
-                    old, by = self._logged_pull_f, "app"
+                    old, by = old if last is None else last, "app"
                 elif getattr(was, name) == getattr(plan, name):   # not the text: one time can be written in two zones
                     continue
                 lines.append({"t": self.now().isoformat(), "field": name, "old": old, "new": after.get(name), "by": by})
-            if not derived or any(x["field"] == "pull_temp_f" for x in lines):
+            if any(x["field"] == "pull_temp_f" for x in lines):
                 self._logged_pull_f = plan.pull_temp_f
             if lines:
                 self.store.append_plan_changes(self.cid, lines)
