@@ -20,7 +20,6 @@ export const nextClock = (hhmm, now) => { const [h, m] = hhmm.split(':').map(Num
 export const isoLocal = ms => { const d = new Date(ms), o = -d.getTimezoneOffset(), s = o >= 0 ? '+' : '-'; return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:00${s}${p2(Math.floor(Math.abs(o) / 60))}:${p2(Math.abs(o) % 60)}`; };
 // '' for today, 'tomorrow' or a weekday otherwise (local dates)
 export const dayWord = (ms, now) => { const a = new Date(ms), b = new Date(now); a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0); const n = Math.round((a - b) / 86400000); return n === 0 ? '' : n === 1 ? 'tomorrow' : a.toLocaleDateString(undefined, { weekday: 'long' }); };
-export const hhmmss = ms => { const d = new Date(ms); return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()); };
 export const f1 = v => (v == null || isNaN(v) ? '--' : Number(v).toFixed(1));
 export const f0 = v => (v == null || isNaN(v) ? '--' : Math.round(v).toString());
 export const durHM = m => { if (m == null || isNaN(m)) return '--'; m = Math.round(m); return Math.floor(m / 60) + 'h ' + p2(m % 60) + 'm'; };
@@ -68,6 +67,33 @@ export function noteLevel(n) {
 
 // The pull is due and the roast is still in (VIEW_STATE pull_due), or null.
 export const pullDue = P => (P && P.fitted_params && P.fitted_params.pull_due) || null;
+// A meat reading has reached the pull temperature, from a probe that can be trusted: this is when the alarm sounds.
+export const pullNow = P => { const due = pullDue(P); return !!due && due.reading && !due.doubt; };
+// The clock on the way to the pull, in seconds down to zero, where it meets the alarm. The alarm waits for a reading and the
+// forecast is some seconds off, so in the last 5 minutes the clock never jumps: it runs a little fast or slow to end with the
+// forecast, slows through the last 15 seconds, and waits at 1 for the alarm, which takes it to zero. A forecast that moves by
+// more than a minute is shown at once. `now` is the cook's clock in ms; `again` redraws while the last seconds run off.
+const SLEW_S = 300, JUMP_S = 60, EASE_S = 15, RUN_OFF_S = 20, RUN_OFF_RATE = 12;
+let pc = null;   // {cook, left, now, off}: what the clock showed last; off is when the alarm came, on the browser's clock
+export function pullCount(cookId, P, seconds, now, again) {
+  if (pc && pc.cook !== cookId) pc = null;
+  if (pullNow(P)) {
+    if (!pc || pc.left > RUN_OFF_S) return hms(0);
+    if (pc.off == null) pc.off = performance.now();
+    const s = Math.max(0, pc.left - (performance.now() - pc.off) / 1000 * RUN_OFF_RATE);
+    if (s > 0 && again) setTimeout(again, 80);
+    return hms(s);
+  }
+  if (seconds == null || isNaN(seconds) || pullDue(P)) { pc = null; return hms(seconds); }
+  const dt = pc && pc.off == null ? (now - pc.now) / 1000 : -1;
+  let left = seconds;
+  if (dt >= 0 && dt < 5 && pc.left <= SLEW_S && Math.abs(seconds - pc.left + dt) <= JUMP_S) {
+    const rate = pc.left < EASE_S ? Math.max(0.3, pc.left / EASE_S) : Math.min(2, Math.max(0.5, pc.left / Math.max(1, seconds + dt)));
+    left = pc.left - dt * rate;
+  }
+  pc = { cook: cookId, left: Math.max(1, left), now, off: null };
+  return hms(pc.left);
+}
 // The status in words when the roast is well past its pull: how far, not how many minutes behind dinner. A probe that may
 // have moved is no proof of that, so then it goes by the model, or says to check the probe. Else ''.
 export function pastPull(d) {
@@ -148,6 +174,9 @@ export function phaseTimes(st) {
 // The roast is on its final rest: it is resting and the server says the sear stands (CookEngine.final_rest).
 export const finalRest = (st, pt) => st.phase === 'rest' && hasSear(st.plan || {}) && pt.actual.sear != null
   && pt.actual.sear <= T(st.now);   // not a sear marked a few minutes ahead
+// Words to put after an expected peak: it covers the rest only, so a cook with a sear ends hotter (#302). Not for a
+// cook marked done with no sear logged: it had none.
+export const peakLeavesOut = st => (hasSear(st.plan || {}) && (st.phase !== 'done' || phaseTimes(st).actual.sear != null) ? ' without the sear' : '');
 // The planned end of the sear. The schedule's done entry moves with the clock once the sear runs over (#387).
 export const searEnd = (st, pt) => (pt.t.sear == null ? null : pt.t.sear + ((st.plan || {}).sear_min ?? 10) * MIN);
 // When dinner is ready: the schedule's done entry (the actual time once served), else

@@ -106,7 +106,7 @@ def test_a_moved_probe_is_named_and_its_keys_keep_the_id(cook):
     assert not any(" jumped " in t for t in texts(cook))
     assert cook.confirm_probe(P1).startswith("Correct probe position confirmed: center at ")
     assert cook.said[-1]["confirmed_probe"] == P1 and cook.eng.events[-1].note == f"probe_confirmed {P1}"
-    assert cook.undo().startswith("removed confirmed position of center @ ")
+    assert cook.undo().startswith("removed confirmed position of center at ")
     with pytest.raises(ValueError, match="^Probe 2 is not in doubt"):
         cook.confirm_probe(P2)
 
@@ -125,7 +125,7 @@ def test_a_probe_that_left_the_cook_keeps_its_name(cook):
 def test_a_typed_in_probe_has_the_name_it_was_entered_with(cook):
     cook.add_reading("m", 70, at(10))
     assert [p["label"] for p in cook.probes(at(10))][-1] == "Meat 1 (manual)"
-    assert cook.undo().startswith("removed reading Meat 1 (manual) 70 F @ ")
+    assert cook.undo().startswith("removed reading Meat 1 (manual) 70 F at ")
 
 
 def test_without_a_session_a_radio_probe_keeps_its_id():

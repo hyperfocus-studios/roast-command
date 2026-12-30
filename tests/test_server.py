@@ -3,13 +3,14 @@ import json
 import time
 from dataclasses import replace
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from roastcmd import planner, profiles
 from roastcmd.engine import CookEngine
-from roastcmd.models import Phase, PhaseEvent, Roast
+from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
 from roastcmd.profiles import DEFAULT_PROFILE, catalog, plan_for
 from roastcmd.server.app import Hub, create_app, schedule_for
 from roastcmd.archive import export_cook, import_cook
@@ -160,7 +161,7 @@ def test_cook_command_pushes_state(live):
                    headers=h).json()
         assert r["ok"], r
         r = c.post("/api/command", json={"cmd": "in", "args": {}}, headers=h).json()
-        assert r["ok"] and "low_roast" in r["message"]
+        assert r["ok"] and "low roast at" in r["message"]
         m = wait_for(ws, lambda m: m["type"] == "state" and m["state"]["phase"] == "low_roast"
                      and m["state"]["prediction"] is not None)
         check_state(m["state"], readings=False)
@@ -331,14 +332,21 @@ def test_resume_reads_a_number_probe_id_as_text(live):
     assert c.get("/api/overview", headers=h).status_code == 200
 
 
-def test_resume_reports_a_null_probe_id(live):
+def test_resume_skips_a_damaged_reading_and_names_its_line(live, caplog):   # #448
     c, hub = live
     h = {"X-Roast-Key": KEY}
     cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
     hub.set_session(None)
-    _damage(hub, cid, "readings.jsonl", lambda t: t + _reading_line(None))
-    r = c.post("/api/cook/resume", json={}, headers=h)
-    assert r.status_code == 400 and hub.session is None
+    _damage(hub, cid, "readings.jsonl", lambda t: _reading_line("a") + "\n" + _reading_line(None) + _reading_line("a"))
+    with caplog.at_level("WARNING", logger="roastcmd.server"):
+        r = c.post("/api/cook/resume", json={}, headers=h)
+        assert r.status_code == 200 and r.json()["ok"] and r.json()["probe_notes"] == []
+        assert c.get("/api/state", headers=h).status_code == 200
+        assert c.get(f"/api/cooks/{cid}/debrief", headers=h).status_code == 200
+    assert len(hub.session.eng.readings) == 2
+    assert [n["text"] for n in hub._notices if n["level"] == "warn"] == ["Skipped line 3 of readings.jsonl: damaged reading."]
+    logged = [x.getMessage() for x in caplog.records if "damaged line" in x.getMessage()]   # once, not on every page load
+    assert len(logged) == 1 and cid in logged[0] and "line 3: probe_id must be text, not None" in logged[0]
 
 
 def test_plan_preview(live):
@@ -355,6 +363,44 @@ def test_plan_preview(live):
     p50s = [r["p50"] for r in out["table"]]
     assert p50s == sorted(p50s, reverse=True)  # hotter oven, shorter cook
     assert c.get("/api/plan_preview", params={"weight_lb": 9}).status_code == 400
+
+
+def _field_types(x, path=""):
+    """{(field path, JSON type)}. The entries of a list share one path, and a time is not just any text."""
+    if isinstance(x, dict):
+        return {(path, "object")}.union(*(_field_types(v, f"{path}.{k}") for k, v in x.items()))
+    if isinstance(x, list):
+        return {(path, "list")}.union(*(_field_types(v, path + "[]") for v in x))
+    if isinstance(x, str):
+        try:
+            return {(path, "time" if datetime.fromisoformat(x).tzinfo else "time without a zone")}
+        except ValueError:
+            return {(path, "text")}
+    return {(path, "null" if x is None else "bool" if isinstance(x, bool) else "number")}
+
+
+def test_plan_preview_fixture_has_the_servers_fields(live):   # #273
+    """web/fixtures/plan_preview.json is the answer to the first request here. Only names and types are compared: the
+    numbers can differ between machines. If this fails, save the new answer there and update docs/VIEW_STATE.md."""
+    c, _ = live
+    fixture = json.loads((Path(__file__).resolve().parents[1] / "web/fixtures/plan_preview.json").read_text(encoding="utf-8"))
+    want = _field_types(fixture)
+    roast = dict(profile="pork-rib-roast", weight_lb=5, length_in=8, girth_in=15.5)
+    dinner = dict(dinner_time="2026-12-25T18:00:00-08:00")
+
+    def got(**kw):
+        r = c.get("/api/plan_preview", params={**roast, **kw})
+        assert r.status_code == 200, r.text
+        return _field_types(r.json())
+    assert got(**dinner, serve_temp_f=145) == want
+    # no field comes or goes with the request: `notes` can be empty, and without a dinner time `put_in_by` is null
+    no_notes = want - {(".notes[]", "text")}
+    assert len(no_notes) == len(want) - 1
+    assert got(**dinner) == no_notes
+    no_time = {(p, "null" if t == "time" else t) for p, t in want}
+    assert no_time - want == {(".put_in_by", "null"), (".table[].put_in_by", "null")}
+    assert got(serve_temp_f=145) == no_time
+    assert got(pull_temp_f=120) == no_time   # its note is the unsafe pull warning
 
 
 def test_plan_preview_range_counts_on_oven_advice_but_the_put_in_time_does_not(live):
@@ -712,16 +758,40 @@ def test_a_done_cook_keeps_predicting_while_its_rest_may_still_rise(tmp_path, pu
     assert hub._predict_due(sl) is due
 
 
+def test_a_reading_that_reaches_the_pull_asks_for_a_forecast_at_once(tmp_path):
+    """The alarm comes from the forecast, so waiting for the next one held it back by up to 30 s."""
+    from roastcmd.server.app import Slot
+    from roastcmd.session import CookSession
+    roast, plan = Roast(5.0, 8.0, 15.5, start_temp_f=38), plan_for()
+    now = datetime.now().astimezone()
+    store = CookStore(tmp_path)
+    cid = store.create(roast, plan, now - timedelta(hours=3))
+    eng = CookEngine(roast, plan)
+    eng.add_event(PhaseEvent(now - timedelta(hours=3), Phase.LOW_ROAST, oven_setpoint_f=250))
+    s = CookSession(store, cid, eng)
+    sl = Slot(s)
+    hub = Hub(CookStore(tmp_path / "hub"), mode="live", key=KEY)
+    s.listeners.append(lambda ev: hub._on_event(sl, ev))
+
+    def asks(ago_s, under_f):
+        sl.predict_now = False
+        s.ingest_reading(Reading(now - timedelta(seconds=ago_s), "tp08s-1", ProbeRole.MEAT, plan.pull_temp_f - under_f, "rtl_433"))
+        return sl.predict_now
+    assert not asks(36, 0.2)
+    assert asks(24, 0)
+    s.predict(now)
+    assert s.prediction.fitted_params["pull_due"]["reading"]
+    assert not asks(12, -0.2)   # the alarm is up: back to a forecast every 30 s
+
+
 @pytest.mark.parametrize("name, raw", [
-    ("roast.json", b"\xff\xfe\x00bad"), ("plan.json", b"\xff\xfe\x00bad"), ("readings.jsonl", b"\xff\xfe\x00bad"),
+    ("roast.json", b"\xff\xfe\x00bad"), ("plan.json", b"\xff\xfe\x00bad"),
     ("roast.json", b"[]"), ("plan.json", b"[]"), ("roast.json", b'["x"]'), ("plan.json", b"null"),
     ("roast.json", b""), ("plan.json", b'{"dinner_time": "nonsense"'),   # the last one is cut off
     ("plan.json", b'{"dinner_time": "nonsense"}'),   # whole JSON, a value that is no time
     ("events.jsonl", b'{"t": "nonsense", "phase": "low_roast"}\n'),
     ("events.jsonl", b'{"t": "2030-01-01T10:00:00+00:00", "phase": "nope"}\n'),   # a good time, an unknown phase
-    ("events.jsonl", b'{"t": "2030-01-01T10:00:00", "phase": "low_roast"}\n'),   # a good phase, a time without a zone
-    ("readings.jsonl", b'{"t": "2030-01-01T10:00:00+00:00", "probe_id": "a", "role": "meat", "temp_f": "hot"}\n'),
-    ("readings.jsonl", b'{"t": "2030-01-01T10:00:00", "probe_id": "a", "role": "meat", "temp_f": 100}\n')])
+    ("events.jsonl", b'{"t": "2030-01-01T10:00:00", "phase": "low_roast"}\n')])   # a good phase, a time without a zone
 def test_resume_gives_a_400_for_any_damaged_file(live, name, raw):   # #325
     c, hub = live
     h = {"X-Roast-Key": KEY}

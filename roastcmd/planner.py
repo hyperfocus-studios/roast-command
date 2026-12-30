@@ -31,6 +31,8 @@ from .profiles import fixed_carryover_f, safe_temp_f, serve_min_pull_f, serve_ri
 GRAY_BAND_THRESHOLD_F = 145.0
 MIN_CHANGE_F = 10.0
 HYSTERESIS_F = 10.0
+MIN_GAIN_MIN = 2.0          # an oven change, or a new one in place of the one advised, gets this much closer to dinner
+KEEP_GAIN_MIN = 1.0         # advice already given stands while it gets at least this much closer
 MIN_REMAINING_FOR_CHANGE_MIN = 40.0
 AHEAD_SLACK_MIN = 10.0      # finishing early is cheap: the roast can rest/hold longer
 # The range shown before the cook (setup_range_minutes). With the fitter's priors at full size, a range that says 80%
@@ -120,9 +122,10 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
               pull_due: bool = False) -> Recommendation | None:
     """Recommend an oven set point (or holding) to hit dinner_time - buffer.
 
-    Hysteresis: changes < MIN_CHANGE_F are not recommended, set points are rounded to 5 F,
-    and a previously recommended (not yet applied) set point is kept unless the new optimum
-    differs from it by >= HYSTERESIS_F.
+    Changes < MIN_CHANGE_F, or that gain less than MIN_GAIN_MIN, are not recommended, and set points are rounded to 5 F.
+    A previously recommended (not yet applied) set point is kept until one HYSTERESIS_F away gets MIN_GAIN_MIN closer:
+    late in a roast the oven hardly moves the pull, and the advice must not fade while the cook gets to it (#198). Once
+    it gains less than KEEP_GAIN_MIN, the reason says that it is too late.
 
     ``pull_due``: the model says the roast is already at its pull temp, so nothing may tell the cook to wait (#195).
     """
@@ -140,12 +143,10 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     ahead_tol = tol + AHEAD_SLACK_MIN
     if -tol <= diff <= ahead_tol:
         return hold
+    todo = f"Rest roast longer after the pull, up to {90 if sear else 30} min. Roast is {diff:.0f} min early." if diff > 0 else catch_up
+    too_late = replace(hold, reason=f"{todo} Too late for an oven change to help.")
     if remaining_min < MIN_REMAINING_FOR_CHANGE_MIN:
-        if diff > 0:
-            hold.reason = f"Rest roast longer after the pull, up to {90 if sear else 30} min. Roast is {diff:.0f} min early."
-        else:
-            hold.reason = f"{catch_up} Too late for an oven change to help."
-        return hold
+        return too_late
     lo, hi = plan.oven_min_f, plan.oven_max_f
     if diff < 0 and current_sp >= hi:
         hold.reason = _diff_text(diff) + f". The oven is already as hot as the plan allows. {catch_up}"
@@ -154,24 +155,22 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     # or raise it for an early one.
     cands = [float(s) for s in np.arange(round5(lo), round5(hi) + 0.1, 5.0)
              if lo <= s <= hi and (s >= current_sp if diff < 0 else s <= current_sp)]
-    best, best_err = None, None
-    for s in cands:
-        o = outcome_for(s)
-        if o.pull is None:
-            err = 1e9
-        else:
-            err = abs((target - o.pull).total_seconds() / 60.0)
-        err += 0.02 * abs(s - current_sp)  # tie-break toward the smaller change
-        if best_err is None or err < best_err:
-            best, best_err = o, err
-    if best is None:
+    if not cands:
         return hold
-    sp = best.setpoint_f
-    if last_rec_sp is not None and abs(sp - last_rec_sp) < HYSTERESIS_F and abs(last_rec_sp - current_sp) >= MIN_CHANGE_F:
+
+    def miss(s: float) -> float:
+        pull = outcome_for(s).pull
+        return 1e9 if pull is None else abs((target - pull).total_seconds() / 60.0)
+    sp = min(cands, key=lambda s: miss(s) + 0.02 * abs(s - current_sp))  # tie-break toward the smaller change
+    stay = miss(current_sp)
+    if (last_rec_sp in cands and abs(last_rec_sp - current_sp) >= MIN_CHANGE_F and stay - miss(last_rec_sp) >= KEEP_GAIN_MIN
+            and (abs(sp - last_rec_sp) < HYSTERESIS_F or miss(last_rec_sp) - miss(sp) < MIN_GAIN_MIN)):
         sp = last_rec_sp
-        best = outcome_for(sp)
+    elif stay < 1e9 and stay - miss(sp) < MIN_GAIN_MIN and any(abs(s - current_sp) >= MIN_CHANGE_F for s in cands):
+        return too_late
     if abs(sp - current_sp) < MIN_CHANGE_F:
         return hold
+    best = outcome_for(sp)
     verb = "Raise" if sp > current_sp else "Lower"
     new_diff = (target - best.pull).total_seconds() / 60.0 if best.pull else None
     reason = _diff_text(diff)

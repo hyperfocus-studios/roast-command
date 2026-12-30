@@ -20,6 +20,7 @@ import json
 import os
 import re
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
@@ -164,6 +165,29 @@ def test_style_guide_draws_every_icon_and_cut(browser, site):
     assert got["unknown"] == ""
 
 
+def test_style_guide_shows_each_color_once(browser, site):
+    """Every theme sets the same token names, so a name was drawn once per theme that sets it (#476)."""
+    css = (ROOT / "web/css/tokens.css").read_text(encoding="utf-8")
+    first_seen = list(dict.fromkeys(re.findall(r"--rc-([\w-]+)\s*:", css)))
+    page, _ = _open(browser, site, "styleguide.html", 1280, 900)
+    labels = lambda id_: page.locator(f"#{id_} b").all_inner_texts()   # noqa: E731
+    semantic = labels("semantic")
+    for shown, kinds in ((semantic, r"bg|line|grid|text|accent|status|series"), (labels("prims"), "color-")):
+        assert shown == [n for n in first_seen if re.match(kinds, n)] != [], "each name once, in the order of tokens.css"
+    # the swatches still follow the theme
+    card = page.locator("#semantic div", has=page.get_by_text("bg-card", exact=True)).locator("span")
+    drawn = set()
+    for theme in ("day", "contrast", "mission", "night"):
+        page.select_option("#theme", theme)
+        page.wait_for_timeout(100)   # the page redraws them in a timer
+        now = page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--rc-bg-card').trim()")
+        assert card.inner_text() == now, theme
+        assert labels("semantic") == semantic, theme
+        drawn.add(now)
+    assert len(drawn) == 4, "the theme did not change"
+    page.close()
+
+
 def test_dashboard_shows_the_cook(browser, site):
     page, _ = _open(browser, site, "index.html", 1512, 860)
     text = lambda sel: page.inner_text(sel).strip()   # noqa: E731
@@ -253,13 +277,16 @@ def _open_state(browser, site, page_name, w, h, state, button):
 
 
 def _change(page, js: str) -> None:
-    """Change the state in the page (`st`) and tell the subscribers, as a pushed state update does."""
+    """Change the state in the page (`st`) and tell the subscribers, as a pushed state update does. Returns once the page
+    has drawn it: the pages draw in the next animation frame, which can take longer than a fixed pause while the 3D
+    model loads (#311). A frame's callbacks run in the order they were asked for, so the one here runs after the page's."""
     page.evaluate("""async js => {
         const { store, localNotice } = await import('/js/state.js');
         new Function('st', js)(store.view.state);
         localNotice('info', 'changed');
+        await new Promise(drawn => requestAnimationFrame(drawn));
     }""", js)
-    page.wait_for_timeout(150)
+    page.wait_for_timeout(150)   # for what follows the drawing, such as a dialog that closes
 
 
 def _rows(page) -> dict[str, str]:
@@ -473,6 +500,20 @@ def test_open_plan_follows_changes(browser, site):
     assert not page.is_visible("dialog.plan") and not page.is_visible("#plan")
 
 
+@pytest.mark.parametrize("page_name,w,h,shown", [("index.html", 1512, 860, "#pullat"), ("phone.html", 390, 844, "#coreS")])
+def test_a_change_is_read_after_a_slow_frame(browser, site, page_name, w, h, shown):
+    """The helper `_change`: a page that takes 600 ms to draw a change is not read before it has (#311)."""
+    page = _open_state(browser, site, page_name, w, h, _state(), shown)
+    page.evaluate("""() => {
+        const frame = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = f => frame(() => setTimeout(() => f(performance.now()), 600));
+    }""")
+    _change(page, "st.phase = 'rest'; st.peak_temp_f = 167.2; "
+                  "st.events.push({t: new Date(Date.now() - 6 * 60000).toISOString(), phase: 'rest', oven_setpoint_f: null, note: ''})")
+    assert "expected peak 167" in page.inner_text(shown)
+    page.close()
+
+
 def test_main_page_shows_the_expected_peak_in_the_rest_and_after_done(browser, site):
     page = _open_state(browser, site, "index.html", 1512, 860, _state(), "#pullat")
     sub = lambda: page.inner_text("#pullat")
@@ -488,6 +529,51 @@ def test_main_page_shows_the_expected_peak_in_the_rest_and_after_done(browser, s
     _change(page, "st.phase = 'rest'; st.peak_temp_f = null; st.events = st.events.filter(e => !['sear', 'done'].includes(e.phase))")
     assert "expected peak" not in sub()
     page.close()
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+def test_an_expected_peak_says_when_it_leaves_out_the_sear(browser, site, page_name, w, h):   # #302
+    page = _open_state(browser, site, page_name, w, h, _state(), "#count")
+    phone = page_name == "phone.html"
+    text = lambda: page.inner_text("body")
+    mark = "st.events.push({t: new Date(new Date(st.now) - %d * 60000).toISOString(), phase: '%s', oven_setpoint_f: null, note: ''}); st.phase = '%s'; "
+    _change(page, "st.peak_temp_f = 128.2; " + mark % (20, "rest", "rest"))
+    peak = "expected peak 128.2°F" if phone else "expected peak 128°F"
+    assert text().count(peak + " without the sear") == text().count(peak) == (2 if phone else 1)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    _change(page, mark % (5, "sear_preheat", "sear_preheat"))
+    assert text().count(peak + " without the sear") == text().count(peak) > 0
+    _change(page, mark % (0, "done", "done"))                      # served with no sear: nothing is left out
+    assert peak in text() and "without the sear" not in text()
+    if phone:
+        assert "Expected peak if left to rest: 128.2°F." in text()
+        _change(page, "st.schedule.find(s => s.phase === 'sear').estimated = false")   # served after the sear
+        assert "Expected peak if left to rest: 128.2°F without the sear." in text()
+    _change(page, "st.phase = 'rest'; st.plan.sear_min = 0; st.events = st.events.filter(e => e.phase !== 'done')")
+    assert peak in text() and "without the sear" not in text()
+    page.close()
+
+
+@pytest.mark.parametrize("sear_min,logged", [(10.0, True), (10.0, False), (0.0, False)])
+def test_a_debrief_forecast_peak_says_when_it_leaves_out_the_sear(browser, site, sear_min, logged):   # #302
+    page, problems = _open(browser, site, "debrief.html", 390, 844)
+
+    def planned(fixture):
+        for d in fixture["debriefs"].values():
+            d["plan"]["sear_min"] = sear_min
+            d["temps"]["forecast_peak_f"] = 128.2
+            d["phases"] = [p for p in d["phases"] if p["phase"] != "sear"]
+            if logged:
+                d["phases"].append({"phase": "sear", "start": d["start"], "end": None, "minutes": None})
+        return fixture
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=planned(r.fetch().json())))
+    page.reload()
+    page.locator("#list a").first.click()
+    page.wait_for_selector("#debrief:not([hidden])")
+    text = page.inner_text("#temps")
+    assert "Forecast peak" in text and ("Forecast peak without the sear" in text) is logged
+    page.close()
+    assert not problems, "\n".join(problems)
 
 
 def test_an_expected_peak_never_hides_the_safe_temperature(browser, site):
@@ -798,6 +884,40 @@ def test_an_overdue_pull_says_so_and_never_on_track(browser, site, page_name, st
       s.localNotice('info', 'poke');
     }""")
     page.wait_for_function("s => document.querySelector(s).textContent.includes('Past the pull by 3°F')", arg=status)
+    assert not problems, problems
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,w", [("index.html", 1280), ("phone.html", 390), ("phone.html", 320)])
+def test_the_countdown_reaches_zero_with_the_pull_alarm(browser, site, page_name, w):
+    """The clock ran out before the alarm, then jumped back to 10 or 20 seconds with the next forecast."""
+    page, problems = _open(browser, site, page_name, w, 844)
+
+    def forecast(left_s, due=None):
+        """A new forecast, then what the clock says after the next second."""
+        page.evaluate("""async ([left, due]) => {
+          const s = await import('/js/state.js'), v = s.store.view, P = v.state.prediction;
+          P.pull_time = new Date(v.now() + left * 1000).toISOString();
+          P.fitted_params.pull_due = due;
+          s.localNotice('info', 'poke');
+        }""", [left_s, due])
+        page.wait_for_timeout(1300)
+        h, m, s = page.locator("#count").text_content().split(":")
+        return int(h) * 3600 + int(m) * 60 + int(s)
+
+    now = {"reading": True, "estimated": False, "doubt": False, "past_f": 0.1, "estimate_f": 119, "read_f": 118.1, "read_min": 0, "since": None}
+    first = forecast(12)
+    assert 8 <= first <= 12
+    late = forecast(-20)   # the forecast has run out, and no reading is there yet
+    assert 1 <= late <= first
+    assert 1 <= forecast(25) <= late   # it moves out again: no jump back up
+    assert forecast(0, now) == 0   # the alarm takes it to zero
+    assert page.locator("#countL").text_content() == "Pull from oven now"
+    assert forecast(0, {**now, "doubt": True}) == 0   # a probe that may have moved never says to pull
+    assert page.locator("#countL").text_content() != "Pull from oven now"
+    assert 290 <= forecast(300) <= 300
+    assert 395 <= forecast(400) <= 400   # a forecast that really moved is shown at once
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not problems, problems
     page.close()
 
@@ -1570,6 +1690,85 @@ def test_a_page_that_missed_the_end_of_an_alarm_catches_up(browser, live, own):
     page.close()
 
 
+def _late_page(browser, url):
+    """A page that counts the sounds it plays, with its sound unlocked by a tap."""
+    ctx = browser.new_context(viewport={"width": 1512, "height": 860}, timezone_id="America/Los_Angeles")
+    page = ctx.new_page()
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.add_init_script("""const W = WebSocket; window.WebSocket = class extends W { constructor(...a) { super(...a); window.__ws = this; } };
+      window.__tones = 0;
+      for (const C of [OscillatorNode, AudioBufferSourceNode]) { const s = C.prototype.start; C.prototype.start = function (...a) { window.__tones++; return s.apply(this, a); }; }""")
+    page.goto(url)
+    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live' && !!s.store.view.state)")
+    return page, problems
+
+
+@pytest.mark.parametrize("page_name", ["", "phone.html"])
+def test_a_page_opened_after_a_resume_shows_its_probe_note(browser, live, page_name):   # #470
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
+    b = post("/api/cook", {**LOIN, "probes": ["loin-1", "air-b"]})["cook_id"]
+    assert post("/api/probes/assign", {"probe_id": "rib-1", "cook_id": b, "action": "move"})["ok"]
+    assert post(f"/api/cooks/{a}/close", {})["ok"]
+    assert post("/api/cook/resume", {"cook_id": a})["ok"]
+    time.sleep(1)                                         # the server has sent its notices, to no page
+    page, problems = _late_page(browser, f"{base}/{page_name}?cook={a}")   # view-only
+    note = page.locator(".banner-warn", has_text="Rib center is in cook")
+    note.wait_for(timeout=10000)
+    assert note.count() == 1
+    page.reload()
+    note.wait_for(timeout=10000)                          # not dismissed: still there after a reload
+    note.locator("button", has_text="Dismiss").click()
+    page.reload()
+    page.wait_for_function("import('/js/state.js').then(s => s.store.view.notices.length > 0)", timeout=10000)
+    page.wait_for_timeout(500)
+    assert note.count() == 0
+    assert not problems, problems
+    page.context.close()
+
+
+def test_a_warning_from_before_the_page_makes_no_sound_and_no_second_banner(browser, live):   # #470
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    hub.notice("Check the drip pan", "warn", a)
+    time.sleep(0.6)
+    page, problems = _late_page(browser, f"{base}/?cook={a}")
+    page.locator(".banner-warn", has_text="drip pan").wait_for(timeout=10000)
+    assert page.evaluate("import('/js/alerts.js').then(a => { a.soundApi.set(true); })") is None
+    page.mouse.click(5, 5)
+    page.wait_for_function("import('/js/alerts.js').then(a => a.soundApi.isOn())", timeout=10000)
+    page.wait_for_timeout(500)                            # the test chime of switching the sound on
+    page.evaluate("window.__ws.onmessage = null")         # the network is gone, and a warning comes meanwhile
+    hub.notice("Check the foil", "warn", a)
+    page.wait_for_timeout(600)
+    tones = page.evaluate("window.__tones")
+    page.evaluate("window.__ws.close()")                  # it reconnects
+    page.locator(".banner-warn", has_text="foil").wait_for(timeout=10000)
+    page.wait_for_timeout(500)
+    assert page.locator(".banner-warn", has_text="drip pan").count() == 1 and page.locator(".banner-more").count() == 0
+    assert page.evaluate("window.__tones") == tones
+    hub.notice("Check the rack", "warn", a)               # a new one still sounds
+    page.wait_for_function("t => window.__tones > t", arg=tones, timeout=10000)
+    assert not problems, problems
+    page.context.close()
+
+
+def test_a_warning_from_before_the_page_stays_for_the_time_that_is_left(browser, live):   # #470
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    hub.notice("Check the drip pan", "warn", a)
+    time.sleep(0.6)
+    with hub._mx:
+        hub._recent = [(at - (15 * 60 - 8), n) for at, n in hub._recent]
+    page, problems = _late_page(browser, f"{base}/?cook={a}")
+    note = page.locator(".banner-warn", has_text="drip pan")
+    note.wait_for(timeout=7000)
+    note.wait_for(state="detached", timeout=15000)
+    assert not problems, problems
+    page.context.close()
+
+
 def test_a_view_only_screen_silences_only_itself(browser, live):
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
@@ -2247,6 +2446,93 @@ def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
     page.close()
 
 
+SETUP_RADIO_GROUPS = ["weightUnit", "ribs", "bone", "cold", "uncovered", "conv"]   # #420; the groups that must be there
+SETUP_CHOICE_EXCEPTIONS = ("pull", "by")                                            # ordinary buttons that keep aria-pressed
+
+
+def _setup_choice_groups(page):
+    """Every `.rc-choice` on the setup page but the exceptions, found in the page, so a group added later without `choice()` fails too."""
+    ids = page.evaluate("[...document.querySelectorAll('.rc-choice')].map(e => e.id)")
+    assert all(ids), "a .rc-choice without an id"
+    groups = [g for g in ids if g not in SETUP_CHOICE_EXCEPTIONS]
+    assert set(SETUP_RADIO_GROUPS) <= set(groups), (SETUP_RADIO_GROUPS, groups)
+    return groups
+
+
+def _radio_groups_are_sound(page, unit, others):
+    """Every setup group: radiogroup of radio buttons, the weight unit and ribs (which start at 4) marked, the others marked `others` (0 or 1)
+    times, and exactly one Tab stop (on the marked button when there is one)."""
+    for g in _setup_choice_groups(page):
+        n = page.locator(f"#{g} > button").count()
+        assert page.get_attribute(f"#{g}", "role") == "radiogroup", g
+        assert n > 1 and page.locator(f"#{g} > button[role=radio]").count() == n, g
+        assert page.locator(f"#{g} > button[tabindex='0']").count() == 1, g
+        assert page.locator(f"#{g} > [aria-checked=true]").count() == (1 if g in ("weightUnit", "ribs") else others), g
+        assert page.locator(f"#{g} > [aria-checked=true][tabindex='0']").count() == (1 if g in ("weightUnit", "ribs") else others), g
+        assert page.evaluate(f"document.getElementById('{g}').closest('label') === null"), g   # a label would name the first button
+    assert page.get_attribute("#weightUnit [aria-checked=true]", "data-u") == unit
+
+
+def test_setup_choice_groups_are_radio_groups_after_a_redraw_and_without_profiles(browser, site):   # #420
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    _radio_groups_are_sound(page, "lb", others=1)
+    assert page.get_attribute("#ribs", "aria-labelledby") == "ribsL" and page.inner_text("#ribsL") == "Ribs (bones)"
+    for g in ("pull", "by"):                                   # listed exceptions: ordinary buttons that keep aria-pressed
+        assert page.locator(f"#{g} [role=radio]").count() == 0 and page.locator(f"#{g} [aria-pressed]").count() > 1, g
+    page.click("#weightUnit [data-u=lb_oz]")                    # a redraw of the unit
+    _radio_groups_are_sound(page, "lb_oz", others=1)
+    page.select_option("#profile", "pork-loin")                 # a redraw of the method
+    _radio_groups_are_sound(page, "lb_oz", others=1)
+    page.close()
+    assert not problems, problems
+    page = browser.new_page(viewport={"width": 1280, "height": 900})   # the profiles do not load
+    page.route("**/fixtures/profiles.json", lambda r: r.fulfill(status=500, body="{}"))
+    page.goto(f"{site}/setup.html?fixture=1")
+    page.wait_for_function("document.querySelector('#msg').textContent.includes('Could not')")
+    _radio_groups_are_sound(page, "lb", others=0)               # nothing is known to mark except the unit
+    page.click("#weightUnit [data-u=lb_oz]")
+    _radio_groups_are_sound(page, "lb_oz", others=0)
+    page.close()
+
+
+def test_setup_choice_keys_move_the_choice_and_ignore_modifier_keys(browser, site):   # #420
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    cold = lambda: page.locator("#cold [aria-checked=true]").get_attribute("data-v")   # noqa: E731
+    start = cold()
+    page.locator("#cold [tabindex='0']").focus()
+    page.keyboard.press("ArrowRight")
+    moved = cold()
+    assert moved != start and page.evaluate("document.activeElement.parentElement.id") == "cold"
+    for chord in ("Alt+ArrowLeft", "Control+ArrowLeft", "Meta+ArrowLeft", "Alt+Home", "Control+End"):
+        page.keyboard.press(chord)
+        assert cold() == moved, chord
+    page.keyboard.press("ArrowLeft")
+    assert cold() == start
+    page.keyboard.press("End")
+    assert page.locator("#cold [aria-checked=true]").evaluate("e => e === e.parentElement.lastElementChild")
+    assert page.locator("#cold > [tabindex='0']").count() == 1
+    page.close()
+    assert not problems, problems
+
+
+def test_cookers_set_point_bands_are_radios_and_keep_their_padding(browser, site):   # #420
+    page, problems = _cookers(browser, site)
+    assert page.get_attribute("#bands", "role") == "radiogroup" and page.get_attribute("#bands", "aria-label") == "Set point"
+    n = page.locator("#bands > button").count()
+    assert n > 2 and page.locator("#bands > [role=radio]").count() == n
+    assert page.locator("#bands > [aria-checked=true]").count() == 1 and page.locator("#bands > [tabindex='0']").count() == 1
+    assert page.evaluate("getComputedStyle(document.querySelector('#bands > button')).paddingLeft") == "17.6px"
+    assert page.evaluate("getComputedStyle(document.querySelector('#bands > button')).borderRadius") == "0px"   # square, as before the shared class
+    page.locator("#bands > [tabindex='0']").focus()
+    page.keyboard.press("Alt+ArrowRight")
+    assert page.locator("#bands > [aria-checked=true]").get_attribute("data-b") == "0"
+    page.keyboard.press("ArrowRight")                           # the page redraws the group: still one mark, one stop, focus kept
+    assert page.locator("#bands > [aria-checked=true]").get_attribute("data-b") == "1"
+    assert page.locator("#bands > [tabindex='0']").count() == 1 and page.evaluate("document.activeElement.dataset.b") == "1"
+    page.close()
+    assert not problems, problems
+
+
 def test_setup_weight_unit_converts_and_is_remembered(browser, site):
     page, problems = _open(browser, site, "setup.html", 1280, 900)
     lb, lb_oz = "#weightUnit [data-u=lb]", "#weightUnit [data-u=lb_oz]"
@@ -2254,9 +2540,9 @@ def test_setup_weight_unit_converts_and_is_remembered(browser, site):
     def boxes():
         return page.input_value("#weight"), page.input_value("#weightOz")
 
-    assert boxes()[0] == "9.6" and page.is_hidden("#weightOz") and page.get_attribute(lb, "aria-pressed") == "true"
+    assert boxes()[0] == "9.6" and page.is_hidden("#weightOz") and page.get_attribute(lb, "aria-checked") == "true"
     page.click(lb_oz)                                 # the example converts, and stays an example
-    assert boxes() == ("9", "9.6") and page.get_attribute(lb_oz, "aria-pressed") == "true"
+    assert boxes() == ("9", "9.6") and page.get_attribute(lb_oz, "aria-checked") == "true"
     page.select_option("#profile", "pork-loin")
     assert boxes() != ("9", "9.6") and float(boxes()[0]) >= 1     # another cut's example, split too
     page.fill("#weight", "4")                         # the ounces were the example's: they are not added to the cook's 4 lb
@@ -2376,6 +2662,9 @@ def test_dashboard_probe_chip_and_log_use_the_phone_words(browser, site):
 
     ok, log = chip()
     assert "PROBES" in ok and "PROBE " not in ok.replace("PROBES", "") and "connected" in log
+    entries = [e.strip() for e in re.split(r"\s+·\s+(?=\d+:\d\d:\d\d)", log.replace("\xa0", " "))]   # #246: 12-hour times, plain phase names
+    assert len(entries) > 5 and all(re.match(r"(1[0-2]|[1-9]):\d\d:\d\d [AP]M [A-Z]", e) for e in entries), entries
+    assert "PHASE low roast" in log and "low_roast" not in log
     weak, log = chip(signal={"scale": "dbfs", "rssi_db": -12.0, "snr_db": 4.0, "noise_db": -16.0})
     assert "PROBE WEAK ×1" in weak and "weak" in log        # the old chip said all fine here
     lost, log = chip(stale=True)
@@ -5770,9 +6059,11 @@ def test_header_status_chips_are_readable_in_every_theme(browser, site, theme):
     page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
     text = page.inner_text("#ann")
     assert "RADIO OFF" in text and "VIEW ONLY" in text
-    page.evaluate("document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class=\"a\">ALARM</span><span class=\"w\">WARN</span>')")
     page.add_style_tag(content=".ann span{animation:none!important}")   # the alarm chip blinks
-    chips = page.evaluate(CONTRAST_JS, "#ann")
+    # added and measured in one step: the page redraws the header at least every 10 s, which takes the added chips away
+    chips = page.evaluate("""() => {
+      document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class="a">ALARM</span><span class="w">WARN</span>');
+      return (""" + CONTRAST_JS + """)('#ann'); }""")
     ctx.close()
     names = [c[1] for c in chips]
     assert {"RADIO OFF", "VIEW ONLY", "ALARM", "WARN", "FIXTURE"} <= set(names), names

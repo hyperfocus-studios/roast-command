@@ -6,7 +6,7 @@
    "number": 163,
    "title": "The late guests",
    "status": "partial",
-   "gaps": "Run through the app ([result](https://github.com/hyperfocus-studios/roast-command/blob/master/scenarios/results/163-the-late-guests.md)): it named a good time to put the roast in, and at first the right oven change after the delay. That advice then faded, the pull alarm still came at 118 F although the oven was cooler, and nothing says how to keep a finished roast warm. Moving dinner is tested only as a command."
+   "gaps": "Run through the app ([result](https://github.com/hyperfocus-studios/roast-command/blob/master/scenarios/results/163-the-late-guests.md)): it named a good time to put the roast in, and at first the right oven change after the delay. That advice then faded and the pull alarm still came at 118 F although the oven was cooler; since #198 the advice holds, and a note says to check the pull temperature. Nothing says how to keep a finished roast warm. Moving dinner is tested only as a command."
   },
   {
    "number": 165,
@@ -18,7 +18,7 @@
    "number": 166,
    "title": "Too fast",
    "status": "partial",
-   "gaps": "Run through the app ([result](https://github.com/hyperfocus-studios/roast-command/blob/master/scenarios/results/166-too-fast.md)): it saw at once that the roast was far ahead, but the pull alarm at the 118 F we picked is too late for an oven that hot (planned from a serving temperature it is in time, but no page offers that yet), the lower-oven advice fades, and nothing says how to keep the roast warm for two hours. No sirloin profile, so top loin stood in."
+   "gaps": "Run through the app ([result](https://github.com/hyperfocus-studios/roast-command/blob/master/scenarios/results/166-too-fast.md)): it saw at once that the roast was far ahead, but the pull alarm at the 118 F we picked is too late for an oven that hot (planned from a serving temperature it is in time), and nothing says how to keep the roast warm for two hours. The lower-oven advice faded, fixed in #198. No sirloin profile, so top loin stood in."
   },
   {
    "number": 167,

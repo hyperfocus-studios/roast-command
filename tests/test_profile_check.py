@@ -30,9 +30,16 @@ def test_heat_balance_and_steady_state():
     assert np.allclose(block.step(np.full(T.shape, 20.0), 20.0, 14.0, 0.0), 20.0)
 
 
-# The simulation's section is the weight divided by the length, so it can't show a taper: a 2.5 lb tri-tip, 2 in thick at
-# the probe and thin at the ends, simulates as 1.2 in thick all through. It is checked as an even piece 2 in thick.
-SIM_SIZE = {"tri-tip": (3.56, 11.0, 12.9)}
+# A tri-tip is checked at a size that is 1.9 in thick at the probe. The example is 1.7 in and gets two CHECK lines: the
+# 15 min rest is longer than the meat needs (it is as long as the oven needs for the sear), and the app expects +4 F in
+# the uncovered rest where the simulation has +8. The app's low rise in a thin piece is older than Cut.taper (#158).
+SIM_SIZE = {"tri-tip": (2.54, 11.0, 12.9)}
+
+
+def test_a_tapered_cut_is_simulated_at_its_thickest_part():
+    a, b = pc.half_axes(Roast(*SIM_SIZE["tri-tip"], bone_in=False, cut="tri_tip"))
+    assert 2 * b == pytest.approx(1.9, abs=0.05)
+    assert pc.half_axes(Roast(*SIM_SIZE["tri-tip"], bone_in=False, cut="top_loin"))[1] < 0.75 * b
 
 
 @pytest.mark.parametrize("profile", [p for p in PROFILES if CUTS[p.cut].probe2_hint is None], ids=lambda p: p.id)
