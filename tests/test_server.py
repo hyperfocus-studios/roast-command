@@ -331,14 +331,21 @@ def test_resume_reads_a_number_probe_id_as_text(live):
     assert c.get("/api/overview", headers=h).status_code == 200
 
 
-def test_resume_reports_a_null_probe_id(live):
+def test_resume_skips_a_damaged_reading_and_names_its_line(live, caplog):   # #448
     c, hub = live
     h = {"X-Roast-Key": KEY}
     cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
     hub.set_session(None)
-    _damage(hub, cid, "readings.jsonl", lambda t: t + _reading_line(None))
-    r = c.post("/api/cook/resume", json={}, headers=h)
-    assert r.status_code == 400 and hub.session is None
+    _damage(hub, cid, "readings.jsonl", lambda t: _reading_line("a") + "\n" + _reading_line(None) + _reading_line("a"))
+    with caplog.at_level("WARNING", logger="roastcmd.server"):
+        r = c.post("/api/cook/resume", json={}, headers=h)
+        assert r.status_code == 200 and r.json()["ok"] and r.json()["probe_notes"] == []
+        assert c.get("/api/state", headers=h).status_code == 200
+        assert c.get(f"/api/cooks/{cid}/debrief", headers=h).status_code == 200
+    assert len(hub.session.eng.readings) == 2
+    assert [n["text"] for n in hub._notices if n["level"] == "warn"] == ["Skipped line 3 of readings.jsonl: damaged reading."]
+    logged = [x.getMessage() for x in caplog.records if "damaged line" in x.getMessage()]   # once, not on every page load
+    assert len(logged) == 1 and cid in logged[0] and "line 3: probe_id must be text, not None" in logged[0]
 
 
 def test_plan_preview(live):
@@ -713,15 +720,13 @@ def test_a_done_cook_keeps_predicting_while_its_rest_may_still_rise(tmp_path, pu
 
 
 @pytest.mark.parametrize("name, raw", [
-    ("roast.json", b"\xff\xfe\x00bad"), ("plan.json", b"\xff\xfe\x00bad"), ("readings.jsonl", b"\xff\xfe\x00bad"),
+    ("roast.json", b"\xff\xfe\x00bad"), ("plan.json", b"\xff\xfe\x00bad"),
     ("roast.json", b"[]"), ("plan.json", b"[]"), ("roast.json", b'["x"]'), ("plan.json", b"null"),
     ("roast.json", b""), ("plan.json", b'{"dinner_time": "nonsense"'),   # the last one is cut off
     ("plan.json", b'{"dinner_time": "nonsense"}'),   # whole JSON, a value that is no time
     ("events.jsonl", b'{"t": "nonsense", "phase": "low_roast"}\n'),
     ("events.jsonl", b'{"t": "2030-01-01T10:00:00+00:00", "phase": "nope"}\n'),   # a good time, an unknown phase
-    ("events.jsonl", b'{"t": "2030-01-01T10:00:00", "phase": "low_roast"}\n'),   # a good phase, a time without a zone
-    ("readings.jsonl", b'{"t": "2030-01-01T10:00:00+00:00", "probe_id": "a", "role": "meat", "temp_f": "hot"}\n'),
-    ("readings.jsonl", b'{"t": "2030-01-01T10:00:00", "probe_id": "a", "role": "meat", "temp_f": 100}\n')])
+    ("events.jsonl", b'{"t": "2030-01-01T10:00:00", "phase": "low_roast"}\n')])   # a good phase, a time without a zone
 def test_resume_gives_a_400_for_any_damaged_file(live, name, raw):   # #325
     c, hub = live
     h = {"X-Roast-Key": KEY}

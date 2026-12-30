@@ -28,6 +28,16 @@ def no_reading(minutes: float) -> str:
     return f"No meat reading for {max(1, round(minutes))} min."
 
 
+def skipped_readings(lines: list[int]) -> str:
+    """Damaged lines of a cook's readings.jsonl, told when the cook is resumed."""
+    if len(lines) == 1:
+        return f"Skipped line {lines[0]} of readings.jsonl: damaged reading."
+    if len(lines) <= 5:
+        comma = "," if len(lines) > 2 else ""
+        return f"Skipped lines {', '.join(map(str, lines[:-1]))}{comma} and {lines[-1]} of readings.jsonl: damaged readings."
+    return f"Skipped {len(lines)} damaged readings in readings.jsonl. The first is line {lines[0]}."
+
+
 def preheat(target_f: float) -> str:
     return f"Heat oven to {target_f:.0f} F for the sear and mark the preheat."
 

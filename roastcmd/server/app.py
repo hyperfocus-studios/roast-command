@@ -36,6 +36,7 @@ from ..models import Cooker, CookPlan, Phase, Reading, Roast
 from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict
+from ..words import skipped_readings
 from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
 from .guard import BodyTooLarge, Guard, read_json
@@ -1051,6 +1052,7 @@ class Hub:
             return cid, []
         with _load_errors(cid):
             eng = self.store.load_engine(cid)
+            bad = self.store.bad_readings(cid)
         notes: list[str] = []
         with self._mx:
             with _load_errors(cid):   # before a probe is given: a cook that does not load must not hold any
@@ -1078,6 +1080,11 @@ class Hub:
         self._settle_new(s)
         for text in notes:
             s.notice(text, "warn")
+        if bad:
+            s.notice(skipped_readings([b.line for b in bad]), "warn")
+            logging.getLogger("roastcmd.server").warning(
+                "cook %s: skipped %d damaged line(s) of readings.jsonl: %s%s", cid, len(bad),
+                "; ".join(f"line {b.line}: {b.why}" for b in bad[:5]), "; ..." if len(bad) > 5 else "")
         return cid, notes
 
     def shutdown(self) -> None:

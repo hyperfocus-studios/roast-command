@@ -193,6 +193,10 @@ every probe, and also writes its raw log to `data/radio/`.
 After a restart, `--resume A B` (or `--ask-resume`, which offers every unfinished cook from the last
 24 h) brings back several cooks.
 
+A damaged line in a cook's `readings.jsonl` does not stop a resume, here or through `POST /api/cook/resume` (#448): that reading is
+skipped and stays in the file, the cook gets a `warn` notice that names the file and the line, and the server log says what was wrong
+with it. Damage to `roast.json`, `plan.json` or an event still refuses the cook.
+
 ### Two roasts in two ovens
 
 Example: a pork rib roast in one oven and a pork loin in the other, each with two meat probes and its
