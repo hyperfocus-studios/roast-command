@@ -762,7 +762,7 @@ def test_alarm_note_says_the_sound_switch_applies(browser, site):
     page = _with_settings(browser, site, "{}")
     page.click(".cog")
     _section(page, "alerts")
-    note = page.locator(".set-note", has_text="alarm").inner_text()
+    note = page.locator(".set-note:visible", has_text="alarm").inner_text()   # the note is also in Sound, which is hidden here
     assert note == "An alarm always shows its banner. It sounds unless Sound is off."
     page.close()
 
