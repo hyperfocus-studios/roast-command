@@ -396,6 +396,33 @@ def test_only_the_recovery_after_the_door_is_left_out(store):
     assert o["periods"][0]["read_f"] == 252.0 and o["offset_f"] == 2.0
 
 
+def test_longest_hold_is_measured_from_the_ovens_own_reading_and_a_door_ends_it(store):
+    # a oven that reads 20 F over its dial still holds it; the door at 120 ends the stretch, and its recovery is left out
+    rs = [oven(m, 270) for m in range(0, 120)] + [oven(m, 235) for m in range(120, 125)] + [oven(m, 270) for m in range(125, 140)]
+    o = oven_with(store, [120], rs)["longest_hold"]
+    assert (o["start"], o["end"], o["minutes"], o["setpoint_f"], o["within_f"]) == (at(0), at(119), 119.0, 250, 10.0)
+
+
+def test_longest_hold_stops_at_a_swing_a_silence_and_a_new_set_point(store):
+    rs = [oven(m, 250) for m in range(15, 40)] + [oven(m, 275) for m in range(40, 45)]     # out of line for 5 min
+    rs += [oven(m, 250) for m in range(45, 60) if m != 52] + [oven(m, 225) for m in range(100, 140)]
+    o = db.debrief(store, save(store, events=EVENTS + [ev(100, Phase.LOW_ROAST, 225, "setpoint")], readings=rs,
+                               plan=plan_for(cold_start=False)))["oven"]
+    assert o["longest_hold"]["minutes"] == 39.0 and o["longest_hold"]["setpoint_f"] == 225   # 100 to 139 beats 15 to 39
+    assert o["hold_why"] is None
+
+
+def test_longest_hold_says_why_when_there_is_none(store):
+    o = db.debrief(store, save(store, readings=[meat(m, 60) for m in range(0, 50)]))["oven"]
+    assert o["longest_hold"] is None and o["hold_why"] == "No oven probe readings."
+
+
+def test_readings_received_are_the_radio_ones(store):
+    rs = [meat(m, 60) for m in range(0, 30)] + [oven(m, 250) for m in range(0, 30)] + [meat(10, 70, "manual-meat-1", "manual")]
+    d = db.debrief(store, save(store, readings=rs))
+    assert d["readings_received"] == 60 and d["manual_readings"] == 1
+
+
 @pytest.mark.parametrize("sp, minutes", [(70, 0), (250, 4.5), (500, 10.75)])
 def test_a_hotter_oven_takes_longer_to_recover_from_the_door(sp, minutes):
     assert door_recovery(sp) / timedelta(minutes=1) == pytest.approx(minutes)
@@ -421,6 +448,8 @@ def test_door_openings_do_not_change_the_heat_up_time_or_the_sear(store):
     rs += [oven(m, 480 + m - 210) for m in range(210, 240)]
     a = oven_with(store, [], rs, plan=plan_for())
     b = oven_with(store, [5, 14, 212, 235], rs, plan=plan_for())
+    for x in (a, b):
+        x.pop("longest_hold")      # a door ends a stretch, so the doors do change it
     assert a == b and a["heatup_min"] == 15.0 and a["sear_highest_f"] == 509
 
 

@@ -159,6 +159,10 @@ function noticeBanner(n, canControl) {
 // Take down the warnings about moved probes for which settled(moved) is true.
 function endMoved(settled) { for (const b of [...items.values()]) if (b.moved && settled(b.moved)) removeBanner(b.id); }
 
+function showComplete(st) {
+  showBanner({ id: 'complete', key: '', level: 'complete', title: 'Mission complete', text: 'The cook is marked done.', facts: completeFacts(st) });
+}
+
 const SEEN = 'rc-complete-seen';
 const RECENT_MS = 6 * 3600000;   // an old finished cook opened later is not news
 
@@ -178,8 +182,10 @@ export function initBanners(store, { mount, after, overlay } = {}) {
   else if (after) after.after(h); else if (mount) mount.prepend(h);
   const seen = () => { try { return sessionStorage.getItem(SEEN) || ''; } catch (e) { return ''; } };
   const markSeen = id => { try { sessionStorage.setItem(SEEN, id); } catch (e) { /* storage blocked */ } };
+  let prev = null;   // the cook and phase last drawn, to tell a cook marked done from one that was already done when the page opened
   store.subscribe((view, why) => {
     if (why === 'seek') {
+      prev = null;
       // a seek (the demo's scrub bar) rebuilds the banners from the notices up to the new position: they come at
       // their time, a warning goes after its 15 minutes, and a dismissed one is back. Alarms are alerts.js's.
       for (const id of [...items.keys()]) if (id === 'complete' || id.startsWith('notice-')) { items.delete(id); nodes.delete(id); }
@@ -205,6 +211,17 @@ export function initBanners(store, { mount, after, overlay } = {}) {
     if (!st || (why !== 'state' && why !== 'snapshot')) return;
     // settled another way: a hand check agreed, or the sear began
     if (st.moved_probes) endMoved(m => m.cook === st.cook_id && !st.moved_probes.some(x => x.probe_id === m.probe && T(x.t) === m.at));
+    const justDone = !!prev && prev.cook === st.cook_id && prev.phase !== 'done' && st.phase === 'done';
+    prev = { cook: st.cook_id, phase: st.phase };
+    const unsafeNow = ((st.prediction && st.prediction.notes) || []).some(n => /^NOT SAFE/i.test(n));
+    if (justDone && !unsafeNow && seen() !== st.cook_id && ![...items.values()].some(b => b.level === 'alarm')) {
+      // marked done on this screen: the results open on their own, with the finish sound. An alarm that is up, or a cook
+      // that is not safe yet, keeps the plain banner instead (it stays on top of the results anyway).
+      markSeen(st.cook_id);
+      removeBanner('complete');
+      import('./done.js').then(m => m.openDone(st.cook_id, { sound: true })).catch(() => showComplete(st));
+      return;
+    }
     if (st.phase === 'done' && st.cook_id) {
       const done = (st.events || []).find(e => e.phase === 'done');
       const recent = done && (T(st.now) ?? Date.now()) - T(done.t) < RECENT_MS;
@@ -217,6 +234,7 @@ export function initBanners(store, { mount, after, overlay } = {}) {
           updateBanner('complete', { key: unsafe, text: unsafe });
         } else if (!cur || cur.key !== unsafe) {
           const actions = [{ label: 'Dismiss', run: () => markSeen(st.cook_id) }];
+          if (!unsafe) actions.unshift({ label: 'See the results', run: () => { markSeen(st.cook_id); import('./done.js').then(m => m.openDone(st.cook_id)); } });
           showBanner(unsafe
             ? { id: 'complete', key: unsafe, sticky: true, quiet: true, level: 'warn', title: 'Cook marked done, but not safe yet', text: unsafe, actions }
             : { id: 'complete', key: unsafe, level: 'complete', title: 'Mission complete', text: 'The cook is marked done.', facts: completeFacts(st), actions });

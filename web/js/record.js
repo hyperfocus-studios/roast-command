@@ -129,7 +129,7 @@ export function render(a) {
 
 // the cooks needed for the rank we are on, to draw the bar from this rank to the next
 const RANK_NEED = { cadet: 0, cook: 3, 'senior-cook': 8, 'roast-officer': 15, lieutenant: 25, commander: 40, 'fleet-commander': 60 };
-const previous = r => RANK_NEED[r.id] ?? 0;
+export const previous = r => RANK_NEED[r.id] ?? 0;
 
 async function load() {
   const r = FIXTURE ? await fetch('fixtures/awards.json') : await fetch('/api/awards' + (prefs.revealHidden ? '?reveal=hidden' : ''), { headers: KEY ? { 'X-Roast-Key': KEY } : {} });

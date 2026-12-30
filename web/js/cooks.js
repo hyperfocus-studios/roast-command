@@ -68,7 +68,7 @@ function renderCards(can) {
     const actions = sure
       ? `<div class="confirm" role="group" aria-label="Confirm close"><p>Close <b>${esc(c.name || c.cook_id)}</b>? The server stops following it. Its files stay, and you can resume it later.</p>
          <div class="row"><button type="button" class="danger" data-act="close-yes" data-id="${esc(c.cook_id)}">Close cook</button><button type="button" data-act="close-no" data-id="${esc(c.cook_id)}">Cancel</button></div></div>`
-      : `<div class="row"><a class="btn pri" href="${esc(cookLink('./', c.cook_id))}" aria-label="Dashboard for ${esc(c.name || c.cook_id)}">Dashboard</a><a class="btn" href="${esc(cookLink('phone.html', c.cook_id))}" aria-label="Phone page for ${esc(c.name || c.cook_id)}">Phone</a>${can ? `<button type="button" class="quiet" data-act="close" data-id="${esc(c.cook_id)}">Close…</button>` : ''}</div>`;
+      : `<div class="row"><a class="btn pri" href="${esc(cookLink('./', c.cook_id))}" aria-label="Dashboard for ${esc(c.name || c.cook_id)}">Dashboard</a><a class="btn" href="${esc(cookLink('phone.html', c.cook_id))}" aria-label="Phone page for ${esc(c.name || c.cook_id)}">Phone</a>${c.phase === 'done' ? `<a class="btn" href="${esc(withKey('done.html?cook=' + encodeURIComponent(c.cook_id)))}" aria-label="Results for ${esc(c.name || c.cook_id)}">Results</a>` : ''}${can ? `<button type="button" class="quiet" data-act="close" data-id="${esc(c.cook_id)}">Close…</button>` : ''}</div>`;
     return `<article class="card" data-cook="${esc(c.cook_id)}" aria-label="${esc(c.name || c.cook_id)}">
       <div class="top"><h3>${esc(c.name || c.cook_id)}</h3><span class="ph">${esc(phase)}</span></div>
       <div class="id">${label ? esc(label) + ' · ' : ''}${esc(c.cook_id)}</div>

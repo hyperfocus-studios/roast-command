@@ -44,7 +44,7 @@ function render() {
   const cur = currentSet();
   document.getElementById('sets').innerHTML = Object.entries(SETS).map(([k, s]) => `
     <div class="set${k === cur ? ' on' : ''}"><h2>${s.name}<small>${NOTES[k] || ''}</small></h2>
-      <button data-k="${k}" data-l="info">Info</button><button data-k="${k}" data-l="warn">Warn</button><button data-k="${k}" data-l="alarm">Alarm</button>
+      <button data-k="${k}" data-l="info">Info</button><button data-k="${k}" data-l="warn">Warn</button><button data-k="${k}" data-l="alarm">Alarm</button><button data-k="${k}" data-l="complete">Complete</button>
       <button class="use" data-use="${k}">${k === cur ? 'In use' : 'Use this set'}</button></div>`).join('');
 }
 document.addEventListener('click', e => {

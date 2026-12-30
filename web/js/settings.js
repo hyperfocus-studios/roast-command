@@ -14,7 +14,7 @@ import { prefs, save, ALARM_FLOOR } from './prefs.js';
 import { getAbout } from './state.js';
 import { THEMES, UNLOCKABLE, getTheme, setTheme, getFx, setFx, getMotion, setMotion } from './theme.js';
 
-const LEVELS = [['info', 'Info', 'Something happened, nothing to do'], ['warn', 'Warning', 'Action needed soon, such as a pull in 15 min']];
+const LEVELS = [['info', 'Info', 'Something happened, nothing to do'], ['warn', 'Warning', 'Action needed soon, such as a pull in 15 min'], ['complete', 'Cook complete', 'A short finish sound when a cook is marked done']];
 let uid = 0;
 
 function el(tag, props = {}, ...kids) {

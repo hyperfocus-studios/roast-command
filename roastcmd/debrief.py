@@ -38,6 +38,7 @@ OPEN_COOK_TAIL = timedelta(minutes=30)      # a cook without a pull ends this lo
 OVEN_SETTLE = timedelta(minutes=15)         # time to ignore after a set point change or loading the oven
 COLD_SETTLE = timedelta(minutes=30)         # and after switching on a cold oven (as in oven.ambient_offset)
 OVEN_REACHED_F = 10.0                       # this close below the set point counts as at temperature
+OVEN_HOLD_F = 10.0                          # this close to the set point, either way, counts as holding it
 
 NOTES_FILE = "notes.txt"
 NOTES_MAX = 10_000                          # characters
@@ -258,11 +259,38 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
 
 # ------------------------------------------------------------------ oven
 
+def _longest_hold(amb: list[Reading], periods: list[dict[str, Any]], doors: list[datetime],
+                  recovering: list[tuple[datetime, datetime]]) -> dict[str, Any] | None:
+    """The longest stretch in which the oven probe stayed within OVEN_HOLD_F of its own settled reading (`read_f`, the median)
+    at one set point, from roast in to the end of `periods`. It is measured from the oven's usual reading and not from the dial,
+    so an oven that reads 19 F above its set point still holds it. A set point change, a logged door opening or a silence of
+    more than STALE_AFTER ends a stretch, and readings from the climb back after a door (`recovering`) are left out, as in the
+    periods. The stretch runs from its first to its last reading. None when no period has a settled reading."""
+    best: dict[str, Any] | None = None
+    run: tuple[datetime, datetime, int] | None = None   # first and last reading of the stretch, and its period
+    for r in amb:
+        i = next((i for i, p in enumerate(periods) if p["start"] <= r.t < p["end"]), None)
+        if i is None or periods[i]["read_f"] is None or any(a <= r.t < b for a, b in recovering):
+            continue
+        if abs(r.temp_f - periods[i]["read_f"]) > OVEN_HOLD_F:
+            run = None
+            continue
+        if run is None or run[2] != i or r.t - run[1] > STALE_AFTER or any(run[1] <= d < r.t for d in doors):
+            run = (r.t, r.t, i)
+        else:
+            run = (run[0], r.t, i)
+        if best is None or _minutes(run[1] - run[0]) > best["minutes"]:
+            best = {"start": run[0], "end": run[1], "minutes": _minutes(run[1] - run[0]), "setpoint_f": periods[i]["setpoint_f"],
+                    "read_f": periods[i]["read_f"], "within_f": OVEN_HOLD_F}
+    return best
+
+
 def _oven(eng: CookEngine, t_in: datetime | None, end: datetime | None, done: datetime | None) -> dict[str, Any]:
     plan = eng.plan
     out: dict[str, Any] = {"periods": [], "offset_f": None, "why": None,
                            "cold_start": plan.cold_start, "heatup_min": None, "heatup_setpoint_f": None,
-                           "heatup_why": None, "sear_setpoint_f": None, "sear_highest_f": None}
+                           "heatup_why": None, "sear_setpoint_f": None, "sear_highest_f": None,
+                           "longest_hold": None, "hold_why": None}
     amb = [r for r in eng.readings if r.role == ProbeRole.AMBIENT]
     if t_in is None or end is None or end <= t_in:
         out["why"] = ("The roast was never marked in the oven." if t_in is None
@@ -289,6 +317,9 @@ def _oven(eng: CookEngine, t_in: datetime | None, end: datetime | None, done: da
                                else "Changed before the oven settled." if t_end < settled
                                else "Every settled oven reading was just after a door opening." if rs
                                else "No oven readings once it settled."})
+    out["longest_hold"] = _longest_hold(amb, out["periods"], sched.doors, recovering)
+    if out["longest_hold"] is None:
+        out["hold_why"] = "No oven probe readings." if not amb else "No set point had settled oven readings."
     if diffs:
         out["offset_f"] = round(median(diffs), 1)
     elif not amb:
@@ -513,6 +544,7 @@ def debrief(store: CookStore, cid: str) -> dict[str, Any]:
         "gaps": gaps,
         "stale_after_min": _minutes(STALE_AFTER),
         "radio_probes": len({r.probe_id for r in eng.readings if r.source != "manual"}),
+        "readings_received": sum(r.source != "manual" for r in eng.readings),
         "manual_readings": sum(r.source == "manual" for r in eng.readings),
         "door_openings": sum(_is_door(e) for e in eng.events),
         "notes": read_notes(store.path(cid)),
