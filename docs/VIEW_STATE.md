@@ -623,6 +623,10 @@ It is listed in `custom_pull`, with the sentence the Record page shows; it still
  custom_pull: [{cook_id, label, why}],     // counted cooks whose pull temperature was typed in (#216): no full-method trophy is possible
  rank: {id, name, insignia: {kind: "bars"|"diamonds", count}, next: {id, name, need, have, left} | null},
  latest: [{id, name, group, level, levels, earned_on, cook_id, period?}],        // newest first, at most 5
+ groups: [{id, name, levels_earned, levels_total, percent,                         // one per group, in page order; hidden trophies are not counted
+           tier: {id, name} | null, next: {id, name, need, left} | null,           // the highest tier reached; the next one, null at Gold
+           tiers: [{id: "bronze"|"silver"|"gold", name, percent: 25|50|100, need, earned, earned_on, cook_id}]}],
+ platinum: {id: "platinum", name, earned, groups_gold, groups_total, rule_text, earned_on, cook_id},   // Gold in all five groups
  trophies: [{id, name, group, kind: "permanent", rule_text, levels: [{level, need}],
              earned: [{level, earned_on, cook_id}], progress: {level, have, need, unit, detail} | null,
              provisional, hidden, veiled}],   // veiled: hidden and not earned, so it has the name "Hidden trophy" and no progress
@@ -670,6 +674,14 @@ method, the sear held within 1 minute of the planned sear time either way), Quie
 Planned (discipline: full method, the rest within 2 minutes of the planned rest either way) and Double Header (service: two counted cooks finished
 on one day, one unit for each such day).
 
+Group tiers and Platinum (rules version 9, #268): `groups` gives each of the five groups its share of the trophy levels earned,
+counting the levels of its permanent trophies that are not hidden (a hidden trophy never has to be found for a tier, and its levels are in
+neither number). Bronze, Silver and Gold are a quarter, half and all of those levels (`need` is the number of levels, rounded up). Platinum
+is Gold in all five groups. Nothing is stored: tiers come from the earned levels each time, so cooks logged before this rule count, and a tier is
+dated by the cook that earned the level that reached it (`earned_on` and `cook_id` are null until it is reached). Recurring awards, seasonal and
+limited editions are not part of a group's tiers. A trophy added in a later rules version adds its levels to its group.
+A tier is never shown as a loss: with `tier` null the page shows no tier word, and `next.left` is what is left, in levels. Cosmetic only: a tier unlocks nothing.
+
 `themes` lists the looks a rank unlocks (#258). Night, Day and High contrast are never in it: readability is not a reward. A look changes the
 palette only; every text pair passes 4.5:1 (`tests/test_tokens.py`), and alarm words, shapes and sounds are the same in every look. It is unlocked
 when `counted_cooks` reaches the rank's `need`. A live server saves that the first time it is earned, in `unlocks.json` in the cooks
@@ -683,7 +695,7 @@ true). Anything else for `reveal` is ignored. The Record page asks for it only w
 (`revealHidden` in `rc-settings`, off by default, turned on only after an inline spoiler question) is on. A revealed trophy never appears in
 `in_progress`. The Record page fetches the awards again on the `rc-prefs` event when that option changes, so turning it on or off
 changes the page without a reload. A veiled trophy's `id` is not hidden: it is the trophy's key in the page and in this fixture, and it
-is only a short name for the trophy, but anyone reading the API can see which ids exist. `rules_version` is 8.
+is only a short name for the trophy, but anyone reading the API can see which ids exist. `rules_version` is 9.
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
 `completion`, `craft`, `discipline` (and `season` for editions in `latest`). A holiday is judged on the cook's own calendar date.

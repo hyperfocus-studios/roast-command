@@ -129,6 +129,8 @@ def test_the_page_fixture_is_what_evaluate_returns_shape_wise():
     assert set(fx) == set(awards.evaluate([], TODAY))
     assert {t["id"] for t in fx["trophies"]} == {t.id for t in awards.TROPHIES}
     assert {t["id"] for t in fx["recurring"]} == {t.id for t in awards.RECURRING}
+    assert [g["id"] for g in fx["groups"]] == [g for g, _ in awards.GROUPS] and set(fx["platinum"]) == set(awards.evaluate([], TODAY)["platinum"])
+    assert [set(g) for g in fx["groups"]] == [set(g) for g in awards.evaluate([], TODAY)["groups"]]
     assert {t["id"] for t in fx["seasonal"]} == {t.id for t in awards.SEASONAL} | {t.id for t in awards.LIMITED}
 
 
@@ -1230,3 +1232,135 @@ def test_a_custom_pull_temperature_is_said_on_the_record_and_never_full_method(s
     assert awards.evaluate([plain], TODAY)["custom_pull"] == []
     # a cook that does not count is not listed here: it is already in `skipped`
     assert awards.evaluate([{**custom, "counted": False, "why_not": "x"}], TODAY)["custom_pull"] == []
+
+
+# ---- group tiers and Platinum (#268, rules version 9)
+
+def _group(res: dict, gid: str) -> dict:
+    return next(g for g in res["groups"] if g["id"] == gid)
+
+
+def _many(n: int) -> list[dict]:
+    return [cook(i, day=f"2026-{i // 28 + 1:02d}-{i % 28 + 1:02d}") for i in range(n)]
+
+
+def test_the_rules_version_moved_with_the_group_tiers():
+    assert awards.RULES_VERSION == 9
+    assert awards.evaluate([], TODAY)["rules_version"] == 9
+
+
+def test_every_group_has_its_levels_counted_from_trophies_that_are_not_hidden():
+    res = awards.evaluate(_many(30), TODAY)
+    assert [g["id"] for g in res["groups"]] == ["service", "accuracy", "completion", "craft", "discipline"]
+    for g in res["groups"]:
+        mine = [t for t in res["trophies"] if t["group"] == g["id"] and not t["hidden"]]
+        assert g["levels_total"] == sum(len(t["levels"]) for t in mine) > 0
+        assert g["levels_earned"] == sum(len(t["earned"]) for t in mine)
+        assert g["percent"] == round(100 * g["levels_earned"] / g["levels_total"])
+
+
+def test_bronze_silver_and_gold_are_a_quarter_half_and_all_of_a_groups_levels():
+    res = awards.evaluate([], TODAY)
+    # the levels needed are fixed by the catalog: pin them so a new trophy has to move them on purpose
+    assert {g["id"]: [t["need"] for t in g["tiers"]] for g in res["groups"]} == {
+        "service": [5, 9, 18], "accuracy": [7, 14, 27], "completion": [3, 5, 10], "craft": [8, 15, 30], "discipline": [3, 6, 11]}
+    assert [(t["name"], t["percent"]) for t in res["groups"][0]["tiers"]] == [("Bronze", 25), ("Silver", 50), ("Gold", 100)]
+    assert all(g["tier"] is None and not any(t["earned"] for t in g["tiers"]) for g in res["groups"])
+    # one real cook earns 7 accuracy levels, exactly Bronze there, and nothing yet elsewhere
+    one = awards.evaluate([cook(1)], TODAY)
+    acc = _group(one, "accuracy")
+    assert acc["levels_earned"] == 7 and acc["tier"] == {"id": "bronze", "name": "Bronze"}
+    assert acc["next"] == {"id": "silver", "name": "Silver", "need": 14, "left": 7}
+    assert _group(one, "service")["tier"] is None and _group(one, "service")["next"]["name"] == "Bronze"
+
+
+def test_a_tier_is_dated_by_the_cook_that_reached_it():
+    res = awards.evaluate(_many(40), TODAY)
+    srv = _group(res, "service")
+    rows = sorted((e["earned_on"], e["cook_id"]) for t in res["trophies"] if t["group"] == "service" and not t["hidden"] for e in t["earned"])
+    bronze = srv["tiers"][0]
+    assert bronze["earned"] and (bronze["earned_on"], bronze["cook_id"]) == rows[bronze["need"] - 1]
+    assert srv["tiers"][2]["earned_on"] is None and srv["tiers"][2]["cook_id"] is None
+
+
+def test_a_hidden_trophy_is_never_needed_for_a_tier_and_never_adds_to_one():
+    plain = awards.evaluate([cook(1)], TODAY)
+    hog = awards.evaluate([cook(1, weight_lb=60.0)], TODAY)     # Operation Whole Hog (craft, hidden) and Heavy Lift
+    assert levels(hog, "operation-whole-hog") == 1
+    assert _group(hog, "craft")["levels_total"] == _group(plain, "craft")["levels_total"]
+    hidden_levels = sum(len(t["levels"]) for t in hog["trophies"] if t["group"] == "craft" and t["hidden"])
+    assert hidden_levels > 0
+    assert _group(hog, "craft")["levels_earned"] == sum(len(t["earned"]) for t in hog["trophies"] if t["group"] == "craft" and not t["hidden"])
+
+
+def test_a_recurring_award_or_an_edition_does_not_count_toward_a_group():
+    res = awards.evaluate([cook(1, "2026-11-26")], date(2026, 11, 27))      # Thanksgiving, a monthly and a quarterly award as well
+    assert season(res, "thanksgiving-table")["editions"]
+    for g in res["groups"]:
+        assert g["levels_earned"] == sum(len(t["earned"]) for t in res["trophies"] if t["group"] == g["id"] and not t["hidden"])
+
+
+def _one_per_group(monkeypatch, skip: str = "", levels_in: tuple[int, ...] = (1,)):
+    cat = tuple(awards.Trophy(f"t-{gid}", f"T {gid}", gid, "x", levels_in, awards.per_cook(lambda f: True))
+                for gid, _ in awards.GROUPS if gid != skip)
+    monkeypatch.setattr(awards, "TROPHIES", cat)
+
+
+def test_platinum_is_gold_in_all_five_groups_and_is_dated_by_the_last_one(monkeypatch):
+    _one_per_group(monkeypatch, levels_in=(1, 3))
+    # 3 cooks: every group at level 2 of 2 is gold
+    res = awards.evaluate([cook(1, "2026-12-01"), cook(2, "2026-12-02"), cook(3, "2026-12-03")], TODAY)
+    assert all(g["tier"]["id"] == "gold" for g in res["groups"])
+    p = res["platinum"]
+    assert p["earned"] and p["groups_gold"] == 5 and p["earned_on"] == "2026-12-03" and p["cook_id"] == "c003"
+    # 1 cook: level 1 of 2 is Silver (half), not Gold: no Platinum, and it says how far
+    part = awards.evaluate([cook(1, "2026-12-01")], TODAY)
+    assert part["platinum"]["earned"] is False and part["platinum"]["groups_gold"] == 0
+    assert part["platinum"]["earned_on"] is None and part["platinum"]["cook_id"] is None
+
+
+def test_platinum_needs_every_group(monkeypatch):
+    _one_per_group(monkeypatch, skip="craft")
+    res = awards.evaluate([cook(1)], TODAY)
+    craft = _group(res, "craft")
+    assert craft["levels_total"] == 0 and craft["tier"] is None and not any(t["earned"] for t in craft["tiers"])   # an empty group is not Gold
+    assert res["platinum"]["earned"] is False and res["platinum"]["groups_gold"] == 4
+
+
+def test_tiers_only_ever_grow_with_more_cooks():
+    prev = {}
+    for n in (1, 5, 12, 25, 40):
+        res = awards.evaluate(_many(n), TODAY)
+        for g in res["groups"]:
+            assert g["levels_earned"] >= prev.get(g["id"], 0)
+            prev[g["id"]] = g["levels_earned"]
+        done = {g["id"]: [t["id"] for t in g["tiers"] if t["earned"]] for g in res["groups"]}
+        again = awards.evaluate(_many(n) + [cook(99, "2026-12-30", full_method=False)], TODAY)
+        for g in again["groups"]:
+            assert [t["id"] for t in g["tiers"] if t["earned"]] >= done[g["id"]]       # a later cook never takes a tier back
+
+
+def test_a_cook_that_is_not_full_method_adds_no_accuracy_level_so_no_tier_for_pulling_early():
+    res = awards.evaluate([cook(1, full_method=False, error_min=0.0, pull_after_reached_min=-30.0)], TODAY)
+    assert _group(res, "accuracy")["levels_earned"] == 0 and _group(res, "accuracy")["tier"] is None
+    assert _group(res, "discipline")["tier"] is None
+
+
+def test_group_text_has_no_loss_language_and_no_safety_wording():
+    res = awards.evaluate(_many(12), TODAY)
+    text = json.dumps({"groups": res["groups"], "platinum": res["platinum"]}).lower()
+    for word in ("safe", "certified", "approved", "lost", "missed", "broken", "fell", "behind", "fast", "quick", "early", "lower"):
+        assert word not in text, word
+
+
+def test_group_tiers_apply_to_cooks_logged_before_they_existed(store):
+    """Nothing is stored per cook: cooks already on disk earn a tier from the files they have, and reading the Record writes nothing."""
+    ids = [save_cook(store, plan_changes={"rest_min": 40.0}, rest_m=40) for _ in range(5)]
+    before = {c: sorted(p.name for p in store.path(c).iterdir()) for c in ids}
+    assert all(_f(store, c)["full_method"] for c in ids)
+    res = awards.awards(store, today=TODAY)
+    disc = _group(res, "discipline")       # Full Rest and Rest as Planned reach level 2 on the fifth cook: 4 of 11 levels, past a quarter
+    assert (disc["levels_earned"], disc["tier"]) == (4, {"id": "bronze", "name": "Bronze"})
+    assert disc["tiers"][0]["cook_id"] in ids and disc["tiers"][0]["earned_on"]
+    assert {c: sorted(p.name for p in store.path(c).iterdir()) for c in ids} == before
+    assert sorted(p.name for p in store.root.iterdir() if p.is_file()) == []
