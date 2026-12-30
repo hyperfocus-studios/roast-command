@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import time
-from dataclasses import asdict, fields
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -72,9 +73,41 @@ def reading_from_dict(d: dict[str, Any]) -> Reading:
     pid = d["probe_id"]
     if isinstance(pid, bool) or not isinstance(pid, (str, int)):
         raise ValueError(f"probe_id must be text, not {pid!r}")  # a number is read as its text
-    return Reading(t=datetime.fromisoformat(d["t"]), probe_id=str(pid), role=ProbeRole(d["role"]),
-                   temp_f=float(d["temp_f"]), source=d.get("source", "manual"),
+    t, temp, source = datetime.fromisoformat(d["t"]), d["temp_f"], d.get("source", "manual")
+    if t.tzinfo is None:
+        raise ValueError("t has no time zone")
+    if temp is None or isinstance(temp, bool) or not math.isfinite(float(temp)):
+        raise ValueError(f"temp_f must be a number, not {temp!r}")   # one NaN stops every forecast (#448)
+    if not isinstance(source, str):
+        raise ValueError(f"source must be text, not {source!r}")
+    return Reading(t=t, probe_id=str(pid), role=ProbeRole(d["role"]), temp_f=float(temp), source=source,
                    signal=signal_from_dict(d.get("signal")))
+
+
+@dataclass(frozen=True)
+class BadLine:
+    """A line of `readings.jsonl` that is not a usable reading."""
+    line: int       # as an editor counts them, from 1: blank and bad lines count too
+    raw: bytes      # without its line break
+    why: str
+
+
+def parse_readings(data: bytes) -> tuple[list[Reading], list[BadLine]]:
+    """(the readings in a `readings.jsonl`, the lines skipped). One damaged line costs that reading, not the cook (#448)."""
+    good, bad = [], []
+    for n, raw in enumerate(data.splitlines(), 1):
+        if not raw.strip():
+            continue
+        try:
+            d = json.loads(raw.decode("utf-8"))
+            if not isinstance(d, dict):
+                raise ValueError("not a JSON object")
+            good.append(reading_from_dict(d))
+        except KeyError as e:
+            bad.append(BadLine(n, raw, f"{e.args[0]} is missing"))
+        except (ValueError, TypeError, OverflowError, RecursionError) as e:
+            bad.append(BadLine(n, raw, str(e)[:200]))
+    return good, bad
 
 
 def event_to_dict(e: PhaseEvent) -> dict[str, Any]:
@@ -164,9 +197,13 @@ class CookStore:
         self._append(cid, "predictions.jsonl", p.to_dict())
 
     def rewrite_readings(self, cid: str, readings: list[Reading]) -> None:
-        with open(self.path(cid) / "readings.jsonl", "w", encoding="utf-8") as f:
-            for r in readings:
-                f.write(json.dumps(reading_to_dict(r)) + "\n")
+        """Replace the readings. Lines that could not be read stay in the file, at the same line number where the
+        file is still long enough: they are the user's data, and a warning may have named them."""
+        lines = [json.dumps(reading_to_dict(r)) for r in readings]
+        for b in self.bad_readings(cid):
+            lines.insert(b.line - 1, b.raw.decode("utf-8", errors="surrogateescape"))
+        with open(self.path(cid) / "readings.jsonl", "w", encoding="utf-8", errors="surrogateescape") as f:
+            f.writelines(line + "\n" for line in lines)
 
     def rewrite_events(self, cid: str, events: list[PhaseEvent]) -> None:
         with open(self.path(cid) / "events.jsonl", "w", encoding="utf-8") as f:
@@ -187,7 +224,16 @@ class CookStore:
                     continue  # tolerate a torn last line after a crash
         return out
 
+    def _read_readings(self, cid: str) -> tuple[list[Reading], list[BadLine]]:
+        path = self.path(cid) / "readings.jsonl"
+        return parse_readings(path.read_bytes()) if path.exists() else ([], [])
+
+    def bad_readings(self, cid: str) -> list[BadLine]:
+        """The lines of `readings.jsonl` that `load` skips. `load` itself says nothing: the pages call it all the time."""
+        return self._read_readings(cid)[1]
+
     def load(self, cid: str) -> tuple[Roast, CookPlan, list[Reading], list[PhaseEvent]]:
+        """The cook. Damaged readings are skipped (`bad_readings` lists them); any other damage raises."""
         d = self.path(cid)
         if not d.exists():
             raise FileNotFoundError(f"No cook {cid!r} in {self.root}")
@@ -197,7 +243,7 @@ class CookStore:
         roast = roast_from_dict(raw)
         plan = plan_from_dict(json.loads((d / "plan.json").read_text(encoding="utf-8")))
         # cooks logged before the live filter existed can hold spikes
-        readings = drop_spikes(reading_from_dict(x) for x in self._read_jsonl(d / "readings.jsonl"))
+        readings = drop_spikes(self._read_readings(cid)[0])
         events = [event_from_dict(x) for x in self._read_jsonl(d / "events.jsonl")]
         return roast, plan, readings, events
 

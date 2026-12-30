@@ -44,8 +44,11 @@ class Run:
 
 
 def half_axes(roast: Roast) -> tuple[float, float]:
-    """Half width and half height (in) of the ellipse with this roast's section area and girth."""
-    area = roast.weight_lb / LB_PER_IN3 / roast.length_in
+    """Half width and half height (in) of the ellipse with this roast's girth and its section area at the thickest part.
+
+    A tapered cut is simulated that thick all through: the probe, and the center this follows, are there.
+    """
+    area = CUTS[roast.cut].taper * roast.weight_lb / LB_PER_IN3 / roast.length_in
     r = math.sqrt(area / math.pi)
     if _ellipse_perimeter(r, r) >= roast.girth_in:         # rounder than round: the tape read short
         return r, r
