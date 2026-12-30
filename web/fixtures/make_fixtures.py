@@ -192,6 +192,7 @@ PREDICT_CACHE: dict[datetime, dict] = {}
 
 def engine_at(now: datetime) -> CookEngine:
     eng = CookEngine(roast, plan)
+    eng.probe_name = lambda pid: LABELS.get(pid, pid)   # as a cook session does
     for e in events_all:
         if e.t <= now:
             eng.add_event(e)
@@ -385,8 +386,8 @@ def main():
     stale_t = DROP_A + timedelta(minutes=5)
     idx = next(i for i, m in enumerate(msgs) if datetime.fromisoformat(m["at"]) > stale_t)
     msgs.insert(idx, {"at": iso(stale_t), "msg": {"type": "state", "state": state(stale_t, with_readings=False)}})
-    for nt, nid, lvl, txt in ((DROP_A + timedelta(minutes=3), "drop", "warn", "tp08s-2 silent for 3 min (radio dropout?)"),
-                              (DROP_B + timedelta(seconds=30), "relink", "info", "Radio relinked tp08s-2 after a channel hop")):
+    for nt, nid, lvl, txt in ((DROP_A + timedelta(minutes=3), "drop", "warn", "Meat 2 silent for 3 min (radio dropout?)"),
+                              (DROP_B + timedelta(seconds=30), "relink", "info", "Radio relinked Meat 2 after a channel hop")):
         msgs.append({"at": iso(nt), "msg": {"type": "notice", "id": nid, "level": lvl, "text": txt, "t": iso(nt),
                                             "cook_id": COOK_ID, "cook_name": display_info(roast, plan)["name"]}})
     msgs.append({"at": iso(DONE_T + timedelta(minutes=3)), "msg": {"type": "notice", "id": "radio-stop", "level": "alarm",
