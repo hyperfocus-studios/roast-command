@@ -1,10 +1,14 @@
 """Has the meat reached the safe temperature? One rule for the live page and the debrief (#224, #235).
 
-A hand check shortly before the pull that was not repeated in the rest still counts, unless it was in line with a
-probe that reached the safe temperature in the rest. One that read lower may have found a colder spot, and a later
-check that was in line does not undo that, so then the last one counts. A probe that jumped before it got there
-may be in another spot than it was at the check, even if a hand check agreed with it since. Once a typed-in line has
-a reading in the rest, only the rest counts for it: the spot was checked again.
+A typed-in line can hold readings from different spots, so its hand checks from the 10 minutes before the pull and
+those in the rest are judged together, by the rule in `spikes.safe_peaks`: the lowest one counts unless a later one
+rose slowly enough or the lowest is over 10 minutes old (#346, #424). So neither a low check just before the pull nor a
+low one in the rest is hidden by a warmer spot.
+
+A low check from before the pull is left out only if it was in line with a probe that reached the safe temperature in
+the rest, and so was every other check on its line in those 10 minutes. One that read lower may have found a colder
+spot, and a later check that was in line does not undo that. A probe that jumped before it got there may be in another
+spot than it was at the check, even if a hand check agreed with it since.
 
 A probe position the cook confirmed (#455) does not count as a check: both callers pass `CookEngine.unchecked_moves`.
 """
@@ -14,7 +18,7 @@ from collections.abc import Iterable
 from datetime import datetime, timedelta
 
 from .models import Reading
-from .spikes import AGREE_F, CHECK_FOR, SAME_SPOT_FOR, ProbeMove, safe_peaks
+from .spikes import AGREE_F, CHECK_FOR, HAND_OLD, SAME_SPOT_FOR, ProbeMove, safe_peaks
 
 RECENT = timedelta(minutes=10)   # how old a reading may be and still say "at that moment"
 
@@ -36,25 +40,38 @@ def safe_result(readings: Iterable[Reading], meat_ids: Iterable[str], trusted: l
     `readings`: all the meat readings logged so far; `trusted`, `moves`, `jumps`: from `spikes.moved_probes` and
     `CookEngine.first_jumps` for the same time. `held`: see `spikes.safe_peaks`."""
     readings = list(readings)
-    counted: set[int] = set()   # ids of the readings at the pull and in the rest
+    ok = {id(r) for r in trusted if not ((m := moves.get(r.probe_id)) and m.began is not None and r.t > m.began)}
+    counted: set[int] = set()   # ids of the readings at the pull and in the rest, and the hand checks judged with them
     in_rest: set[int] = set()
-    early: list[list[Reading]] = []   # per line of hand checks not repeated in the rest: those shortly before the pull
+    early: dict[str, list[Reading]] = {}   # per typed-in line: its checks shortly before the pull
     for pid in meat_ids:
         rs = [r for r in readings if r.probe_id == pid]
         before, rest, at_pull = around_pull(rs, pull, end)
         by_hand = all(r.source == "manual" for r in rs)
-        # a typed-in line that was checked again in the rest: only the rest counts, so an early safe check cannot hide
-        # a later low one (it is the same spot, read again)
-        counted |= {id(r) for r in ((*rest,) if by_hand and rest else (at_pull, *rest))}
+        now = rest if by_hand and rest else [r for r in (at_pull, *rest) if r is not None]
+        counted |= {id(r) for r in now}
         in_rest |= {id(r) for r in rest}
-        # one at the pull itself counts, as it does on the live page
-        if at_pull and at_pull.t < pull and not rest and by_hand:
-            early.append([r for r in before if pull - r.t <= RECENT])
+        # An earlier check only counts next to a later one that does: a safe one must not stand in for a line that has
+        # moved since. One over HAND_OLD before the newest is replaced by any later one, so leave it out here: else it
+        # would also hide the later ones that were judged against it.
+        newest = next((r for r in reversed(now) if id(r) in ok), None)
+        if by_hand and newest is not None:
+            early[pid] = [r for r in before if pull - r.t <= RECENT]
+            counted |= {id(r) for r in early[pid] if newest.t - r.t <= HAND_OLD}
+    lines: dict[str, tuple[Reading, list[Reading]]] = {}
+    safe_peaks([r for r in trusted if id(r) in counted], moves, safe_f, lines)
     confirmed = {r.probe_id for r in trusted if id(r) in in_rest and r.temp_f >= safe_f
-                 and not (r.probe_id in jumps and jumps[r.probe_id] <= r.t)}
+                 and not (r.probe_id in jumps and jumps[r.probe_id] <= r.t)
+                 and r.probe_id in lines and lines[r.probe_id][0].temp_f >= safe_f}   # not a line that a low check holds back
     sure = [r for r in trusted if r.probe_id in confirmed]
-    skipped = [cs[-1] for cs in early if cs[-1].temp_f < safe_f and all(in_line(c, sure) for c in cs)]
-    counted -= {id(c) for c in skipped}
+    skipped = []
+    for pid, checks in early.items():
+        low = lines[pid][0] if pid in lines else None
+        # one at the pull itself counts, as it does on the live page
+        if (low is not None and low.temp_f < safe_f and low.t < pull and not any(c.t == pull for c in checks)
+                and all(in_line(c, sure) for c in checks)):
+            skipped.append(low)
+            counted -= {id(c) for c in checks}
     # safe_peaks still counts one that disagreed with a probe that may have moved
     highest, doubt = safe_peaks([r for r in trusted if id(r) in counted], moves, safe_f, held)
     return highest, doubt, skipped
