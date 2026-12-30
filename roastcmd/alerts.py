@@ -12,13 +12,14 @@ Probe and radio problems are already raised as notices by the session's radio wa
 """
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from .models import Phase, Prediction, ProbeRole
 from .planner import has_sear
+from .probe_names import typed_name
 from .spikes import ProbeMove
 from .words import CHECK_BEFORE_PULL, CHECK_CENTER, MOVED, PULL, SEAR, after, carve_check, no_reading, preheat, sear_when
 
@@ -231,14 +232,16 @@ def pull_alerts(p: Prediction, phase: Phase, fired: set[str], alarms: dict[str, 
     return out
 
 
-def moved_alerts(moves: dict[str, ProbeMove], fired: set[str]) -> list[tuple[str, str, ProbeMove]]:
-    """A warning, once per jump, for each meat probe that may have moved, with the move. Updates ``fired`` in place."""
+def moved_alerts(moves: dict[str, ProbeMove], fired: set[str],
+                 name: Callable[[str], str] = typed_name) -> list[tuple[str, str, ProbeMove]]:
+    """A warning, once per jump, for each meat probe that may have moved, with the move.
+    `name` gives what the text calls a probe. Updates ``fired`` in place."""
     out = []
     for m in moves.values():
         key = f"moved-{m.probe_id}-{m.t.isoformat()}"
         if key not in fired:
             fired.add(key)
-            out.append(("warn", f"Check center with another thermometer and enter reading. Probe move suspected: {m.probe_id} "
+            out.append(("warn", f"Check center with another thermometer and enter reading. Probe move suspected: {name(m.probe_id)} "
                                 f"jumped {m.to_f - m.from_f:.0f} F in {max(1, round(m.minutes))} min.", m))
     return out
 

@@ -1,0 +1,4 @@
+/* Base rules for the dashboard pages: one copy here instead of one per page stylesheet. Linked after look.css and before the
+   page's own CSS, so a page rule of the same weight still wins. (The style guide does not load it: it draws its own focus ring.) */
+[hidden]{display:none!important}   /* wins over any display a class sets */
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}   /* --ink: the pages draw the ring in the text color; look.css's generic ring uses --rc-text-hi */

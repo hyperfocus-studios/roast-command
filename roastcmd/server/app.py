@@ -11,6 +11,7 @@ import os
 import secrets
 import threading
 import time
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import asdict, fields, is_dataclass
 from datetime import datetime, timedelta
@@ -33,6 +34,7 @@ from ..cookers import CookerExists, CookerStore, NoCooker, cooker_to_dict, cooke
 from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_serve_temp, check_when
 from ..models import Cooker, CookPlan, Phase, Reading, Roast
+from ..probe_names import first_word
 from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict
@@ -216,6 +218,7 @@ class Hub:
         self.driver = None  # demo / replay driver (has .stop())
         self._mx = threading.RLock()
         self._notices: list[dict] = []
+        self._silences: deque[dict] = deque(maxlen=20)   # the newest `silenced` messages, for a page that was away
         self._recent: list[tuple[float, dict]] = []   # notices sent in the last RECENT_S, with when: see send_recent
         self._notice_writer = notices_mod.NoticeWriter(store)   # saves alerts off the server loop
         self._roster_changed = True  # cooks added or closed: settle the sockets in the push loop
@@ -442,6 +445,11 @@ class Hub:
         s.expect_probes(held, self.radio.labels(), self.now() if self.radio.running else None,
                         self.assignments.released(cid))
 
+    def _probe_names(self) -> dict[str, dict[str, str]]:
+        """What each active cook calls the probes it shows: read it before a probe moves, and never under the hub lock
+        (it takes cooks' locks, and a cook calls the hub while it holds its own)."""
+        return {s.cid: s.probe_names() for s in self.sessions}
+
     def _active_others(self, cid: str | None = None) -> set[str]:
         """Active cooks other than `cid` that are not done (a done cook is closed when one starts)."""
         now = self.now()
@@ -504,9 +512,10 @@ class Hub:
             raise ValueError(f"unknown probe {pid!r} (data/probes.json has {', '.join(roles) or 'none'})")
         if action not in ("move", "share", "remove"):
             raise ValueError("action must be move, share or remove")
-        t = self.now()
+        t, called = self.now(), self._probe_names()
         with self._mx:
             before = self.assignments.holders(pid)
+            name = self.radio.names().get(pid, pid)
             if action == "remove":
                 if cid is not None and cid not in before:
                     raise ValueError(f"{pid} is not in cook {cid}")
@@ -525,21 +534,21 @@ class Hub:
             now_held = [c for c in self.assignments.holders(pid) if c in self.slots]
         for c in set(before) | set(now_held):
             self._refresh_probes(c)
-        msg = f"{pid} now in {', '.join(now_held)}" if now_held else f"{pid} is unassigned"
+        msg = f"{first_word(name, pid)} " + (f"now in {', '.join(now_held)}" if now_held else "is unassigned")
         for c in [c for c in before if c not in self.assignments.holders(pid) and c in self.slots]:
-            note = self._tell_moved(c, pid, now_held[0] if now_held else None)
+            note = self._tell_moved(c, pid, called.get(c, {}).get(pid, name), now_held[0] if now_held else None)
             if action == "remove" and roles[pid] == "meat":
                 msg += ". " + note
         return msg, now_held
 
-    def _tell_moved(self, cid: str, pid: str, to: str | None) -> str:
+    def _tell_moved(self, cid: str, pid: str, name: str, to: str | None) -> str:
         """A notice on the cook that lost a probe, so the person watching it knows why it went quiet."""
         with self._mx:
             sl = self.slots.get(cid)
             other = self.slots.get(to).name if to in self.slots else to
             meat = self.radio is not None and self.radio.roles().get(pid) == "meat"
         where = f"moved to {other}" if to else "was removed"
-        text = f"{pid} {where}. " + (f"{sl.name if sl else cid}'s pull no longer waits for that probe: check that spot "
+        text = f"{first_word(name, pid)} {where}. " + (f"{sl.name if sl else cid}'s pull no longer waits for that probe: check that spot "
                                     "by hand before you pull." if meat else "This cook no longer gets its readings.")
         if sl is not None:
             self._cook_notice(sl, text, "warn" if meat else "info", about=("lost", pid))
@@ -791,6 +800,13 @@ class Hub:
             for kind in sorted(set(STEP_PHASES) - sl.session.steps_up):
                 c.q.put_nowait(dumps({"type": "alarm_over", "step_alert": kind, "cook_id": sl.cid}))
 
+    def tell_silences(self, c: Client) -> None:
+        """A page that reconnects may still ring for an alarm that was silenced while it was away."""
+        with self._mx:
+            silences = list(self._silences)
+        for m in silences:
+            c.q.put_nowait(dumps(m))
+
     def _keep_recent(self, n: dict) -> None:
         """Remember a notice that was just sent, for pages that connect later. The end of an alert forgets it."""
         now = time.monotonic()
@@ -930,8 +946,9 @@ class Hub:
         for n in notices:
             m = dumps(n)
             self.broadcast({False: m, True: m}, everyone=True)
-            self._keep_recent(n)
-            if n["type"] == "notice":   # not `alarm_over`: that takes an alert down, it is not one
+            if n["type"] != "silenced":   # that ends no alert, and may name none
+                self._keep_recent(n)
+            if n["type"] == "notice":   # not `alarm_over` or `silenced`: they are about an alert, not one themselves
                 self._notice_writer.submit(n)   # kept for the debrief and the Notifications page, off this loop: a slow disk must not delay an alarm
         if roster:
             self._settle_roster()
@@ -972,6 +989,23 @@ class Hub:
                 print(f"  ! push loop: {type(e).__name__}: {e}")
 
     # ------------------------------------------------------------------ commands
+    def silence(self, args: dict, cook_id: str | None) -> str:
+        """Stop one alarm on every screen: the notice with this `id` and `t`, and every repeat of its `pull_alarm`.
+
+        `cook_id` is the cook of the alarm: None for one about no cook, and it may have been closed since. The server
+        does not look the notice up: pages stop only an alarm that matches, so an old or unknown one changes nothing."""
+        which = {k: args[k] for k in ("id", "t", "pull_alarm") if args.get(k) is not None}
+        if not ("pull_alarm" in which or {"id", "t"} <= set(which)):
+            raise ValueError("name the alarm: its notice's id and t, or its pull_alarm")
+        if not all(isinstance(v, str) and len(v) <= 200 for v in which.values()):
+            raise ValueError("id, t and pull_alarm must be short text")
+        with self._mx:
+            m = {"type": "silenced", "cook_id": cook_id, **which}
+            self._silences.append(m)
+            self._notices.append(m)   # in line with the notices, so that it cannot overtake its own alarm
+        s = self.find(cook_id) if cook_id and "pull_alarm" in which else None   # last: a forecast may hold the cook's lock
+        return s.silence_alarm(which["pull_alarm"]) if s else "alarm silenced"
+
     def command(self, cmd: str, args: dict, t: datetime | None, cook_id: str | None = None) -> str:
         cid = self.resolve(cook_id)
         s = self.find(cid) if cid else None
@@ -1014,7 +1048,7 @@ class Hub:
         if cmd == "undo":
             return s.undo()
         if cmd == "silence":
-            return s.silence_alarm(str(args["pull_alarm"]))
+            return self.silence(args, cid)
         raise ValueError(f"unknown command {cmd!r}")
 
     def last_cooker(self) -> str | None:
@@ -1068,6 +1102,7 @@ class Hub:
         profiles.check_cut(roast.cut)
         check_cook(roast, plan, [c.id for c in self.cookers.list()] if plan.cookers else ())
         eng = CookEngine(roast, plan)  # rejects a bad roast, so build it before anything is on disk
+        called = self._probe_names()
         # One hub lock from the probe check to the assignment, so no other cook can claim the probes in
         # between, and the cook is in `slots` before it holds them: no reading falls in a gap.
         with self._mx:
@@ -1089,7 +1124,7 @@ class Hub:
         self._settle_new(s)
         for pid, c in lost:
             if c in self.slots:
-                self._tell_moved(c, pid, cid)
+                self._tell_moved(c, pid, called.get(c, {}).get(pid, pid), cid)
         for c in {c for _, c in lost}:
             self._refresh_probes(c)
         return cid
@@ -1128,17 +1163,17 @@ class Hub:
                 for pid in self.radio.roles():
                     self._give(pid, cid, "take", now)
             if self.radio is not None:
-                roles = self.radio.roles()
+                roles, names = self.radio.roles(), self.radio.names()
                 for pid in self.assignments.probes_of(cid):
                     held = [c for c in self.assignments.holders(pid) if c != cid and c in self.slots]
                     if held and roles.get(pid) != "ambient":  # a meat probe is in one cook only
                         self.assignments.set(pid, cid, False, now)
-                        notes[pid] = (f"{pid} is in cook {held[0]} now, so this cook goes on without it. "
+                        notes[pid] = (f"{first_word(names.get(pid, pid), pid)} is in cook {held[0]} now, so this cook goes on without it. "
                                       "Move it back if it belongs here.")
                 for pid, t in self.assignments.released(cid).items():
                     held = [c for c in self.assignments.holders(pid) if c in self.slots]
                     if held and pid not in notes:
-                        notes[pid] = f"{pid} is in cook {held[0]} now, so this cook goes on without it."
+                        notes[pid] = f"{first_word(names.get(pid, pid), pid)} is in cook {held[0]} now, so this cook goes on without it."
             s = CookSession(self.store, cid, eng, clock=self.clock)
             self._insert(s)
         self._settle_new(s)
@@ -1348,15 +1383,20 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     async def command_response(request: Request, cook_id: str | None) -> Response:
         if not has_key(key_of(request)):
             return j({"ok": False, "message": "control key required"}, 403)
-        try:
-            cook_id = hub.resolve(cook_id)
-        except CookLookupError as e:
-            return not_found(e)
         b = await body_of(request)
         cmd = str(b.get("cmd", "")).strip().lower()
+        args = b.get("args") or {}
+        # an alarm named by its notice may be about no cook, or about one that was closed since; a pull alarm has a cook
+        one_notice = cmd == "silence" and isinstance(args, dict) and "id" in args and (cook_id or not args.get("pull_alarm"))
         try:
+            cook_id = cook_id if one_notice else hub.resolve(cook_id)
+        except CookLookupError as e:
+            return not_found(e)
+        try:
+            if one_notice:
+                return j({"ok": True, "message": await asyncio.to_thread(hub.silence, args, cook_id)})
             t = datetime.fromisoformat(b["t"]) if b.get("t") else None
-            msg = await asyncio.to_thread(hub.command, cmd, b.get("args") or {}, t, cook_id)
+            msg = await asyncio.to_thread(hub.command, cmd, args, t, cook_id)
         except CookLookupError as e:  # closed while the command waited
             return not_found(e)
         except (ValueError, KeyError, TypeError) as e:
@@ -1565,6 +1605,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         c = Client(ctl, cook)
         hub.clients[ws] = c
         hub.catch_up(c)
+        hub.tell_silences(c)
         hub.send_recent(c, st, since)
         hub._roster_changed = True  # a cook may have started or closed since the snapshot
 
