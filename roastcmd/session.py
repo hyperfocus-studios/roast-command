@@ -16,6 +16,7 @@ import itertools
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import fields, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -24,12 +25,12 @@ from .alerts import (BY_CLOCK, FIRST_READING, PULL_SOON, PULL_WARN_MIN, Kitchen,
                      step_alerts)
 from .engine import STALE_AFTER, CookEngine
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number, check_serve_temp
-from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
+from .models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .oven import oven_check, oven_ready_notice
 from .planner import has_sear
 from .radio import RadioError  # noqa: F401  (was defined here; the radio itself is in radio.py)
 from .spikes import ProbeMove, SpikeFilter, confirm_note, confirmed_probe
-from .store import CookStore, _dt, signal_to_dict
+from .store import CookStore, _dt, plan_to_dict, signal_to_dict
 from .words import carve_check, clock, phase_name
 
 PROBES = {
@@ -38,6 +39,7 @@ PROBES = {
     "o": ("manual-ambient-1", ProbeRole.AMBIENT), "a": ("manual-ambient-1", ProbeRole.AMBIENT),
 }
 PULL_SAVE_F = 0.5   # a pull temp worked out from a serving temperature is saved again when it has moved this far
+PULL_LOG_F = 1.0    # and goes in the plan history when it has moved this far since its last line there
 RESUME_STEPS_WITHIN = timedelta(minutes=30)  # a cook step that came due while the app was down is still told this long after
 RESUME_STEPS_WAIT = timedelta(seconds=20)    # and only once the pages have had time to connect again (they retry within 15 s)
 HISTORY_EVERY = timedelta(minutes=5)
@@ -84,6 +86,7 @@ class CookSession:
         self.listeners: list[Listener] = []
         self.undo_stack: list[tuple[str, object]] = []
         self._ids = itertools.count(1)
+        self.notice_about: dict[str, tuple[str, str]] = {}   # notice id -> what it depends on, see notice()
         # probe health, from every reading (radio, manual, sim)
         self.probe_last: dict[str, Reading] = {}
         # the radio probes this cook holds; the radio itself belongs to the hub or CLI (radio.py)
@@ -110,6 +113,11 @@ class CookSession:
             self.probe_last[r.probe_id] = r
         self.spikes = SpikeFilter(eng.readings)
         self._saved_pull_f = eng.plan.pull_temp_f
+        try:   # the engine may have worked out another pull temp since the save
+            self._plan_was = store.load_plan(cid)   # as plan.json has it, to see what the next save changes
+            self._logged_pull_f = store.last_logged_pull(cid)   # None: no line about it yet
+        except Exception:   # only the history needs it
+            self._plan_was, self._logged_pull_f = replace(eng.plan), None
         self._skip_old_steps()
 
     # ------------------------------------------------------------------ events
@@ -126,9 +134,14 @@ class CookSession:
             except Exception:  # a broken UI must not break the cook
                 pass
 
-    def notice(self, text: str, level: str = "info", **extra: Any) -> None:
-        self.emit({"type": "notice", "id": f"n{next(self._ids)}", "level": level, "text": text,
-                   "t": self.now(), **extra})
+    def notice(self, text: str, level: str = "info", about: tuple[str, str] | None = None, **extra: Any) -> None:
+        """`about`: what the notice depends on when no message says that it is over: ("quiet", probe id), ("lost", probe
+        id) for a probe this cook no longer holds, ("phase", phase), or ("once", "") for something that happened and is
+        done with. The server reads it from `notice_about` to leave out one that no longer holds (#470)."""
+        nid = f"n{next(self._ids)}"
+        if about:
+            self.notice_about[nid] = about
+        self.emit({"type": "notice", "id": nid, "level": level, "text": text, "t": self.now(), **extra})
 
     def changed(self, reason: str) -> None:
         self.emit({"type": "state", "reason": reason})
@@ -223,6 +236,7 @@ class CookSession:
             if ph == Phase.SETUP:
                 self.eng.plan.low_oven_f = sp
                 self.store.save_plan(self.cid, self.eng.plan, self.eng.pull_typed_at)
+                self._log_plan_changes()
                 self.changed("plan")
                 return f"planned low-oven set point now {sp:.0f} F"
             self.add_event(ph, t, sp, note="setpoint")
@@ -260,7 +274,35 @@ class CookSession:
     def _save_plan(self) -> None:
         self.store.save_plan(self.cid, self.eng.plan, self.eng.pull_typed_at)
         self._saved_pull_f = self.eng.plan.pull_temp_f
+        self._log_plan_changes()
         self.changed("plan")
+
+    def _log_plan_changes(self) -> None:
+        """After every save of the plan: add what it changed to plans.jsonl (CONTRACT.md). A pull temp worked out from a
+        serving temperature is marked as the app's, and its small moves are left out. Never raises: a history line that
+        can't be written is a gap in a record, not a cook that stops."""
+        try:
+            was, plan = self._plan_was, replace(self.eng.plan)
+            self._plan_was = plan
+            derived = plan.serve_temp_f is not None   # typing a pull temp clears the serving temperature
+            before, after = plan_to_dict(was), plan_to_dict(plan)
+            lines = []
+            for name in (f.name for f in fields(CookPlan)):
+                old, by = before.get(name), "cook"
+                if name == "pull_temp_f" and derived:
+                    last = self._logged_pull_f   # the first move always gets a line, so a resume knows where to count from
+                    if plan.pull_temp_f == was.pull_temp_f if last is None else abs(plan.pull_temp_f - last) < PULL_LOG_F:
+                        continue
+                    old, by = old if last is None else last, "app"
+                elif getattr(was, name) == getattr(plan, name):   # not the text: one time can be written in two zones
+                    continue
+                lines.append({"t": self.now().isoformat(), "field": name, "old": old, "new": after.get(name), "by": by})
+            if any(x["field"] == "pull_temp_f" for x in lines):
+                self._logged_pull_f = plan.pull_temp_f
+            if lines:
+                self.store.append_plan_changes(self.cid, lines)
+        except Exception:
+            pass
 
     def set_dinner(self, dt: datetime) -> str:
         with self.lock:
@@ -382,7 +424,7 @@ class CookSession:
                 self.emit({"type": "alarm_over", "step_alert": FIRST_READING})
             self.notice(ask, "warn", step_alert=FIRST_READING)
         for level, text in due:
-            self.notice(text, level)
+            self.notice(text, level, about=("phase", Phase.SETUP.value))
         for level, text, m in moved:   # the pages put the Confirm button on it, and take it down once that move is settled
             self.notice(text, level, moved_probe=m.probe_id, moved_at=m.t)
         self.check_steps(now)
@@ -451,6 +493,7 @@ class CookSession:
             try:
                 self.store.save_plan(self.cid, self.eng.plan, self.eng.pull_typed_at)
                 self._saved_pull_f = self.eng.plan.pull_temp_f
+                self._log_plan_changes()
             except OSError:  # tried again after the next prediction
                 pass
 
@@ -550,6 +593,6 @@ class CookSession:
                     quiet.append((pid, since))
         for pid, since in quiet:
             self.notice(f"Check {pid}: plug, distance, and batteries. "
-                        f"No reading for {int((now - since).total_seconds()) // 60} min.", "warn")
+                        f"No reading for {int((now - since).total_seconds()) // 60} min.", "warn", about=("quiet", pid))
         if quiet:
             self.changed("probe")
