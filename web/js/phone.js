@@ -41,7 +41,11 @@ const NEXT = { setup: ['in', 'Roast is in · oven on'], low_roast: ['pull', 'Pul
 function renderAccess() {
   const html = accessNote(V, { viewOnly: true });
   $('access').hidden = !html; if ($('access').dataset.html !== html) { $('access').innerHTML = html; $('access').dataset.html = html; }
-  if (V.missing) { $('main').hidden = true; $('nocook').hidden = true; }
+  if (V.missing) {   // nothing of the cook may look live
+    for (const id of ['main', 'nocook', 'plan', 'cookName', 'lost']) $(id).hidden = true;
+    $('live').style.display = 'none';
+    $('chip').textContent = ''; $('met').textContent = ''; $('foot').textContent = ''; $('upd').textContent = '';
+  }
 }
 function render() {
   const st = V.state;

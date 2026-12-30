@@ -7,7 +7,7 @@ import { esc, withKey } from './util.js';
 export function accessNote(v, { viewOnly = false } = {}) {
   if (v.missing) return `Cook not found. It may be closed. <a href="${esc(withKey('cooks.html'))}">Open all cooks</a>`;
   if (viewOnly && v.mode === 'live' && v.state && v.state.cook_id && !v.state.can_control) {
-    return 'View only: no control key. Scan the Open on phone code on Home, or open the control link the server printed.';
+    return 'View only. For control, scan the Open on phone code on Home.';
   }
   return '';
 }

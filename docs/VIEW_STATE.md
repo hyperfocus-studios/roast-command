@@ -31,7 +31,8 @@ connecting, and with `?fixture=1&play=1`, which reads `web/fixtures/cook_timelin
 
 The dashboard and phone pages take `?cook=<cook_id>`: they open `WS /ws?cook=` and send commands to
 `/api/cooks/{cook_id}/command`. Without it they use the bare paths, as before. When the server answers
-409, or a socket gets a `cooks` message and is closed (4409, 4404), they go to `/cooks.html`. The setup
+409, or a socket gets a `cooks` message and is closed (4409), they go to `/cooks.html`. A socket closed with 4404 (that cook is not
+active) on a page that named a `?cook=` stays on the page, which says "Cook not found" with a link to `/cooks.html` (#512); with no `?cook=` it goes to `/cooks.html`. The setup
 page stays: when the probe map has probes it shows a probe picker built from the overview, and after a start
 or resume it opens `/?cook=<new id>`.
 

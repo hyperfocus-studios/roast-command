@@ -29,5 +29,6 @@ must come along), re-apply the rewrite, and check `web/roast3d/demo.html`.
 Source: https://registry.npmjs.org/qrcode-generator/-/qrcode-generator-2.0.4.tgz, file `dist/qrcode.mjs`, unmodified.
 Copyright (c) 2009 Kazuhiko Arase. Draws the "Open on phone" QR code in the browser (`web/js/phone-link.js`), so the link and
 the control key never go to an outside service. The package has no license file; its license is the MIT notice in the header of
-`qrcode.mjs`, and `LICENSE` holds the standard MIT text with that copyright. To upgrade, replace `qrcode.mjs` with the new
-`dist/qrcode.mjs` and run the browser tests for Home.
+`qrcode.mjs`, and `LICENSE` holds the standard MIT text with that copyright. `tests/test_check_script.py` compares the SHA-256 of `qrcode.mjs` (LF line endings) with the published file, because
+`scripts/check.py` does not guard this folder. To upgrade, replace `qrcode.mjs` with the new `dist/qrcode.mjs`, change the hash
+in that test on purpose, and run the browser tests for Home.

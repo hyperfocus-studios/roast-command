@@ -1273,9 +1273,14 @@ def test_overview_in_fixture_mode(browser, site, w, h):
     first = cards.nth(0).inner_text()
     assert "85.7°F" in first and "245°F" in first and "On track" in first and "pull at 118°F" in first
     assert cards.nth(0).locator("a", has_text="Dashboard").get_attribute("href") == "/?cook=2026-12-24_1340_xmas&fixture=1"
-    assert cards.nth(1).locator("a", has_text="Phone").get_attribute("href") == "/phone.html?cook=2026-12-24_1455_loin&fixture=1"
+    # one "Open on phone" replaces "Phone" (#512): a link to the phone page at phone width, a button for the code on a computer
+    assert page.get_by_text("Phone", exact=True).count() == 0
+    if w < 600:
+        assert cards.nth(1).get_by_role("link", name="Open Top loin, low and slow on phone").get_attribute("href") == "/phone.html?cook=2026-12-24_1455_loin&fixture=1"
+    else:
+        assert cards.nth(1).get_by_role("button", name="Open Top loin, low and slow on phone").count() == 1
+        assert cards.nth(1).locator("a", has_text="Open on phone").count() == 0
     # the links name their cook for screen readers
-    assert cards.nth(1).get_by_role("link", name="Phone page for Top loin, low and slow").count() == 1
     assert cards.nth(0).get_by_role("link", name="Dashboard for Prime rib, medium-rare").count() == 1
     assert page.locator("#res li").count() == 1 and page.locator("#res button", has_text="Resume").count() == 1
     assert page.locator("#probes .probe").count() == 7
@@ -6843,16 +6848,22 @@ def test_phone_url_builder_puts_the_key_after_the_hash_and_only_when_given(brows
     page = browser.new_page()
     page.goto(f"{site}/faq.html")
     got = page.evaluate("""import('/js/phone-link.js').then(m => [
-        m.phoneUrl('http://192.168.1.23:8433', 'tri tip-1'), m.phoneUrl('http://192.168.1.23:8433', 'tri tip-1', 'a&b=c#d'),
-        m.isLoopback('localhost'), m.isLoopback('127.0.0.1'), m.isLoopback('[::1]'), m.isLoopback('192.168.1.23'), m.isLoopback('roast.home')])""")
+        m.phoneUrl('http://192.168.1.23:8433/cooks.html', 'tri tip-1'), m.phoneUrl('http://192.168.1.23:8433/cooks.html', 'tri tip-1', 'a&b=c#d'),
+        m.isLoopback('localhost'), m.isLoopback('127.0.0.1'), m.isLoopback('[::1]'), m.isLoopback('192.168.1.23'), m.isLoopback('roast.home'),
+        m.phoneUrl('https://x.github.io/roast-command/demo/cooks.html?fixture=1&play=1&speed=120&key=k', 'c1'),
+        m.phoneUrl('https://x.github.io/roast-command/demo/cooks.html?fixture=1&play=1&speed=120&key=k', 'c1', 'k')])""")
     assert got[0] == "http://192.168.1.23:8433/phone.html?cook=tri%20tip-1"
     assert got[1] == "http://192.168.1.23:8433/phone.html?cook=tri%20tip-1#key=a%26b%3Dc%23d"
-    assert got[2:] == [True, True, True, False, False]
+    assert got[2:7] == [True, True, True, False, False]
+    # the demo is under a sub-path and runs on fixtures: the link stays beside the page and keeps them, and never copies a key
+    assert got[7] == "https://x.github.io/roast-command/demo/phone.html?fixture=1&play=1&speed=120&cook=c1"
+    assert got[8] == got[7] + "#key=k"
     page.close()
 
 
 def test_home_open_on_phone_code_carries_the_key_in_the_fragment_for_a_controller(browser, site):
-    page, ctx, errors, base = _lan_page(browser, site, "cooks.html?fixture=1", key="s3cret")
+    page, ctx, errors, _ = _lan_page(browser, site, "cooks.html?fixture=1", key="s3cret")
+    base = page.evaluate("location.href")
     panel = _open_phone_panel(page)
     cook = page.evaluate("fetch('fixtures/overview.json').then(r => r.json()).then(o => o.cooks[0].cook_id)")
     drawn = panel.locator("svg.rc-qr path").get_attribute("d")
@@ -6860,13 +6871,16 @@ def test_home_open_on_phone_code_carries_the_key_in_the_fragment_for_a_controlle
     assert f'd="{drawn}"' in expect[0] and f'd="{drawn}"' not in expect[1]   # the code is the one for the link with the key
     text = panel.inner_text()
     assert "control key" in text and "s3cret" not in text and "#key" not in text   # the key is in the code, never in the words
+    link = panel.locator(".rc-qr-url a")   # the address is a link to the phone page, which opens it here
+    assert link.inner_text() == f"{base.split('cooks.html')[0]}phone.html?fixture=1&cook={cook}" and "/phone.html?cook=" in link.get_attribute("href")
     assert page.evaluate("location.search.includes('key') || location.hash.includes('key')") is False
     ctx.close()
     assert not errors
 
 
 def test_home_open_on_phone_code_for_a_view_only_viewer_has_no_key(browser, site):
-    page, ctx, errors, base = _lan_page(browser, site, "cooks.html?fixture=1", control=False, key="s3cret")
+    page, ctx, errors, _ = _lan_page(browser, site, "cooks.html?fixture=1", control=False, key="s3cret")
+    base = page.evaluate("location.href")
     panel = _open_phone_panel(page)
     cook = page.evaluate("fetch('fixtures/overview.json').then(r => r.json()).then(o => o.cooks[0].cook_id)")
     drawn = panel.locator("svg.rc-qr path").get_attribute("d")
@@ -6881,7 +6895,8 @@ def test_home_open_on_phone_refuses_a_localhost_address_and_hides_in_full_screen
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.goto(f"{site}/cooks.html?fixture=1")
     panel = _open_phone_panel(page)
-    assert panel.locator("svg").count() == 0 and "not localhost" in panel.inner_text()
+    assert panel.locator("svg").count() == 0
+    assert "Open the control link the server printed. A phone cannot reach localhost." in panel.inner_text()
     page.close()
     page, ctx, errors, _ = _lan_page(browser, site, "cooks.html?fixture=1", key="s3cret")
     _open_phone_panel(page)
@@ -6890,6 +6905,29 @@ def test_home_open_on_phone_refuses_a_localhost_address_and_hides_in_full_screen
     page.wait_for_function("document.querySelectorAll('#cards .rc-qr-panel, #cards [data-act=phone]').length === 0")
     page.evaluate("document.exitFullscreen()")
     page.wait_for_function("!document.fullscreenElement")
+    page.wait_for_selector('#cards [data-act="phone"]')
+    ctx.close()
+    assert not errors
+
+
+_FAKE_DISPLAY_MODE = """(() => {
+  const real = window.matchMedia.bind(window), ls = new Set(), mql = { matches: false, media: '(display-mode: fullscreen)',
+    addEventListener: (t, f) => ls.add(f), removeEventListener: (t, f) => ls.delete(f) };
+  window.matchMedia = q => (/display-mode:\\s*fullscreen/.test(q) ? mql : real(q));
+  window.__setWindowFullscreen = v => { mql.matches = v; ls.forEach(f => f({ matches: v })); };
+})()"""
+
+
+def test_home_open_on_phone_hides_when_the_browser_window_is_full_screen(browser, site):
+    """F11: document.fullscreenElement stays null, only (display-mode: fullscreen) is true (#512)."""
+    page, ctx, errors, _ = _lan_page(browser, site, "cooks.html?fixture=1", key="s3cret")
+    page.add_init_script(_FAKE_DISPLAY_MODE)
+    page.reload()
+    _open_phone_panel(page)
+    page.evaluate("window.__setWindowFullscreen(true)")
+    page.wait_for_function("document.querySelectorAll('#cards .rc-qr-panel, #cards [data-act=phone]').length === 0")
+    assert page.evaluate("document.fullscreenElement") is None
+    page.evaluate("window.__setWindowFullscreen(false)")
     page.wait_for_selector('#cards [data-act="phone"]')
     ctx.close()
     assert not errors
@@ -6931,7 +6969,7 @@ def test_phone_says_view_only_when_there_is_no_key(browser, site):
     page = _live_phone(browser, site, can_control=False)
     page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
     note = page.locator("#access")
-    assert note.is_visible() and "View only: no control key" in note.inner_text() and "control link" in note.inner_text()
+    assert note.is_visible() and note.inner_text() == "View only. For control, scan the Open on phone code on Home."
     page.close()
     page = _live_phone(browser, site, can_control=True)
     page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
@@ -6948,4 +6986,45 @@ def test_a_page_says_when_the_cook_in_its_address_is_not_found(browser, site, pa
     page.wait_for_function(f"document.querySelector('{box}').textContent.includes('Cook not found')")
     assert page.url.split("?")[0].endswith(page_name)   # it stayed, instead of going to the overview
     assert page.locator(f"{box} a", has_text="Open all cooks").get_attribute("href") == "/cooks.html"
+    page.close()
+
+
+def test_a_control_link_opened_in_a_tab_already_on_the_phone_page_takes_effect(browser, site):
+    page = browser.new_page()
+    page.goto(f"{site}/phone.html?fixture=1&cook=x")
+    _ready(page, settle=False)
+    assert page.evaluate("sessionStorage.getItem('roastKey')") is None
+    with page.expect_navigation():   # only the fragment changes, as when a scanned code opens in the same tab
+        page.evaluate("location.hash = '#key=frag-key'")
+    _ready(page, settle=False)
+    assert page.evaluate("sessionStorage.getItem('roastKey')") == "frag-key"
+    assert page.evaluate("location.hash + location.search") == "?fixture=1&cook=x"   # the key is out of the address bar
+    page.close()
+
+
+def test_a_phone_page_left_open_when_its_cook_is_closed_stops_looking_live(browser, site):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    state = json.loads((ROOT / "web" / "fixtures" / "state.json").read_text(encoding="utf-8"))
+    state["can_control"] = True
+    socks = []
+
+    def server(ws):
+        socks.append(ws)
+        ws.send(json.dumps({"type": "snapshot", "state": state}))
+    page.route_web_socket("**/ws*", server)
+    page.route("**/api/overview", lambda r: r.fulfill(json={"cooks": [], "probes": [], "resumable": [], "can_control": True, "now": state["now"], "mode": "live"}))
+    page.goto(f"{site}/phone.html?cook=tri-tip")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    page.evaluate("""Promise.all([import('/js/banners.js'), import('/js/alerts.js')]).then(([b, a]) => {
+      b.showBanner({ id: 'alarm', level: 'alarm', text: 'Pull roast now', actions: [{ label: 'SILENCE', run: a.silence }] });
+      b.showBanner({ id: 'notice-1', level: 'warn', text: 'Oven is cool', actions: [] });
+    })""")
+    page.wait_for_selector(".banner-alarm")
+    assert "Live · control enabled" in page.inner_text("#foot") and page.locator("#plan").is_visible() and page.locator("#live").is_visible()
+    socks[0].close(code=4404, reason="")   # the cook is closed from Home while this page is open
+    page.wait_for_function("document.querySelector('#access').textContent.includes('Cook not found')")
+    assert page.locator(".banner").count() == 0   # the alarm banner and the warning are gone (silence() also ends the sound)
+    assert page.locator("#main").is_hidden() and page.locator("#plan").is_hidden() and page.locator("#live").is_hidden()
+    assert page.inner_text("#foot").strip() == "" and page.inner_text("#chip").strip() == "" and page.inner_text("#cookName").strip() == "" or page.locator("#cookName").is_hidden()
+    assert "Live" not in page.inner_text("body")
     page.close()

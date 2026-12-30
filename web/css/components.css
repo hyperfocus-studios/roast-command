@@ -23,4 +23,6 @@
 .rc-qr-text p,.rc-qr-panel>p{margin:0 0 .4em}
 .rc-qr-note{color:var(--ink2);font-size:14px}
 .rc-qr-url{color:var(--ink3);font-size:13px;overflow-wrap:anywhere}
+.rc-qr-url a{color:inherit}
 :fullscreen .rc-qr-panel{display:none}
+@media (display-mode:fullscreen){.rc-qr-panel{display:none}}
