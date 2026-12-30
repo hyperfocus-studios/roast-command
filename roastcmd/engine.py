@@ -77,9 +77,10 @@ PULL_READING_S = 120   # a probe reading this close to the pull is its temperatu
 
 
 # Which meat reading is the start temperature (`start_reading_f`), in minutes from put-in.
+# PROVISIONAL: the last five were tuned on simulated readings, not measured: no real cook had a probe in air at put-in.
 START_BEFORE_MIN = 45.0
 START_NEAR_MIN = 5.0   # a typed-in reading this close before put-in counts as much as one after it
-START_AFTER_MIN = 8.0
+START_AFTER_MIN = 8.0  # a probe has to be heard this soon after put-in to show the start temperature
 START_LATE_MIN = 30.0  # a probe pushed in up to here shows that its first readings were room air; later it is just a moved probe
 START_SAME_F = 1.0     # readings this close are the same but for noise
 START_FALL_MIN = 2.0   # a probe that fell more than that in this long is still cooling from room air
@@ -95,6 +96,35 @@ def _note_kind(e: PhaseEvent) -> str:
 
 def _max_age(r: Reading) -> timedelta:
     return MANUAL_STALE_AFTER if r.source == "manual" else STALE_AFTER
+
+
+def _probe_start(rs: list[tuple[float, float]], end: float) -> tuple[float, float] | None:
+    """One probe's reading of the meat as it went in, or None if it does not show that (yet).
+
+    `rs`: its readings as (minutes from put-in, deg F), oldest first. `end`: now, in the same minutes.
+    """
+    # 1. A single reading below both its neighbors is a bad one, not the meat: raise it to the lower neighbor.
+    level = list(rs)
+    for i in range(1, len(rs) - 1):
+        level[i] = (rs[i][0], max(rs[i][1], min(rs[i - 1][1], rs[i + 1][1])))
+    # 2. It has to be heard in the first minutes after put-in.
+    since = [(m, f) for m, f in level if m >= 0]
+    early = [f for m, f in since if m <= START_AFTER_MIN]
+    if not early:
+        return None
+    # 3. Its coldest level since put-in is the meat, unless it only just got there and is still cooling from room air.
+    # "Just" is the last minutes up to now, and at least the reading before the coldest, however long ago that was.
+    at, coldest = min(since, key=lambda x: x[1])
+    if at >= end - START_FALL_MIN:
+        lately = [f for m, f in level if m >= end - START_FALL_MIN]
+        lately += [f for (_, f), (following, _) in zip(level, level[1:]) if following == at]
+        if max(lately) - coldest > START_SAME_F:
+            return None
+    # 4. Far colder later than in the first minutes: it was pushed in after them, when the meat may have warmed already.
+    if min(early) - coldest > START_AIR_F:
+        return None
+    # 5. The first reading near the coldest level: the coldest one itself is low by the noise.
+    return next((m, f) for m, f in since if f <= coldest + START_SAME_F)
 
 
 def start_reading_f(meat: list[Reading], t_in: datetime, now: datetime, entered_f: float | None) -> float | None:
@@ -113,20 +143,8 @@ def start_reading_f(meat: list[Reading], t_in: datetime, now: datetime, entered_
         if -START_BEFORE_MIN <= m <= START_LATE_MIN:
             (typed if r.source == "manual" else probes.setdefault(r.probe_id, [])).append((m, r.temp_f))
     found = [(m, f) for m, f in typed if -START_NEAR_MIN <= m <= START_AFTER_MIN]
-    for rs in probes.values():
-        # a single reading below both its neighbors is a bad one, not the meat
-        level = [(m, max(f, min(rs[i - 1][1], rs[i + 1][1])) if 0 < i < len(rs) - 1 else f) for i, (m, f) in enumerate(rs)]
-        early = [f for m, f in level if 0 <= m <= START_AFTER_MIN]
-        if not early:
-            continue
-        at, coldest = min((x for x in level if x[0] >= 0), key=lambda x: x[1])
-        end = (now - t_in).total_seconds() / 60.0
-        # what it read in the minutes up to now, and at least the reading before the coldest
-        lately = [f for i, (m, f) in enumerate(level) if m >= end - START_FALL_MIN or (i + 1 < len(level) and level[i + 1][0] == at)]
-        falling = at >= end - START_FALL_MIN and max(lately) - coldest > START_SAME_F
-        # far colder later: it was pushed in after these minutes, when the meat may have warmed already
-        if not falling and min(early) - coldest <= START_AIR_F:
-            found.append(next((m, f) for m, f in level if m >= 0 and f <= coldest + START_SAME_F))
+    end = (now - t_in).total_seconds() / 60.0
+    found += [x for rs in probes.values() if (x := _probe_start(rs, end)) is not None]
     if found:
         limit = min(f for _, f in found) + START_AIR_F
         return min((x for x in found if x[1] <= limit), key=lambda x: x[0])[1]
