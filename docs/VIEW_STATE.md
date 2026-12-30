@@ -442,6 +442,9 @@ Other endpoints:
   probes is a 400. `plan.profile` is the
   profile id (default: the first profile); its defaults, from `roastcmd/profiles.py`, fill in any plan
   field left out, plus `roast.cut` and `roast.bone_in`. An unknown id is a 400.
+  `roast.cut_quality` is `"unstated"` (left out, and what every cook saved before it reads as), `"budget"` (budget or tough), `"typical"` or `"premium"`: the
+  cook's own word about the cut, saved in `roast.json` and sent in `state.roast`. Anything else is a 400. The planner, the engine and every alarm
+  ignore it, and `plan_preview` does not take it. Only the Record reads it (Made It Work, below).
 * `POST /api/probes/assign` (control key) with `{"probe_id": str, "cook_id": str | null, "action": "move" |
   "share" | "remove"}` changes one probe during a cook. `move` (the default) gives it to that cook only,
   `share` adds that cook (`ambient` probes only, while another cook holds it), `remove` takes it from that cook
@@ -686,6 +689,10 @@ is 0 and the page shows only the best with no warning. `current` does not count 
 The permanent trophy `weekly-streak` (service) has levels at 2, 4, 8, 12, 26 and 52 weeks. Hidden trophies, from #268: Operation Whole Hog (50 lb), Heavy Ordnance (full method, 20 lb), Light Duty
 (full method, under 2 lb), Second Helping (the same cut on two different days of one week; two roasts in the oven together on one day do not count), Bullseye (all three checks within 2 minutes), Intercalary Service (February 29),
 Ill-Omened Service (Friday the 13th) and Long Weekend Campaign (three days in a row), besides On the Minute and Full Muster.
+Made It Work (craft, hidden, one level) is a full-method cook with `roast.cut_quality` `budget`, pulled within 5 minutes after the coolest probe reached the
+pull temperature (the Prompt Pull rule). The halfway forecast is not part of it: that is the Forecast Accuracy Commendation's job. Typical and premium earn nothing. The flag is the cook's own word, so it
+unlocks only this trophy: it adds no count, level, record or rank anywhere else. A cook without it, and any cook saved before it, reads as
+`unstated` and does not earn it. The facts have `budget_cut`.
 
 Permanent trophies added in rules version 8, each from a counted cook (full method where it says so):
 Wireless Duty (completion: a Bluetooth meat probe used between roast in and the pull, judged by readings with a signal in dBm, since a Bluetooth
@@ -723,7 +730,7 @@ true). Anything else for `reveal` is ignored. The Record page asks for it only w
 (`revealHidden` in `rc-settings`, off by default, turned on only after an inline spoiler question) is on. A revealed trophy never appears in
 `in_progress`. The Record page fetches the awards again on the `rc-prefs` event when that option changes, so turning it on or off
 changes the page without a reload. A veiled trophy's `id` is not hidden: it is the trophy's key in the page and in this fixture, and it
-is only a short name for the trophy, but anyone reading the API can see which ids exist. `rules_version` is 9.
+is only a short name for the trophy, but anyone reading the API can see which ids exist. `rules_version` is 10.
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
 `completion`, `craft`, `discipline` (and `season` for editions in `latest`). A holiday is judged on the cook's own calendar date.
