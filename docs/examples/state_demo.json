@@ -44,11 +44,11 @@
     "pull_time_lo": "2026-12-13T15:27:17.099936-08:00",
     "pull_time_hi": "2026-12-13T15:43:19.239576-08:00",
     "dinner_ready_time": "2026-12-13T16:30:05.267793-08:00",
-    "minutes_vs_target": 9.9,
+    "minutes_vs_target": 29.9,
     "recommendation": {
       "oven_setpoint_f": 250.0,
       "action": "Keep oven at 250 F",
-      "reason": "Projected 10 min ahead of the dinner target.",
+      "reason": "Projected 30 min ahead of the dinner target.",
       "gray_band_note": "Est. gray band (>145 F) at 250 F: ~1.26 in."
     },
     "core_forecast": [
