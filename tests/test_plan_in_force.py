@@ -189,6 +189,7 @@ def test_full_method_goes_by_the_plan_at_the_pull(store, lines, saved, full):
     cid = save(store, lines, events=events, readings=[(m, 60 + (hot + 0.5 - 60) * m / 195) for m in range(0, 196, 5)], **saved)
     f = awards._facts(store, cid, allow_sim=False)
     assert f["counted"] and f["pull_after_reached_min"] == 5 and f["full_method"] is full
+    assert f["custom_pull"] is not full   # the Record says "typed in" by the same plan
 
 
 def test_awards_are_worked_out_again_when_the_history_changes(store):

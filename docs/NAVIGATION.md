@@ -13,9 +13,10 @@ you meant, and the dashboard lost its way around.
 |---|---|---|
 | `cooks.html` | **Home**: the running cooks, probe health, "Kitchen so far" figures and the latest results | Home |
 | `index.html?cook=<id>` | The cook's dashboard (laptop and TV) | the cook's entry under "Running now" |
-| `phone.html?cook=<id>` | The cook's phone page | none; opened from the cook's card on Home (its Phone button) |
+| `phone.html?cook=<id>` | The cook's phone page | none; opened from the cook's card on Home (its Open on phone button: at phone width it opens this page, on a computer it shows a code to scan) |
 | `setup.html` | Start or resume a cook | Start a cook (control link only) |
 | `debrief.html` | Past cooks and each cook's debrief | Past cooks |
+| `done.html` | The completed-cook screen: a finished cook's result, stats and accomplishments | none; opened by itself over the dashboard when a cook is marked done, and from the **Results** button on Home and **Results screen** on the debrief |
 | `record.html` | **Record**: rank, trophies and totals | Record |
 | `notifications.html` | **Notifications**: the alerts kept for each cook | Notifications |
 | `probes.html` | **Probes**: what the radio hears | Probes (not on a phone) |
@@ -76,7 +77,7 @@ One file draws it, so no page links to a different set of pages. A mock-up is in
 - **Cookers** (#135): the profile of each saved cooker, and where cookers are added, edited, deleted and recorded on past cooks (#432). Not on the phone bottom bar; a link at the foot of Home is the way in.
 - **FAQ** (#284): short answers in plain language, grouped by topic. Each question is a `<details>` with an `id`, so a link such as `faq.html#weight` opens it; the setup page's weight box links to that one in a new tab (so the typed form is kept), and Home has a small link at the foot because the phone menu does not show it. The text is in the page, so it works offline. Like Probes, it is not on the phone bottom bar.
 - **Settings** (the cog) at the foot, in every page. On the cook pages the sound key is not in the menu:
-  sound is switched on the Settings page, which also has a Full screen button (not on a phone). The key shows in
+  sound is switched on the Settings page, which is also the one place that turns full screen on and off (a button, not on a phone; the cook page has none). The key shows in
   the page's header only while the browser blocks sound, until the first tap.
 - **Alerts:** a cook with an alarm or warning this browser has not seen shows a "!" in a ring, and Home shows
   one too. The server gives each cook in `GET /api/overview` an `attention` field (newest alarm or warning,
@@ -86,8 +87,11 @@ One file draws it, so no page links to a different set of pages. A mock-up is in
 - It **folds to icons** with the panel key at its top or the `[` key (ignored while typing in a field), and
   remembers that in `localStorage`. Under 900 px it starts folded. On a phone (600 px or less) it is a bottom
   bar: Home, Start a cook, Past cooks, Record, Notifications, Settings (Probes, Cookers and FAQ are left off: nine labels do not fit at 360 px).
-- **Full screen hides it** (the TV), and the sound key shows in the header there, since Settings is out of
-  reach.
+- **Full screen hides it on the dashboard only** (the TV view, `index.html`); every other page, Home (`cooks.html`) included, keeps the menu so a person can still move between pages. The sound key and a **Menu** key show in the dashboard header then; Menu shows the menu again without leaving full screen. Full screen belongs to the whole app and is switched only in Settings. The choice is saved in this
+  browser (`rc-fullscreen` in `localStorage`). A browser leaves full screen when the page changes and enters it
+  only from a tap or key press, so each page, while the choice is on, shows "Tap anywhere to go full screen" and
+  enters on the first tap or key. Esc leaves and turns the choice off. There is no web manifest yet; an installed
+  app with `"display": "fullscreen"` would stay full screen across pages with no tap, and belongs to the install work (#55).
 - It follows the server: the overview is polled every 10 s, and a failed poll keeps what was drawn.
 
 ### Not jumping between pages
@@ -116,7 +120,7 @@ overview.
 2. **The overview is the cook switcher:** the running cooks are listed in the menu, so chips on each page are
    not needed.
 3. **"Past cooks,"** the name the page already uses.
-4. **The menu is on every page** (except the unlinked `sounds.html` and `styleguide.html`), and hidden only in full screen.
+4. **The menu is on every page** (except the unlinked `sounds.html` and `styleguide.html`, and the full-screen `done.html`), and hidden only on the dashboard in full screen.
 
 ## Not built
 
@@ -124,3 +128,22 @@ overview.
 - A count or dot on the Notifications entry for unread alerts. Only that an alert happened is kept, not whether it was seen.
 - Achievements on Home (#35) and the logbook inside Past cooks (#66).
 - Visual design beyond the menu itself, onboarding and the guided start (#50).
+
+## Open on phone (#512)
+
+Each running cook's card on Home has an **Open on phone** button (it replaces the old Phone button). On a computer it opens a QR code for `phone.html?cook=<id>` on this
+server's address, drawn in the browser (no outside service sees it), with the address under it as a link to the phone page. At phone width the button opens the phone page directly, since a phone cannot scan its own screen. Rules:
+
+- **The key.** A viewer who controls the cook gets a code that also carries the key, in the part after `#`
+  (`phone.html?cook=<id>#key=<key>`), which the browser never sends to the server. `js/state.js` saves it for the tab and takes
+  it out of the address bar, like `?key=`, which still works. A view-only viewer's code carries no key. The words beside the
+  code never show the key.
+- **Full screen.** The button and the code are not drawn in full screen, whether the page started it or the browser window is in full screen (F11): a TV shows the page to the room.
+- **Localhost.** On `localhost` or `127.0.0.1` there is no code, only a line that says to open the control link the server
+  printed, because a phone cannot reach the computer's own name (and the view link's code would have no control).
+- **Messages.** The phone page says "View only. For control, scan the Open on phone code on Home." when it has no key, and every cook
+  page says "Cook not found" (with a link to all cooks) when its `?cook=` names a cook the server is not running, instead of
+  going to Home. A page already open when its cook is closed does the same: its notices, alarm banner and sound end, the screen
+  lock is released, and the live indicator and plan line are cleared.
+- **A control link in an open tab.** Opening `phone.html?cook=<id>#key=<key>` in a tab that is already on that page only changes the
+  fragment; the page saves the key, removes it from the address bar and reloads.

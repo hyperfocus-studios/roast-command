@@ -3,7 +3,7 @@
 const PREF = 'rc-settings';
 // The alarm has no switch and no volume below this: a setting must never leave a pull alarm silent.
 export const ALARM_FLOOR = 30;
-export const DEFAULTS = { volume: 80, levels: { info: false, warn: true }, vibrate: true, revealHidden: false, weightUnit: 'lb' };
+export const DEFAULTS = { volume: 80, levels: { info: false, warn: true, complete: true }, vibrate: true, revealHidden: false, weightUnit: 'lb' };
 
 function load() {
   try {
