@@ -543,8 +543,10 @@ class Hub:
         with self._mx:
             if ev["type"] == "readings":
                 sl.readings.extend(ev["readings"])
-                if any(r.source == "manual" for r in ev["readings"]):
-                    sl.predict_now = True   # a typed reading may answer an alarm: don't let it sound on until the next forecast
+                # a reading that reaches the pull must sound the alarm, and a typed one may answer it: neither waits for
+                # the next forecast
+                if ev.get("pull_reached") or any(r.source == "manual" for r in ev["readings"]):
+                    sl.predict_now = True
             elif ev["type"] == "notice":
                 extra = {k: ev[k] for k in ("pull_alarm", "step_alert", "moved_probe", "moved_at", "confirmed_probe") if k in ev}
                 self._flag(sl, ev["level"], f"{sl.cid}/{ev['id']}", ev["t"])

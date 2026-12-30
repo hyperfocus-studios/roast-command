@@ -842,6 +842,40 @@ def test_an_overdue_pull_says_so_and_never_on_track(browser, site, page_name, st
     page.close()
 
 
+@pytest.mark.parametrize("page_name,w", [("index.html", 1280), ("phone.html", 390), ("phone.html", 320)])
+def test_the_countdown_reaches_zero_with_the_pull_alarm(browser, site, page_name, w):
+    """The clock ran out before the alarm, then jumped back to 10 or 20 seconds with the next forecast."""
+    page, problems = _open(browser, site, page_name, w, 844)
+
+    def forecast(left_s, due=None):
+        """A new forecast, then what the clock says after the next second."""
+        page.evaluate("""async ([left, due]) => {
+          const s = await import('/js/state.js'), v = s.store.view, P = v.state.prediction;
+          P.pull_time = new Date(v.now() + left * 1000).toISOString();
+          P.fitted_params.pull_due = due;
+          s.localNotice('info', 'poke');
+        }""", [left_s, due])
+        page.wait_for_timeout(1300)
+        h, m, s = page.locator("#count").text_content().split(":")
+        return int(h) * 3600 + int(m) * 60 + int(s)
+
+    now = {"reading": True, "estimated": False, "doubt": False, "past_f": 0.1, "estimate_f": 119, "read_f": 118.1, "read_min": 0, "since": None}
+    first = forecast(12)
+    assert 8 <= first <= 12
+    late = forecast(-20)   # the forecast has run out, and no reading is there yet
+    assert 1 <= late <= first
+    assert 1 <= forecast(25) <= late   # it moves out again: no jump back up
+    assert forecast(0, now) == 0   # the alarm takes it to zero
+    assert page.locator("#countL").text_content() == "Pull from oven now"
+    assert forecast(0, {**now, "doubt": True}) == 0   # a probe that may have moved never says to pull
+    assert page.locator("#countL").text_content() != "Pull from oven now"
+    assert 290 <= forecast(300) <= 300
+    assert 395 <= forecast(400) <= 400   # a forecast that really moved is shown at once
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not problems, problems
+    page.close()
+
+
 @pytest.mark.parametrize("page_name,status,w", [("index.html", "#status", 1512), ("phone.html", "#st", 390)])
 def test_status_line_gives_only_the_dinner_time(browser, site, page_name, status, w):
     page, problems = _open(browser, site, page_name, w, 860)

@@ -49,6 +49,12 @@ DISAGREE_F = 5.0
 SETTLED_RISE = 0.2
 NOWCAST_W = 0.5
 NOWCAST_GAP_F = 25.0
+# The last minutes to the pull: the alarm goes by the coolest probe, so the forecast must too, or its countdown ends before
+# or after the alarm. From NEAR_START_MIN before the pull to NEAR_FULL_MIN it hands over to that probe's own recent line.
+NEAR_START_MIN = 10.0
+NEAR_FULL_MIN = 5.0
+NEAR_WINDOWS_MIN = (5, 10, 15)   # the shortest with NEAR_RISE_F in it: probes read in steps of 0.18 F
+NEAR_RISE_F = 1.0
 STALE_AFTER = timedelta(minutes=3)   # a probe silent for longer is stale: shown as such, and the pull stops waiting for it
 MANUAL_STALE_AFTER = timedelta(minutes=10)   # a hand check is made once, so the pull waits for it longer
 WELL_PAST_F = 5.0   # this far past the pull temp, "on track" or "ahead" of dinner is no longer true of the roast (#196)
@@ -523,10 +529,7 @@ class CookEngine:
 
         # observed: already at pull temp?
         meat_now = [r for r in self.readings if r.role == ProbeRole.MEAT and r.t <= now and r.t >= t_in]
-        latest: dict[str, Reading] = {}
-        for r in meat_now:
-            if not (r.probe_id in self.released and self.released[r.probe_id] <= now):
-                latest[r.probe_id] = r
+        latest = self._latest_meat(meat_now, now)
         newest = max(latest.values(), key=lambda r: r.t, default=None)
         fresh = any(now - r.t <= _max_age(r) for r in latest.values())
         latest, silent = self._split_silent(latest)
@@ -556,7 +559,8 @@ class CookEngine:
             notes.append("CHECK NOW: pull temperature reached, by estimate only.")
         notes.extend(self._silent_notes(silent, now, pull_now))
         if not pull_now and not check_now and latest and NOWCAST_W > 0:
-            shift = self._nowcast_shift(meat_now, min(latest.values(), key=lambda r: r.temp_f), now, float(p50))
+            shift = self._nowcast_shift(meat_now, coolest, now, float(p50))
+            shift += self._near_shift(meat_now, coolest, now, max(0.0, float(p50) + shift))
             p10, p50, p90 = (max(0.0, float(x) + shift) for x in (p10, p50, p90))
         if never.mean() > 0.5 and not pull_now:
             notes.append("Check that oven is on and hot enough. Forecast never reaches pull temperature.")
@@ -726,6 +730,42 @@ class CookEngine:
         gap = pull_f - coolest.temp_f
         w = NOWCAST_W * float(np.clip(1 - gap / NOWCAST_GAP_F, 0.0, 1.0))
         return w * (t_lin - p50)
+
+    def _near_shift(self, meat_now: list[Reading], coolest: Reading, now: datetime, p50: float) -> float:
+        """In the last minutes, move the forecast to when the coolest probe itself reaches the pull temperature.
+
+        The model's core can be a degree or more off the probe, which is minutes on the clock, and the alarm waits for
+        the probe. Without enough recent readings (typed-in cooks), or from a probe that may have moved, no change.
+        """
+        for window in NEAR_WINDOWS_MIN:
+            rs = [r for r in meat_now if r.probe_id == coolest.probe_id and r.t >= now - timedelta(minutes=window)]
+            if len(rs) < 5 or (rs[-1].t - rs[0].t).total_seconds() < window * 60 / 2:
+                continue   # a radio gap: a longer window still has the line
+            slope, icpt = np.polyfit([(r.t - now).total_seconds() / 60 for r in rs], [r.temp_f for r in rs], 1)
+            if slope * window >= NEAR_RISE_F:
+                # the alarm waits for the next reading after that, on average half the time between two
+                wait = float(np.median(np.diff([r.t.timestamp() for r in rs]))) / 60 / 2
+                left = max(0.0, float((self.plan.pull_temp_f - icpt) / slope) + wait)
+                # the sooner of the two starts it: either one alone can be late, and then it would never take over
+                w = float(np.clip((NEAR_START_MIN - min(p50, left)) / (NEAR_START_MIN - NEAR_FULL_MIN), 0.0, 1.0))
+                return 0.0 if w == 0.0 or self._pull_in_doubt(coolest.probe_id, now) else w * (left - p50)
+        return 0.0
+
+    def _latest_meat(self, meat_now: list[Reading], now: datetime) -> dict[str, Reading]:
+        """The newest reading of each meat probe that has not been released."""
+        latest: dict[str, Reading] = {}
+        for r in meat_now:
+            if not (r.probe_id in self.released and self.released[r.probe_id] <= now):
+                latest[r.probe_id] = r
+        return latest
+
+    def pull_reached(self, now: datetime) -> bool:
+        """Has the coolest meat probe reached the pull temperature in the low roast? The test `predict` uses, without a forecast."""
+        if self.phase_at(now) != Phase.LOW_ROAST:
+            return False
+        latest, _ = self._split_silent(self._latest_meat(
+            [r for r in self._readings_in_cook(now) if r.role == ProbeRole.MEAT], now))
+        return bool(latest) and min(r.temp_f for r in latest.values()) >= self.plan.pull_temp_f
 
     @staticmethod
     def _split_silent(latest: dict[str, Reading]) -> tuple[dict[str, Reading], list[Reading]]:
