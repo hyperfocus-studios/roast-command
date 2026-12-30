@@ -90,7 +90,8 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 - Mark what changed, so a reviewer does not have to search for it: `python scripts/mark_changes.py before.png after.png
   marked.png` joins the two and puts a numbered box around each difference (needs `requirements-dev.txt`). Attach
   `marked.png` instead of the two pictures, look at it first, and say in one line what each number is. If nearly
-  everything changed, such as a new color theme, attach the plain pictures.
+  everything changed, such as a new color theme, attach the plain pictures. On the phone page, take the visible part,
+  not the full page: its menu bar covers other content in each.
 - From the command line, attach the images with `gh pr edit <number> --attach marked.png` (GitHub
   CLI 2.99 or later), not links to a temporary branch: a deleted branch takes the images with it.
 - Labels: one `area:` label (`engine`, `server`, `dashboard`, `radio`, `3d`), plus one of `bug`,

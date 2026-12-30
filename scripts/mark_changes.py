@@ -15,6 +15,7 @@ import argparse
 import itertools
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
@@ -22,6 +23,7 @@ from scipy import ndimage
 
 TOLERANCE = 12          # a color step (0 to 255) this small is rendering noise
 SCANLINE = 0.21         # and the app's scanlines, which stay in place when the content moves, darken a row by 20%
+BRIGHT = 4              # of this many rows, at least one has no scanline over it, up to triple scale
 NUDGE = 2               # content that shifted this many pixels against its surroundings only moved
 REFLOW = 80             # text on a line that got longer or shorter moved at most this far sideways
 WORD = (100, 900)       # a piece higher or wider than this is a border or a drawing, not text
@@ -97,7 +99,7 @@ def find_changes(before: np.ndarray, after: np.ndarray, gap: int = GAP) -> tuple
         levels.update((b.top - a.top, b.bottom - a.bottom))
         part_a, part_b = before[a.top:a.bottom, a.left:a.right], after[b.top:b.bottom, b.left:b.right]
         if part_a.shape == part_b.shape:
-            differs = _differs(part_a, part_b, a.top != b.top).any(axis=2)
+            differs = _differs(part_a, part_b, a.top != b.top, 0).any(axis=2)
             near, count = ndimage.label(ndimage.binary_dilation(differs, np.ones((3, 3)), iterations=2))
             for number in range(1, count + 1):
                 ys, xs = np.nonzero(differs & (near == number))
@@ -111,16 +113,20 @@ def find_changes(before: np.ndarray, after: np.ndarray, gap: int = GAP) -> tuple
         change = Change(_content(before, a), _content(after, b))
         if change.before.empty and change.after.empty:      # only blank space grew or shrank
             return
-        # Where a line would have landed in the other picture: past the bottom edge means it only moved out of view
+        # Where it would have landed in the other picture: past the bottom edge means it only moved out of view.
         shift = b.top - a.top
         gone = edge is not None and (change.kind == "removed" and change.before.bottom + shift > edge
                                      or change.kind == "added" and change.after.bottom - shift > edge)
         add(change, gone or _stretched(before, change.before) and _stretched(after, change.after))
 
     _compare(before, after, (0, 0), (0, 0), leaf)
-    levels |= {level // 2 for level in levels}      # centered next to something that grew
     changes, only_moved = _pair_up(before, after, found, moved, levels)
     changes, moved = _merge(changes, gap), _merge(moved + only_moved, gap)
+    if not changes and not moved and before.shape == after.shape:
+        # Nothing was found, but if the pictures differ the reader must see where
+        near, _ = ndimage.label(ndimage.binary_dilation((_differs(before, after, False)).any(axis=2), np.ones((3, 3))))
+        boxes = [Box(y.start, x.start, y.stop, x.stop) for y, x in ndimage.find_objects(near)]
+        changes = _merge([Change(box, box) for box in boxes], gap)
     return (changes, moved) if changes else (moved, [])
 
 
@@ -156,9 +162,9 @@ def _between_equal_ends(a: np.ndarray, b: np.ndarray, axis: int, down: int) -> l
     ``down`` is how far below ``a`` the part ``b`` starts in its picture."""
     a, b = _lines(a, b, axis)
     shortest = min(len(a), len(b))
-    head = _run(_same(a[:shortest], b[:shortest], down != 0))
+    head = _run(_same(a[:shortest], b[:shortest], down != 0, axis))
     below = down + len(b) - len(a) if axis == 0 else down
-    tail = min(shortest - head, _run(_same(a[len(a) - shortest:], b[len(b) - shortest:], below != 0)[::-1]))
+    tail = min(shortest - head, _run(_same(a[len(a) - shortest:], b[len(b) - shortest:], below != 0, axis)[::-1]))
     part = (head, len(a) - tail, head, len(b) - tail)
     return [part] if part[1] > head or part[3] > head else []
 
@@ -188,7 +194,7 @@ def _unmatched(a: np.ndarray, b: np.ndarray, axis: int, down: int) -> list[tuple
     for shift in shifts:
         a0, a1 = max(0, -shift), min(len(a), len(b) - shift)
         same[shift] = np.zeros(len(a), dtype=bool)
-        same[shift][a0:a1] = _same(a[a0:a1], b[a0 + shift:a1 + shift], (down + shift if axis == 0 else down) != 0)
+        same[shift][a0:a1] = _same(a[a0:a1], b[a0 + shift:a1 + shift], (down + shift if axis == 0 else down) != 0, axis)
 
     left = []
     todo = [(0, len(a), 0, len(b))]
@@ -251,14 +257,39 @@ def _slide(lines: np.ndarray, start: int, end: int) -> int:
     return min(range(-up, down + 1), key=cost)
 
 
-def _same(a: np.ndarray, b: np.ndarray, moved: bool) -> np.ndarray:
+def _same(a: np.ndarray, b: np.ndarray, moved: bool, rows: int | None = None) -> np.ndarray:
     """Which lines are equal, but for noise and, if the content moved up or down, for the scanlines over it."""
-    return ~_differs(a, b, moved).any(axis=(1, 2))
+    same = ~_differs(a, b, moved).any(axis=(1, 2))
+    if not moved or rows is None or not same.any():
+        return same
+    # The slow test, only for the points where a scanline would have to explain the difference
+    doubt = (np.abs(a.astype(np.int16) - b) > TOLERANCE).any(axis=2) & same[:, None]
+    if rows == 1:
+        lines = np.flatnonzero(doubt.any(axis=1))
+        if len(lines):
+            same[lines] = ~_differs(a[lines], b[lines], True, 1).any(axis=(1, 2))
+    elif len(points := np.flatnonzero(doubt.any(axis=0))[::NUDGE + 1]):      # some of them are enough for a fill
+        same &= ~_differs(a[:, points], b[:, points], True, 0).any(axis=(1, 2))
+    return same
 
 
-def _differs(a: np.ndarray, b: np.ndarray, moved: bool) -> np.ndarray:
+def _differs(a: np.ndarray, b: np.ndarray, moved: bool, rows: int | None = None) -> np.ndarray:
+    """Where two parts differ. ``rows`` is the axis that goes down the picture, if the lines are next to each other."""
     apart = np.abs(a.astype(np.int16) - b)
-    return apart > (np.maximum(TOLERANCE, np.maximum(a, b) * np.float32(SCANLINE)) if moved else TOLERANCE)
+    if not moved:
+        return apart > TOLERANCE
+    differs = apart > np.maximum(TOLERANCE, np.maximum(a, b) * np.float32(SCANLINE))
+    unsure = (apart > TOLERANCE) & ~differs
+    if rows is None or a.shape[rows] < BRIGHT or not unsure.any():
+        return differs
+    # A scanline, or another color? In a flat fill the brightest of a few rows has no scanline over it, so it tells
+    size = [1, 1, 1]
+    size[rows] = BRIGHT
+    high_a, high_b = (ndimage.maximum_filter(p, size).astype(np.int16) for p in (a, b))
+    flat = np.ones(a.shape, dtype=bool)
+    for p, high in ((a, high_a), (b, high_b)):
+        flat &= high - ndimage.minimum_filter(p, size) <= np.maximum(TOLERANCE, high * np.float32(SCANLINE))
+    return differs | ndimage.maximum_filter(flat & (np.abs(high_a - high_b) > TOLERANCE), size)
 
 
 def _run(equal: np.ndarray) -> int:
@@ -317,7 +348,7 @@ def _nudged(picture: np.ndarray, box: Box, other: np.ndarray, near: Box) -> bool
     for top in range(max(0, near.top - NUDGE), near.top + NUDGE + 1):
         for left in range(max(0, near.left - NUDGE), near.left + NUDGE + 1):
             twin = other[top:top + height, left:left + width]
-            if twin.shape == part.shape and _same(twin, part, top != box.top).all():
+            if twin.shape == part.shape and _same(twin, part, top != box.top, 0).all():
                 return True
     return False
 
@@ -332,14 +363,19 @@ def _pair_up(before: np.ndarray, after: np.ndarray, found: list[Change],
     was, now = (_pieces(drawing, [c[side] for c in found + nudged]) for side, drawing in enumerate((old, late)))
     gone = _partners(old, was, late, now, levels)
     new = _partners(late, now, old, was, {-level for level in levels})
-    _agree(old, gone, was, late, new, now)
-    _agree(late, new, now, old, gone, was)
     # A word that is exactly the same in the same place is not a change either
     for paired, pieces in ((gone, was), (new, now)):
         for n, (top, left, bottom, right) in enumerate(pieces):
             one, two = (picture[top:bottom, left:right] for picture in (before, after))
             if paired.get(n) == (0, 0) and one.shape == two.shape and not _differs(one, two, False).any():
                 paired[n] = STILL
+    # Something that slid out of view took all its words along. If some are still there, the others are really gone
+    for change in [c for c in nudged if c.before.empty != c.after.empty]:
+        box, pieces, paired = (change.before, was, gone) if change.after.empty else (change.after, now, new)
+        inside = [n for n, piece in enumerate(pieces) if _overlap(piece, box)]
+        if sum(_area(pieces[n]) for n in inside if n in paired) > sum(_area(pieces[n]) for n in inside) / 3:
+            found = found + [change]
+            nudged.remove(change)
     changes, moved = [], []
     for change in found:
         sides, moves, left = [], 0, 0
@@ -360,10 +396,24 @@ def _pair_up(before: np.ndarray, after: np.ndarray, found: list[Change],
                                     for picture, side, box in zip((before, after), sides, change))))
         else:
             (moved if moves else changes).append(change)
+    # A fill that got another color can be close enough to the background for its rows to match that instead. It has the
+    # same shape in both pictures, unlike what is left around cards that moved
+    fills = []
+    for here, there, pieces, sign in ((before, after, was, 1), (after, before, now, -1)):
+        ways = {(sign * level, 0) for level in levels}
+        fills.append(_repainted(here, Box(0, 0, *here.shape[:2]), pieces, there, ways, _flat(here)))
+    for one in fills[0]:
+        for two in fills[1]:
+            if (min(abs(two.top - one.top - level) for level in levels) <= NUDGE
+                    and all(abs(p - q) <= NUDGE for p, q in zip(_moved(one, (two.top - one.top, 0)), two))
+                    and not any(_overlap(c.before, one) or _overlap(c.after, two) for c in changes)):
+                changes.append(Change(one, two))
+                break
     return changes, moved
 
 
-def _repainted(here: np.ndarray, box: Box, words: list[Box], there: np.ndarray, ways: set[tuple[int, int]]) -> list[Box]:
+def _repainted(here: np.ndarray, box: Box, words: list[Box], there: np.ndarray, ways: set[tuple[int, int]],
+               only: np.ndarray | None = None) -> list[Box]:
     """The parts of a box, other than its words, that are not in the other picture: a photo, a 3D view, a filled shape.
 
     Only what is solid counts. The borders of a card that grew are thin, and its words say what changed in it."""
@@ -373,26 +423,47 @@ def _repainted(here: np.ndarray, box: Box, words: list[Box], there: np.ndarray, 
     for word in words:
         left[max(0, word.top - NUDGE - box.top):max(0, word.bottom + NUDGE - box.top),
              max(0, word.left - NUDGE - box.left):max(0, word.right + NUDGE - box.left)] = False
-    solid = np.ones((SOLID, SOLID))
+    if only is not None:
+        left &= only
     for down, aside in sorted({(down + near, aside) for down, aside in ways for near in (-1, 0, 1)},
                               key=lambda way: abs(way[0]) + abs(way[1])):
-        ys, xs = np.nonzero(left)
+        # What is thin by now cannot count in the end, so it need not be compared again
+        rows, columns = np.flatnonzero(left.any(axis=1)), np.flatnonzero(left.any(axis=0))
+        if not len(rows):
+            return []
+        part = (slice(rows[0], rows[-1] + 1), slice(columns[0], columns[-1] + 1))
+        left[part] = _solid(left[part])
+        ys, xs = np.flatnonzero(left.any(axis=1)), np.flatnonzero(left.any(axis=0))
         if not len(ys):
             return []
         # The part of the other picture that lies under what is left, as far as there is one
-        top, bottom = max(ys.min(), -box.top - down), min(ys.max() + 1, len(there) - box.top - down)
-        start, end = max(xs.min(), -box.left - aside), min(xs.max() + 1, there.shape[1] - box.left - aside)
+        top, bottom = max(ys[0], -box.top - down), min(ys[-1] + 1, len(there) - box.top - down)
+        start, end = max(xs[0], -box.left - aside), min(xs[-1] + 1, there.shape[1] - box.left - aside)
         if top >= bottom or start >= end:
             continue
         one = here[box.top + top:box.top + bottom, box.left + start:box.left + end]
         two = there[box.top + top + down:box.top + bottom + down, box.left + start + aside:box.left + end + aside]
-        same = ~_differs(one, two, down != 0).any(axis=2)
+        same = ~_differs(one, two, down != 0, 0).any(axis=2)
         # Single pixels match by chance, a patch does not
-        left[top:bottom, start:end] &= ~ndimage.binary_opening(same, solid)
-    left = ndimage.binary_opening(left, solid)
+        left[top:bottom, start:end] &= ~_solid(same)
+    left = _solid(left)
     parts, _ = ndimage.label(left, np.ones((3, 3)))
     found = [_moved((y.start, x.start, y.stop, x.stop), (box.top, box.left)) for y, x in ndimage.find_objects(parts)]
     return [part for part in found if not _content(here, part).empty]      # not blank space
+
+
+def _solid(mask: np.ndarray) -> np.ndarray:
+    """The parts of a mask that are at least SOLID pixels thick. Like ndimage.binary_opening, but many times faster."""
+    thick = ndimage.minimum_filter(mask.astype(np.uint8), SOLID, mode="constant")
+    return ndimage.maximum_filter(thick, SOLID, mode="constant") > 0
+
+
+def _flat(picture: np.ndarray) -> np.ndarray:
+    """The pixels in a patch of one color, but for scanlines."""
+    size = (SOLID, SOLID, 1)
+    high = ndimage.maximum_filter(picture, size).astype(np.int16)
+    even = (high - ndimage.minimum_filter(picture, size) <= np.maximum(TOLERANCE, high * np.float32(SCANLINE))).all(axis=2)
+    return ndimage.binary_dilation(even, np.ones((SOLID, SOLID)))
 
 
 def _drawing(picture: np.ndarray) -> Drawing:
@@ -505,21 +576,6 @@ def _partners(here: Drawing, pieces: list[Box], there: Drawing, others: list[Box
     return paired
 
 
-def _agree(here: Drawing, paired: dict[int, tuple[int, int]], pieces: list[Box],
-           there: Drawing, others: dict[int, tuple[int, int]], covers: list[Box]) -> None:
-    """Pair the pieces that a paired piece of the other picture covers. The two pictures can be cut up differently.
-
-    Each is still compared by itself: a card that only moved can have a changed number in it."""
-    spots = [(_moved(covers[n], way), way) for n, way in others.items()]
-    for n, piece in enumerate(pieces):
-        if n not in paired:
-            for spot, way in spots:
-                if (_overlap(spot, piece) >= 0.9 * _area(piece)
-                        and (by := _drawn_at(here, piece, there, (-way[0], -way[1])))):
-                    paired[n] = by
-                    break
-
-
 def _overlap(p: Box, q: Box) -> int:
     return max(0, min(p.bottom, q.bottom) - max(p.top, q.top)) * max(0, min(p.right, q.right) - max(p.left, q.left))
 
@@ -596,9 +652,10 @@ def _merge(changes: list[Change], gap: int) -> list[Change]:
         if p.empty or q.empty:
             return False
         # Words on one line belong together, and the space between them grows with the text
-        low = min(p.bottom - p.top, q.bottom - q.top)
+        low, high = sorted((p.bottom - p.top, q.bottom - q.top))
         one_line = min(p.bottom, q.bottom) - max(p.top, q.top) > low / 2
-        aside = max(gap, min(5 * gap, 2 * low)) if one_line else gap
+        # A dot between two words is as close to them as they would be to each other
+        aside = max(gap, min(5 * gap, 2 * (high if high <= 2 * GAP else low))) if one_line else gap
         return (p.top - gap < q.bottom and q.top - gap < p.bottom
                 and p.left - aside < q.right and q.left - aside < p.right)
 
@@ -607,9 +664,10 @@ def _merge(changes: list[Change], gap: int) -> list[Change]:
         if {one.kind, two.kind} != {"added", "removed"}:
             return False
         gone, new = (one, two) if one.kind == "removed" else (two, one)
-        place = _moved(gone.before, (gone.after.top - gone.before.top, 0))
+        # Or drawn over the same spot, where it was or where that place moved to
+        places = [_moved(gone.before, (by, 0)) for by in (0, gone.after.top - gone.before.top, new.after.top - new.before.top)]
         return (_near(gone.after, new.after, gap) and _near(new.before, gone.before, gap)
-                or _overlap(place, new.after) > min(_area(place), _area(new.after)) / 2)
+                or any(_overlap(place, new.after) > min(_area(place), _area(new.after)) / 2 for place in places))
 
     def join(p: Box, q: Box) -> Box:
         if p.empty or q.empty:
@@ -686,7 +744,18 @@ def main(argv: list[str] | None = None) -> int:
         picture = Image.open(path).convert("RGBA")      # what is transparent becomes gray: black would hide black artwork
         return np.asarray(Image.alpha_composite(Image.new("RGBA", picture.size, (128, 128, 128)), picture).convert("RGB"))
 
-    before, after = read(args.before), read(args.after)
+    out = Path(args.out)
+    if not out.parent.is_dir() or out.suffix.lower() not in Image.registered_extensions():
+        print(f"cannot write {out}: use an existing folder and a name such as marked.png", file=sys.stderr)
+        return 2
+    if out.resolve() in (Path(args.before).resolve(), Path(args.after).resolve()):
+        print(f"{out} is one of the screenshots; give the marked picture its own name", file=sys.stderr)
+        return 2
+    try:
+        before, after = read(args.before), read(args.after)
+    except OSError as problem:      # also what Pillow raises for a file that is not a picture
+        print(f"cannot read a screenshot: {problem}", file=sys.stderr)
+        return 2
     try:
         changes, moved = find_changes(before, after, args.gap)
     except ValueError as problem:

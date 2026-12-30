@@ -289,6 +289,106 @@ def test_black_artwork_on_a_transparent_background_is_compared(tmp_path):
     assert mark_changes.main(paths) == 0
 
 
+@pytest.mark.parametrize("lined", [False, True])
+@pytest.mark.parametrize("color, background", [((225, 225, 190), 245), ((120, 200, 140), 20), ((90, 100, 95), 20)])
+@pytest.mark.parametrize("high, step", [(12, 25), (40, 18), (40, 40), (120, 25)])
+def test_a_flat_fill_that_got_another_color_is_boxed_whole(lined, color, background, high, step):
+    pages = []
+    for fill in (color, [value - step for value in color]):
+        page = np.full((400, 300, 3), background, dtype=np.uint8)
+        page[20:32, 20:100] = _words(1)
+        page[100:100 + high, 40:240] = fill
+        pages.append(_scanlines(page) if lined else page)
+    [change], _ = find_changes(*pages)
+    for box in change:
+        assert box.top <= 103 and box.bottom >= 97 + high and box.left <= 42 and box.right >= 238
+
+
+def test_a_fill_that_moved_down_and_got_another_color_is_boxed():
+    pages = []
+    for top, color in ((100, (225, 225, 190)), (130, (180, 180, 145))):
+        page = _page((20, 20, _words(1)))
+        page[top:top + 40, 40:240] = color
+        if top > 100:
+            page[50:62, 20:100] = _words(2)
+        pages.append(page)
+    changes, _ = find_changes(*pages)
+    assert any(c.after.top <= 132 and c.after.bottom >= 168 and c.after.right >= 238 for c in changes)
+
+
+def test_what_was_removed_near_the_bottom_is_marked_when_its_neighbor_is_still_there():
+    before = _page((20, 20, _words(1)), (340, 20, _words(2, w=60)), (340, 120, _words(3, w=150)), (362, 20, _words(4, w=60)))
+    after = _page((20, 20, _words(1)), (340, 105, _words(3, w=150)), (362, 20, _words(5, w=140)))
+    changes, _ = find_changes(before, after)
+    assert min(c.before.top for c in changes if not c.before.empty) <= 341
+
+
+def test_words_with_dots_between_them_share_a_box():
+    pages = []
+    for color in (200, 120):
+        page = _blank()
+        for left, wide in ((20, 60), (102, 4), (126, 60)):
+            page[100 + (6 if wide == 4 else 0):110 if wide == 4 else 119, left:left + wide] = color
+        pages.append(page)
+    assert len(find_changes(*pages)[0]) == 1
+
+
+def test_new_and_removed_boxes_over_one_spot_get_one_number():
+    gone = mark_changes.Change(mark_changes.Box(100, 40, 120, 140), mark_changes.Box(190, 40, 190, 40))
+    new = mark_changes.Change(mark_changes.Box(190, 40, 190, 40), mark_changes.Box(102, 40, 122, 140))
+    [change] = mark_changes._merge([gone, new], mark_changes.GAP)
+    assert change.kind == "changed"
+
+
+def test_moved_text_in_another_color_is_marked():
+    before, after = _blank(), _blank()
+    _text(before, 100, 20, "17 80 9C", (200, 220, 210))
+    _text(after, 130, 20, "17 80 9C", (140, 154, 147))
+    gone, new = find_changes(before, after)[0]
+    assert gone.before.left <= 22 and gone.before.right >= 90 and new.after.left <= 22 and new.after.right >= 90
+
+
+def test_spaced_letters_are_one_word():
+    page = _blank()
+    _text(page, 100, 20, "8098", space=5)
+    [word] = mark_changes._pieces(mark_changes._drawing(page), [mark_changes.Box(98, 18, 116, 80)])
+    assert word.left <= 21 and word.right >= 66
+
+
+def test_a_difference_is_never_called_the_same(monkeypatch):
+    before = _page((100, 20, _words(1)))
+    after = before.copy()
+    after[104:107, 30:34] = 255 - after[104:107, 30:34]
+    monkeypatch.setattr(mark_changes, "_pair_up", lambda *args: ([], []))
+    [change], _ = find_changes(before, after)
+    assert change.after.top <= 104 and change.after.bottom >= 107
+
+
+def test_problems_with_the_files_are_told_in_one_line(tmp_path, capsys):
+    Image = pytest.importorskip("PIL.Image")
+    good, other, text = (str(tmp_path / name) for name in ("a.png", "b.png", "notes.png"))
+    Image.fromarray(_page((100, 20, _words(1)))).save(good)
+    Image.fromarray(_page((100, 20, _words(2)))).save(other)
+    Path(text).write_text("not a picture")
+    out = str(tmp_path / "marked.png")
+    for args in ([good, str(tmp_path / "missing.png"), out], [good, text, out], [good, other, str(tmp_path / "none" / "m.png")],
+                 [good, other, str(tmp_path / "marked")], [good, other, other]):
+        assert mark_changes.main(args) == 2
+        assert len(capsys.readouterr().err.splitlines()) == 1
+    assert np.array_equal(np.asarray(Image.open(other)), _page((100, 20, _words(2))))      # not overwritten
+
+
+def test_a_tall_picture_goes_side_by_side_and_the_number_stays_in_view():
+    pytest.importorskip("PIL.Image")
+    before = _page((0, 20, _words(1)), height=1500, width=800)
+    after = _page((0, 20, _words(2)), height=1500, width=800)
+    changes, _ = find_changes(before, after)
+    picture = np.asarray(mark_changes.draw(before, after, changes))
+    assert picture.shape[1] > 1600
+    marks = np.nonzero((picture == mark_changes.MARK).all(axis=2))[0]
+    assert picture.shape[0] >= 1500 and marks.max() - marks.min() > 20
+
+
 @pytest.mark.parametrize("width, side_by_side", [(300, True), (1280, False)])
 def test_the_command_writes_one_picture(tmp_path, width, side_by_side):
     Image = pytest.importorskip("PIL.Image")        # requirements-dev.txt, so not in CI
