@@ -306,6 +306,18 @@ class CookSession:
         except Exception:
             pass
 
+    def use_plan(self, values: dict[str, Any], t: datetime) -> None:
+        """Replay only: the plan fields the recorded cook changed at `t`, all at once (server.demo.replay_timeline)."""
+        with self.lock:
+            cleared = "serve_temp_f" in values and values["serve_temp_f"] is None
+            if self.eng.plan.serve_temp_f is not None and "serve_temp_f" not in values:
+                values = {k: v for k, v in values.items() if k != "pull_temp_f"}   # this engine works the pull out itself
+            for name, v in values.items():
+                setattr(self.eng.plan, name, v)
+            if "pull_temp_f" in values or cleared:
+                self.eng.pull_typed_at = t
+            self._save_plan()
+
     def set_dinner(self, dt: datetime) -> str:
         with self.lock:
             self.eng.plan.dinner_time = dt

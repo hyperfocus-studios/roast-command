@@ -511,8 +511,8 @@ missing or can't be read is a 400 (and listed with a `problem`).
 |---|---|
 | `accuracy` | The headline. `error_min` is the error of the last forecast at or before `halfway` between roast in and pull. Also that `forecast`, and `in_window`: was the pull inside its 80% window |
 | `forecast` | `points`, at most one per 5 min for the chart, and `checkpoints` at 0, 25, 50, 75 and 100% of the way to the pull. Each has `computed_at`, `pull_time`, `pull_time_lo`, `pull_time_hi`, `error_min` |
-| `pull`, `dinner` | `t` (actual), `target`, `late_min`. The pull also has `reached`: when the coolest meat probe first read the pull temperature |
-| `phases`, `rest` | Time in each phase. `rest.minutes` is the whole time from the pull to the sear, or to done without one |
+| `pull`, `dinner` | `t` (actual), `target`, `late_min`. The pull also has `temp_target_f`, the pull temperature it is judged by, and `reached`: when the coolest meat probe first read it |
+| `phases`, `rest` | Time in each phase. `rest.minutes` is the whole time from the pull to the sear, or to done without one. `rest.planned_min` is the rest the plan asked for |
 | `temps` | For each meat probe `at_pull_f`, the highest reading in the rest `peak_f`, and `carryover_f` between them. `still_rising`: the rest ended before it peaked. `forecast_peak_f` is a prediction, not a reading. `reached_safe`: every probe that counts reached `safe_temp_f`; null when that is not known. `safe_why`: set when a probe that may have moved, with no hand check, is the reason, or when `reached_safe` is false: the probe that read lowest, what it read and when. `safe_skipped_f`: per typed-in line, the hand check before the pull that was below `safe_temp_f` and would have kept `reached_safe` false, but was left out. That takes every check on that line in the 10 min before the pull to read no more than 2 F below a probe that went on to reach it in the rest without a jump first. Each is compared with the probe's readings on both sides of it, the nearest within 10 min, and its warmest in the 30 min before |
 | `oven` | Set point against the middle (median) probe reading for each `periods` entry, once settled and without the readings from the recovery after each logged door opening (the model's recovery time, about 4.5 min at 250 F, 11 min at 500 F); `offset_f` over all of them; `heatup_min` for a cold start; the hottest reading for the sear. A period with only recovery readings has the `why` "Every settled oven reading was just after a door opening." |
 | `gaps` | Radio probes silent for longer than the stale limit, until the sear (meat) or done (oven); a cook never marked done ends at its last reading or button press |
@@ -539,6 +539,7 @@ missing or can't be read is a 400 (and listed with a `problem`).
   | `door` | A door opening. No other fields |
   | `reading` | A typed-in reading: `probe_id`, `temp_f` |
   | `gap` | An entry of `gaps`, at its start: `probe_id`, `end`, `minutes` |
+  | `plan` | A change someone made to the plan (#132): `field` (`dinner_time`, `pull_temp_f`, `serve_temp_f`, `rest_min` or `low_oven_f`), and its `old` and `new` value, null for one that was not set. The app's own moves of a pull temperature it works out are left out |
   | `alert` | A warning or an alarm from `alerts`: `level`, `text`, `count`, `last_t`. The repeats of a pull alarm (one `pull_alarm`) are one entry with the first time and text, counted in `count`, the latest at `last_t` |
   | `note` | A note someone wrote with a time (#463): `id`, `text`. Its text is untrusted, like a label |
 
@@ -548,8 +549,10 @@ missing or can't be read is a 400 (and listed with a `problem`).
 
   `error_min` is forecast minus actual: + means the forecast was too late. `late_min` is actual minus
   target: + means it happened late. A null value has its reason in the `why` beside it.
-  Only forecasts made during the low roast and before the logged pull count. The targets come from
-  the plan as it was last saved. Alerts and notes are not worked out: they are read as saved.
+  Only forecasts made during the low roast and before the logged pull count. Each target comes from the
+  plan in force at the moment it is about (#132): the pull time and pull temperature at the pull, dinner when the cook was marked done, and the rest
+  when it ended. For a cut with a safe temperature, `temp_target_f` is the higher of the pull temperature at the pull and the last saved
+  one, so a change never makes the check easier. A moment that was not logged, and a cook with no plan history, use the plan as it was last saved, which is always what `plan` and `setup` hold. Alerts and notes are not worked out: they are read as saved.
 * `POST /api/cooks/{cook_id}/notes` (control key) takes `{"text": str}`, at most 10,000 characters, and
   replaces the note in the cook's `notes.txt`. It returns `{ok, message, notes}` with the text as saved.
   Too long is a 400, or a 413 when the request is over 64 KB.

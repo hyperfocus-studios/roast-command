@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from . import archive, debrief, profiles, timed_notes
-from .store import CookStore, _write_whole
+from .store import PLANS_FILE, CookStore, _write_whole
 
 RULES_VERSION = 7
 MIN_PULL_MIN = 30.0        # roast in to pull: shorter is a test click, not a cook
@@ -708,7 +708,7 @@ def _stamp(folder) -> tuple[Any, ...]:
     """What the facts are built from: every file that can change them, by modification time and size."""
     key: list[Any] = []
     for name in ("roast.json", "plan.json", "events.jsonl", "predictions.jsonl", "readings.jsonl", "notes.txt",
-                 timed_notes.TIMED_NOTES_FILE, archive.IMPORTED):
+                 timed_notes.TIMED_NOTES_FILE, archive.IMPORTED, PLANS_FILE):
         try:
             st = (folder / name).stat()
             key.append((st.st_mtime_ns, st.st_size))

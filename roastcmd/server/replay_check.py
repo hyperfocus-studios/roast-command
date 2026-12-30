@@ -19,7 +19,7 @@ from __future__ import annotations
 import argparse
 import sys
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -28,7 +28,7 @@ from ..models import CookPlan, PhaseEvent, Reading, Roast
 from ..session import CookSession
 from ..store import CookStore
 from .app import Hub
-from .demo import SimRadio, demo_timeline, replay_timeline
+from .demo import SimRadio, demo_timeline, play, replay_timeline
 
 RADIO_SOURCES = ("rtl_433", "sim")
 COMPANION_IDS = {"meat1": "companion-1", "meat2": "companion-2", "air": "companion-air"}
@@ -62,7 +62,7 @@ def predict_times(items, every_min: float) -> list[datetime]:
 
 
 def _feed(sessions: list[CookSession], items, times, deliver, clock: StepClock) -> list[list[dict]]:
-    """items: (t, cook index, Reading | PhaseEvent). Each cook's predictions at each time."""
+    """items: (t, cook index, Reading | PhaseEvent | plan change). Each cook's predictions at each time."""
     i, preds = 0, [[] for _ in sessions]
     for now in times:
         while i < len(items) and items[i][0] <= now:
@@ -72,7 +72,7 @@ def _feed(sessions: list[CookSession], items, times, deliver, clock: StepClock) 
             if isinstance(it, Reading):
                 deliver(k, it)
             else:
-                sessions[k].add_event(it.phase, it.t, it.oven_setpoint_f, it.note)
+                play(sessions[k], t, it)
         clock.t = now
         for k, s in enumerate(sessions):
             preds[k].append(s.predict(now).to_dict())
@@ -87,7 +87,7 @@ def companion_timeline(start: datetime, seed: int = 11):
 def run_single(roast: Roast, plan: CookPlan, items, times, folder: Path, label: str = "replay") -> PathResult:
     """One cook alone in the hub, its readings fed straight into its session (as `--replay`)."""
     clock = StepClock(times[0])
-    store = CookStore(folder)
+    store, plan = CookStore(folder), replace(plan)   # a copy: the cook changes its plan as it plays
     hub = Hub(store, mode="replay", clock=clock)
     cid = store.create(roast, plan, times[0], label)
     s = CookSession(store, cid, CookEngine(roast, plan), clock=clock)
@@ -118,7 +118,7 @@ def run_multi(roast: Roast, plan: CookPlan, items, companion, times, folder: Pat
         with hub._mx:
             for pid in probes:
                 hub._give(pid, cid, "take", times[0])
-        s = CookSession(store, cid, CookEngine(r, p), clock=clock)
+        s = CookSession(store, cid, CookEngine(r, replace(p)), clock=clock)
         hub.add_session(s)
         sessions.append(s)
     assert hub.radio.running, "the hub should have started the simulated radio"
@@ -181,7 +181,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     n_r = sum(isinstance(it, Reading) for _, it in items)
     n_e = sum(isinstance(it, PhaseEvent) for _, it in items)
-    print(f"cook {a.cook_id}: {n_r} readings, {n_e} events, {items[0][0]:%Y-%m-%d %H:%M} to {items[-1][0]:%H:%M}")
+    n_p = len(items) - n_r - n_e
+    print(f"cook {a.cook_id}: {n_r} readings, {n_e} events, " + (f"{n_p} plan changes, " if n_p else "") +
+          f"{items[0][0]:%Y-%m-%d %H:%M} to {items[-1][0]:%H:%M}")
     results, diffs = compare(roast, plan, items, a.every)
     for name, (alone, beside) in results.items():
         pulls = [p["pull_time"] for p in alone.predictions if p.get("pull_time")]
