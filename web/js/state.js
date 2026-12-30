@@ -195,8 +195,16 @@ export function watchCooks(everyMs = 30000) {
 
 // ---------------------------------------------------------------- fixtures
 async function fixture() {
+  const st = await (await fetch('fixtures/state.json')).json();
+  if (COOK && st.cook_id && COOK !== st.cook_id) {
+    // The fixtures hold one cook's timeline. Another cook (the overview's second one) gets its page with no cook
+    // running, not the first cook's replay under its name (#385).
+    const first = ((await (await fetch('fixtures/cook_timeline.json')).json()).messages || [])[0];
+    setConn('fixture');
+    if (first) handle(JSON.parse(JSON.stringify(first.msg)));
+    return;
+  }
   if (!PLAY) {
-    const st = await (await fetch('fixtures/state.json')).json();
     setConn('fixture');
     handle({ type: 'snapshot', state: st });
     return;

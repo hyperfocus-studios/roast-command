@@ -63,7 +63,7 @@ def test_the_generator_still_makes_the_committed_file(made, committed):
 def test_a_stale_part_of_the_file_is_noticed(committed, path, value):
     stale = json.loads(json.dumps(committed))
     top, i, key = path
-    part = stale[top][i] if top == "cooks" else list(stale[top].values())[i]
+    part = stale[top][i] if top == "cooks" else stale[top]["20261126-1410-simulated-roast"]   # the one with alerts and oven readings
     assert part[key] != value
     part[key] = value
     assert differences(committed, stale)
@@ -75,3 +75,10 @@ def test_a_debrief_and_the_notifications_page_have_the_same_alerts(committed):
         want = [n for n in kept if n["cook_id"] == cid]
         assert d["alerts"] == want[::-1]     # newest first there, oldest first here
     assert any(d["alerts"] for d in committed["debriefs"].values())
+
+
+def test_every_record_on_the_record_page_opens_a_cook_in_the_fixture(committed):
+    """The Record page links each personal record to that cook's debrief (#385)."""
+    records = json.loads((FIXTURES / "awards.json").read_text(encoding="utf-8"))["stats"]["records"]
+    assert records
+    assert [r["cook_id"] for r in records if r["cook_id"] not in committed["debriefs"]] == [], AGAIN
