@@ -19,6 +19,9 @@ The rules, and why:
   awards (each calendar month, quarter or year, nothing lost by missing one), **seasonal** editions (a holiday,
   earned once a year) and **limited** editions (open between two dates, then closed for good).
 
+Group tiers (Bronze, Silver, Gold by share of a group's levels) and Platinum (Gold in all five groups) come from the earned
+levels of the permanent, non-hidden trophies, so they apply to cooks logged before they existed.
+
 `evaluate` is a pure function of the per-cook facts; `facts_for` is the only place that reads a cook folder.
 """
 from __future__ import annotations
@@ -37,7 +40,7 @@ from .models import Phase, ProbeRole
 from .safecheck import RECENT
 from .store import CookStore, _write_whole
 
-RULES_VERSION = 8
+RULES_VERSION = 9
 MIN_PULL_MIN = 30.0        # roast in to pull: shorter is a test click, not a cook
 FORECAST_WITHIN_MIN = 10.0
 PROMPT_PULL_MIN = 5.0
@@ -72,6 +75,14 @@ RANKS = (
     ("commander", "Commander", 40, "diamonds", 2),
     ("fleet-commander", "Fleet Commander", 60, "diamonds", 3),
 )
+
+# Group tiers and Platinum (#268, idea 3): each group's standing is the share of the levels of its permanent, non-hidden trophies
+# earned so far. Bronze, Silver and Gold are a quarter, half and three quarters of them. Platinum is Gold in all five groups. Worked
+# out from the earned levels each time, so a cook logged before this rule existed counts. A hidden trophy is never needed for a
+# tier, and neither is Wireless Duty, which needs a Bluetooth probe the cook may not own.
+NOT_FOR_TIERS = frozenset({"wireless-duty"})   # earned and shown as a trophy, but its levels are in no group total
+GROUPS = (("service", "Service"), ("accuracy", "Accuracy"), ("completion", "Completion"), ("craft", "Craft"), ("discipline", "Discipline"))
+GROUP_TIERS = (("bronze", "Bronze", 25), ("silver", "Silver", 50), ("gold", "Gold", 75))   # (id, name, percent of the group's levels)
 
 Facts = dict[str, Any]
 
@@ -897,6 +908,36 @@ def _load_unlocks(path: Path) -> set[str]:
     return _read_unlocks(path)[0]
 
 
+def _group_standing(trophies: list[dict], order: dict[str, int]) -> tuple[list[dict], dict]:
+    """Per-group tiers and Platinum from the evaluated trophies. A tier is dated by the cook that earned the level which
+    reached it; `order` ranks the counted cooks, oldest first, so two levels earned on one day keep their order."""
+    groups = []
+    for gid, gname in GROUPS:
+        mine = [t for t in trophies if t["group"] == gid and not t["hidden"] and t["id"] not in NOT_FOR_TIERS]
+        total = sum(len(t["levels"]) for t in mine)
+        dated = sorted(((e["earned_on"], order[e["cook_id"]], e["cook_id"]) for t in mine for e in t["earned"]))
+        tiers = []
+        for tid, tname, pct in GROUP_TIERS:
+            need = -(-total * pct // 100)                 # whole levels, rounded up
+            got = total > 0 and len(dated) >= need
+            tiers.append({"id": tid, "name": tname, "percent": pct, "need": need, "earned": got,
+                          "earned_on": dated[need - 1][0] if got else None, "cook_id": dated[need - 1][2] if got else None})
+        reached = [t for t in tiers if t["earned"]]
+        nxt = next((t for t in tiers if not t["earned"]), None)
+        groups.append({"id": gid, "name": gname, "levels_earned": len(dated), "levels_total": total,
+                       "percent": round(100 * len(dated) / total) if total else 0,
+                       "tier": {"id": reached[-1]["id"], "name": reached[-1]["name"]} if reached else None,
+                       "next": {"id": nxt["id"], "name": nxt["name"], "need": nxt["need"], "left": nxt["need"] - len(dated)} if nxt else None,
+                       "tiers": tiers})
+    golds = [g["tiers"][-1] for g in groups if g["tiers"][-1]["earned"]]
+    full = len(golds) == len(groups)
+    last = max(golds, key=lambda t: (t["earned_on"], order[t["cook_id"]])) if full else None
+    platinum = {"id": "platinum", "name": "Platinum", "earned": full, "groups_gold": len(golds), "groups_total": len(groups),
+                "rule_text": "Gold in all five groups: three quarters of the levels of every trophy that is not hidden, not counting Wireless Duty.",
+                "earned_on": last["earned_on"] if last else None, "cook_id": last["cook_id"] if last else None}
+    return groups, platinum
+
+
 def evaluate(facts: list[Facts], today: date, reveal: bool = False, unlocked: Collection[str] = (), cook: str | None = None) -> dict:
     counted = sorted((f for f in facts if f["counted"]), key=lambda f: (f["done"], f["id"]))
     by_id = {f["id"]: f for f in counted}
@@ -983,8 +1024,9 @@ def evaluate(facts: list[Facts], today: date, reveal: bool = False, unlocked: Co
     earned_rows.sort(key=lambda e: (e["earned_on"], e["id"]), reverse=True)
     near = sorted((t for t in trophies if t["progress"] and t["progress"]["have"] > 0 and not (t["hidden"] and not t["earned"])),
                   key=lambda t: t["progress"]["need"] - t["progress"]["have"])
+    groups, platinum = _group_standing(trophies, {f["id"]: i for i, f in enumerate(counted)})
     res = {"rules_version": RULES_VERSION, "counted_cooks": len(counted), "skipped": skipped, "custom_pull": custom, "rank": _rank(len(counted)),
-           "latest": earned_rows[:5], "trophies": trophies, "recurring": recurring, "seasonal": seasonal,
+           "latest": earned_rows[:5], "groups": groups, "platinum": platinum, "trophies": trophies, "recurring": recurring, "seasonal": seasonal,
            "in_progress": near[:3], "stats": stats(counted, today), "themes": _themes(len(counted), unlocked)}
     if cook is not None:
         res["this_cook"] = _this_cook(cook, facts, by_id, earned_rows)

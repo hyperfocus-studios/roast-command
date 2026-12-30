@@ -1,5 +1,5 @@
 {
- "rules_version": 8,
+ "rules_version": 9,
  "counted_cooks": 13,
  "skipped": [
   {
@@ -84,6 +84,243 @@
    "levels": 2
   }
  ],
+ "groups": [
+  {
+   "id": "service",
+   "name": "Service",
+   "levels_earned": 8,
+   "levels_total": 18,
+   "percent": 44,
+   "tier": {
+    "id": "bronze",
+    "name": "Bronze"
+   },
+   "next": {
+    "id": "silver",
+    "name": "Silver",
+    "need": 9,
+    "left": 1
+   },
+   "tiers": [
+    {
+     "id": "bronze",
+     "name": "Bronze",
+     "percent": 25,
+     "need": 5,
+     "earned": true,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    },
+    {
+     "id": "silver",
+     "name": "Silver",
+     "percent": 50,
+     "need": 9,
+     "earned": false,
+     "earned_on": null,
+     "cook_id": null
+    },
+    {
+     "id": "gold",
+     "name": "Gold",
+     "percent": 75,
+     "need": 14,
+     "earned": false,
+     "earned_on": null,
+     "cook_id": null
+    }
+   ]
+  },
+  {
+   "id": "accuracy",
+   "name": "Accuracy",
+   "levels_earned": 17,
+   "levels_total": 27,
+   "percent": 63,
+   "tier": {
+    "id": "silver",
+    "name": "Silver"
+   },
+   "next": {
+    "id": "gold",
+    "name": "Gold",
+    "need": 21,
+    "left": 4
+   },
+   "tiers": [
+    {
+     "id": "bronze",
+     "name": "Bronze",
+     "percent": 25,
+     "need": 7,
+     "earned": true,
+     "earned_on": "2026-03-20",
+     "cook_id": "20260320-1100-prime_rib-2"
+    },
+    {
+     "id": "silver",
+     "name": "Silver",
+     "percent": 50,
+     "need": 14,
+     "earned": true,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    },
+    {
+     "id": "gold",
+     "name": "Gold",
+     "percent": 75,
+     "need": 21,
+     "earned": false,
+     "earned_on": null,
+     "cook_id": null
+    }
+   ]
+  },
+  {
+   "id": "completion",
+   "name": "Completion",
+   "levels_earned": 6,
+   "levels_total": 7,
+   "percent": 86,
+   "tier": {
+    "id": "gold",
+    "name": "Gold"
+   },
+   "next": null,
+   "tiers": [
+    {
+     "id": "bronze",
+     "name": "Bronze",
+     "percent": 25,
+     "need": 2,
+     "earned": true,
+     "earned_on": "2026-03-20",
+     "cook_id": "20260320-1100-prime_rib-2"
+    },
+    {
+     "id": "silver",
+     "name": "Silver",
+     "percent": 50,
+     "need": 4,
+     "earned": true,
+     "earned_on": "2026-11-26",
+     "cook_id": "20261126-1100-prime_rib-10"
+    },
+    {
+     "id": "gold",
+     "name": "Gold",
+     "percent": 75,
+     "need": 6,
+     "earned": true,
+     "earned_on": "2026-12-05",
+     "cook_id": "20261205-0900-prime_rib-11"
+    }
+   ]
+  },
+  {
+   "id": "craft",
+   "name": "Craft",
+   "levels_earned": 10,
+   "levels_total": 30,
+   "percent": 33,
+   "tier": {
+    "id": "bronze",
+    "name": "Bronze"
+   },
+   "next": {
+    "id": "silver",
+    "name": "Silver",
+    "need": 15,
+    "left": 5
+   },
+   "tiers": [
+    {
+     "id": "bronze",
+     "name": "Bronze",
+     "percent": 25,
+     "need": 8,
+     "earned": true,
+     "earned_on": "2026-10-10",
+     "cook_id": "20261010-1100-prime_rib-7"
+    },
+    {
+     "id": "silver",
+     "name": "Silver",
+     "percent": 50,
+     "need": 15,
+     "earned": false,
+     "earned_on": null,
+     "cook_id": null
+    },
+    {
+     "id": "gold",
+     "name": "Gold",
+     "percent": 75,
+     "need": 23,
+     "earned": false,
+     "earned_on": null,
+     "cook_id": null
+    }
+   ]
+  },
+  {
+   "id": "discipline",
+   "name": "Discipline",
+   "levels_earned": 4,
+   "levels_total": 11,
+   "percent": 36,
+   "tier": {
+    "id": "bronze",
+    "name": "Bronze"
+   },
+   "next": {
+    "id": "silver",
+    "name": "Silver",
+    "need": 6,
+    "left": 2
+   },
+   "tiers": [
+    {
+     "id": "bronze",
+     "name": "Bronze",
+     "percent": 25,
+     "need": 3,
+     "earned": true,
+     "earned_on": "2026-05-10",
+     "cook_id": "20260510-1100-pork_loin-4"
+    },
+    {
+     "id": "silver",
+     "name": "Silver",
+     "percent": 50,
+     "need": 6,
+     "earned": false,
+     "earned_on": null,
+     "cook_id": null
+    },
+    {
+     "id": "gold",
+     "name": "Gold",
+     "percent": 75,
+     "need": 9,
+     "earned": false,
+     "earned_on": null,
+     "cook_id": null
+    }
+   ]
+  }
+ ],
+ "platinum": {
+  "id": "platinum",
+  "name": "Platinum",
+  "earned": false,
+  "groups_gold": 1,
+  "groups_total": 5,
+  "rule_text": "Gold in all five groups: three quarters of the levels of every trophy that is not hidden, not counting Wireless Duty.",
+  "earned_on": null,
+  "cook_id": null
+ },
  "trophies": [
   {
    "id": "first-service",
