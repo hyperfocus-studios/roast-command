@@ -350,7 +350,9 @@ Notes for page builders:
   pull; the others don't change it), in every phase: label it "expected", not "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
   never below what that probe has read in the rest; sear readings do not count. Once the probe has
   rested 5 min and risen 2 F since the pull, it follows the probe: the model's rest curve is scaled to
-  the rise read so far, and a note says "Expected peak: X F at H:MM PM.". If that probe goes silent, the value holds at its last
+  the rise read so far, and a note says "Expected peak: X F at H:MM PM.", or "Expected peak without the sear: X F at H:MM PM." with a
+  sear still ahead. The peak never counts the sear, so pages say "without the sear" beside it when the cook has one (#302), but not for a cook
+  marked done with no sear logged. If that probe goes silent, the value holds at its last
   forecast, with no age limit (`probes[]` shows that it is stale). If it reads less than 2 F above the pull again,
   as when it is taken out of the meat, it is no longer followed: pork goes back to null, and other cuts to the
   model's own peak. How well the followed peak matches a real one is not yet checked (provisional, #128).

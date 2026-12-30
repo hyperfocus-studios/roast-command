@@ -1138,7 +1138,9 @@ class CookEngine:
             peak_f = round(max([peak_f] + seen), 1)
             if live and (sear_t is None or sear_t > now):
                 when = f" at {clock(peak_t)}" if peak_t > now else ""
-                notes.append(f"Expected peak: {peak_f:.0f} F{when}.")
+                # "without", not "before": the peak time is often after the planned sear (#302)
+                ahead = planner.has_sear(plan) and phase in (Phase.REST, Phase.SEAR_PREHEAT)
+                notes.append(f"Expected peak{' without the sear' if ahead else ''}: {peak_f:.0f} F{when}.")
         return Prediction(computed_at=now, status=status, pull_time=pull, pull_time_lo=pull, pull_time_hi=pull,
                           dinner_ready_time=ready, minutes_vs_target=None if mvt is None else round(mvt, 1),
                           recommendation=None, fitted_params={"phase": phase.value, "peak_temp_f": peak_f,
