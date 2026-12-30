@@ -50,7 +50,7 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
 - **Units at module boundaries:** temperatures in degrees F (`_f`), lengths in inches (`_in`),
   weights in pounds (`_lb`). Physics code may use SI internally.
 - **Datetimes are always timezone-aware.** The engine rejects naive ones.
-- **`web/vendor/` is vendored three.js.** Do not edit it; see `web/vendor/README.md`.
+- **`web/vendor/` is vendored code** (three.js, and the QR library in `web/vendor/qrcode-generator/`). Do not edit it; see `web/vendor/README.md`.
 - **`data/` is local.** Cook logs and the probe map are gitignored; do not commit them.
 - **Engine changes need numbers.** If a change touches the heat model, fitter or planner, run
   the backtest before and after and put both results in the PR.
