@@ -1598,10 +1598,12 @@ def test_a_view_only_screen_silences_only_itself(browser, live):
 
 
 def _two_screens(browser, base, cook, names=("", "phone.html"), key=True):
-    """Two screens on one cook, each with its own storage, connected and with sound on."""
+    """Two screens on one cook, each with its own storage, connected and with sound on. With the 2D roast: with no
+    graphics card (CI) drawing the 3D one can freeze a page for 10 s, longer than these tests wait."""
     out = []
     for name in names:
         page, problems = _live_page(browser)
+        page.route("**/roast3d/roast3d.js", lambda route: route.abort())
         page.add_init_script("const W = WebSocket; window.WebSocket = class extends W { constructor(...a) { super(...a); window.__ws = this; } }")
         q = "&".join(([f"cook={cook}"] if cook else []) + ([f"key={LIVE_KEY}"] if key else []))
         page.goto(f"{base}/{name}?{q}")
@@ -1687,7 +1689,7 @@ def test_silence_stops_an_alarm_of_no_cook_and_leaves_a_cooks_own(browser, live,
     for cid, text in zip(ids, ("First cook's alarm", "Second cook's alarm")):
         hub.notice(text, "alarm", cid)
     for page, _ in screens:
-        page.wait_for_function(f"document.querySelectorAll('.banner-alarm, .banner-more').length === {3 if cooks else 1}", timeout=10000)
+        page.wait_for_function(f"document.querySelectorAll('.banner-alarm, .banner-more').length === {3 if cooks else 1}", timeout=20000)
         if cooks:
             page.click(".banner-more")   # two show at once: the radio's, the oldest, is in the full list
         _rings(page, "Radio has stopped")
