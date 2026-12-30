@@ -6,7 +6,7 @@ import { lookFor } from './looks.js';
 import { restOvenText } from './rest-oven.js';
 import { initAlerts, soundKey, placeKey } from './alerts.js';
 import { mountNav, setHere } from './nav.js';
-import { initBanners } from './banners.js';
+import { initBanners, initResultsButton } from './banners.js';
 import { icon } from './icons.js';
 import { steady, axisTemps, meatAxis, gridStep } from './axis.js';
 
@@ -720,6 +720,7 @@ document.addEventListener('fullscreenchange', () => {
 });
 store.subscribe(v => { if (v.state?.cook_id) setHere('cook:' + v.state.cook_id); });   // the menu marks this cook
 if (SCRUB) import('./scrub.js');   // the demo's scrub bar, only for ?fixture=1&play=1
+initResultsButton(store, $('resBtn'));
 initBanners(store, { overlay: true });   // over the page top: banners must not push the alarm or the NOT SAFE notes out of the countdown panel
 bindRelinkButtons($('alarm'));
 bindMoved($('moved'));

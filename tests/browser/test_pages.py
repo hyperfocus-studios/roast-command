@@ -8258,3 +8258,33 @@ def test_the_serving_temp_row_hides_once_the_roast_is_out(browser, site, phase, 
     page.wait_for_timeout(400)
     assert page.locator("#svRow").is_visible() == shown
     page.close()
+
+
+# ---------------------------------------------------------------- Results button on the dashboard and the phone page (#559)
+def _done_state(unsafe=False, phase="done"):
+    st = _state(phase=phase, profile={"safe_temp_f": 165.0})
+    notes = [n for n in st["prediction"]["notes"] if not n.startswith("NOT SAFE")]
+    st["prediction"]["notes"] = (["NOT SAFE YET: peak so far 150 F, needs 165 F."] if unsafe else []) + notes
+    return st
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+def test_a_done_cook_has_a_results_button_that_opens_the_results(browser, site, page_name, w, h):
+    page = _open_state(browser, site, page_name, w, h, _done_state(), "#resBtn:not([hidden])")
+    assert page.locator("#resBtn").inner_text().strip().lower() == "results"
+    page.click("#resBtn")
+    _results_open(page)
+    page.keyboard.press("Escape")
+    _results_closed(page)
+    assert page.locator("#resBtn").is_visible()   # the way back stays after they are closed
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+@pytest.mark.parametrize("kind", ["not_safe", "not_done"])
+def test_no_results_button_while_the_cook_is_not_safe_or_not_done(browser, site, page_name, w, h, kind):
+    st = _done_state(unsafe=True) if kind == "not_safe" else _done_state(phase="low_roast")
+    page = _open_state(browser, site, page_name, w, h, st, "#count")
+    page.wait_for_timeout(500)
+    assert not page.locator("#resBtn").is_visible()
+    page.close()

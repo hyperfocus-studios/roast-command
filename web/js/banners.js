@@ -10,7 +10,7 @@
 //   import { initBanners, showBanner, removeBanner } from './banners.js';
 //   initBanners(store, { mount: element });   // the banners go at the top of `mount` (or `after: element`)
 //   initBanners(store, { overlay: true });    // or float over the top of the page, so they never move the page's content
-import { esc, hm, ampm, T, isMarker } from './util.js';
+import { esc, hm, ampm, T, isMarker, notYetSafe } from './util.js';
 import { noticeHtml, noticeText, alertKey } from './state.js';
 import { confirmProbe } from './commands.js';
 
@@ -178,6 +178,20 @@ const SEEN = 'rc-complete-seen';       // the banner for this cook was dismissed
 const OPENED = 'rc-complete-opened';   // the results were shown for this cook; that does not hide a "not safe yet" warning
 const RECENT_MS = 6 * 3600000;   // an old finished cook opened later is not news
 
+let results = null;   // done.js, once it has been loaded here
+const showResults = (id, opts) => import('./done.js').then(m => { results = m; return m.openDone(id, opts); });
+
+// The Results button (#559): shown while the cook on this page is done and safe, so the way back to the results stays
+// after they are closed. A cook that is not safe yet keeps the warning as its message and has no button.
+export function initResultsButton(store, btn) {
+  store.subscribe(view => {
+    const st = view.state;
+    btn.hidden = !(st && st.cook_id && st.phase === 'done' && !notYetSafe(st));
+    btn.dataset.cook = st && st.cook_id || '';
+  });
+  btn.addEventListener('click', () => { if (btn.dataset.cook) showResults(btn.dataset.cook).catch(e => console.warn(e)); });
+}
+
 export function initBanners(store, { mount, after, overlay } = {}) {
   const h = ensureHost();
   if (overlay) {
@@ -197,7 +211,6 @@ export function initBanners(store, { mount, after, overlay } = {}) {
   const seen = () => get(SEEN), markSeen = id => put(SEEN, id);
   const opened = () => get(OPENED), markOpened = id => put(OPENED, id);
   const forget = id => { for (const k of [SEEN, OPENED]) if (get(k) === id) { try { sessionStorage.removeItem(k); } catch (e) { /* storage blocked */ } } };
-  let results = null;   // done.js, once it has been loaded here
   const closeResults = id => { if (results && results.isOpen() && results.openCook() === id) results.closeDone(); };
   let prev = null;   // the cook and phase last drawn, to tell a cook marked done from one that was already done when the page opened
   store.subscribe((view, why) => {
@@ -245,7 +258,7 @@ export function initBanners(store, { mount, after, overlay } = {}) {
       // that is not safe yet, keeps the plain banner instead (it stays on top of the results anyway).
       markOpened(st.cook_id);
       removeBanner('complete');
-      import('./done.js').then(m => { results = m; return m.openDone(st.cook_id, { sound: true }); }).catch(() => showComplete(st));
+      showResults(st.cook_id, { sound: true }).catch(() => showComplete(st));
       return;
     }
     if (st.phase === 'done' && st.cook_id) {
@@ -258,7 +271,7 @@ export function initBanners(store, { mount, after, overlay } = {}) {
           updateBanner('complete', { key: unsafe, text: unsafe });
         } else if (!cur || cur.key !== unsafe) {
           const actions = [{ label: 'Dismiss', run: () => markSeen(st.cook_id) }];
-          if (!unsafe) actions.unshift({ label: 'See the results', run: () => { markOpened(st.cook_id); import('./done.js').then(m => { results = m; return m.openDone(st.cook_id); }); } });
+          if (!unsafe) actions.unshift({ label: 'See the results', run: () => { markOpened(st.cook_id); showResults(st.cook_id); } });
           showBanner(unsafe
             ? { id: 'complete', key: unsafe, sticky: true, quiet: true, level: 'warn', title: 'Cook marked done, but not safe yet', text: unsafe, actions }
             : { id: 'complete', key: unsafe, level: 'complete', title: 'Cook complete', text: 'The cook is marked done.', facts: completeFacts(st), actions });
