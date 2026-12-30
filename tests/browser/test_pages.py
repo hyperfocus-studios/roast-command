@@ -5446,6 +5446,7 @@ def test_a_rest_that_waits_for_a_later_dinner_counts_down_to_its_own_end(browser
     assert f"heat oven at {clock}".lower() in t.lower() and "rest ends in" in t.lower() and "is over" not in t.lower()
     assert "preheat now" not in t.lower() and "NaN" not in t and (not phone or f"Heat oven to 500°F at {clock}. Leave meat probe in." in t)
     assert "25" in count or "24:" in count
+    assert not phone or "65 min, " in page.inner_text("#steps")   # the step list agrees with the countdown
     t, _, _ = text(52, step="heat")
     assert "preheat now" in t.lower() and "rest ends in" in t.lower()
     t, clock, _ = text(40, step="in", oven_f=495)             # hot early: ready, and still not time

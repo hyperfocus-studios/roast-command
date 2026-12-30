@@ -1009,6 +1009,16 @@ def test_how_long_a_rest_is_stretched(dinner, rest, ends):
         assert forecast(eng, 5) == forecast(plain, 5) and eng.post_pull_times(at(0), at(5)) == plain.post_pull_times(at(0), at(5))
 
 
+@pytest.mark.parametrize("dinner, ends", [(35, 15), (40, 15), (41, 31)])   # rest 15, preheat 30, sear 10: ready at 40
+def test_a_preheat_longer_than_the_rest_is_not_an_early_cook(dinner, ends):
+    eng, plain = waiting(dinner, 15), waiting(None, 15)
+    for e in (eng, plain):
+        e.plan.sear_preheat_min = 30
+    assert rest_ends(eng) == ends
+    if ends == 15:
+        assert step_dues(eng) == step_dues(plain) and eng.post_pull_times(at(0), at(5)) == plain.post_pull_times(at(0), at(5))
+
+
 def test_past_the_limit_the_steps_come_due_and_the_cook_is_still_ahead():
     eng = waiting(dinner=180)
     assert ready_at(eng, 5) == (100, Status.AHEAD) and eng.predict(at(5)).minutes_vs_target == 80

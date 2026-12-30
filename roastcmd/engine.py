@@ -820,7 +820,7 @@ class CookEngine:
     def rest_end(self, pull: datetime) -> datetime:
         """When the rest ends: the one answer behind the notes, the alerts, the pages and the schedule (#398).
 
-        The planned rest. When dinner is later than that rest and the sear need, the rest is stretched so that the sear
+        The planned rest. When dinner is later than that rest, the sear preheat and the sear need, the rest is stretched so that the sear
         ends at dinner, up to planner.MAX_STRETCHED_REST_MIN after the pull. It is never shorter than planned, so with no
         dinner time, or on a late cook, nothing changes. Nor does it for a cook with no sear or one that is done, or before a
         pull is logged: the forecast then counts the planned rest (planner.dinner_ready_from_pull).
@@ -831,6 +831,8 @@ class CookEngine:
         if plan.dinner_time is None or logged is None or not planner.has_sear(plan) or self.phase_start(Phase.DONE):
             return planned
         limit = pull + timedelta(minutes=planner.MAX_STRETCHED_REST_MIN)
+        if plan.dinner_time <= pull + timedelta(minutes=planner.post_pull_minutes(plan)):   # a preheat can outlast the rest
+            return planned
         return max(planned, min(plan.dinner_time - timedelta(minutes=plan.sear_min), limit))
 
     def heat_oven_at(self, pull: datetime) -> datetime | None:
