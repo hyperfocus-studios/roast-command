@@ -354,6 +354,41 @@ def test_debrief_planned_pull_with_and_without_a_buffer(browser, site, buffer, s
     assert not problems, "\n".join(problems)
 
 
+def test_debrief_shows_who_was_on_the_cook_as_text(browser, site):   # #221
+    page, problems = _open(browser, site, "debrief.html", 1440, 900)
+
+    def crewed(fixture):
+        for d in fixture["debriefs"].values():
+            d["roast"]["crew"] = [{"name": "Mike"}, {"name": "<img src=x onerror=alert(1)>"}]
+        return fixture
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=crewed(r.fetch().json())))
+    page.reload()
+    page.locator("#list a").first.click()
+    page.wait_for_selector("#debrief:not([hidden])")
+    assert page.inner_text("#crewText") == "Mike, <img src=x onerror=alert(1)>"
+    assert page.locator("#crewText img").count() == 0 and page.locator("#crewRows img").count() == 0
+    assert page.locator("#crewRows input").evaluate_all("els => els.map(e => e.value)") == ["Mike", "<img src=x onerror=alert(1)>"]
+    assert page.locator("#crewRows select").count() == 0   # names only
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_debrief_shows_no_crew_form_for_a_cook_that_was_not_served(browser, site):   # #221
+    page, problems = _open(browser, site, "debrief.html", 1440, 900)
+
+    def unserved(fixture):
+        for d in fixture["debriefs"].values():
+            d["finished"] = False
+        return fixture
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=unserved(r.fetch().json())))
+    page.reload()
+    page.locator("#list a").first.click()
+    page.wait_for_selector("#debrief:not([hidden])")
+    assert page.locator("#crewForm").is_hidden() and page.locator("#crewText").is_visible()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_debrief_says_why_a_moved_probe_does_not_count(browser, site):
     page, problems = _open(browser, site, "debrief.html", 1440, 900)
     page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=_moved_probe(r.fetch().json())))
@@ -1297,7 +1332,7 @@ def test_overview_in_fixture_mode(browser, site, w, h):
     assert cards.count() == 2
     assert [cards.nth(i).locator("h3").text_content() for i in range(2)] == ["Prime rib, medium-rare", "Top loin, low and slow"]
     first = cards.nth(0).inner_text()
-    assert "85.7°F" in first and "245°F" in first and "On track" in first and "pull at 118°F" in first
+    assert "85.7°F" in first and "260°F" in first and "On track" in first and "pull at 118°F" in first
     assert cards.nth(0).locator("a", has_text="Dashboard").get_attribute("href") == "/?cook=2026-12-24_1340_xmas&fixture=1"
     assert cards.nth(1).locator("a", has_text="Phone").get_attribute("href") == "/phone.html?cook=2026-12-24_1455_loin&fixture=1"
     # the links name their cook for screen readers
@@ -2625,6 +2660,38 @@ def test_setup_saves_an_oven_and_records_it_with_the_cook(browser, live_one_oven
     page.close()
 
 
+def test_setup_saves_the_cut_quality_and_keeps_it_out_of_the_plan(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    previews: list[str] = []
+    bodies: list[dict] = []
+    page.on("request", lambda r: previews.append(r.url) if "/api/plan_preview" in r.url else None)
+    page.on("request", lambda r: bodies.append(json.loads(r.post_data)) if r.url.endswith("/api/cook") and r.method == "POST" else None)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#profile:not([disabled])")
+    assert page.inner_text("#qualityL") == "Cut quality"
+    assert page.locator("#quality > button").all_inner_texts() == ["Not stated", "Budget or tough", "Typical", "Premium"]
+    assert page.get_attribute("#quality [aria-checked=true]", "data-v") == "unstated"
+    page.click("#quality [data-v=budget]")
+    assert page.get_attribute("#quality [aria-checked=true]", "data-v") == "budget"
+    page.press("#quality [data-v=budget]", "ArrowRight")                      # the arrow keys move the choice, as in the other groups
+    assert page.get_attribute("#quality [aria-checked=true]", "data-v") == "typical"
+    page.click("#quality [data-v=budget]")
+    page.fill("#length", "9")
+    page.wait_for_selector("#startBtn:not([disabled])")
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*", timeout=15000)
+    assert bodies[-1]["roast"]["cut_quality"] == "budget"
+    assert previews and not any("cut_quality" in u for u in previews)
+    cid = page.url.split("cook=")[1].split("&")[0]
+    assert json.loads((hub.store.path(cid) / "roast.json").read_text(encoding="utf-8"))["cut_quality"] == "budget"
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")                            # a new cook starts as Not stated
+    page.wait_for_selector("#profile:not([disabled])")
+    assert page.get_attribute("#quality [aria-checked=true]", "data-v") == "unstated"
+    assert not problems, problems
+    page.close()
+
+
 def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
     base, hub, post = live_one_oven
     hub.cookers.add("Top")
@@ -2651,15 +2718,15 @@ def _setup_choice_groups(page):
 
 
 def _radio_groups_are_sound(page, unit, others):
-    """Every setup group: radiogroup of radio buttons, the weight unit and ribs (which start at 4) marked, the others marked `others` (0 or 1)
+    """Every setup group: radiogroup of radio buttons, the weight unit, ribs (which start at 4) and cut quality (Not stated) marked, the others marked `others` (0 or 1)
     times, and exactly one Tab stop (on the marked button when there is one)."""
     for g in _setup_choice_groups(page):
         n = page.locator(f"#{g} > button").count()
         assert page.get_attribute(f"#{g}", "role") == "radiogroup", g
         assert n > 1 and page.locator(f"#{g} > button[role=radio]").count() == n, g
         assert page.locator(f"#{g} > button[tabindex='0']").count() == 1, g
-        assert page.locator(f"#{g} > [aria-checked=true]").count() == (1 if g in ("weightUnit", "ribs") else others), g
-        assert page.locator(f"#{g} > [aria-checked=true][tabindex='0']").count() == (1 if g in ("weightUnit", "ribs") else others), g
+        assert page.locator(f"#{g} > [aria-checked=true]").count() == (1 if g in ("weightUnit", "ribs", "quality") else others), g
+        assert page.locator(f"#{g} > [aria-checked=true][tabindex='0']").count() == (1 if g in ("weightUnit", "ribs", "quality") else others), g
         assert page.evaluate(f"document.getElementById('{g}').closest('label') === null"), g   # a label would name the first button
     assert page.get_attribute("#weightUnit [aria-checked=true]", "data-u") == unit
 
@@ -4822,6 +4889,23 @@ def test_the_setup_weight_box_points_at_the_first_faq_answer(browser, site):
     assert page.get_attribute("#weightFaq", "target") == "_blank" and "noopener" in page.get_attribute("#weightFaq", "rel")
     assert page.locator("#weightFaq").evaluate("a => a.closest('.hint').textContent.trim().startsWith('Which weight')")   # its own line
     assert "Measure both with care" in page.inner_text("body") and "matter about equally" not in page.content() and "more than weight" not in page.content()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_setup_cut_quality_points_at_its_faq_answer_and_fits_a_phone(browser, site):
+    page, problems = _open(browser, site, "setup.html", 390, 844)
+    href = page.get_attribute("#qualityFaq", "href")
+    assert href.startswith("/faq.html") and "fixture=1" in href and href.endswith("#cut-quality")
+    assert page.get_attribute("#qualityFaq", "target") == "_blank" and "noopener" in page.get_attribute("#qualityFaq", "rel")
+    assert page.inner_text("#qualityHint").startswith("Does not change the plan. Which one?")
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
+    assert page.evaluate("""[...document.querySelectorAll('#quality > button')].every(b => {
+        const r = b.getBoundingClientRect(), p = document.querySelector('#quality').getBoundingClientRect();
+        return r.right <= p.right + 1 && r.left >= p.left - 1 && r.height >= 44; })""")
+    page.goto(href.replace("/faq.html", f"{page.url.split('/setup.html')[0]}/faq.html"))
+    assert page.evaluate("document.getElementById('cut-quality').open")
+    assert "Prime chuck roast" in page.inner_text("#cut-quality") and "Wagyu is a breed" in page.inner_text("#cut-quality")
     page.close()
     assert not problems, "\n".join(problems)
 

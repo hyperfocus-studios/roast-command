@@ -37,7 +37,14 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 
 ## Key interfaces
 
+- Crew (#221): `Roast.crew` is an optional tuple of `CrewMember(name)`, empty by default. Names only: nothing reads a role, and one can be added later. `roast.json` has a `crew` list
+  only when it is not empty, so a cook saved before, or without one, is neither changed nor refused. A reader skips an entry it can't read and ignores a key it
+  doesn't know, and an import (`archive`) reads it the same way and stores the cleaned list, so a newer version's zip is never refused for its crew.
+  Only `limits.check_crew`, for a person typing or posting a list, refuses one. A name is a label the user typed, never an account. `Hub.set_crew` changes it on a finished
+  cook (one with a `done` event, an imported cook too), and an export leaves it out with `names=False` (`?names=0`, `--no-names`); names in notes and in the cook's name stay. A person's record is not built yet: it would be worked out
+  from the cooks they were on, by `awards.py`, with the household's gates.
 - `Reading`, `Signal`, `PhaseEvent`, `Roast`, `Cooker`, `CookPlan`, `Prediction`, `Recommendation`: see `roastcmd/models.py`.
+- `Roast.cut_quality` (`models.CUT_QUALITIES`: `unstated`, `budget`, `typical`, `premium`) is the cook's own word about the cut. It is saved in `roast.json`, checked by `limits.check_cook` (also on import), and absent means `unstated`. The planner, the engine and the alarms never read it; only `awards.py` does, for one hidden trophy that adds no rank or count.
 - Cook profiles: `profiles.plan_for(profile_id, **changes)` makes a `CookPlan`. The values are copied into
   the cook, so editing a profile never changes a saved cook; only its name and 3D look are looked up by id
   (`CookPlan.profile`). To add one, follow `docs/NEW_PROFILE.md`. `CookPlan.sear_min` 0 means no sear (`planner.has_sear`). `CookPlan.rest_uncovered` is the rest style; don't infer it from `cold_start`.

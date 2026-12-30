@@ -1,5 +1,5 @@
 {
- "rules_version": 7,
+ "rules_version": 8,
  "counted_cooks": 13,
  "skipped": [
   {
@@ -1279,6 +1279,24 @@
   },
   {
    "id": "full-muster",
+   "name": "Hidden trophy",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "Found by cooking well and never by rushing. It shows here once earned.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    }
+   ],
+   "earned": [],
+   "progress": null,
+   "provisional": false,
+   "hidden": true,
+   "veiled": true
+  },
+  {
+   "id": "made-it-work",
    "name": "Hidden trophy",
    "group": "craft",
    "kind": "permanent",

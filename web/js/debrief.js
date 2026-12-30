@@ -137,6 +137,7 @@ function renderDebrief(d) {
   $('alertNote').textContent = alerts.length ? 'Only that each alert was raised is kept, not whether it was silenced.'
     : 'No alerts were kept for this cook. A cook from before alerts were saved has none.';
 
+  crew(d);
   notes(d);
   status('');
   $('debrief').hidden = false;
@@ -299,6 +300,50 @@ function timedNotes(d, entries, replace, reveal) {
   window.addEventListener('beforeunload', e => { if (dirty()) e.preventDefault(); });
   $('noteAdd').hidden = false;
   return open;
+}
+
+// ---------------------------------------------------------------- crew (#221)
+// Who took part. The names are the user's own text: they go in as text nodes and as input values only.
+function crew(d) {
+  const list = (d.roast && d.roast.crew) || [], msg = $('crewMsg');
+  let unsaved = false;
+  const say = (text, err) => { msg.textContent = text; msg.className = err ? 'err' : ''; unsaved = text === 'Not saved' || !!err; };
+  const show = people => {
+    $('crewText').textContent = people.length ? people.map(p => p.name).join(', ') : 'No one is credited on this cook.' + (d.can_control ? '' : ' Open the control link to add people.');
+    $('crewText').classList.toggle('none', !people.length);
+    $('crewText').hidden = false;
+  };
+  show(list);
+  if (!d.can_control || !d.finished) return;   // the server refuses a cook that was not served
+  const rows = $('crewRows');
+  const fill = names => $('crewNames').replaceChildren(...names.map(n => h('option', { value: n })));
+  const row = (p = { name: '' }) => {
+    const name = h('input', { type: 'text', maxlength: '40', list: 'crewNames', 'aria-label': 'Name', autocomplete: 'off' });
+    name.value = p.name;
+    const del = h('button', { type: 'button', class: 'plain' }, 'Remove');
+    const el = h('div', { class: 'crewrow' }, name, del);
+    del.addEventListener('click', () => { el.remove(); say('Not saved'); });
+    rows.append(el);
+    return name;
+  };
+  fill(d.crew_names || []);
+  list.forEach(row);
+  $('crewForm').hidden = false;
+  window.addEventListener('beforeunload', e => { if (unsaved) e.preventDefault(); });
+  $('crewAdd').addEventListener('click', () => { if (rows.children.length < 12) row().focus(); say('Not saved'); });
+  rows.addEventListener('input', () => say('Not saved'));
+  $('crewForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (FIXTURE) { say('Fixture mode: not saved'); return; }
+    const people = [...rows.children].map(r => ({ name: r.querySelector('input').value.trim() })).filter(p => p.name);
+    $('crewSave').disabled = true; say('Saving…');
+    try {
+      const r = await fetch(`/api/cooks/${encodeURIComponent(d.id)}/crew`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Roast-Key': KEY }, body: JSON.stringify({ crew: people }) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.ok) { show(j.crew); fill(j.crew_names || []); say('Saved'); } else say(`Not saved: ${j.message || `the server answered ${r.status}`}`, true);
+    } catch (err) { say('Not saved: server unreachable', true); }
+    $('crewSave').disabled = false;
+  });
 }
 
 function notes(d) {

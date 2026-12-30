@@ -8,7 +8,7 @@ import { mountSimulations } from './simulations.js';
 import { choice } from './choice.js';
 
 // Example measurements, replaced by the chosen cut's until the cook enters their own. The method fields (METHOD) are filled in from the chosen cook profile.
-const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38 };
+const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38, quality: 'unstated' };   // quality: what the cook says about the cut; saved with the roast, never sent to the planner
 const METHOD = { bone: 'bone_in', pull: 'pull_temp_f', cold: 'cold_start', oven: 'low_oven_f', rest: 'rest_min', uncovered: 'rest_uncovered', searF: 'sear_oven_f', pre: 'sear_preheat_min', sear: 'sear_min', buffer: 'buffer_min', conv: 'convection' };
 const SIZE = ['weight', 'length', 'girth'], typed = new Set();   // typed: measurements the cook has entered
 const NUM = ['weight', 'length', 'girth', 'start', 'oven', 'rest', 'searF', 'pre', 'sear', 'buffer'];
@@ -67,6 +67,11 @@ fillSeg('ribs', [2, 3, 4, 5, 6, 7]);
   if (id === 'ribs') { st.length = Math.round(st.ribs * 2.25 * 2 + 2) / 2; $('length').value = st.length; }
   changed();
 }));
+
+// Cut quality is the cook's own word about the roast. It is saved with the cook and kept out of the preview and the plan.
+const pressQuality = () => choice($('quality'), b => b.dataset.v === st.quality);
+pressQuality();
+$('quality').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { st.quality = b.dataset.v; pressQuality(); } });
 
 // ---------------------------------------------------------------- cook profiles
 let profiles = [], prof = null, loading = false, loadFailed = false;  // prof: the chosen profile, null until loaded
@@ -275,7 +280,8 @@ async function fetchPreview() {
   if (!prof || !pullOk() || !weightOk()) return;
   const my = ++seq, din = dinnerMs(), key = pullKey();
   const b = body();  // same fields as Start cook, so the estimate is for the cook you'd get
-  const params = { ...b.roast, ...b.plan, cookers: null, dinner_time: din != null ? isoLocal(din) : '' };
+  const { cut_quality, ...measured } = b.roast;   // the cook's word about the cut is saved with the cook, never sent to the planner
+  const params = { ...measured, ...b.plan, cookers: null, dinner_time: din != null ? isoLocal(din) : '' };
   let pv;
   try { if (FIXTURE) throw new Error('fixture'); pv = await planPreview(params); offline = false; }
   catch (e) { pv = localPreview(din); offline = true; }
@@ -572,14 +578,15 @@ function msg(t, err) { $('msg').textContent = t; $('msg').className = 'msg' + (e
 function body() {
   const label = $('label').value.trim();
   return {
-    roast: { weight_lb: st.weight, length_in: st.length, girth_in: st.girth, bone_in: !!st.bone, ribs: prof.has_ribs ? st.ribs : null, start_temp_f: st.start, cut: prof.cut },
+    roast: { weight_lb: st.weight, length_in: st.length, girth_in: st.girth, bone_in: !!st.bone, ribs: prof.has_ribs ? st.ribs : null, start_temp_f: st.start, cut: prof.cut, cut_quality: st.quality },
     plan: { profile: prof.id, ...(serving ? { serve_temp_f: st.serve } : { pull_temp_f: st.pull }), dinner_time: dinnerMs() != null ? isoLocal(dinnerMs()) : null, low_oven_f: st.oven, cold_start: !!st.cold, rest_min: st.rest, rest_uncovered: !!st.uncovered, sear_oven_f: st.searF, sear_preheat_min: st.pre, sear_min: st.sear, buffer_min: st.buffer, convection: !!st.conv, ...cookerPlan() },
     ...(label ? { label } : {}),
     ...probeBody(),
   };
 }
 // A new cook runs alongside the others (a cook already done is closed); then open its dashboard.
-$('weightFaq').href = withKey('faq.html') + '#weight';   // keeps the fixture parameters, like the menu
+$('weightFaq').href = withKey('faq.html') + '#weight';
+$('qualityFaq').href = withKey('faq.html') + '#cut-quality';   // keeps the fixture parameters, like the menu
 const cookPage = id => withKey('./?cook=' + encodeURIComponent(id));
 $('startBtn').addEventListener('click', async () => {
   $('startBtn').textContent = 'Starting…'; $('startBtn').disabled = true;
