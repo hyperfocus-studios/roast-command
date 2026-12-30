@@ -473,7 +473,7 @@
   "silent_since": null,
   "relink": []
  },
- "peak_temp_f": null,
+ "peak_temp_f": 119.4,
  "pull_alarm": null,
  "step_alerts": [],
  "moved_probes": [],
