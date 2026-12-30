@@ -4999,6 +4999,16 @@ def test_the_setup_cut_quality_points_at_its_faq_answer_and_fits_a_phone(browser
     assert not problems, "\n".join(problems)
 
 
+def test_the_cut_quality_faq_maps_grades_from_other_countries_to_a_choice(browser, site):
+    page, problems = _open(browser, site, "faq.html", 390, 844)
+    text = page.evaluate("document.getElementById('cut-quality').textContent")
+    for label in ("Canada:", "Australia:", "South Korea:", "Japan:", "UK and EU:", "5 stars", "1++"):
+        assert label in text, label
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 @pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission", "ember"])
 def test_faq_text_and_links_are_readable_in_every_theme(browser, site, theme):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
