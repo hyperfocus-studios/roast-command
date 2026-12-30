@@ -174,8 +174,9 @@ export function fillSettings(box, { sound } = {}) {
         rememberFullscreen(on);   // the choice follows every page of this device
         (on ? document.documentElement.requestFullscreen() : document.exitFullscreen()).catch(() => {});
       } });
+    go.setAttribute('data-fs-toggle', '');   // the page-wide "tap to enter" listener leaves a press on this button alone
     document.addEventListener('fullscreenchange', () => { go.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; });   // Esc leaves it too; the page is drawn once, so this is added once
-    box.append(row('Full screen', 'For a TV. Applies to every page on this device: the menu hides, and each page asks for one tap to go full screen again, since the browser leaves it when the page changes. Esc turns it off.', go, go));
+    box.append(row('Full screen', 'For a TV. Applies to every page on this device. The menu hides on the dashboard only. Each page asks for one tap to go full screen again, since the browser leaves it when the page changes. Esc turns it off.', go, go));
   }
 
   if (navigator.vibrate) {

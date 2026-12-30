@@ -55,7 +55,7 @@ One file draws it, so no page links to a different set of pages. A mock-up is in
 - It **folds to icons** with the panel key at its top or the `[` key (ignored while typing in a field), and
   remembers that in `localStorage`. Under 900 px it starts folded. On a phone (600 px or less) it is a bottom
   bar: Home, Start a cook, Past cooks, Record, Notifications, Settings (Probes, Cookers and FAQ are left off: nine labels do not fit at 360 px).
-- **Full screen hides it on Home only** (the TV); every other page keeps the menu so a person can still move between pages. The sound key shows in the header on Home then, since Settings is out of reach there. Full screen belongs to the whole app and is switched only in Settings. The choice is saved in this
+- **Full screen hides it on the dashboard only** (the TV view, `index.html`); every other page, Home (`cooks.html`) included, keeps the menu so a person can still move between pages. The sound key and a **Menu** key show in the dashboard header then; Menu shows the menu again without leaving full screen. Full screen belongs to the whole app and is switched only in Settings. The choice is saved in this
   browser (`rc-fullscreen` in `localStorage`). A browser leaves full screen when the page changes and enters it
   only from a tap or key press, so each page, while the choice is on, shows "Tap anywhere to go full screen" and
   enters on the first tap or key. Esc leaves and turns the choice off. There is no web manifest yet; an installed
@@ -88,7 +88,7 @@ overview.
 2. **The overview is the cook switcher:** the running cooks are listed in the menu, so chips on each page are
    not needed.
 3. **"Past cooks,"** the name the page already uses.
-4. **The menu is on every page** (except the unlinked `sounds.html` and `styleguide.html`), and hidden only on Home in full screen.
+4. **The menu is on every page** (except the unlinked `sounds.html` and `styleguide.html`), and hidden only on the dashboard in full screen.
 
 ## Not built
 

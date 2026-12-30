@@ -686,11 +686,20 @@ document.addEventListener('visibilitychange', wake); wake();
 renderLegend();
 mountNav('cook:' + COOK);
 initAlerts(store, { keyClass: 'tbtn', askMount: document.querySelector('header.top') });   // sound is switched on the Settings page; the key shows in full screen, and until the first tap while sound is locked
-// the menu and its Settings are out of reach in full screen (the TV), so the sound key shows in the header there
+// the menu and its Settings are hidden in full screen (the TV): the sound key and a Menu key show in the header there.
+// Menu shows the menu again without leaving full screen, so a touch screen or a mouse needs no keyboard to move on.
+const menuKey = Object.assign(document.createElement('button'), { type: 'button', className: 'tbtn', textContent: 'Menu' });
+menuKey.setAttribute('aria-pressed', 'false');
+menuKey.onclick = () => { menuKey.setAttribute('aria-pressed', String(document.documentElement.classList.toggle('rc-menu'))); };
 document.addEventListener('fullscreenchange', () => {
   const k = soundKey();
-  if (!k) return;
-  if (document.fullscreenElement) document.querySelector('header.top').append(k); else { k.remove(); placeKey(); }
+  if (document.fullscreenElement) {
+    if (k) document.querySelector('header.top').append(k);
+    document.querySelector('header.top').append(menuKey);
+  } else {
+    document.documentElement.classList.remove('rc-menu'); menuKey.setAttribute('aria-pressed', 'false'); menuKey.remove();
+    if (k) { k.remove(); placeKey(); }
+  }
 });
 store.subscribe(v => { if (v.state?.cook_id) setHere('cook:' + v.state.cook_id); });   // the menu marks this cook
 if (SCRUB) import('./scrub.js');   // the demo's scrub bar, only for ?fixture=1&play=1

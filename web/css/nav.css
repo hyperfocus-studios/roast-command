@@ -59,10 +59,11 @@ nav.rail .dot.late{background:var(--warn)}
 html.has-rail{--u:min(calc((100vw - var(--rail-w)) / 100),1.78vh)}
 html.has-rail .app:has(header.top .ann .w, header.top .ann .a){--u:min(calc((100vw - var(--rail-w)) / 100),1.62vh)}
 @media (max-width:900px){html.has-rail{--u:calc((100vw - var(--rail-w)) * .016)}}
-/* a TV in full screen shows the cook and nothing else; only Home is the TV view (js/nav.js adds rc-tv there), so
-   Settings, Past cooks and the rest keep the menu and a person can still move between pages */
-html.rc-tv:fullscreen{--rail-w:0px!important}
-html.rc-tv:fullscreen nav.rail{display:none}
+/* a TV in full screen shows the cook and nothing else; only the dashboard is the TV view (js/nav.js adds rc-tv there), so
+   Settings, Past cooks and the rest keep the menu and a person can still move between pages. The Menu key in the dashboard
+   header adds rc-menu to show it again without leaving full screen */
+html.rc-tv:not(.rc-menu):fullscreen{--rail-w:0px!important}
+html.rc-tv:not(.rc-menu):fullscreen nav.rail{display:none}
 /* the one-tap hint that brings full screen back on a new page: out of the way, never takes a click */
 .fs-hint{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:30;pointer-events:none;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13px;box-shadow:0 2px 10px rgba(0,0,0,.3)}
 
