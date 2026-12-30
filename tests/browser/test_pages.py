@@ -490,6 +490,48 @@ def test_main_page_shows_the_expected_peak_in_the_rest_and_after_done(browser, s
     page.close()
 
 
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+def test_an_expected_peak_says_when_it_leaves_out_the_sear(browser, site, page_name, w, h):   # #302
+    page = _open_state(browser, site, page_name, w, h, _state(), "#count")
+    phone = page_name == "phone.html"
+    text = lambda: page.inner_text("body")
+    mark = "st.events.push({t: new Date(new Date(st.now) - %d * 60000).toISOString(), phase: '%s', oven_setpoint_f: null, note: ''}); st.phase = '%s'; "
+    _change(page, "st.peak_temp_f = 128.2; " + mark % (20, "rest", "rest"))
+    peak = "expected peak 128.2°F" if phone else "expected peak 128°F"
+    assert text().count(peak + " without the sear") == text().count(peak) == (2 if phone else 1)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    _change(page, mark % (5, "sear_preheat", "sear_preheat"))
+    assert text().count(peak + " without the sear") == text().count(peak) > 0
+    _change(page, mark % (0, "done", "done"))                      # served with no sear: nothing is left out
+    assert peak in text() and "without the sear" not in text()
+    if phone:
+        assert "Expected peak if left to rest: 128.2°F." in text()
+        _change(page, "st.schedule.find(s => s.phase === 'sear').estimated = false")   # served after the sear
+        assert "Expected peak if left to rest: 128.2°F without the sear." in text()
+    _change(page, "st.phase = 'rest'; st.plan.sear_min = 0; st.events = st.events.filter(e => e.phase !== 'done')")
+    assert peak in text() and "without the sear" not in text()
+    page.close()
+
+
+@pytest.mark.parametrize("sear_min", [10.0, 0.0])
+def test_a_debrief_forecast_peak_says_when_it_leaves_out_the_sear(browser, site, sear_min):   # #302
+    page, problems = _open(browser, site, "debrief.html", 390, 844)
+
+    def planned(fixture):
+        for d in fixture["debriefs"].values():
+            d["plan"]["sear_min"] = sear_min
+            d["temps"]["forecast_peak_f"] = 128.2
+        return fixture
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=planned(r.fetch().json())))
+    page.reload()
+    page.locator("#list a").first.click()
+    page.wait_for_selector("#debrief:not([hidden])")
+    text = page.inner_text("#temps")
+    assert "Forecast peak" in text and ("Forecast peak without the sear" in text) is (sear_min > 0)
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_an_expected_peak_never_hides_the_safe_temperature(browser, site):
     # pork 5 min into the rest: the peak is predicted past 145, the readings are not there yet
     pork = _state(profile={"safe_temp_f": 145.0, "safe_spot": "the thickest part"})

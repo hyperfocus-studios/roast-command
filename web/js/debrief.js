@@ -113,7 +113,7 @@ function renderDebrief(d) {
   const t = d.temps;
   $('temps').append(...t.probes.map(x => row(probeName(x.probe_id), deg(x.peak_f),
     x.why || `Highest in the rest, at ${ampm(T(x.peak_t))}${x.still_rising ? ' and still rising when it ended' : ''}. Read ${deg(x.at_pull_f)} at the pull: ${x.carryover_f >= 0 ? '+' : '−'}${f0(Math.abs(x.carryover_f))}°F.`)));
-  if (t.forecast_peak_f != null) $('temps').append(row('Forecast peak', deg(t.forecast_peak_f), 'The last forecast before the pull, for the coolest probe'));
+  if (t.forecast_peak_f != null) $('temps').append(row(hasSear(plan) ? 'Forecast peak without the sear' : 'Forecast peak', deg(t.forecast_peak_f), 'The last forecast before the pull, for the coolest probe'));
   if (t.safe_temp_f != null) $('temps').append(row(`Reached ${f0(t.safe_temp_f)}°F`, t.reached_safe == null ? null : t.reached_safe ? 'Yes' : 'No',
     t.safe_why || (t.reached_safe == null ? 'No meat readings around the pull or in the rest' : t.reached_safe ? 'At every meat probe, at the pull or in the rest' + skippedChecks(t.safe_skipped_f) : 'At least one meat probe never read that high at the pull or in the rest')));
   $('tempNote').textContent = t.why || (hasSear(plan) ? 'Sear readings are left out.' : '');

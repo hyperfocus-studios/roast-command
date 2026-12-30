@@ -599,6 +599,16 @@ def test_stdout_is_only_the_protocol_and_our_package_does_not_hide_the_sdk():
     assert "roastcmd" not in Path(mcp.__file__).parts[-2:]
 
 
+@pytest.mark.parametrize("sear_min", [10.0, 0.0])
+def test_an_expected_peak_says_that_it_leaves_out_the_sear(sear_min):   # #302
+    plan = {**fixture("state")["plan"], "sear_min": sear_min}
+    fake = Fake(phase="rest", peak_temp_f=130.2, plan=plan, schedule=[])
+    assert ("leaves_out" in tools.get_cook(fake)["forecast"]["expected_peak_in_rest_f"]) is (sear_min > 0)
+    cid, d = next((k, d) for k, d in fake.debriefs["debriefs"].items() if d["temps"]["forecast_peak_f"] is not None)
+    d["plan"]["sear_min"] = sear_min
+    assert ("leaves_out" in tools.get_debrief(fake, cid)["forecast_peak_f"]) is (sear_min > 0)
+
+
 @pytest.mark.parametrize("estimated", [True, False])
 def test_the_final_rest_has_no_expected_peak(estimated):   # #361: the sear is behind it
     st = dict(now="2026-12-24T19:00:00-08:00", phase="rest", peak_temp_f=130.2,
