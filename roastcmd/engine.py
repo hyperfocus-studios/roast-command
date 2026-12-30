@@ -76,6 +76,14 @@ PULL_SHORT_F = 3.0
 PULL_READING_S = 120   # a probe reading this close to the pull is its temperature at the pull
 
 
+# Which meat reading is the start temperature (`start_reading_f`), in minutes from put-in.
+START_BEFORE_MIN = 45.0
+START_NEAR_MIN = 5.0   # a typed-in reading this close before put-in counts as much as one after it
+START_AFTER_MIN = 8.0
+START_SAME_F = 1.0     # readings this close are the same but for noise; falling faster, a probe still cools from room air
+START_AIR_F = 5.0      # this much warmer than the meat turns out to be: the probe was in the air
+
+
 MARKERS = ("door", "setpoint", CONFIRMED)   # kinds of note logged during a phase that do not start one
 
 
@@ -85,6 +93,43 @@ def _note_kind(e: PhaseEvent) -> str:
 
 def _max_age(r: Reading) -> timedelta:
     return MANUAL_STALE_AFTER if r.source == "manual" else STALE_AFTER
+
+
+def start_reading_f(meat: list[Reading], t_in: datetime, entered_f: float | None) -> float | None:
+    """The meat's temperature as it went in, from the readings around put-in, or None to go by the entered one.
+
+    `meat`: meat readings up to now, oldest first. A probe also transmits while it lies in room air, and one reading cannot
+    show that (#529). But meat in the oven does not get colder, so each probe counts with its coldest level since put-in
+    (the first reading near it: the coldest one itself is low by the noise), and one much warmer than the others is left
+    out. Of the rest the first one heard counts, as they all read the meat. A typed-in reading was taken in the meat on
+    purpose, so it counts from just before put-in.
+    """
+    probes: dict[str, list[tuple[float, float]]] = {}
+    typed: list[tuple[float, float]] = []
+    for r in meat:
+        m = (r.t - t_in).total_seconds() / 60.0
+        if m >= -START_BEFORE_MIN:
+            (typed if r.source == "manual" else probes.setdefault(r.probe_id, [])).append((m, r.temp_f))
+    found = [(m, f) for m, f in typed if -START_NEAR_MIN <= m <= START_AFTER_MIN]
+    for rs in probes.values():
+        early = [f for m, f in rs if 0 <= m <= START_AFTER_MIN]
+        if not early:
+            continue
+        coldest = min(f for m, f in rs if m >= 0)
+        falling = len(rs) > 1 and rs[-1][1] == coldest and rs[-2][1] - coldest > START_SAME_F
+        # far colder later: it was pushed in after these minutes, when the meat may have warmed already
+        if not falling and min(early) - coldest <= START_AIR_F:
+            found.append(next((m, f) for m, f in rs if m >= 0 and f <= coldest + START_SAME_F))
+    if found:
+        limit = min(f for _, f in found) + START_AIR_F
+        return min((x for x in found if x[1] <= limit), key=lambda x: x[0])[1]
+    before = [f for m, f in typed if m < 0]
+    if before:
+        return before[-1]
+    # Only probes from before put-in: one that reads warmer than the entered temperature may be in room air.
+    last = [rs[-1][1] for rs in probes.values() if rs[-1][0] < 0]
+    limit = (38.0 if entered_f is None else entered_f) + START_AIR_F
+    return min((f for f in last if f <= limit), default=None)
 
 
 # A cut with a safe temperature also has to stay out of the oven for 3 min once it is there (USDA: 145 F, then a 3 min
@@ -391,14 +436,7 @@ class CookEngine:
         ids = self.meat_probe_ids()
         meat = [r for r in self.readings if r.role == ProbeRole.MEAT and r.t <= now]
         # start temp prior: a meat reading taken around the time it went in
-        first = None
-        for r in meat:
-            dtm = (r.t - t_in).total_seconds() / 60.0
-            if -45 <= dtm <= 8:
-                first = r.temp_f
-                if dtm >= -5:
-                    break
-        t0m, t0s = t0_prior(self.roast.start_temp_f, first)
+        t0m, t0s = t0_prior(self.roast.start_temp_f, start_reading_f(meat, t_in, self.roast.start_temp_f))
         ts, ys, used = [], [], []
         for pid in ids:
             rs = [r for r in meat if r.probe_id == pid and r.t >= t_in]
