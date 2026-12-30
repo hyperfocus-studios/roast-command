@@ -88,8 +88,8 @@ SERVE_CLEAR_F = 1.0   # a probe that got to the serving temperature is there unt
 
 
 def _check_as(m: ProbeMove) -> str:
-    """Where a hand check goes: not on the line of the typed-in probe that is in doubt."""
-    return "Meat 2" if m.probe_id == "manual-meat-1" else "Meat 1"
+    """The typed-in probe a hand check goes to: not the one that is in doubt."""
+    return "manual-meat-2" if m.probe_id == "manual-meat-1" else "manual-meat-1"
 
 
 def unsafe_pull_note(cut: str, pull_f: float) -> str | None:
@@ -282,6 +282,13 @@ class CookEngine:
             if r.role == ProbeRole.MEAT and r.probe_id not in ids:
                 ids.append(r.probe_id)
         return ids
+
+    def _entry(self, typed: str) -> str:
+        """Where to enter a hand check: "Meat 1", or "Meat 1 (manual)" when a radio probe is called Meat 1 too."""
+        name = typed_name(typed)
+        radio = [self.probe_name(p).casefold() for p in self.meat_probe_ids() if not p.startswith("manual-")]
+        clash = any(n == name.casefold() or n.startswith(f"{name.casefold()} (") for n in radio)   # "Meat 1 (tp08s-1)": two of them
+        return f"{name} (manual)" if clash else name
 
     # ------------------------------------------------------------------ predict
     def predict(self, now: datetime) -> Prediction:
@@ -863,11 +870,11 @@ class CookEngine:
         if doubt is not None and self.confirmed_only(doubt, look):
             return (f"NOT SAFE YET: {self.probe_name(doubt.probe_id)} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)}, so it does "
                     f"not count, even with its position confirmed. Check {safe_spot(self.roast.cut)} with another "
-                    f"thermometer and enter it as {_check_as(doubt)}: it needs {safe:.0f} F.", False)
+                    f"thermometer and enter it as {self._entry(_check_as(doubt))}: it needs {safe:.0f} F.", False)
         if doubt is not None:
             return (f"NOT SAFE YET: {self.probe_name(doubt.probe_id)} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)} and may "
                     f"have moved, so it does not count. Check {safe_spot(self.roast.cut)} with another thermometer and "
-                    f"enter it as {_check_as(doubt)}: it needs {safe:.0f} F.", False)
+                    f"enter it as {self._entry(_check_as(doubt))}: it needs {safe:.0f} F.", False)
         low = min(peaks.values(), default=None)
         if low is not None and low < safe:
             lowest = min(peaks, key=peaks.__getitem__)
@@ -875,7 +882,7 @@ class CookEngine:
             if spot is not None and spot.source == "manual" and lowest.startswith("manual-meat-"):   # the low number is a hand check: say which, and where to enter the next
                 note = (f"NOT SAFE YET: your hand check read {low:.0f} F at {clock(spot.t)}, needs {safe:.0f} F. Check "
                         f"{safe_spot(self.roast.cut)} again{f' after {clock(spot.t + HAND_OLD)}' if ignored else ''} and enter it as "
-                        f"Meat {lowest.rsplit('-', 1)[1]}.")
+                        f"{self._entry(lowest)}.")
                 if ignored:   # a higher reading on that line did not count: say why, and what does
                     note += (f" Your {ignored[-1].temp_f:.0f} F at {clock(ignored[-1].t)} did not count: meat does not warm that fast.")
                 return note, False

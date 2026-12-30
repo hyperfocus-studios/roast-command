@@ -5,7 +5,7 @@ import pytest
 
 from roastcmd import debrief
 from roastcmd.engine import CookEngine
-from roastcmd.models import Phase, ProbeRole, Reading, Roast
+from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
 from roastcmd.probe_names import first_word, name_probes, typed_name
 from roastcmd.profiles import plan_for
 from roastcmd.session import CookSession
@@ -134,6 +134,29 @@ def test_without_a_session_a_radio_probe_keeps_its_id():
     eng = CookEngine(roast, plan)
     rs = [Reading(at(0), pid, ProbeRole.MEAT, f, "manual") for pid, f in ((P1, 60), ("manual-meat-1", 75))]
     assert eng._probe_notes({r.probe_id: r for r in rs}, None) == ["Check that Meat 1 is in center. It reads 15 F hotter than tp08s-1."]
+
+
+@pytest.mark.parametrize("labels, entry", [
+    ({P1: "Meat 1"}, "Meat 1 (manual)"), ({P1: "meat 1", P2: "Meat 1"}, "Meat 1 (manual)"),
+    ({P1: "breast", P2: "Meat 2"}, "Meat 1"), ({}, "Meat 1"),
+])
+@pytest.mark.parametrize("jump", [True, False])
+def test_where_to_enter_a_hand_check_is_not_mistaken_for_a_radio_probe(labels, entry, jump):
+    """The NOT SAFE YET line said "Meat 1 jumped 46 F ... enter it as Meat 1" about two different things."""
+    roast, plan = Roast(4, 8, 14, cut="chicken"), plan_for("roast-chicken")
+    eng = CookEngine(roast, plan)
+    eng.probe_name = name_probes(MEAT | {"manual-meat-1": "meat"}, labels).get
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST))
+    after = 168 if jump else 124
+    for m, f in ((50, 118), (55, 120), (60, 122), (65, after), (70, after + 1)):
+        for pid in MEAT:
+            eng.add_reading(Reading(at(m), pid, ProbeRole.MEAT, f if pid == P1 else 120, "rtl_433"))
+    if not jump:   # the other line that says where to enter a check: a low one before the pull
+        eng.add_reading(Reading(at(71), "manual-meat-1", ProbeRole.MEAT, 110, "manual"))
+    eng.add_event(PhaseEvent(at(72), Phase.REST))
+    eng.add_event(PhaseEvent(at(90), Phase.DONE))
+    note = next(n for n in eng.predict(at(91)).notes if n.startswith("NOT SAFE YET"))
+    assert ("jumped" in note) is jump and note.endswith(f"enter it as {entry}" + (": it needs 165 F." if jump else ".")), note
 
 
 @pytest.mark.parametrize("pid, name", [(P1, P1), ("manual-meat-1", "Meat 1")])
