@@ -172,7 +172,8 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     newer alarm, another cook's, or the same step raised again. A socket gets the newest 20 right after its snapshot, so a page that was away
     catches up; ones that match nothing are to be ignored, but remembered in case the notice comes later.
     With `"answered": true` it is about a battery-change question that was answered (below), not a press of SILENCE: one message for
-    each notice of that question (its newest 10), so one for each cook sharing the probe. If the question had taken the
+    each notice of that question (its newest 10), so one for each cook sharing the probe. A socket
+    gets the newest 20 of these too, after the others. If the question had taken the
     banner of another alarm of that cook that still holds, a pull or step alarm that nobody silenced, pages bring that one back.
   * After a battery change the radio never switches a probe to a new transmitter on its own: it
     asks with an `alarm` notice that also has `"relink": {"model": str, "old_id": str, "new_id": str}`.

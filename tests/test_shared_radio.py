@@ -630,7 +630,7 @@ def test_a_relink_answer_ends_every_notice_of_its_question_and_no_other(two_oven
             rl.on_propose(*q.values(), {"probe_ids": [pid]})
         n1, n2, again = (wait_notice(ws, lambda m: bool(m.get("relink"))) for _ in range(3))
         assert c.post("/api/radio/relink", json={**q1, "old_id": "1", "accept": True}, headers=H).status_code == 404
-        assert not hub._silences                                      # refused: nothing stops
+        assert not hub._answered                                      # refused: nothing stops
         assert c.post("/api/radio/relink", json={**q1, "accept": False}, headers=H).status_code == 200
         _alarms_end(ws, [n1, again])
         rl.proposals[(q1["model"], "77")] = RelinkProposal(**q1, detail={"probe_ids": ["air-a"]}, held=deque())
@@ -638,10 +638,13 @@ def test_a_relink_answer_ends_every_notice_of_its_question_and_no_other(two_oven
         later = wait_notice(ws, lambda m: bool(m.get("relink")))
         assert c.post("/api/radio/relink", json={**q2, "accept": True}, headers=H).status_code == 200
         _alarms_end(ws, [n2])
+    assert later["id"] not in {m["id"] for m in hub._answered}        # the same question asked anew still rings
+    hub.silence({"id": "x1", "t": "2026-12-30T12:00:00+00:00"}, a)
+    for i in range(25):                                               # many answers push no press of SILENCE out
+        hub._send_silence({"cook_id": a, "id": f"q{i}", "t": n1["t"], "answered": True})
     with c.websocket_connect(f"/ws?cook={a}") as ws:                  # a page that was away
-        ws.receive_json()
-        _alarms_end(ws, [n1, again, n2])
-    assert later["id"] not in {m["id"] for m in hub._silences}        # the same question asked anew still rings
+        assert [ws.receive_json()["type"], ws.receive_json()["id"]] == ["snapshot", "x1"]
+        assert [ws.receive_json()["id"] for _ in range(20)] == [f"q{i}" for i in range(5, 25)]
 
 
 def _relinker_radio(probes, ask_s=1200.0):

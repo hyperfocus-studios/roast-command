@@ -224,7 +224,8 @@ class Hub:
         self._mx = threading.RLock()
         self._notices: list[dict] = []
         self._silences: deque[dict] = deque(maxlen=20)   # the newest `silenced` messages, for a page that was away
-        self._asked: dict[tuple[str, ...], deque[dict]] = {}   # battery-change question -> its newest notices, until it is answered
+        self._answered: deque[dict] = deque(maxlen=20)   # the same for answered questions: apart, so they push no SILENCE out
+        self._asked: dict[tuple[str, ...], deque[dict]] = {}   # battery-change question -> its newest notices, for its answer
         self._recent: list[tuple[float, dict]] = []   # notices sent in the last RECENT_S, with when: see send_recent
         self._notice_writer = notices_mod.NoticeWriter(store)   # saves alerts off the server loop
         self._roster_changed = True  # cooks added or closed: settle the sockets in the push loop
@@ -815,7 +816,7 @@ class Hub:
     def tell_silences(self, c: Client) -> None:
         """A page that reconnects may still ring for an alarm that was silenced while it was away."""
         with self._mx:
-            silences = list(self._silences)
+            silences = [*self._silences, *self._answered]
         for m in silences:
             c.q.put_nowait(dumps(m))
 
@@ -1019,7 +1020,7 @@ class Hub:
     def _send_silence(self, about: dict) -> None:
         """Tell every screen, and the pages that connect later. The caller holds `_mx`."""
         m = {"type": "silenced", **about}
-        self._silences.append(m)
+        (self._answered if about.get("answered") else self._silences).append(m)
         self._notices.append(m)   # in line with the notices, so that it cannot overtake its own alarm
 
     def command(self, cmd: str, args: dict, t: datetime | None, cook_id: str | None = None) -> str:
