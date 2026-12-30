@@ -39,7 +39,6 @@ from .physics import roast_geometry
 from .profiles import CUTS, DEFAULT_PROFILE, PROFILES, Profile, display_info, plan_for
 from .session import PROBES, CookSession, RadioError, fmt_t, now_local
 from .store import CookStore
-from .words import clock
 from .ingest.rtl433 import setup_logging
 
 DEFAULT_RTL433_EXE = r"C:\rtl_433\rtl_433.exe" if Path(r"C:\rtl_433\rtl_433.exe").exists() else "rtl_433"
@@ -57,7 +56,7 @@ def parse_clock(s: str, ref: datetime) -> datetime:
         d = datetime.fromisoformat(m.group(1))
         return ref.replace(year=d.year, month=d.month, day=d.day, hour=int(m.group(2)),
                            minute=int(m.group(3)), second=0, microsecond=0)
-    m = re.fullmatch(r"(\d{1,2})(?::?(\d{2}))?(am|pm|a|p)?", s)
+    m = re.fullmatch(r"(\d{1,2})(?::?(\d{2}))?([ap](?:\.?m\.?)?)?", s)
     if not m:
         raise ValueError(f"can't read time {s!r} (try 14:35 or 2:35pm)")
     h, mi, ap = int(m.group(1)), int(m.group(2) or 0), m.group(3)
@@ -73,7 +72,7 @@ def parse_clock(s: str, ref: datetime) -> datetime:
 
 def split_when(line: str, now: datetime) -> tuple[str, datetime]:
     """Pull an '@14:35' / '@2:35 pm' / '@-10' token out of a command line."""
-    m = re.search(r"@\s*(\S+(?:\s+[ap]m\b)?)", line, re.IGNORECASE)
+    m = re.search(r"@\s*(\S+(?:\s+[ap](?:\.?m\.?)?(?!\S))?)", line, re.IGNORECASE)
     if not m:
         return line.strip(), now
     tok = m.group(1)
@@ -138,7 +137,7 @@ def format_prediction(p: Prediction, eng: CookEngine, now: datetime) -> str:
     L = []
     bar = "-" * 64
     L.append(bar)
-    L.append(f" {clock(now)}  phase: {phase.value.upper().replace('_', ' ')}")
+    L.append(f" {fmt_t(now)}  phase: {phase.value.upper().replace('_', ' ')}")
     meat = {}
     amb = None
     for r in eng.readings:
@@ -300,7 +299,7 @@ class Session:
         items += [(e.t, f"EVENT {e.phase.value}{' sp=' + str(e.oven_setpoint_f) if e.oven_setpoint_f else ''} {e.note}")
                   for e in self.eng.events]
         for t, s in sorted(items, key=lambda x: x[0]):
-            print(f"   {clock(t):>8}  {s}")
+            print(f"   {fmt_t(t):>8}  {s}")
 
     def show_plan(self, now: datetime) -> None:
         roast, plan = self.eng.roast, self.eng.plan
@@ -450,7 +449,7 @@ def create_interactive(store: CookStore) -> Session:
     if dinner_raw:
         dinner = parse_clock(dinner_raw, now)
         if dinner < now:
-            print(f"    note: {clock(dinner)} is earlier than now; using tomorrow")
+            print(f"    note: {fmt_t(dinner)} is earlier than now; using tomorrow")
             dinner += timedelta(days=1)
     conv = ask_yes("Convection fan on?", profile.convection)
     uncovered = ask_yes("Rest uncovered (no foil)?", profile.rest_uncovered)

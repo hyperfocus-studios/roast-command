@@ -617,6 +617,7 @@ def test_the_buffer_counts_until_the_pull():
         early = (eng.plan.dinner_time - p.dinner_ready_time).total_seconds() / 60
         assert p.minutes_vs_target == pytest.approx(early - buffer, abs=0.1)
         text = format_prediction(p, eng, now)
+        assert f"{T0 + timedelta(hours=2):%I:%M %p}".lstrip("0") + "  phase: " in text
         assert "min vs target" in text and ("incl. 20 min buffer" in text) == (buffer == 20)
 
 
@@ -880,9 +881,10 @@ def test_cli_parsing():
     assert parse_clock("6p", now).hour == 18
     body, t = split_when("m 87 @14:35", now)
     assert body == "m 87" and t.minute == 35
-    for line in ("m 87 @2:35 PM", "m 87 @2:35pm", "@ 2:35 pm m 87"):   # as the replies write it: never 2:35 in the morning
+    for line in ("m 87 @2:35 PM", "m 87 @2:35pm", "@ 2:35 pm m 87", "m 87 @2:35 p", "m 87 @2:35 p.m."):   # as the replies write it: never 2:35 in the morning
         body, t = split_when(line, now)
         assert body == "m 87" and (t.hour, t.minute) == (14, 35), line
+    assert split_when("in @2:35 preheated", now)[0] == "in  preheated"   # not a "p"
     body, t = split_when("m2 80 @-10", now)
     assert t == now - timedelta(minutes=10)
     with pytest.raises(ValueError):
@@ -902,6 +904,9 @@ def test_cli_session_commands(tmp_path, capsys):
     assert {r.probe_id for r in rs} == {"manual-meat-1", "manual-meat-2", "manual-ambient-1"}
     assert [r.temp_f for r in rs if r.probe_id == "manual-meat-1"] == [40, 45, 60]
     assert any(e.note == "setpoint" and e.oven_setpoint_f == 225 for e in es)
+    assert s.handle("hist")
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) > 5 and all(re.match(r" +(1[0-2]|[1-9]):\d\d [AP]M  \S", x) for x in lines), lines
     assert s.handle("q") is False
 
 
@@ -1047,6 +1052,18 @@ def test_new_cook_defaults(tmp_path, monkeypatch, capsys):
     assert roast == Roast(9.2, 8, 22, bone_in=True, ribs=4, start_temp_f=38, cut="prime_rib")
     out = capsys.readouterr().out
     assert DEFAULT_PROFILE.name in out and "4 ribs" in out
+
+
+def test_new_cook_dinner_earlier_than_now_is_tomorrow(tmp_path, monkeypatch, capsys):
+    now = datetime(2026, 12, 13, 15, 0).astimezone()
+    monkeypatch.setattr("roastcmd.cli.PROFILES", (DEFAULT_PROFILE,))
+    monkeypatch.setattr("roastcmd.cli.now_local", lambda: now)
+    _, plan = _new_cook(
+        tmp_path, monkeypatch, ("Weight", "9.2"), ("Number of ribs", ""), ("Length", "8"), ("Girth", "22"),
+        ("Bone-in", ""), ("Core temp", ""), ("Pull temp", ""), ("Cold oven", ""), ("Low-oven", ""),
+        ("Dinner", "2:05 PM"), ("Convection", ""), ("Rest uncovered", ""), ("Rest 30 min", ""), ("Label", ""))
+    assert plan.dinner_time == datetime(2026, 12, 14, 14, 5).astimezone()
+    assert "note: 2:05 PM is earlier than now; using tomorrow" in capsys.readouterr().out
 
 
 def test_new_cook_changed_values(tmp_path, monkeypatch):
