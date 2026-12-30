@@ -28,6 +28,7 @@ from . import notices, planner, profiles, timed_notes
 from .engine import MARKERS, CookEngine, _note_kind
 from .models import Phase, PhaseEvent, ProbeRole, Reading
 from .oven import door_recovery
+from .probe_names import typed_name
 from .session import HISTORY_EVERY, STALE_AFTER
 from .safecheck import RECENT, around_pull, safe_result
 from .store import CookStore, _dt, event_from_dict, plan_from_dict, plan_to_dict, roast_from_dict
@@ -236,10 +237,10 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
         highest, doubt, skipped = safe_result(eng.readings, eng.meat_probe_ids(), trusted, moves, eng.first_jumps(end),
                                               pull, end, safe_f, held)
         if doubt is not None and eng.confirmed_only(doubt, end):
-            out["safe_why"] = (f"{doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)}. Its position was "
+            out["safe_why"] = (f"{typed_name(doubt.probe_id)} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)}. Its position was "
                                "confirmed, but no other thermometer reading was entered to check it.")
         elif doubt is not None:
-            out["safe_why"] = (f"{doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)} and may have "
+            out["safe_why"] = (f"{typed_name(doubt.probe_id)} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)} and may have "
                                "moved. No other thermometer reading was entered to check it.")
         elif highest:
             out["reached_safe"] = min(highest.values()) >= safe_f
@@ -248,7 +249,7 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
             elif min(highest, key=highest.__getitem__) in held:   # name the spot that read low, so the page does not say "never read that high" of a 147 F peak
                 lowest = min(highest, key=highest.__getitem__)
                 spot, ignored = held[lowest]
-                name = f"Meat {lowest.rsplit('-', 1)[1]}" if lowest.startswith("manual-meat-") else lowest
+                name = typed_name(lowest)
                 out["safe_why"] = (f"{name} {'read' if spot.source == 'manual' else 'peaked at'} {spot.temp_f:.0f} F at "
                                    f"{clock(spot.t)}, below {safe_f:.0f} F."
                                    + (f" A higher reading, {ignored[-1].temp_f:.0f} F at {clock(ignored[-1].t)}, did not count: "

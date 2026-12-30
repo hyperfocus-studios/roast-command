@@ -328,6 +328,47 @@ def test_silencing_a_pull_alarm_stops_it_for_that_cook(live):
     assert not cmd(c, b, "silence").json()["ok"]   # which one?
 
 
+def test_a_pull_alarm_silenced_without_naming_its_cook_is_the_one_cooks(live, monkeypatch):   # #487
+    c, hub = live
+    a = start(c, RIB)
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()
+        for args in ({"pull_alarm": "p1"}, {"id": "n1", "t": "2030-01-01T18:30:00-08:00", "pull_alarm": "p1"}):
+            told = []
+            monkeypatch.setattr(hub.find(a), "silence_alarm", lambda alarm: told.append(alarm) or "alarm silenced")
+            assert cmd(c, None, "silence", args).json()["ok"]
+            assert told == ["p1"]
+            assert wait_for(ws, lambda m: m["type"] == "silenced") == {"type": "silenced", "cook_id": a, **args}
+        start(c, LOIN)
+        assert cmd(c, None, "silence", args).status_code == 409   # which one?
+
+
+def test_a_silence_reaches_every_socket_and_names_one_alarm(live):   # #487
+    c, hub = live
+    a, b = start(c, RIB), start(c, LOIN)
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()
+        hub.notice("Radio has stopped", "alarm")
+        hub.find(b).notice("Take roast out now", "alarm", step_alert="sear-out")
+        own = wait_for(ws, lambda m: m["type"] == "notice" and m["cook_id"] is None)
+        step = wait_for(ws, lambda m: m["type"] == "notice" and m.get("step_alert") == "sear-out")
+        for url, n in (("/api/command", own), (f"/api/cooks/{b}/command", step)):   # two cooks run: the radio's names none
+            body = {"cmd": "silence", "args": {"id": n["id"], "t": n["t"]}}
+            assert c.post(url, json=body).status_code == 403                        # no control key
+            assert c.post(url, json=body, headers=H).json() == {"ok": True, "message": "alarm silenced"}
+            got = wait_for(ws, lambda m: m["type"] == "silenced")
+            assert got == {"type": "silenced", "cook_id": n["cook_id"], "id": n["id"], "t": n["t"]}
+        assert c.post(f"/api/cooks/{b}/close", json={}, headers=H).json()["ok"]   # closed: its alarm may still ring elsewhere
+        assert cmd(c, b, "silence", {"id": step["id"], "t": step["t"], "pull_alarm": "x"}).json()["ok"]
+        assert wait_for(ws, lambda m: m["type"] == "silenced")["pull_alarm"] == "x"
+        for bad in ({"id": step["id"]}, {"id": 5, "t": "x"}, {"id": "x" * 500, "t": "x"}):
+            assert not cmd(c, a, "silence", bad).json()["ok"]
+    assert cmd(c, b, "silence", {"pull_alarm": "x"}).status_code == 404
+    with c.websocket_connect(f"/ws?cook={a}") as ws:   # a page that was away
+        ws.receive_json()
+        assert [wait_for(ws, lambda m: m["type"] == "silenced")["id"] for _ in range(3)] == [own["id"], step["id"], step["id"]]
+
+
 @pytest.mark.scenario(167)
 def test_each_cooks_predictions_match_the_cook_run_alone(tmp_path):
     t0 = datetime(2026, 12, 20, 13, 0).astimezone()

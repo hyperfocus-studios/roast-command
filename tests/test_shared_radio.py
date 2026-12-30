@@ -123,7 +123,7 @@ def test_moving_a_probe_mid_cook(two_ovens):
     assert hub.assignments.holders("rib-1") == [cid]
     # remove, and the API's refusals
     r = c.post("/api/probes/assign", json={"probe_id": "air-b", "cook_id": b, "action": "remove"}, headers=H).json()
-    assert r["message"] == "air-b is unassigned"
+    assert r["message"] == "Oven B is unassigned"
     for body, status in (({"probe_id": "nope", "cook_id": a}, 400),
                          ({"probe_id": "air-b", "cook_id": "20300101-0000-x"}, 404),
                          ({"probe_id": "air-b", "cook_id": a, "action": "steal"}, 400),
@@ -408,15 +408,15 @@ def test_the_cook_that_loses_a_probe_is_told(two_ovens):
     with c.websocket_connect(f"/ws?cook={a}") as ws:
         ws.receive_json()
         assert c.post("/api/probes/assign", json={"probe_id": "rib-2", "cook_id": b}, headers=H).json()["ok"]
-        n = wait_notice(ws, lambda m: m["text"].startswith("rib-2 moved"))
+        n = wait_notice(ws, lambda m: m["text"].startswith("Probe 2 moved"))
         assert n["cook_id"] == a and n["level"] == "warn" and "check that spot by hand" in n["text"]
         assert hub.state(cook_id=b)["cook_name"] in n["text"]
         r = c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": a, "action": "remove"}, headers=H).json()
         assert r["ok"] and "no longer waits for that probe" in r["message"]
-        n = wait_notice(ws, lambda m: m["text"].startswith("rib-1 was removed"))
+        n = wait_notice(ws, lambda m: m["text"].startswith("Rib center was removed"))
         assert n["cook_id"] == a and "check that spot by hand" in n["text"]
         start(c, {**RIB, "label": "c"}, probes=["air-a"], move=["air-a"])   # taken by a new cook
-        n = wait_notice(ws, lambda m: m["text"].startswith("air-a moved"))
+        n = wait_notice(ws, lambda m: m["text"].startswith("Oven A moved"))
         assert n["level"] == "info" and n["cook_id"] == a
 
 
@@ -445,7 +445,7 @@ def test_resume_does_not_take_back_a_probe_another_cook_holds(tmp_path):
         b = start(c, LOIN, probes=["rib-2", "air-a"])                      # a is closed: no conflict
         r = c.post("/api/cook/resume", json={"cook_id": a}, headers=H).json()
         assert r["ok"] and r["probe_notes"] == [f"rib-2 is in cook {b} now, so this cook goes on without it.",
-                                                f"air-a is in cook {b} now, so this cook goes on without it."]
+                                                f"Oven A is in cook {b} now, so this cook goes on without it."]
         assert hub.assignments.probes_of(a) == ["rib-1"] and hub.assignments.holders("rib-2") == [b]
         # a log that says two cooks hold one meat probe (written by hand, or an old bug): never both
         c.post(f"/api/cooks/{a}/close", headers=H)
@@ -576,13 +576,13 @@ def test_a_shared_air_probe_s_new_transmitter_is_asked_about_once_per_cook(two_o
         assert len(c.get("/api/overview").json()["radio"]["relink"]) == 1
         body = {**q["relink"], "accept": True}
         r = c.post("/api/radio/relink", json=body, headers=H)
-        assert r.status_code == 200 and "id 4000 now reads air-a" in r.json()["message"]
+        assert r.status_code == 200 and "id 4000 now reads oven A" in r.json()["message"]
         assert c.post("/api/radio/relink", json=body, headers=H).status_code == 404   # answered for all
         told = set()
         while told != {a, b}:
-            m = wait_notice(ws, lambda m: bool(m.get("relink")) or "now reads air-a" in m["text"])
+            m = wait_notice(ws, lambda m: bool(m.get("relink")) or "now reads oven A" in m["text"])
             asked += [m] if m.get("relink") else []
-            told |= {m["cook_id"]} if "now reads air-a" in m["text"] else set()
+            told |= {m["cook_id"]} if "now reads oven A" in m["text"] else set()
         assert sorted(m["cook_id"] for m in asked) == sorted([a, b])   # once per cook
     later = base + timedelta(seconds=960)
     _feed_hub(hub, [_tp11(later, 4000, 116.0)])   # held readings come out before the next packet

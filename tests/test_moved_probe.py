@@ -121,9 +121,9 @@ def test_not_safe_until_checked(tmp_path):
     store, cid, s, _ = slipped(tmp_path)
     s.add_event(Phase.REST, T0 + timedelta(minutes=92))
     s.ingest_reading(rd(93, 149))
-    assert safety(s, 94).startswith("NOT SAFE YET: tp08s-1 jumped") and "Meat 1" in safety(s, 94)
+    assert safety(s, 94).startswith("NOT SAFE YET: probe 1 jumped") and "Meat 1" in safety(s, 94)
     # the same after a resume
-    assert safety(CookSession(store, cid, store.load_engine(cid)), 94).startswith("NOT SAFE YET: tp08s-1 jumped")
+    assert safety(CookSession(store, cid, store.load_engine(cid)), 94).startswith("NOT SAFE YET: probe 1 jumped")
     s.add_reading("m", 128, T0 + timedelta(minutes=95))
     assert "your hand check read 128 F" in safety(s, 96)
     s.add_reading("m", 146, T0 + timedelta(minutes=110))
@@ -441,8 +441,8 @@ def test_after_the_confirmation_the_pull_alarm_is_the_normal_one(tmp_path):
     s.predict(at(91))
     s.silence_alarm(next(a.id for a in s.pull_alarms.values()))    # silencing "Time to pull?" must not silence the real one
     said.clear()
-    assert s.confirm_probe(P1) == "Correct probe position confirmed: tp08s-1 at 5:31 PM. Recalculating forecast for this position."
-    assert said == [("info", "Correct probe position confirmed: tp08s-1 at 5:31 PM. Recalculating forecast for this position.")]
+    assert s.confirm_probe(P1) == "Correct probe position confirmed: probe 1 at 5:31 PM. Recalculating forecast for this position."
+    assert said == [("info", "Correct probe position confirmed: probe 1 at 5:31 PM. Recalculating forecast for this position.")]
     s.clock.m = 92
     s.ingest_reading(rd(92, 148))
     p = s.predict(at(92))
@@ -556,7 +556,7 @@ def test_a_confirmed_probe_never_says_carve_now_for_pork(tmp_path):
 def test_undo_takes_the_confirmation_back_and_a_resume_keeps_it(tmp_path):
     store, cid, s, _ = confirmed(tmp_path)
     assert store.load_engine(cid).probe_moves()[1] == {}
-    assert "confirmed position of tp08s-1" in s.undo()
+    assert "confirmed position of probe 1" in s.undo()
     assert set(s.eng.probe_moves()[1]) == set(store.load_engine(cid).probe_moves()[1]) == {P1}
     s.confirm_probe(P1)
     with pytest.raises(ValueError, match="not in doubt"):
@@ -581,7 +581,7 @@ def test_a_confirmation_never_makes_it_safe(tmp_path, pull):
     for m in range(94, 110):
         s.ingest_reading(rd(m, 150))
     note = safety(s, 110)
-    assert note.startswith("NOT SAFE YET: tp08s-1 jumped") and "position confirmed" in note and "Meat 1" in note
+    assert note.startswith("NOT SAFE YET: probe 1 jumped") and "position confirmed" in note and "Meat 1" in note
     assert "may have moved" not in note
     t = db.debrief(store, cid)["temps"]
     assert t["reached_safe"] is None and "position was confirmed" in t["safe_why"]
