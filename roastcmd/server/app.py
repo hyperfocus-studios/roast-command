@@ -635,8 +635,8 @@ class Hub:
         if self.radio is None:
             raise LookupError("The radio is off.")
 
-        def held() -> dict[str, str]:
-            return {p: sl.name for cid, sl in self.slots.items() for p in self.assignments.probes_of(cid)}
+        def held() -> dict[str, str]:   # called with _mx held; a done cook holds nothing back
+            return {p: self.slots[cid].name for cid in self._active_others() for p in self.assignments.probes_of(cid)}
         pid, msg = self.radio.name_probe(model, dev, n, probe_id=pid, name=name or "", role=role, held=held, guard=self._mx)
         with self._mx:
             self.radio_last.pop(pid, None)   # read by the transmitter that had the name before

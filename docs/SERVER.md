@@ -103,7 +103,8 @@ probe (unchanged); the server says which cook holds each probe:
   `docs/VIEW_STATE.md`). The change is saved in the probe map and used from the next packet, without a restart. It is refused, with
   nothing changed, when the transmitter has been silent for 180 s, the probe is unplugged or already named, the name is taken,
   or an active cook holds the name that would move: the pull alarm relies on that probe, so a running cook changes transmitter only
-  through the battery question. It is also refused while a battery question is open about that transmitter or name (answer it
+  through the battery question. For the same reason no probe of a new id can be named while a running cook's transmitter of that model
+  has not been heard since the new id appeared: a named transmitter is never asked about. A done cook holds nothing back. It is also refused while a battery question is open about that transmitter or name (answer it
   first), and when the map file was changed since the radio started. Undoing an accepted battery question is not built.
 * **An empty probe map is a new setup, not an error.** Without `--probes`, a missing `data/probes.json` counts as empty too. The radio
   starts, a notice says to name the probes on the Probes page, and the file is written when the first one is named. A path given with

@@ -323,6 +323,23 @@ class RadioService:
         return next((a for a in self.probe_map.assignments
                      if a.model == model and a.probe == probe and a.id in (None, device_id)), None)
 
+    def _refuse_if_maybe_a_cooks(self, model: str, device_id: str, in_cooks: dict[str, str], called: dict[str, str]) -> None:
+        """A new id may be the transmitter of a running cook with new batteries. A name on any of its probes would make it a
+        known one, and the relinker would then never ask the cook. An old id heard after the new one appeared is another
+        transmitter, since one can't be on the air under two ids."""
+        if any(a.model == model and a.id == device_id for a in self.probe_map.assignments):
+            return
+        seen = {(d["model"], d["device_id"]): d for d in self.heard_devices()}
+        new = seen.get((model, device_id))
+        for a in self.probe_map.assignments:
+            if a.model != model or a.id is None or a.probe_id not in in_cooks:
+                continue
+            old = seen.get((model, a.id))
+            if old is None or new is None or datetime.fromisoformat(old["last_heard"]) <= datetime.fromisoformat(new["first_heard"]):
+                raise NameRefused(f"{called.get(a.probe_id, a.probe_id)} is in {in_cooks[a.probe_id]}, and its transmitter has been silent "
+                                  f"since id {device_id} appeared. If this is that transmitter with new batteries, answer the question on "
+                                  "the cook's page. If no question comes in 15 minutes, remove the probe from the cook, then name it here.")
+
     def name_probe(self, model: str, device_id: str, probe: int, *, probe_id: str | None = None, name: str = "",
                    role: str | None = None, held: Callable[[], dict[str, str]] = dict, guard=None) -> tuple[str, str]:
         """Give one probe of a heard transmitter a new `name` with a `role`, or the existing name `probe_id`. Saves the
@@ -381,6 +398,7 @@ class RadioService:
                     raise NameRefused(f"The name {name} is already used. Choose another one.")
                 probe_id, _ = default_assignment_name(model, probe, used | set(in_cooks))
                 new = ProbeAssignment(model, device_id, probe, probe_id, ProbeRole(role), channel, name)
+            self._refuse_if_maybe_a_cooks(model, device_id, in_cooks, called)
             try:
                 same = self._read_map().to_dict() == pm.to_dict()
             except (OSError, ValueError, KeyError, TypeError, OverflowError) as e:

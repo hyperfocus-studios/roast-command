@@ -7331,7 +7331,11 @@ def test_an_existing_name_moves_only_when_no_cook_holds_it(browser, live):
     page.goto(f"{base}/probes.html?key={LIVE_KEY}")
     page.wait_for_selector(NAME_201)
     _name_dialog(page)
-    assert "has gone quiet" in page.inner_text("#npQuiet")   # rib-1's own transmitter was never heard
+    page.check("#npMine")
+    page.fill("#npName", "Center")
+    assert "new batteries" in page.inner_text("#npWhy") and page.is_disabled("#npSave")   # rib-1's own was never heard
+    _hear_201(hub, dev=56)                                   # it is on the air too, so 201 is another one
+    page.wait_for_function("!document.querySelector('#npWhy').textContent", timeout=8000)
     page.check("#npOld")
     assert page.evaluate("document.querySelector('#npPick option[value=rib-1]').disabled")
     page.select_option("#npPick", "loin-1")

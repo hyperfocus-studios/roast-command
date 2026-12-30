@@ -5,6 +5,7 @@ import threading
 import time
 from collections import deque
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +16,7 @@ from roastcmd.ingest.rtl433 import ProbeMap, RelinkProposal
 from roastcmd.radio import RadioError, RadioService, clean_name
 from roastcmd.server.app import Hub, create_app
 from roastcmd.store import CookStore
+from tests.test_multi_cook import cmd
 from tests.test_shared_radio import KEY, LOIN, RIB, SIX, H, radio_hub, start
 
 EMPTY = {"version": 1, "probes": []}
@@ -213,6 +215,7 @@ def test_a_new_name_never_takes_the_id_of_a_probe_a_cook_holds(tmp_path):
         cid = start(c, LOIN, probes=["loin-1"])
         hub.assignments.set("tp08s-1", cid, True, hub.now())   # its entry was taken out of the file since
         heard(hub, TP12, 201, 21.0, 4.0)
+        heard(hub, TP12, 57, 20.0, 20.0)   # the cook's own is on the air
         assert name(c).json()["probe_id"] == "tp08s-2"
 
 
@@ -303,3 +306,45 @@ def test_the_temperatures_kept_for_naming_are_bounded(fresh):
 
 def test_a_name_is_one_clean_line():
     assert clean_name("  Rib \n center ") == "Rib center"
+
+
+# ---------------------------------------------------------------- a new id that may be a running cook's transmitter
+@pytest.mark.parametrize("body", [{**CENTER, "probe": 2}, existing("rib-2", probe=2), existing("loin-1", probe=2)])
+@pytest.mark.parametrize("old_heard", [True, False])
+def test_a_new_id_is_not_named_while_it_may_be_a_running_cooks_transmitter(tmp_path, body, old_heard):
+    hub = radio_hub(tmp_path, SIX)
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        cid = start(c, RIB, probes=["rib-1"])
+        if old_heard:
+            heard(hub, TP12, 56, 20.0, 20.0, ago_s=60)
+        heard(hub, TP12, 201, 21.0, 4.0)
+        r = name(c, body)
+        assert r.status_code == 409 and "new batteries" in r.json()["message"], r.json()
+        assert not hub.radio.is_ours("rtl_433", TP12, "201")   # so it can still be asked about
+        c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": cid, "action": "remove"}, headers=H)
+        assert name(c, body).status_code == 200
+
+
+def test_a_new_id_is_named_when_the_cooks_transmitter_was_heard_after_it(six):
+    c, hub = six
+    start(c, RIB, probes=["rib-1"])
+    heard(hub, TP12, 56, 20.0, 20.0)
+    assert name(c).status_code == 200
+
+
+def test_a_done_cook_does_not_hold_a_name(six):
+    c, hub = six
+    cid = start(c, RIB, probes=["rib-1"])
+    refused(c, hub, 409, "is in", existing("rib-1"))
+    assert cmd(c, cid, "in").json()["ok"] and cmd(c, cid, "done").json()["ok"]
+    assert name(c, existing("rib-1")).status_code == 200
+
+
+def test_the_terminal_cook_says_where_to_name_probes_when_the_list_is_empty(tmp_path, capsys):
+    from roastcmd.cli import Session
+    f = tmp_path / "probes.json"
+    f.write_text(json.dumps(EMPTY), encoding="utf-8")
+    s = Session.__new__(Session)
+    s.core = SimpleNamespace(store=CookStore(tmp_path / "cooks"))
+    assert s.start_radio(sys.executable, str(f), 5.0) is False
+    assert "Probes page" in capsys.readouterr().out

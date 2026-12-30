@@ -17,7 +17,7 @@ const h = (tag, attrs, ...kids) => { const el = document.createElement(tag); for
 const SHAPE = { connected: '●', weak: '◐', lost: '○', not_heard: '✕' };
 const WORD = { not_heard: 'not heard' };
 const ROLE = { meat: 'meat', ambient: 'oven air' };
-let heard = null, models = null, cooks = new Map(), fetchedAt = 0, lost = false;
+let heard = null, models = null, cooks = new Map(), finished = new Set(), fetchedAt = 0, lost = false;
 
 // Ages tick every second without rebuilding the page: each age element remembers how old it was when fetched.
 const clocks = new WeakMap();
@@ -99,20 +99,31 @@ function jacks(d) {
 }
 const focusJack = key => { const b = [...document.querySelectorAll('[data-jack]')].find(x => x.dataset.jack === key); if (b) b.focus({ preventScroll: true }); return !!b; };
 const everyTx = () => [...(heard.unheard || []), ...heard.devices.filter(d => d.ours)];
-const runningCook = p => p.cook_ids.map(id => cooks.get(id)).find(Boolean);
+const runningCook = p => p.cook_ids.filter(id => !finished.has(id)).map(id => cooks.get(id)).find(Boolean);
+
+// The server refuses these too: a new id may be a running cook's transmitter with new batteries, unless that one was heard
+// after this one appeared. Gives the cook's probe, or null.
+function maybeACooks(d) {
+  if (d.ours) return null;
+  for (const t of everyTx()) {
+    if (t.model !== d.model || (t.last_heard && Date.parse(t.last_heard) > Date.parse(d.first_heard))) continue;
+    const p = t.probes.find(runningCook);
+    if (p) return { name: p.label || p.probe_id, cook: runningCook(p) };
+  }
+  return null;
+}
 
 function nameJack(key) {
   const [model, device_id, probe] = JSON.parse(key);
   const lookup = () => {
     const d = heard.devices.find(x => x.model === model && x.device_id === device_id), u = d && (d.unnamed || []).find(x => x.probe === probe);
-    return u ? { d, u, age: probeBase(d, u) + (Date.now() - fetchedAt) / 1000 } : null;
+    return u ? { d, u, age: probeBase(d, u) + (Date.now() - fetchedAt) / 1000, held: maybeACooks(d) } : null;
   };
   const f = lookup();
   if (!f) return;
   const all = everyTx().flatMap(d => d.probes.map(p => ({ d, p })));
   const names = all.map(({ d, p }) => ({ probe_id: p.probe_id, name: p.label || p.probe_id, dev: d.device_id, probe: p.probe, cook: runningCook(p) }));
-  const gone = all.find(({ d, p }) => d.model === model && ['lost', 'not_heard'].includes(d.status) && runningCook(p));
-  openNaming({ model, device_id, probe }, { d: f.d, names, quiet: gone ? gone.p.label || gone.p.probe_id : null, lookup, closed: async message => {
+  openNaming({ model, device_id, probe }, { d: f.d, names, lookup, closed: async message => {
     if (message == null) { focusJack(key); return; }
     $('msg').textContent = message;
     await load();
@@ -196,6 +207,7 @@ async function load() {
   try {
     const [hd, ov] = await Promise.all([getHeard(), getOverview().catch(() => null)]);
     heard = hd; fetchedAt = Date.now(); lost = false;
+    if (ov) finished = new Set((ov.cooks || []).filter(c => c.phase === 'done').map(c => c.cook_id));
     if (ov) cooks = new Map((ov.cooks || []).map(c => [c.cook_id, c.name || cookLabel(c.cook_id) || c.cook_id]));
     if (!models) { models = await getModels().catch(() => null); }
   } catch (e) { lost = true; }

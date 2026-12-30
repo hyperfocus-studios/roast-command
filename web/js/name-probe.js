@@ -6,7 +6,7 @@ import { $, f1, ageText, LINK } from './util.js';
 
 const AIR_MODELS = ['Thermopro-TP11'];   // the ones made for oven air: the role a new name starts with
 let now = null;          // what the dialog is about: { model, device_id, probe }
-let find = () => null;   // the latest { d, u, age } for it, from the page
+let find = () => null;   // the latest { d, u, age, held } for it, from the page
 let done = () => {};     // after it closes: (message or null)
 let busy = false;
 
@@ -19,6 +19,9 @@ function blocked() {
   if (!f) return 'This probe can no longer be named. Close this and check the list.';
   if (f.age >= LINK.lostGapS) return `Id ${now.device_id} has gone quiet. Wait until it is heard again.`;
   if (f.u.temp_f == null) return `Probe ${now.probe} is unplugged. Plug it in first.`;
+  if (f.held) {
+    return `${f.held.name} is in ${f.held.cook}, and its transmitter has been silent since id ${now.device_id} appeared. If this is that transmitter with new batteries, answer the question on the cook's page. If no question comes in 15 minutes, remove the probe from the cook, then name it here.`;
+  }
   return '';
 }
 
@@ -36,8 +39,7 @@ export function refreshNaming() {
 }
 
 // `names`: [{ probe_id, name, dev, probe, cook }] every name in the probe list, cook = the running cook that holds it
-// `quiet`: a probe name in a running cook whose own transmitter (same model) has gone quiet, or null
-export function openNaming(target, { d, names, quiet, lookup, closed }) {
+export function openNaming(target, { d, names, lookup, closed }) {
   now = target; find = lookup; done = closed; busy = false;
   $('npH').textContent = `Name probe ${target.probe}`;
   $('npModel').textContent = d.name ? `${d.name} (${d.model})` : d.model;
@@ -51,7 +53,6 @@ export function openNaming(target, { d, names, quiet, lookup, closed }) {
     Object.assign(o.dataset, { name: n.name, probe: n.probe, dev: n.dev });
     return o;
   }));
-  $('npQuiet').textContent = quiet ? `${quiet} is in a cook and has gone quiet. If you changed its batteries, cancel and answer the question on the cook's page.` : '';
   $('npDlg').showModal();
   refreshNaming();
   $('npName').focus();
