@@ -148,8 +148,8 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     15 min of the pull (the end of the rest less the planned preheat; `rest_oven.heat_at` when dinner stretches the rest).
     Later, `preheat` is false, Yes marks only the rest, and `ask` says to turn the oven to `preheat_f` at `heat_at`. `ask`
     names the oven as the cook's to turn on ("Turn oven to 550 F now.") and, for a preheat now, any other roast that may be in
-    it. A page with the control key shows Yes, Earlier (2, 5 or 10 min: the pull is backdated, the preheat is marked now) and
-    Not yet; Yes and Earlier send the `pull` command with `{"prompt": true, "preheat": <the preheat of the question on
+    it. A page with the control key shows Yes, Earlier (2, 5 or 10 min: the pull is backdated, and the preheat is marked now
+    when `preheat` is true) and Not yet; Yes and Earlier send the `pull` command with `{"prompt": true, "preheat": <the preheat of the question on
     that screen>}`, so that they do what it said, also minutes later (#644), and the page takes the question down only when
     the reply is `ok`, otherwise it shows it again with the reason. Not yet sends `silence` with `"snooze_min": 5`: quiet for
     5 min on every screen, then the alarm asks again, with the reading then. Nothing starts before a tap. Other screens show

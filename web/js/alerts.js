@@ -148,7 +148,7 @@ const EARLIER_MIN = [2, 5, 10];
 const SNOOZE_MIN = 5;   // Not yet: quiet this long, on every screen, then the server asks again
 const earlierOpen = new Set();   // alarms showing the Earlier choices: a repeat must not put the first question back
 // The question at the pull temp (#586): Yes (starts what this question says: its `pull_next.preheat` goes back with the
-// answer, #644), Earlier (the pull was a few minutes ago: the pull is backdated, the preheat is marked now) and Not yet.
+// answer, #644), Earlier (the pull was a few minutes ago: the pull is backdated, a preheat is marked now) and Not yet.
 // The prompt goes away only when the server says ok: with the request blocked it comes back with the reason, so the alarm
 // is not lost on this screen. `error`: that reason.
 function pullPrompt(id, n, error = '') {
