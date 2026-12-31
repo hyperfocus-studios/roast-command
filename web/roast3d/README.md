@@ -169,11 +169,11 @@ through `[x, y, z, half height, half width]` rows, `part(path, from, to)` takes 
   [Canadian meat cuts manual](https://inspection.canada.ca/en/food-labels/labelling/industry/meat-and-poultry-products/meat-cuts/poultry)
   for the tender and the two outer wing parts.
 - **Beef:** general knowledge. Not yet checked against a published chart.
-- **Kangaroo:** the cuts and muscles in Table 2 of a [South Australian report](https://cdn.environment.sa.gov.au/landscape/images/saal/Increasing-kangaroo-value-through-improved-quality-product-diversity-and-consistency.pdf)
-  (from Spiegel and Greenwood, 2019). Forequarter, shank and tail are not in that table. The long fillet and striploin are muscles of the
-  tail base, but are shown under Loin.
+- **Kangaroo:** the cuts in Table 2 and the chart in Figure 5 of a [South Australian report](https://cdn.environment.sa.gov.au/landscape/images/saal/Increasing-kangaroo-value-through-improved-quality-product-diversity-and-consistency.pdf)
+  (the table is from Spiegel and Greenwood, 2019). The long fillet and striploin are in the loin, as in the chart; the table gives them
+  muscles that run on into the tail. The forequarter is in neither, only in the report's list of products.
 - **Alligator:** the cut groups of [University of Florida AN137](https://journals.flvc.org/edis/article/download/108748/103913/151230). It names
-  the groups without drawing them, so the exact places are ours. Neck and legs are part of its "processing meat".
+  the groups without drawing them, so the exact places are ours. The neck, wing (front leg) and back leg are not in it: they follow kitchen use.
 - **Ostrich:** the [Canadian ostrich nomenclature](https://inspection.canada.ca/en/food-labels/labelling/industry/meat-and-poultry-products/ostrich).
   It has no breast cut, so `bird-breast` is missing here. The pearl, a very small thigh muscle, is left out.
 - **Frog:** kitchen use, not a standard. The legs are the meat, and some are sold with the back on.

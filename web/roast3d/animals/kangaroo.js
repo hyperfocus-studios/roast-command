@@ -1,7 +1,7 @@
 // The kangaroo: sections and cuts. A novelty animal: no profile. Data for cuts3d.js, see "Cuts in 3D" in README.md.
 // Section ids are the ones of the Cuts page spike (#576).
-// Cuts and their muscles: Spiegel and Greenwood (2019), as listed in the South Australian kangaroo value report. The forequarter, shank
-// and tail are the report's product names.
+// Cuts: Table 2 (Spiegel and Greenwood, 2019) and the chart in Figure 5 of the South Australian kangaroo value report. As in the chart,
+// the striploin and long fillet are parts of the loin, in front of the leg. The forequarter is one of the report's product names.
 import { along, part } from './shape.js';
 
 const BODY = along([[-0.62, 0, 2.86, 0.20, 0.17], [-0.50, 0, 2.62, 0.29, 0.26], [-0.36, 0, 2.34, 0.39, 0.35], [-0.18, 0, 2.02, 0.44, 0.40], [0.06, 0, 1.70, 0.47, 0.43],
@@ -28,16 +28,16 @@ export const KANGAROO = {
   ],
   cuts: [
     { id: 'forequarter', name: 'Forequarter', in: 'kangaroo-shoulder', tube: part(BODY, 0, 3), a: [0, 180], more: [{ tube: ARM }], off: [-0.06, 0.12, 0.04], up: true },
-    { id: 'loin', name: 'Loin', in: 'kangaroo-loin', tube: part(BODY, 3, 5), a: [0, 100], off: [0.10, 0.10, 0.24], up: true },
+    { id: 'loin', name: 'Loin', in: 'kangaroo-loin', tube: part(BODY, 3, 5), a: [48, 100], off: [0.10, 0.22, 0.10], up: true },
     { id: 'tenderloin', name: 'Tenderloin', in: 'kangaroo-loin', tube: FILLET, off: [-0.52, 0.36, 0.42], up: true },
-    { id: 'long-fillet', name: 'Long fillet', in: 'kangaroo-loin', tube: part(TAIL, 0, 1), a: [0, 90], off: [0.44, 0.06, 0.26], up: true },
-    { id: 'striploin', name: 'Striploin', in: 'kangaroo-loin', tube: part(TAIL, 1, 2), a: [0, 90], off: [0.76, 0.06, 0.26], up: true },
+    { id: 'long-fillet', name: 'Long fillet', in: 'kangaroo-loin', tube: part(BODY, 3, 5), a: [24, 48], off: [0.30, 0.14, 0.34], up: true },
+    { id: 'striploin', name: 'Striploin', in: 'kangaroo-loin', tube: part(BODY, 3, 5), a: [0, 24], off: [0.62, 0.06, 0.58], up: true },
     { id: 'rump', name: 'Rump', in: 'kangaroo-leg', tube: part(BODY, 5, 7), a: [0, 180], off: [0.52, -0.24, 0.16], up: true },
     { id: 'silverside', name: 'Silverside', in: 'kangaroo-leg', tube: THIGH, a: [-20, 112], off: [0.24, 0.34, -0.04] },
     { id: 'knuckle', name: 'Knuckle', in: 'kangaroo-leg', tube: THIGH, a: [112, 222], off: [-0.48, 0.16, 0.14] },
     { id: 'topside', name: 'Topside', in: 'kangaroo-leg', tube: THIGH, a: [222, 340], off: [1.12, 0.10, -0.16] },
     { id: 'shank', name: 'Shank', in: 'kangaroo-leg', tube: SHANK, off: [-0.30, 0.28, 0] },
-    { id: 'tail', name: 'Tail', in: 'kangaroo-tail', tube: part(TAIL, 0, 2), a: [90, 270], more: [{ tube: part(TAIL, 2, 6) }], mid: true, off: [0.26, 0, 0] },
+    { id: 'tail', name: 'Tail', in: 'kangaroo-tail', tube: TAIL, mid: true, off: [0.26, 0, 0] },
   ],
   ghosts: [
     { off: [-0.90, 0, 0.78], tubes: [[HEAD], [EAR], [EAR, -1]] },

@@ -28,12 +28,38 @@ SECTIONS = {
     "ostrich": BIRD - {"bird-breast"},      # the breast plate has no cut
     "trex": BIRD,
 }
-COUNTS = {"beef": 27, "pork": 18, "lamb": 13, "chicken": 10, "turkey": 10, "kangaroo": 11, "frog": 4, "alligator": 9, "ostrich": 13, "trex": 11}
+COUNTS = {"beef": 27, "pork": 18, "lamb": 13, "chicken": 10, "turkey": 10}
 MUST = {
     "beef": {"tri-tip", "prime-rib", "top-loin"}, "pork": {"rib-roast", "loin-roast", "boston-butt", "belly", "inside-ham", "outside-ham", "ham-tip"},
     "lamb": {"rack", "leg-butt", "leg-shank", "fore-shank"}, "chicken": {"breast", "thigh", "drumstick"}, "turkey": {"breast", "thigh", "drumstick"},
-    "kangaroo": {"loin", "long-fillet", "striploin", "tail"}, "frog": {"thigh", "calf"}, "alligator": {"tail-meat", "tail-tender", "jowl", "wing"},
-    "ostrich": {"fan", "oyster", "back-tender"}, "trex": {"drumstick", "drumette", "parsons-nose"},
+}
+# every cut of the novelty animals, by section: the Cuts page looks cuts up by id
+EXACT = {
+    "kangaroo": {
+        "kangaroo-shoulder": {"forequarter": "Forequarter"},
+        "kangaroo-loin": {"loin": "Loin", "tenderloin": "Tenderloin", "long-fillet": "Long fillet", "striploin": "Striploin"},
+        "kangaroo-leg": {"rump": "Rump", "silverside": "Silverside", "knuckle": "Knuckle", "topside": "Topside", "shank": "Shank"},
+        "kangaroo-tail": {"tail": "Tail"},
+    },
+    "frog": {"frog-body": {"back": "Back", "front-leg": "Front leg"}, "frog-leg": {"thigh": "Thigh", "calf": "Calf"}},
+    "alligator": {
+        "alligator-head": {"jowl": "Jowl"}, "alligator-neck": {"neck": "Neck"}, "alligator-ribs": {"ribs": "Ribs"},
+        "alligator-back": {"backstrap": "Backstrap", "tenderloin": "Tenderloin"},
+        "alligator-tail": {"tail-meat": "Tail meat", "tail-tender": "Tail tender"},
+        "alligator-leg": {"wing": "Wing (front leg)", "back-leg": "Back leg"},
+    },
+    "ostrich": {
+        "bird-body": {"neck": "Neck", "back-tender": "Back tender"}, "bird-wing": {"wing": "Wing"},
+        "bird-thigh": {"oyster": "Oyster", "top-strip": "Top strip", "outside-thigh": "Outside thigh", "fan": "Fan", "outside-strip": "Outside strip",
+                       "inside-strip": "Inside strip", "tip": "Tip"},
+        "bird-drumstick": {"mid-leg": "Mid leg", "outside-leg": "Outside leg", "inside-leg": "Inside leg"},
+    },
+    "trex": {
+        "bird-body": {"neck": "Neck", "back": "Back", "parsons-nose": "Parson's nose"},
+        "bird-breast": {"wishbone": "Wishbone", "breast": "Breast", "tender": "Tender"},
+        "bird-wing": {"drumette": "Drumette", "flat": "Flat", "wing-tip": "Wing tip"},
+        "bird-thigh": {"thigh": "Thigh"}, "bird-drumstick": {"drumstick": "Drumstick"},
+    },
 }
 SHOWN = "bs => bs.filter(b => b.offsetParent)"
 APART = "viewer.state.apart === 1 && !viewer.state.playing"
@@ -87,8 +113,12 @@ def test_every_cut_has_one_name_and_works_from_the_keyboard(browser, site, anima
     page.wait_for_function(APART)
     ids = page.eval_on_selector_all(".cut-labels button", SHOWN + ".map(b => b.dataset.id)")
     cuts = page.evaluate("viewer.cuts")
-    assert {c["section"] for c in cuts} == SECTIONS[animal] and MUST[animal] <= {c["id"] for c in cuts}
-    assert sorted(ids) == sorted(c["id"] for c in cuts) and len(set(ids)) == len(ids) == COUNTS[animal]
+    assert {c["section"] for c in cuts} == SECTIONS[animal]
+    if animal in EXACT:
+        assert sorted((c["section"], c["id"], c["name"]) for c in cuts) == sorted((s, i, n) for s, named in EXACT[animal].items() for i, n in named.items())
+    else:
+        assert MUST[animal] <= {c["id"] for c in cuts} and len(cuts) == COUNTS[animal]
+    assert sorted(ids) == sorted(c["id"] for c in cuts) and len(set(ids)) == len(ids)
     for i in ids:
         page.focus(f".cut-labels button[data-id='{i}']")
         page.keyboard.press("Enter")

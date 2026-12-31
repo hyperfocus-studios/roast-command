@@ -1,7 +1,8 @@
 // The alligator: sections and cuts. A novelty animal: no profile. Data for cuts3d.js, see "Cuts in 3D" in README.md.
 // Section ids are the ones of the Cuts page spike (#576).
-// Cut groups: University of Florida, AN137 (tail meat, tail tender, tenderloin, backstrap, rib, jowl; neck and legs are its processing meat).
-// It names the groups and does not draw them, so the exact places here are ours. The front legs are sold as wings.
+// Cut groups: University of Florida, AN137 (tail meat, tail tender, tenderloin, backstrap, rib, jowl).
+// It names the groups and does not draw them, so the exact places here are ours. The neck, wing (front leg) and back leg are not in it:
+// they follow kitchen use.
 import { along, spike, ball } from './shape.js';
 
 const TRUNK = [
