@@ -8925,3 +8925,21 @@ def test_setup_dinner_line_says_a_cold_oven_is_the_only_problem_as_a_condition(b
     page.wait_for_function("document.querySelector('#dinnerWarn').hidden")
     page.close()
     assert not problems, problems
+
+
+def test_setup_shows_the_data_folder_and_warns_when_it_is_new(browser, live):
+    """#591: the folder's full path is on the page; a folder with no cooks and no ovens gets a note, not a block."""
+    base, hub, post = live
+    page, problems = _live_page(browser, 1280, 1000)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#dataNew:not([hidden])")
+    folder = str(hub.store.root.resolve())
+    assert folder in page.inner_text("#dataFolder")
+    note = page.inner_text("#dataNew")
+    assert note.startswith(f"No earlier cooks, awards, or saved ovens were found in {folder}.") and "different copy of the app" in note
+    page.wait_for_function("!!document.querySelector('#profile option[value=\"top-loin-low-slow\"]')")
+    assert page.is_enabled("#profile")                      # a note, never a block
+    hub.cookers.add("Oven")                                  # a saved oven: the folder is not new
+    page.reload()
+    page.wait_for_selector("#dataFolder:not([hidden])")
+    assert page.is_hidden("#dataNew") and not problems

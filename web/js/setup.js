@@ -1,7 +1,7 @@
 // Setup page: new-cook form, live plan preview (GET /api/plan_preview), start / resume.
 import { loadFailed as couldNotLoad } from './words.js';
 import { store, KEY, FIXTURE, getOverview } from './state.js';
-import { startCook, resumeCook, planPreview, getProfiles, getCookers, addCooker, cookerError, getPastCooks } from './commands.js';
+import { startCook, resumeCook, planPreview, getProfiles, getCookers, addCooker, cookerError, getPastCooks, dataFolder } from './commands.js';
 import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel } from './util.js';
 import { prefs, save } from './prefs.js';
 import { mountSimulations } from './simulations.js';
@@ -229,7 +229,20 @@ async function loadPast() {
   try { past = await getPastCooks(wanted ? CHECK_WAIT_MS : 0); }   // Start is waiting only when a cook was asked for
   catch (e) { console.warn(e); past = []; copyNote = couldNotLoad('your past cooks') + (wanted ? ' No settings were copied.' : ''); wanted = null; }
   if (wanted) copyWanted(); else showCopy($('copyFrom').value);
+  showDataFolder();
   gate();
+}
+// Where the cooks are kept (#591): the full path under the heading, and a note, not a block, when the folder is new.
+function showDataFolder() {
+  const d = dataFolder;
+  $('dataFolder').hidden = !d;
+  $('dataNew').hidden = !(d && d.new);
+  if (!d) return;
+  $('dataPath').textContent = d.path;
+  const where = d.container ? 'the data volume' : d.path;
+  $('dataNew').textContent = `No earlier cooks, awards, or saved ovens were found in ${where}. If you expected them, ` +
+    (d.container ? 'check that this container uses the same data volume as before (--data /data/cooks).'
+      : 'you may be running a different copy of the app, or one with a different --data folder.');
 }
 async function loadProfiles() {
   if (loading || prof) return;
