@@ -114,22 +114,27 @@ hidden or the view is off screen. A clip that is playing when one of those start
 
 ## Beef cuts (`cow.js`)
 
-`cow.html` shows a steer that comes apart into the nine beef sections. It has the look of the roast and the clips: a scan turns
-a cyan hologram into meat, the cut lines flash, and the pieces slide apart. The model is built in code, with no model file.
+`cow.html` shows a steer that comes apart into 27 cuts, such as tri-tip, picanha and flat iron. It has the look of the roast and
+the clips: a scan turns a cyan hologram into meat, the cut lines flash, and the animal opens first into its nine sections and
+then into the cuts. The model is built in code, with no model file.
 
 ```js
 import { createCow } from './roast3d/cow.js';
-const cow = createCow(el, { onSelect: id => {} });   // id is a section id, or null
-cow.play(); cow.select('rib'); cow.setApart(false); cow.dispose();
+const cow = createCow(el, { onSelect: (cut, section) => {}, onFocus: section => {} });   // ids, or null
+cow.play(); cow.select('tri-tip'); cow.focus('sirloin'); cow.focus(null); cow.setApart(false); cow.dispose();
 ```
 
-- Options: `autoRotate`, `play` (start with the clip), `labels`, `quality` (`'low'` turns bloom off) and `onSelect`.
+- Options: `autoRotate`, `play` (start with the clip), `labels`, `quality` (`'low'` turns bloom off), `onSelect` and `onFocus`.
 - Section ids: `chuck`, `rib`, `short-loin`, `sirloin`, `round`, `brisket`, `shank`, `plate`, `flank`, as on the Cuts page (#576).
-- The labels are buttons, so touch, the keyboard and screen readers can pick a section. A drag turns the model.
+  `CUTS` lists the cuts with their section.
+- To add or move a cut, edit `TRUNK_CUTS` or `TUBE_CUTS`: each is a range along the body, a range around it and a depth. Steaks
+  that are slices of a roast (rib-eye, strip, T-bone) are not pieces of their own.
+- `focus()` moves in on one section. Under 700 px wide the whole animal names only its sections, and a tap moves in on one.
+- The labels are buttons, so touch, the keyboard and screen readers can use them. A drag turns the model.
 - Under reduced motion there is no clip and no turning: the pieces are shown apart.
-- The shapes are simplified. The colors only tell surface, fat and lean apart. They are not temperatures, so never put the
-  temperature scale or a number beside them. Head, tail and feet are in no section and stay a hologram.
-- `cow.html` takes `frame=1..180`, `pick=<section id>`, `noplay`, `still`, `bare` and `quality=low`.
+- The shapes and places are simplified, not a cutting guide. The colors only tell surface, fat and lean apart. They are not
+  temperatures, so never put the temperature scale or a number beside them. Head, tail and feet stay a hologram.
+- `cow.html` takes `frame=1..210`, `pick=<cut id>`, `section=<section id>`, `noplay`, `still`, `bare` and `quality=low`.
 
 ## Performance
 

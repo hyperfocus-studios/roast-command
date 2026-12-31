@@ -14,7 +14,8 @@ pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-IDS = {"chuck", "rib", "short-loin", "sirloin", "round", "brisket", "shank", "plate", "flank"}
+SECTIONS = {"chuck", "rib", "short-loin", "sirloin", "round", "brisket", "shank", "plate", "flank"}
+SHOWN = "bs => bs.filter(b => b.offsetParent)"
 APART = "viewer.state.apart === 1 && !viewer.state.playing"
 
 
@@ -51,19 +52,21 @@ def _open(browser, site, query, w=960, h=540, **ctx):
 def test_the_clip_starts_whole_and_a_pick_during_it_ends_it(browser, site):
     page = _open(browser, site, "frame=60")
     assert page.evaluate("viewer.state.apart") == 0
-    assert not page.is_visible(".cow-labels button[data-id=rib]")   # no names on the whole animal
-    page.evaluate("viewer.select('rib')")
+    assert not page.is_visible(".cow-labels button[data-id=tri-tip]")   # no names on the whole animal
+    page.evaluate("viewer.select('tri-tip')")
     page.wait_for_function(APART)
-    assert page.evaluate("viewer.state.selected") == "rib" and page.inner_text("#picked") == "Rib"
+    assert page.evaluate("viewer.state.selected") == "tri-tip" and page.inner_text("#picked") == "Tri-tip"
     assert not page.problems, page.problems
     page.close()
 
 
-def test_every_section_has_one_name_and_works_from_the_keyboard(browser, site):
+def test_every_cut_has_one_name_and_works_from_the_keyboard(browser, site):
     page = _open(browser, site, "noplay")
     page.wait_for_function(APART)
-    ids = page.eval_on_selector_all(".cow-labels button", "bs => bs.map(b => b.dataset.id)")
-    assert set(ids) == IDS and len(ids) == len(IDS)
+    ids = page.eval_on_selector_all(".cow-labels button", SHOWN + ".map(b => b.dataset.id)")
+    cuts = page.evaluate("viewer.cuts")
+    assert {c["section"] for c in cuts} == SECTIONS
+    assert sorted(ids) == sorted(c["id"] for c in cuts) and len(set(ids)) == len(ids) > 20
     for i in ids:
         page.focus(f".cow-labels button[data-id='{i}']")
         page.keyboard.press("Enter")
@@ -77,10 +80,10 @@ def test_every_section_has_one_name_and_works_from_the_keyboard(browser, site):
 def test_a_click_on_the_model_picks_a_cut(browser, site):
     page = _open(browser, site, "noplay")
     page.wait_for_function(APART)
-    end = page.get_attribute(".cow-labels button[data-id=chuck] >> xpath=../*[name()='svg']/*[name()='path'][1]", "d")
-    x, y = map(float, end.split("L")[1].split())     # the leader line ends on the top of the chuck
-    page.mouse.click(x, y + 30)
-    assert page.evaluate("viewer.state.selected") == "chuck"
+    end = page.get_attribute(".cow-labels button[data-id=neck] >> xpath=../*[name()='svg']/*[name()='path'][1]", "d")
+    x, y = map(float, end.split("L")[1].split("m")[0].split())     # the first leader line ends in the middle of the neck
+    page.mouse.click(x, y)
+    assert page.evaluate("viewer.state.selected") == "neck"
     page.close()
 
 
@@ -89,9 +92,21 @@ def test_the_names_are_on_screen_and_do_not_overlap(browser, site, w, h):
     page = _open(browser, site, "noplay", w, h)
     page.wait_for_function(APART)
     page.wait_for_timeout(300)
-    r = page.eval_on_selector_all(".cow-labels button", "bs => bs.map(b => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })")
+    assert page.locator(".cow-labels button:visible").count() == (9 if w < 700 else len(page.evaluate("viewer.cuts")))
+    r = page.eval_on_selector_all(".cow-labels button", SHOWN + ".map(b => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })")
     assert all(a >= 0 and b >= 0 and c <= w and d <= h for a, b, c, d in r), r
     assert not [1 for i, p in enumerate(r) for q in r[i + 1:] if p[0] < q[2] and q[0] < p[2] and p[1] < q[3] and q[1] < p[3]], r
+    page.close()
+
+
+def test_on_a_phone_a_section_opens_into_its_cuts(browser, site):
+    page = _open(browser, site, "noplay", 390, 700)
+    page.wait_for_function(APART)
+    page.click(".cow-labels button[data-section=sirloin]")
+    page.wait_for_selector(".cow-labels button[data-id=tri-tip]")
+    assert set(page.eval_on_selector_all(".cow-labels button", SHOWN + ".map(b => b.textContent)")) == {"Top sirloin", "Picanha", "Tri-tip", "Bavette"}
+    page.select_option("#section", "")   # back to the whole animal
+    page.wait_for_selector(".cow-labels button[data-section=sirloin]")
     page.close()
 
 
