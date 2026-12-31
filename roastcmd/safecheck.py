@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 
-from .models import Reading
+from .models import ProbeRole, Reading
 from .spikes import AGREE_F, CHECK_FOR, HAND_OLD, SAME_SPOT_FOR, ProbeMove, safe_peaks
 
 RECENT = timedelta(minutes=10)   # how old a reading may be and still say "at that moment"
@@ -81,17 +81,11 @@ def safe_result(readings: Iterable[Reading], meat_ids: Iterable[str], trusted: l
     return highest, doubt, skipped
 
 
-def silent_probes(readings: Iterable[Reading], meat_ids: Iterable[str], pull: datetime, end: datetime | None,
-                  safe_f: float, t_in: datetime | None) -> list[Reading]:
-    """The last reading of each radio meat probe that went silent below `safe_f` before the pull (#579).
-
-    A probe with no reading in the 10 minutes before the pull or in the rest says nothing about where it ended, and
-    the others must not decide alone. A typed-in check in the rest settles it only if it read `safe_f` or more and was
-    taken after the probe's last reading: it is the check the note asks for, at the spot `safe_spot` names. One from
-    before that, or before the pull, does not. A probe whose readings all fall before roast in was never in the meat.
-    Typed-in lines are not radio probes: they are judged by `safe_result`."""
+def _silent(readings: Iterable[Reading], meat_ids: Iterable[str], pull: datetime, end: datetime | None,
+            safe_f: float, t_in: datetime | None) -> list[tuple[Reading, Reading | None]]:
+    """Each radio meat probe that went silent below `safe_f` before the pull, with the hand check that settled it, or None."""
     readings = list(readings)
-    silent = []
+    out = []
     for pid in meat_ids:
         rs = [r for r in readings if r.probe_id == pid]
         if not rs or any(r.source == "manual" for r in rs):
@@ -102,11 +96,32 @@ def silent_probes(readings: Iterable[Reading], meat_ids: Iterable[str], pull: da
         last = before[-1]
         if last.temp_f >= safe_f or (t_in is not None and last.t < t_in):
             continue
-        settled = any(r.source == "manual" and pull < r.t and (end is None or r.t < end)
-                      and r.t > last.t and r.temp_f >= safe_f for r in readings)
-        if not settled:
-            silent.append(last)
-    return silent
+        # a meat check only: a typed-in oven temperature says nothing about the meat (#604)
+        out.append((last, min((r for r in readings if r.source == "manual" and r.role == ProbeRole.MEAT
+                               and pull < r.t and (end is None or r.t < end) and r.t > last.t and r.temp_f >= safe_f),
+                              key=lambda r: r.t, default=None)))
+    return out
+
+
+def silent_probes(readings: Iterable[Reading], meat_ids: Iterable[str], pull: datetime, end: datetime | None,
+                  safe_f: float, t_in: datetime | None) -> list[Reading]:
+    """The last reading of each radio meat probe that went silent below `safe_f` before the pull (#579).
+
+    A probe with no reading in the 10 minutes before the pull or in the rest says nothing about where it ended, and
+    the others must not decide alone. A typed-in meat check in the rest settles it only if it read `safe_f` or more and
+    was taken after the probe's last reading: it is the check the note asks for, at the spot `safe_spot` names. One from
+    before that, or before the pull, or a typed-in oven temperature, does not. A probe whose readings all fall before
+    roast in was never in the meat. Typed-in lines are not radio probes: they are judged by `safe_result`.
+
+    On a cut with two spots a check does not say which spot it read, so the note and the debrief say that both must be
+    checked (#605); they use `settled_probes` for the ones a check settled."""
+    return [last for last, check in _silent(readings, meat_ids, pull, end, safe_f, t_in) if check is None]
+
+
+def settled_probes(readings: Iterable[Reading], meat_ids: Iterable[str], pull: datetime, end: datetime | None,
+                   safe_f: float, t_in: datetime | None) -> list[tuple[Reading, Reading]]:
+    """(last reading, the hand check that settled it) for each silent probe that `silent_probes` leaves out (#606)."""
+    return [(last, check) for last, check in _silent(readings, meat_ids, pull, end, safe_f, t_in) if check is not None]
 
 
 def in_line(check: Reading, readings: list[Reading]) -> bool:

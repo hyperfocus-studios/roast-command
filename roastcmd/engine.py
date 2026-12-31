@@ -33,9 +33,9 @@ from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .oven import OvenSchedule, air_series, dial_note, nominal_air, oven_check, sear_oven_state
 from .probe_names import first_word, typed_name
 from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, serve_rise_share, two_spots
-from .words import SEAR, STALLED, after, carve_check, clock, cool_by, preheat, preheat_at, tent
+from .words import SEAR, STALLED, after, carve_check, clock, cool_by, preheat, preheat_at, silent_settled, tent
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in, roast_geometry, simulate, temp_at)
-from .safecheck import safe_result, silent_probes
+from .safecheck import safe_result, settled_probes, silent_probes
 from .spikes import CONFIRMED, HAND_OLD, SETTLE_FOR, ProbeMove, confirmations, moved_probes, still_settling
 
 DT = 60.0
@@ -1152,7 +1152,14 @@ class CookEngine:
             r = min(gone, key=lambda r: r.temp_f)   # a probe that went quiet may have ended anywhere colder: the coolest speaks
             return (f"NOT SAFE YET: {self.probe_name(r.probe_id)} last read {r.temp_f:.0f} F at {clock(r.t)} and then went silent, so "
                     f"it is not confirmed. Check {safe_spot(self.roast.cut)} with another thermometer and enter it as "
-                    f"{self._entry('manual-meat-1')}: it needs {safe:.0f} F.", False)
+                    f"{self._entry('manual-meat-1')}: it needs {safe:.0f} F."
+                    + (f" Both spots must read {safe:.0f} F: enter the lower reading." if two_spots(self.roast.cut) else ""), False)
+        if settled := settled_probes([r for r in self.readings if r.t <= now], self.meat_probe_ids(), pull, end, safe, self.t_in):
+            # a hand check settled it, so say so: "all" probes would leave the silent one out. A check does not say which spot
+            # it read, so on a cut with two spots the carving check stays (#605)
+            return (f"Reached {safe:.0f} F at every probe that reported. "
+                    + " ".join(silent_settled(self.probe_name(last.probe_id), last.temp_f, c.temp_f, c.t) for last, c in settled)
+                    + (f" {carve_check(self.roast.cut)}" if two_spots(self.roast.cut) else ""), True)
         if len(peaks) > 1:
             return f"Reached {safe:.0f} F at all {len(peaks)} meat probes.", True
         if two_spots(self.roast.cut):

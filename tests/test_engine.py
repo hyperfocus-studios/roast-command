@@ -2080,7 +2080,28 @@ def test_a_probe_that_went_silent_below_safe_keeps_the_cook_not_safe_until_a_che
     eng.add_reading(Reading(pull - timedelta(minutes=3), "manual-meat-1", ProbeRole.MEAT, 170, "manual"))
     assert note(8).startswith("NOT SAFE YET: tp08s-2 last read")
     eng.add_reading(Reading(pull + timedelta(minutes=9), "manual-meat-1", ProbeRole.MEAT, 168, "manual"))
-    assert note(10) == "Reached 165 F at all 2 meat probes."
+    assert note(10) == ("Reached 165 F at every probe that reported. tp08s-2 went silent at 120 F. "
+                        "A hand check of 168 F at " + (T0 + timedelta(minutes=89)).strftime("%I:%M %p").lstrip("0") + " settled it. "
+                        "Before carving, check the thickest breast and thigh with a thermometer you trust. Both must read 165 F or higher.")
+
+
+def test_a_typed_oven_temperature_does_not_settle_a_silent_meat_probe():
+    """#604: the check has to be of the meat."""
+    eng, pull = _silent_chicken_cook()
+    eng.add_reading(Reading(pull + timedelta(minutes=2), "manual-ambient", ProbeRole.AMBIENT, 300, "manual"))
+    n = next(n for n in eng.predict(pull + timedelta(minutes=8)).notes if "165" in n)
+    assert n.startswith("NOT SAFE YET: tp08s-2 last read 120 F")
+
+
+def test_poultry_says_that_both_spots_must_read_safe_after_a_silent_probe():
+    """#605: a check does not say which spot it read."""
+    eng, pull = _silent_chicken_cook()
+    note = lambda: next(n for n in eng.predict(pull + timedelta(minutes=10)).notes if "165" in n)
+    assert "Both spots must read 165 F: enter the lower reading." in note()
+    eng.add_reading(Reading(pull + timedelta(minutes=9), "manual-meat-1", ProbeRole.MEAT, 168, "manual"))
+    n = note()
+    assert n.startswith("Reached 165 F at every probe that reported. tp08s-2 went silent at 120 F.")
+    assert n.endswith("Both must read 165 F or higher.")
 
 
 def test_a_silent_probe_is_not_held_against_a_cook_that_had_a_safe_check_before_the_probe_stopped():

@@ -33,10 +33,10 @@ from .models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading
 from .oven import door_recovery
 from .probe_names import typed_name
 from .session import HISTORY_EVERY, STALE_AFTER
-from .safecheck import RECENT, around_pull, safe_result, silent_probes
+from .safecheck import RECENT, around_pull, safe_result, settled_probes, silent_probes
 from .store import PlanChange, plan_at
 from .store import CookStore, _dt, event_from_dict, plan_from_dict, plan_to_dict, roast_from_dict, roast_to_dict
-from .words import clock
+from .words import clock, silent_settled
 
 CHECKPOINTS = (0.0, 0.25, 0.5, 0.75, 1.0)   # fractions of the time from roast in to pull
 OPEN_COOK_TAIL = timedelta(minutes=30)      # a cook without a pull ends this long after its last entry
@@ -273,9 +273,13 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
                 r = min(gone, key=lambda r: r.temp_f)   # not known: the probe may have ended colder than any other
                 out["reached_safe"] = None
                 out["safe_why"] = (f"{typed_name(r.probe_id)} last read {r.temp_f:.0f} F at {clock(r.t)} and then went silent. No "
-                                   f"hand check of {safe_f:.0f} F or more was entered after that to settle it.")
+                                   f"hand check of {safe_f:.0f} F or more was entered in the rest after that to settle it.")
             elif out["reached_safe"]:
                 out["safe_skipped_f"] = [c.temp_f for c in skipped]
+                if settled := settled_probes(eng.readings, eng.meat_probe_ids(), pull, end, safe_f, eng.t_in):   # the page shows this first (#606)
+                    out["safe_why"] = " ".join(silent_settled(typed_name(last.probe_id), last.temp_f, c.temp_f, c.t) for last, c in settled)
+                    if profiles.two_spots(eng.roast.cut):   # #605
+                        out["safe_why"] += " A hand check does not say which spot it read, so check both before carving."
             elif min(highest, key=highest.__getitem__) in held:   # name the spot that read low, so the page does not say "never read that high" of a 147 F peak
                 lowest = min(highest, key=highest.__getitem__)
                 spot, ignored = held[lowest]

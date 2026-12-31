@@ -221,6 +221,10 @@ def typed(m, f):
     return meat(m, f, "manual-meat-1", "manual")
 
 
+def oven_typed(m, f):
+    return Reading(at(m), "manual-ambient", ProbeRole.AMBIENT, f, "manual")
+
+
 def radio(m0, m1, f, pid="tp08s-1"):
     """A reading a minute from m0 to m1, rising 0.5 F a minute from f."""
     return [meat(m, f + (m - m0) / 2, pid) for m in range(m0, m1 + 1)]
@@ -1070,7 +1074,27 @@ def test_a_probe_that_went_silent_below_safe_leaves_reached_safe_unknown(store):
 def test_only_a_safe_hand_check_in_the_rest_settles_a_silent_probe(store, extra, settled):
     t = silent_temps(store, extra)
     assert (t["reached_safe"] is True) is settled
-    assert t["safe_why"] is None or not settled
+    assert ("settled it" in (t["safe_why"] or "")) is settled   # a settled one says so (#606)
+
+
+def test_a_typed_oven_temperature_does_not_settle_a_silent_meat_probe(store):
+    """#604"""
+    t = silent_temps(store, [oven_typed(72, 300)])
+    assert t["reached_safe"] is None and "went silent" in t["safe_why"]
+
+
+def test_a_settled_silent_probe_is_named_and_poultry_says_to_check_both_spots(store):
+    """#605, #606"""
+    t = silent_temps(store, [typed(72, 168)])
+    assert t["reached_safe"] is True
+    assert t["safe_why"].startswith("tp08s-2 went silent at 120 F. A hand check of 168 F at ")
+    assert t["safe_why"].endswith(" settled it. A hand check does not say which spot it read, so check both before carving.")
+
+
+def test_the_unsettled_wording_says_the_check_has_to_be_in_the_rest(store):
+    """#606: one typed after done is not in the rest"""
+    t = silent_temps(store, [typed(90, 170)])
+    assert t["reached_safe"] is None and "entered in the rest after that to settle it" in t["safe_why"]
 
 
 def test_a_silent_probe_that_was_last_safe_does_not_hold_the_cook_back(store):
