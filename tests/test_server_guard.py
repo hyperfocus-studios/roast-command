@@ -123,7 +123,9 @@ def test_debrief_error_does_not_leak_details(c, monkeypatch):
 
 
 @pytest.mark.parametrize("env, args, want", [("fromenv", [], "fromenv"), ("fromenv", ["--key", "flag"], "flag"),
-                                             ("", [], None), (None, [], None)])
+                                             ("", [], None), (None, [], None),
+                                             (" fromenv\t\r\n", [], "fromenv"), ("fromenv", ["--key", " two words "], "two words"),
+                                             (" \t ", [], None), (None, ["--key", "  "], None), ("fromenv", ["--key", " "], None)])
 def test_key_comes_from_the_environment(monkeypatch, tmp_path, env, args, want):
     seen = {}
     monkeypatch.setattr("roastcmd.server.__main__.serve", lambda app, *a: seen.update(app=app))
@@ -135,7 +137,13 @@ def test_key_comes_from_the_environment(monkeypatch, tmp_path, env, args, want):
         monkeypatch.setenv("ROAST_KEY", env)
     server_main.main(["--demo", "--data", str(tmp_path), *args])
     key = seen["app"].state.hub.key
-    assert key == want if want else len(key) >= 8
+    assert key == want if want else len(key) >= 8 and key != "fromenv"
+    with TestClient(seen["app"]) as client:   # whatever the setting, only the key itself gives control
+        for given in ("", " ", env or ""):
+            can = client.get("/api/state", params={"key": given}).json()["can_control"]
+            assert can is (given == key), repr(given)
+        assert client.get("/api/state").json()["can_control"] is False
+        assert client.get("/api/state", params={"key": key}).json()["can_control"] is True
 
 
 def test_allowed_hosts_from_flag_and_environment(monkeypatch, tmp_path):

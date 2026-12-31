@@ -86,7 +86,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--allow-host", action="append", default=[], metavar="NAME",
                     help="also answer to this host name (repeatable; a leading *. matches a domain). IP addresses, "
                          "localhost and local names (.local, .lan, .home, .internal) always work. Also ROAST_ALLOWED_HOSTS")
-    ap.add_argument("--key", default=os.environ.get("ROAST_KEY"), help=argparse.SUPPRESS)
+    # Trimmed like the page trims it; argparse does the same to the default. Blank is empty: Hub makes a random key.
+    ap.add_argument("--key", type=str.strip, default=os.environ.get("ROAST_KEY"), help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.cooks != 1 and not a.demo:
         ap.error("--cooks is for --demo")

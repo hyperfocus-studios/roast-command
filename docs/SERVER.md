@@ -396,7 +396,7 @@ browser's history keeps the full link, as it does for `?key=`. On a phone, **Ope
 the cook. It is not shown in full screen (the page's own or the browser window's). A view-only viewer's code has no key. The pages also accept the key as `#key=`
 where they accept `?key=`. Anyone
 with the view URL sees everything but cannot change the cook. The key is new each run; pass
-`--key` to fix it, or set `ROAST_KEY` (`--key` wins; empty means a new key each run). Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
+`--key` to fix it, or set `ROAST_KEY` (`--key` wins; spaces at either end are dropped, and empty or blank means a new key each run). Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
 `/debrief.html` (past cooks), `/record.html`, `/notifications.html`, `/probes.html`, `/cookers.html`, `/settings.html`, `/faq.html`, `/assets/...`.
 
 ### What the server refuses
