@@ -6,8 +6,9 @@
         python scripts/qa_docker.py ghcr.io/hyperfocus-studios/roast-command:0.2.2-rc.1
 
 It needs docker and Python only. It uses its own container, volume and compose project names (roast-smoke-<pid>) and
-free ports, and removes them (and the image it built) when it ends. It never touches the volume `roast-data`: the
-compose file it tests is a copy with its own volume name, and the script stops if that name is still in the copy.
+free ports, and removes them (and the image it built) when it ends; it lists anything it could not remove. It never
+touches the volume `roast-data`: the compose file it tests is a copy with its own volume name, the script stops if the
+real name is still in the copy, and COMPOSE_FILE and the like in your environment are ignored.
 Checks: health and user, the pages, the host/origin/key refusals, a typed cook that survives a restart, export, a
 volume backup, the demo, the compose file with ROAST_ALLOWED_HOSTS from .env, and a ./data folder owned for the
 container user. The exit code is 0 only when every check passed.
@@ -36,11 +37,45 @@ FAILS: list[str] = []
 REAL_VOLUME = "roast-data"      # a person's cooks: never test against it
 
 
-def docker(*args: str, check: bool = False, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(["docker", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=cwd)
+def clean_env() -> dict[str, str]:
+    """The environment without what Compose reads from it: COMPOSE_FILE and the like could point it at the real project,
+    and a variable that compose.yaml uses would win over the test's .env."""
+    return {k: v for k, v in os.environ.items() if not k.upper().startswith(("COMPOSE_", "ROAST_")) and k.upper() != "TZ"}
+
+
+def _docker(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["docker", *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          env=clean_env())
+
+
+def docker(*args: str, check: bool = False) -> subprocess.CompletedProcess[str]:
+    if args[0] == "compose":
+        raise ValueError("call compose(), which names the copy: plain `docker compose` can reach the real project")
+    result = _docker(*args)
     if check and result.returncode:
-        raise SystemExit(f"docker {' '.join(args[:3])} failed: {result.stderr.strip()[-300:]}")
+        raise SystemExit(f"docker {' '.join(args[:3])} failed: {why(result)}")
     return result
+
+
+def compose(work: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """`docker compose` on the copy in `work`, with every path given, so that nothing else can choose the project."""
+    return _docker("compose", "--project-directory", str(work), "-f", str(work / "compose.yaml"),
+                   "--env-file", str(work / ".env"), "-p", f"{P}-c", *args)
+
+
+def why(result: subprocess.CompletedProcess[str]) -> str:
+    """The end of what a failed command said."""
+    return (result.stderr.strip() or result.stdout.strip() or f"exit code {result.returncode}, no message")[-1500:]
+
+
+def show_logs(name: str) -> None:
+    logs = docker("logs", "--tail", "40", name)
+    if logs.returncode:
+        print(f"no logs from {name}: {why(logs)}")
+        return
+    for stream, text in (("stdout", logs.stdout), ("stderr", logs.stderr)):
+        if text.strip():
+            print(f"--- {name}, {stream}\n{text.strip()[-3000:]}")
 
 
 def free_port() -> int:
@@ -95,6 +130,44 @@ def wait_healthy(name: str, seconds: int = 90) -> bool:
     return False
 
 
+def left_behind(work: Path, built: str) -> list[str]:
+    """What this run made and is still there, by asking docker rather than trusting the removal commands."""
+    found = []
+    for kind, args in (("container", ("ps", "-a", "--format", "{{.Names}}")),
+                       ("volume", ("volume", "ls", "--format", "{{.Name}}")),
+                       ("network", ("network", "ls", "--format", "{{.Name}}")),
+                       ("image", ("image", "ls", "--format", "{{.Repository}}:{{.Tag}}"))):
+        listed = docker(*args)
+        if listed.returncode:
+            print(f"could not check for a {kind} left behind: {why(listed)}")
+        found += [f"{kind} {name}" for name in listed.stdout.split()
+                  if name in (P, built) or name.startswith(f"{P}-")]
+    if work.exists():
+        found.append(f"folder {work}")
+    return found
+
+
+def clean_up(work: Path, image: str, built: str) -> None:
+    results = [docker("rm", "-f", "-v", name) for name in (P, f"{P}-demo", f"{P}-folder")]
+    if (work / "compose.yaml").exists():
+        results.append(compose(work, "down", "-v"))
+    results.append(docker("volume", "rm", f"{P}-data", f"{P}-compose-data"))
+    if (work / "data").exists() and image:   # files owned by the container's user: remove them through the image, last
+        results.append(docker("run", "--rm", "--user", "0", "--entrypoint", "rm", "-v", f"{work}:/w", image, "-rf", "/w/data"))
+    if built:
+        results.append(docker("rmi", built))
+    shutil.rmtree(work, ignore_errors=True)
+    left = left_behind(work, built)
+    if left:
+        print("left behind, remove by hand:")
+        for item in left:
+            print(f"  {item}")
+        for result in results:
+            for line in why(result).splitlines() if result.returncode else []:
+                if "no such" not in line.lower():       # only something already removed, or never made
+                    print(f"  reason: {line}")
+
+
 def compose_copy(image: str, port: int, volume: str) -> str:
     """compose.yaml as shipped, with only the host port, the image and the volume name changed. The volume is
     fixed as roast-data in the real file, which would be someone's real cooks. Stops if that name is left in it."""
@@ -113,20 +186,22 @@ def compose_copy(image: str, port: int, volume: str) -> str:
 
 
 def run(image_arg: str) -> None:
-    work = Path(tempfile.mkdtemp(prefix=f"{P}-"))
+    work = Path(tempfile.mkdtemp(prefix=f"{P}-")).absolute()
     built = ""
     image = image_arg
     try:
         if image:
-            if docker("pull", image).returncode:
+            pull = docker("pull", image)
+            if pull.returncode:
                 if docker("image", "inspect", image).returncode:
-                    raise SystemExit(f"cannot pull {image} and there is no local copy")
+                    raise SystemExit(f"cannot pull {image} and there is no local copy: {why(pull)}")
                 print(f"  note  cannot pull {image}; testing the copy on this machine")
         else:
             print("building the image from this checkout")
             built = f"roast-smoke:{os.getpid()}"
-            if docker("build", "-q", "-t", built, str(ROOT)).returncode:
-                raise SystemExit("the image does not build")
+            build = docker("build", "-q", "-t", built, str(ROOT))
+            if build.returncode:
+                raise SystemExit(f"the image does not build:\n{why(build)}")
             image = built
         dinner = (datetime.now(timezone.utc) + timedelta(days=1)).replace(hour=18, minute=30, second=0, microsecond=0)
         cook = {"roast": {"weight_lb": 9, "length_in": 9, "girth_in": 19, "ribs": 4, "start_temp_f": 38},
@@ -142,7 +217,7 @@ def run(image_arg: str) -> None:
             ok("healthy within 90 s")
         else:
             bad("never became healthy")
-            print(docker("logs", P).stdout[-1500:])
+            show_logs(P)
         expect("runs as user 10001", docker("exec", P, "id", "-u").stdout.strip(), "10001")
         logs = docker("logs", P)
         (ok if "<this machine's address>" in logs.stdout + logs.stderr else bad)("logs print the address placeholder")
@@ -165,8 +240,15 @@ def run(image_arg: str) -> None:
             bad("cook did not start")
         reading = {"cmd": "reading", "args": {"probe": "m", "temp_f": 39}, "t": None}
         expect("a typed reading is accepted", jget(http(url + "/api/command", "POST", keyed, reading)[1], "ok"), True)
-        docker("restart", P)
-        (ok if wait_healthy(P) else bad)("healthy again after a restart")
+        restart = docker("restart", P)
+        if restart.returncode:
+            bad("docker restart")
+            print(why(restart))
+        elif wait_healthy(P):
+            ok("healthy again after a restart")
+        else:
+            bad("not healthy after a restart")
+            show_logs(P)
         resumed = http(url + "/api/cook/resume", "POST", keyed, {"cook_id": cook_id})[1]
         expect("the cook resumes after the restart", jget(resumed, "ok"), True)
         active = jget(http(url + "/api/state")[1], "cook_id")
@@ -185,7 +267,11 @@ def run(image_arg: str) -> None:
         print("4. the demo")
         dport = free_port()
         docker("run", "-d", "--name", f"{P}-demo", "-p", f"127.0.0.1:{dport}:8433", image, "--demo", "--loop", check=True)
-        (ok if wait_healthy(f"{P}-demo") else bad)("demo is healthy")
+        if wait_healthy(f"{P}-demo"):
+            ok("demo is healthy")
+        else:
+            bad("demo is not healthy")
+            show_logs(f"{P}-demo")
         expect("demo state says demo mode", jget(http(f"http://127.0.0.1:{dport}/api/state")[1], "mode"), "demo")
         docker("rm", "-f", "-v", f"{P}-demo")
 
@@ -194,21 +280,30 @@ def run(image_arg: str) -> None:
         (work / "compose.yaml").write_text(compose_copy(image, cport, f"{P}-compose-data"), encoding="utf-8")
         (work / ".env").write_text((ROOT / "example.env").read_text(encoding="utf-8")
                                    + f"\nROAST_KEY={KEY}\nTZ=UTC\nROAST_ALLOWED_HOSTS=smoke.example.com\n", encoding="utf-8")
-        up = docker("compose", "-p", f"{P}-c", "up", "-d", cwd=work)
+        up = compose(work, "up", "-d")
         (ok if up.returncode == 0 else bad)("docker compose up")
-        cid = docker("compose", "-p", f"{P}-c", "ps", "-q", "roast", cwd=work).stdout.strip().splitlines()
+        if up.returncode:
+            print(why(up))
+        ps = compose(work, "ps", "-q", "roast")
+        if ps.returncode:
+            print(f"docker compose ps failed: {why(ps)}")
+        cid = ps.stdout.strip().splitlines()
         cid_one = cid[0] if cid else ""
         if cid_one and wait_healthy(cid_one):
             ok("compose service healthy")
         else:
             bad("compose service not healthy")
+            if cid_one:
+                show_logs(cid_one)
         expect("the compose container runs the image under test",
                docker("inspect", "-f", "{{.Config.Image}}", cid_one).stdout.strip() if cid_one else "", image)
         curl = f"http://127.0.0.1:{cport}"
         expect("a name from ROAST_ALLOWED_HOSTS is answered", http(curl + "/", headers={"Host": "smoke.example.com"})[0], 200)
         expect("a local .home name is answered", http(curl + "/", headers={"Host": "roast.home"})[0], 200)
         expect("another public name gets 421", http(curl + "/", headers={"Host": "other.example.com"})[0], 421)
-        docker("compose", "-p", f"{P}-c", "down", "-v", cwd=work)
+        down = compose(work, "down", "-v")
+        if down.returncode:
+            print(f"docker compose down failed: {why(down)}")
 
         print("6. a ./data folder, owned for the container user")
         folder = work / "data"
@@ -221,21 +316,12 @@ def run(image_arg: str) -> None:
             ok("healthy on a bind-mounted folder")
         else:
             bad("not healthy on a folder")
-            print(docker("logs", f"{P}-folder").stdout[-600:])
+            show_logs(f"{P}-folder")
         started = http(f"http://127.0.0.1:{fport}/api/cook", "POST", keyed, cook)[1]
         expect("a cook can be saved to the folder", jget(started, "ok"), True)
         docker("rm", "-f", "-v", f"{P}-folder")
     finally:
-        for name in (P, f"{P}-demo", f"{P}-folder"):
-            docker("rm", "-f", "-v", name)
-        if (work / "compose.yaml").exists():
-            docker("compose", "-p", f"{P}-c", "down", "-v", cwd=work)
-        docker("volume", "rm", f"{P}-data", f"{P}-compose-data")
-        if (work / "data").exists() and image:   # files owned by the container's user: remove them through the image, last
-            docker("run", "--rm", "--user", "0", "--entrypoint", "rm", "-v", f"{work}:/w", image, "-rf", "/w/data")
-        if built:
-            docker("rmi", built)
-        shutil.rmtree(work, ignore_errors=True)
+        clean_up(work, image, built)
 
 
 def main(argv: list[str]) -> int:
@@ -256,4 +342,5 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]  # docker's messages on an older Windows console
     raise SystemExit(main(sys.argv[1:]))
