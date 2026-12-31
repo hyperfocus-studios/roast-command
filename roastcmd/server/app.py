@@ -41,10 +41,10 @@ from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict, roast_to_dict
 from ..words import skipped_readings
 from .awards_routes import add_awards_routes
+from .cooker_test_routes import add_cooker_test_routes
 from .debrief_routes import add_debrief_routes
 from .guard import BodyTooLarge, Guard, read_json
 from .notices_routes import add_notices_routes
-from .cooker_test_routes import add_cooker_test_routes
 from .simulation_routes import add_simulation_routes
 from .archive_routes import add_archive_routes
 from .launch import unfinished_cooks
