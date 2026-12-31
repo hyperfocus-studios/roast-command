@@ -8894,6 +8894,8 @@ def test_a_yes_that_does_not_get_through_keeps_the_question_and_says_why(browser
     page.route("**/api/cooks/*/command", lambda route: route.abort())
     page.locator(".banner-alarm button", has_text="Yes").click()
     page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Not sent')", timeout=10000)
+    shown = page.inner_text(".banner-alarm")
+    assert "Not sent: the server cannot be reached." in shown and "TypeError" not in shown   # not the browser's own error text
     assert _buttons(page) == ["Yes", "Earlier", "Not yet"] and page.evaluate(SOUNDING) is True
     assert s.eng.phase_at(s.now()).value == "low_roast"
     page.unroute("**/api/cooks/*/command")

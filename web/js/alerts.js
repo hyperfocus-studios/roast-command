@@ -155,7 +155,7 @@ function pullPrompt(id, n, error = '') {
   const answer = async back => {
     const r = FIXTURE ? { ok: true } : await command('pull', { prompt: true }, back ? Date.now() - back * 60000 : null, n.cook_id || undefined);
     if (r && r.ok) { silence(id); hush(n); }   // answered here, and through the server on every other screen
-    else pullPrompt(id, n, (r && r.message) || 'no answer from the server');
+    else pullPrompt(id, n, r && r.status && r.message ? r.message : 'the server cannot be reached.');   // no status: the request never got there, and the browser's own error text is not for the cook
   };
   const notYet = () => { silence(id); hushed.add(nid(n)); if (!FIXTURE) snoozeAlarm(n, SNOOZE_MIN); };
   showBanner({ id, level: 'alarm', text: noticeText(n), facts: [n.pull_next.ask, ...(error ? [`Not sent: ${error}`] : [])], actions: [
