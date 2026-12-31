@@ -8720,7 +8720,7 @@ def test_setup_shows_the_data_folder_and_warns_when_it_is_new(browser, live):
     folder = str(hub.store.root.resolve())
     assert folder in page.inner_text("#dataFolder")
     note = page.inner_text("#dataNew")
-    assert note.startswith(f"No earlier cooks, awards or saved ovens were found in {folder}.") and "different folder" in note
+    assert note.startswith(f"No earlier cooks, awards, or saved ovens were found in {folder}.") and "different copy of the app" in note
     page.wait_for_function("!!document.querySelector('#profile option[value=\"top-loin-low-slow\"]')")
     assert page.is_enabled("#profile")                      # a note, never a block
     hub.cookers.add("Oven")                                  # a saved oven: the folder is not new

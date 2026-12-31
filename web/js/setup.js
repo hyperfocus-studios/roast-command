@@ -240,9 +240,9 @@ function showDataFolder() {
   if (!d) return;
   $('dataPath').textContent = d.path;
   const where = d.container ? 'the data volume' : d.path;
-  $('dataNew').textContent = `No earlier cooks, awards or saved ovens were found in ${where}. If you expected them, ` +
+  $('dataNew').textContent = `No earlier cooks, awards, or saved ovens were found in ${where}. If you expected them, ` +
     (d.container ? 'check that this container uses the same data volume as before (--data /data/cooks).'
-      : 'you may have started the server from a different folder.');
+      : 'you may be running a different copy of the app, or one with a different --data folder.');
 }
 async function loadProfiles() {
   if (loading || prof) return;

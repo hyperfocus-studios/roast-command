@@ -206,6 +206,7 @@ class Hub:
                  radio: dict | None = None):
         self.store = store
         self.mode = mode
+        self.temp_data = False  # the cooks folder is a temp one (a simulated radio without --data): always new
         self.key = key or secrets.token_urlsafe(9)
         self.clock = clock or RealClock()
         self.radio_cfg = radio  # {"exe", "probes", "gain"} (tests: also "args", "max_restarts") or None
