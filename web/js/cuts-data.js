@@ -114,3 +114,25 @@ export const GROUPS = [
   { id: 'variety', name: 'Variety meats', animals: ['beef-variety', 'pork-variety', 'lamb-variety', 'poultry-variety'] },
   { id: 'seafood', name: 'Seafood', animals: ['seafood', 'fishside'], note: 'Roast Command plans thick roasts, not quick-cook or raw seafood.' },
 ];
+
+// The 3D models (roast3d/animals/): which animals have one, and which cut of this page each 3D cut is. The 3D ids are Mike's, the values are
+// this page's cut names after slug() (the page's cut id is <animal key>-<that>). A 3D cut with no entry here is a piece the page has no
+// cut for yet (a click still opens its section). Section ids need no table: they are the same on both sides.
+export const MODEL_3D = {
+  beef: {
+    'chuck-roast': 'chuck-roast', 'chuck-eye-roast': 'chuck-eye-roast', 'flat-iron': 'flat-iron-steak', denver: 'denver-steak',
+    'shoulder-clod': 'shoulder-clod-roast', 'prime-rib': 'prime-rib-roast', 'back-ribs': 'back-ribs', 'top-loin': 'top-loin-roast',
+    tenderloin: 'tenderloin-roast', 'top-sirloin': 'top-sirloin-steak', picanha: 'picanha', 'tri-tip': 'tri-tip-roast', bavette: 'bavette',
+    'rump-roast': 'rump-roast', 'brisket-point': 'brisket-point', 'brisket-flat': 'brisket-flat', 'short-ribs': 'short-ribs',
+    'skirt-steak': 'skirt-steak', 'hanger-steak': 'hanger-steak', 'flank-steak': 'flank-steak', 'sirloin-tip': 'sirloin-tip-roast',
+    'bottom-round': 'bottom-round-roast', 'eye-of-round': 'eye-of-round-roast', 'top-round': 'top-round-roast', 'fore-shank': 'fore-shank',
+  },
+  pork: {
+    jowl: 'pork-jowl', 'boston-butt': 'boston-butt', picnic: 'picnic-shoulder', 'country-ribs': 'country-style-ribs',
+    'rib-roast': 'bone-in-rib-roast', 'back-ribs': 'baby-back-ribs', 'loin-roast': 'boneless-loin-roast', tenderloin: 'tenderloin',
+    'sirloin-roast': 'sirloin-roast', 'spare-ribs': 'spare-ribs', belly: 'fresh-belly', 'ham-hock': 'ham-hock', 'hind-trotter': 'trotters',
+  },
+  lamb: { 'shoulder-roast': 'shoulder-roast', rack: 'rack-of-lamb', breast: 'breast', riblets: 'riblets', 'fore-shank': 'lamb-shank', 'hind-shank': 'lamb-shank' },
+  chicken: { drumette: 'drumettes', drumstick: 'drumsticks' },
+  turkey: { breast: 'turkey-breast', thigh: 'turkey-thighs', drumstick: 'turkey-drumsticks' },
+};

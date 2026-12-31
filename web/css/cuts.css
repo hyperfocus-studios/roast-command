@@ -52,3 +52,10 @@
 .cuts-found{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
 .cuts-found[hidden]{display:none}
 .cuts-found button small{color:var(--rc-text-secondary)}
+
+/* The 3D model (roast3d/cuts3d.js) takes the drawing's place; its box is black like the roast viewer. */
+.cuts-3d{display:flex;flex-direction:column;gap:8px}
+.cuts-3d[hidden],.cuts-to3d[hidden]{display:none}
+.cuts-3d-view{position:relative;width:100%;aspect-ratio:4/3;min-height:300px;background:#000;border:1px solid var(--rc-line);border-radius:var(--rc-radius-md);overflow:hidden}
+.cuts-3d .cuts-ph button,.cuts-to3d{min-height:44px}
+li.picked{outline:2px solid var(--rc-accent);outline-offset:2px}

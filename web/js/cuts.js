@@ -47,7 +47,7 @@ import { FIXTURE } from './state.js';
 import { getProfiles, planPreview } from './commands.js';
 import { $, esc, durHM, withKey } from './util.js';
 import { ART } from './cuts-art.js';
-import { ANIMALS, GROUPS } from './cuts-data.js';
+import { ANIMALS, GROUPS, MODEL_3D } from './cuts-data.js';
 
 const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 for (const [key, a] of Object.entries(ANIMALS)) for (const r of a.regions) for (const c of r.cuts) c.id = `${key}-${slug(c.name)}`;
@@ -99,8 +99,8 @@ function drawCard() {
   fillPics(el);
   document.querySelectorAll('#chart .reg').forEach(g => { g.classList.toggle('on', g.dataset.id === open); g.setAttribute('aria-expanded', String(g.dataset.id === pinned)); });
 }
-function show(id, pin) { open = id; if (pin) pinned = id; drawCard(); }
-function close() { const had = pinned; open = pinned = null; drawCard(); if (had) document.querySelector(`#chart .reg[data-id="${had}"]`)?.focus(); }
+function show(id, pin) { open = id; if (pin) pinned = id; drawCard(); if (pin && id) viewer?.focus(id); }
+function close() { const had = pinned; open = pinned = null; drawCard(); viewer?.focus(null); if (had) document.querySelector(`#chart .reg[data-id="${had}"]`)?.focus(); }
 
 function drawChart() {
   const a = art(), regs = animal().regions.filter(poly);
@@ -169,7 +169,47 @@ function drawAll() {
   const a = art();
   $('chart').toggleAttribute('hidden', !a); $('noDrawing').hidden = !!a; $('placeholder').hidden = !a?.placeholder;
   drawChart(); drawList(); drawCard();
+  mount3d();
 }
+
+// The 3D model (roast3d/cuts3d.js, Mike's) goes where the drawing goes, for an animal that has one and a browser that can draw it.
+// Anything else keeps the drawing and the list: no WebGL, reduced motion, an animal with no model, or a cut the model has no piece for.
+let viewer = null, want3d = !/[?&]3d=0\b/.test(location.search), tried = 0;   // ?3d=0 starts on the drawing
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function show3d(on) {
+  const a = art();
+  $('model3d').hidden = !on; $('to3d').hidden = on || !MODEL_3D[animalId] || reduced();
+  $('chart').toggleAttribute('hidden', on || !a); $('placeholder').hidden = on || !a?.placeholder; $('noDrawing').hidden = on || !!a;
+}
+function unmount3d() { viewer?.dispose(); viewer = null; $('view3d').replaceChildren(); show3d(false); }
+async function mount3d() {
+  const id = animalId, n = ++tried;
+  unmount3d();
+  if (!MODEL_3D[id] || reduced() || !want3d) return;
+  try {
+    const [{ createCuts }, { ANIMALS_3D }] = await Promise.all([import('../roast3d/cuts3d.js'), import('../roast3d/animals/index.js')]);
+    if (n !== tried) return;
+    show3d(true);   // the box needs its size before the viewer measures it
+    const model = ANIMALS_3D[id], map = MODEL_3D[id];
+    const v = createCuts($('view3d'), model, {
+      quality: 'auto', play: true,
+      onSelect: (cutId, sectionId) => {
+        const page = cutId && map[cutId] && `${id}-${map[cutId]}`;
+        const sec = animal().regions.find(r => page ? r.cuts.some(c => c.id === page) : r.id === sectionId);
+        if (sec) show(sec.id, true);
+        document.querySelectorAll('[data-cut-id].picked').forEach(e => e.classList.remove('picked'));
+        if (page) document.querySelectorAll(`[data-cut-id="${page}"]`).forEach(e => e.classList.add('picked'));
+        if (page) document.querySelector(`#card li[data-cut-id="${page}"]`)?.scrollIntoView({ block: 'nearest' });
+      },
+      onFocus: sectionId => { if (sectionId) { if (open !== sectionId && animal().regions.some(r => r.id === sectionId)) show(sectionId, true); } else if (pinned) close(); },
+    });
+    if (n !== tried) { v.dispose(); return; }
+    viewer = v;
+    $('model3d').dataset.animal = id;
+  } catch (e) { console.warn('3D view not available, keeping the drawing', e); unmount3d(); }
+}
+$('to2d').addEventListener('click', () => { want3d = false; unmount3d(); });
+$('to3d').addEventListener('click', () => { want3d = true; mount3d(); });
 
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && (open || pinned)) close(); });
 addEventListener('pointerdown', e => { if (pinned && !e.target.closest('#chart, #card, #list')) close(); });

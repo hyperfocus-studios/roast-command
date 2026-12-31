@@ -15,7 +15,8 @@ pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-URL = "/cuts.html?fixture=1"
+URL = "/cuts.html?fixture=1&3d=0"   # the drawing; the 3D tests below use URL3D
+URL3D = "/cuts.html?fixture=1"
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
@@ -43,7 +44,7 @@ def site():
 @pytest.fixture(scope="module")
 def browser():
     with sync_playwright() as pw:
-        b = pw.chromium.launch(channel=os.environ.get("PW_CHANNEL") or None, headless=True)
+        b = pw.chromium.launch(channel=os.environ.get("PW_CHANNEL") or None, headless=True, args=["--enable-unsafe-swiftshader"])
         yield b
         b.close()
 
@@ -332,4 +333,74 @@ def test_a_missing_picture_file_falls_back_to_a_generic_one_without_breaking_the
     assert page.locator("#card [data-cut-id='beef-back-ribs'] .pic svg path").count() == 1   # the generic picture
     assert page.evaluate("window.hit") is None   # a file's script never runs
     assert not errors, errors
+    page.close()
+
+
+# --- the 3D model on the page (spike, roast3d/cuts3d.js from #585) ---
+def _wait3d(page):
+    page.wait_for_function("document.querySelector('#model3d') && !document.querySelector('#model3d').hidden && window.__cuts3d !== undefined || document.querySelector('#view3d canvas')", timeout=20000)
+
+
+def _open3d(browser, site, **ctx):
+    page = browser.new_page(viewport={"width": 1280, "height": 900}, **ctx)
+    page.goto(site + URL3D)
+    page.wait_for_selector("body[data-ready='1']")
+    return page
+
+
+def test_beef_shows_the_3d_model_in_place_of_the_drawing_and_a_click_opens_the_card(browser, site):
+    page = _open3d(browser, site)
+    page.wait_for_selector("#view3d canvas", timeout=20000)
+    assert page.is_visible("#model3d") and page.is_hidden("#chart")
+    assert page.locator("#view3d button").count() > 0   # the 3D labels are buttons
+    page.locator("#view3d button:visible", has_text="Sirloin").first.click()   # the whole animal names its sections
+    assert page.get_attribute("#card", "data-open") == "sirloin"
+    page.locator("#view3d button:visible", has_text="Tri-tip").first.click()   # then its cuts
+    assert page.get_attribute("#card", "data-open") == "sirloin"
+    assert page.locator("#card li[data-cut-id='beef-tri-tip-roast'].picked").count() == 1
+    page.close()
+
+
+def test_the_list_still_has_every_cut_and_the_drawing_comes_back_on_request(browser, site):
+    page = _open3d(browser, site)
+    page.wait_for_selector("#view3d canvas", timeout=20000)
+    assert page.locator("#list li").count() > 25
+    page.click("#to2d")
+    assert page.is_visible("#chart") and page.is_hidden("#model3d") and page.locator("#view3d canvas").count() == 0
+    page.click("#to3d")
+    page.wait_for_selector("#view3d canvas", timeout=20000)
+    page.close()
+
+
+def test_an_animal_with_no_model_keeps_the_drawing_and_a_modelled_one_gets_the_viewer(browser, site):
+    page = _open3d(browser, site)
+    page.wait_for_selector("#view3d canvas", timeout=20000)
+    page.click("#animals button[data-animal='veal']")
+    assert page.is_visible("#chart") and page.is_hidden("#model3d") and page.locator("#view3d canvas").count() == 0
+    page.click("#animals button[data-animal='pork']")
+    page.wait_for_selector("#view3d canvas", timeout=20000)
+    assert page.get_attribute("#model3d", "data-animal") == "pork"
+    page.close()
+
+
+def test_reduced_motion_keeps_the_drawing(browser, site):
+    page = _open3d(browser, site, reduced_motion="reduce")
+    assert page.is_visible("#chart") and page.is_hidden("#model3d")
+    page.close()
+
+
+def test_the_3d_lookup_points_at_real_cuts_and_real_3d_ids(browser, site):
+    page = _open3d(browser, site)
+    bad = page.evaluate("""async () => {
+      const { MODEL_3D } = await import('/js/cuts-data.js'), { ANIMALS_3D } = await import('/roast3d/animals/index.js');
+      const { ANIMALS } = await import('/js/cuts-data.js'), slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      const bad = [];
+      for (const [k, map] of Object.entries(MODEL_3D)) {
+        const ids = new Set(ANIMALS_3D[k].cuts.map(c => c.id)), names = new Set(ANIMALS[k].regions.flatMap(r => r.cuts.map(c => slug(c.name))));
+        for (const [a, b] of Object.entries(map)) { if (!ids.has(a)) bad.push(k + ':3d:' + a); if (!names.has(b)) bad.push(k + ':page:' + b); }
+        if (!ANIMALS[k]) bad.push(k);
+      }
+      return bad;
+    }""")
+    assert bad == []
     page.close()
