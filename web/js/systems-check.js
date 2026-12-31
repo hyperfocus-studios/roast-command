@@ -1,0 +1,99 @@
+// The systems check on the setup page (#603): is the radio running, and is each selected probe heard? From
+// GET /api/radio/heard. It warns and never blocks: readings can be typed in, so Start does not depend on it.
+import { getHeard } from './state.js';
+import { $, LINK, ageText, probeBase } from './util.js';
+import { RADIO_STOPPED, RADIO_SILENT } from './words.js';
+
+const WORD = { ok: 'OK', warn: 'Needs attention', off: 'Not used' }, SHAPE = { ok: '●', warn: '▲', off: '○' };
+const row = (name, state, text) => ({ name, state, text });
+const forTime = s => (s < 120 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
+const isBle = d => d.transport === 'ble';
+
+// The transmitter that feeds a probe, the most recently read first (an entry without an id can match several)
+function source(heard, id) {
+  const all = [...heard.devices.filter(d => d.ours), ...(heard.unheard || [])].flatMap(d => d.probes.filter(p => p.probe_id === id).map(p => ({ d, p })));
+  return all.sort((a, b) => probeBase(a.d, a.p) - probeBase(b.d, b.p))[0] || null;
+}
+
+function radioLine(heard, probes, chosen, more) {
+  const sm = heard.summary;
+  if (!heard.running) {
+    // a probe list that does not load leaves no probes to select, and the radio off
+    const text = sm.start_error ? `The radio did not start: ${sm.start_error}`
+      : probes && !probes.length ? 'Check that rtl_433 is installed and the probe list loads, then restart the server.' : RADIO_STOPPED;
+    return row('Radio', 'warn', text);
+  }
+  if (chosen.length && chosen.every(c => c.src && isBle(c.src.d))) return row('Radio', 'off', 'Every selected probe uses Bluetooth.');
+  if (sm.receiver_message) return row('Radio', 'warn', sm.receiver_message);
+  // The server counts silence only while a cook waits on its probes, so before the first cook the ages say it. Without the
+  // control key the neighbors' ages are not sent, only how many there are: then silence is not known.
+  const radio = heard.devices.filter(d => !isBle(d)), hidden = heard.full ? 0 : sm.others;
+  const newest = Math.min(...radio.map(d => d.seconds_since + more));
+  if (sm.radio_silent || (radio.length && !hidden && newest >= LINK.lostGapS)) return row('Radio', 'warn', RADIO_SILENT);
+  if (!radio.length && !hidden) return row('Radio', 'warn', 'Switch on each transmitter. Nothing heard yet.');
+  return row('Radio', 'ok', 'Running and receiving.');
+}
+
+function probeLine({ name, src }, radioOk, more) {
+  const never = !src || src.d.status === 'not_heard' || src.p.temp_f == null;
+  const age = never ? null : probeBase(src.d, src.p) + more;
+  if (never || age >= LINK.lostGapS) {
+    const reason = never ? 'No reading yet.' : `No reading for ${forTime(age)}.`;
+    if (src && isBle(src.d)) return row(name, 'warn', `Check power, distance, and TempPro app closed. ${reason}`);
+    return row(name, 'warn', `${radioOk ? 'Check plug, distance, and batteries.' : 'Fix the radio first.'} ${reason}`);
+  }
+  const reads = `${Math.round(src.p.temp_f)}°F, read ${ageText(Math.round(age))}`;
+  // the limit is for rtl_433's own scale (LINK, util.js)
+  if (src.d.signal_scale === 'dbfs' && src.d.snr_db != null && src.d.snr_db < LINK.weakSnrDb) return row(name, 'warn', `Move the transmitter closer to the receiver. Weak signal: ${reads}.`);
+  return row(name, 'ok', reads);
+}
+
+// One line per item. `probes`: the overview's (null: not loaded). `on(id)`: selected for this cook. `none`: "No radio probes".
+// `more`: seconds since `heard` was fetched, so an answer that is not renewed goes old instead of staying OK.
+export function checkLines(heard, { probes, on, none }, more = 0) {
+  if (none) return [row('Radio and probes', 'off', 'You chose "No radio probes". Type the readings in.')];
+  if (!heard) return [row('Radio and probes', 'warn', 'Could not load the radio status. Check that the server is running. Your entries are kept.')];
+  if (!heard.radio) return [row('Radio and probes', 'off', 'The server runs without a radio. Type the readings in.')];
+  const chosen = (probes || []).filter(p => on(p.probe_id)).map(p => ({ name: p.label || p.probe_id, src: source(heard, p.probe_id) }));
+  const radio = radioLine(heard, probes, chosen, more), lines = [radio];
+  if (probes && !probes.length) { if (heard.running) lines.push(row('Probes', 'warn', 'Name your probes on the Probes page. None has a name yet.')); }
+  else if (probes && !chosen.length) lines.push(row('Probes', 'warn', 'Select this roast\'s probes, or "No radio probes".'));
+  return [...lines, ...chosen.map(c => probeLine(c, radio.state !== 'warn', more))];
+}
+
+export function mountSystemsCheck(choices, recheck) {
+  let heard = null, at = 0, asked = 0, shown = 0;
+  const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };   // the summary is read aloud: only when it changes
+  function render() {
+    if (!shown) return;   // no answer yet: the page says "Checking…"
+    const lines = checkLines(heard, choices(), heard ? (Date.now() - at) / 1000 : 0), n = lines.filter(l => l.state === 'warn').length;
+    put($('sysSum'), n ? `${n} ${n === 1 ? 'item needs' : 'items need'} attention` : lines.some(l => l.state === 'ok') ? 'Radio and probes OK' : 'No radio probes in use');
+    $('sysSum').className = 'sum ' + (n ? 'warn' : lines.some(l => l.state === 'ok') ? 'ok' : 'off');
+    $('sysList').replaceChildren(...lines.map(l => {
+      const li = document.createElement('li'), add = (tag, text, cls = '') => { const e = document.createElement(tag); e.textContent = text; e.className = cls; li.append(e); return e; };
+      li.className = l.state;
+      add('b', l.name);
+      add('span', `${SHAPE[l.state]} ${WORD[l.state]}`, 'state');
+      add('small', l.text);
+      return li;
+    }));
+  }
+  // A slow answer never replaces a newer one
+  async function load() {
+    const mine = ++asked;
+    render();
+    let got = null;
+    try { got = await getHeard(); } catch (e) { /* said in the list; the next check tries again */ }
+    if (mine < shown) return;
+    shown = mine; heard = got; at = Date.now();
+    render();
+  }
+  $('sysAgain').addEventListener('click', async () => {
+    const b = $('sysAgain');
+    if (b.getAttribute('aria-disabled')) return;
+    b.setAttribute('aria-disabled', 'true'); b.textContent = 'Checking…';   // not `disabled`, which would drop the focus
+    await Promise.all([load(), recheck()]);
+    b.removeAttribute('aria-disabled'); b.textContent = 'Check again';
+  });
+  return { load, render };
+}

@@ -112,3 +112,15 @@ a.back{color:var(--ink2);text-decoration:none;font-weight:600}
 .pk .mv{color:var(--rc-status-info);font-size:14px}
 .pk.none{margin-top:12px;border-style:dashed}
 .need{margin:8px 0 0;color:var(--warn);font-weight:600}
+/* systems check (#603): one line per item, in words as well as color */
+.syscheck .top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.syscheck button{font:600 15px var(--font);min-height:44px;padding:0 1em;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.syscheck .sum{margin:4px 0 8px;font-weight:700;font-size:18px}
+.syscheck ul{list-style:none;margin:0;padding:0}
+.syscheck li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:8px 0;border-top:1px solid var(--line)}
+.syscheck li b{overflow-wrap:anywhere}
+.syscheck li small{grid-column:1/-1;color:var(--ink2);font-size:15px;overflow-wrap:anywhere}
+.syscheck .state{font-weight:700;font-size:14px;white-space:nowrap}
+.syscheck .ok .state,.syscheck .sum.ok{color:var(--good)}
+.syscheck .warn .state,.syscheck .sum.warn{color:var(--warn)}
+.syscheck .off .state,.syscheck .sum.off{color:var(--ink3)}
