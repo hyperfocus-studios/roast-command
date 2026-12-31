@@ -16,6 +16,8 @@ cook, and the dashboard pages load from fixtures with `?fixture=1`.
 install). Add `--all` for the browser tests and the backtest that CI also runs. `--coverage` shows how much of
 `roastcmd/` the unit tests cover (`python -m pip install -r requirements-dev.txt` first; it never fails, and it
 cannot be combined with `--all`).
+Before asking for a review, `python scripts/pr_ready.py` checks your committed branch and PR description for what reviews
+keep finding (screenshots, backtest numbers, conflicts with master and the open PRs). It only reports.
 Separately, the repo rules in `check.py` print a note when a commit uses an email address that is new to the
 project, so a work address does not leak into your commits. Fix the last commit with
 `git config user.email ...` and `git commit --amend --no-edit --reset-author`.
