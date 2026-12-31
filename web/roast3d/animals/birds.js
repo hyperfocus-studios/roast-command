@@ -11,10 +11,18 @@ function feather(a, b, w, side, bend = [0, 0, 0]) {
     c: a.map((v, i) => v + dir[i] * t + bend[i] * 4 * t * (1 - t)), p: side.map(v => v * w * k), q: n.map(v => v / len * 0.016 * k) }));
 }
 
+// one part of the wing from joint `a` to joint `b` ([x, y, z]): rows of [how far along, half height, half width]
+function limb(a, b, rows) {
+  const d = b.map((v, i) => v - a[i]), len = Math.hypot(d[0], d[2]), up = [-d[2] / len, 0, d[0] / len], k = Math.sign(up[2]);
+  return rows.map(([t, h, w]) => ({ c: a.map((v, i) => v + d[i] * t), p: up.map(v => v * h * k), q: [0, w, 0] }));
+}
+// the joints of a folded wing: the elbow points back, the wrist forward
+const SHOULDER = [-0.84, 0.50, 1.83], ELBOW = [0.16, 0.71, 1.66], WRIST = [-0.70, 0.67, 1.37], WING_END = [0.20, 0.71, 1.22];
+
 const SECTIONS = [
   { id: 'bird-breast', name: 'Breast', off: [-0.62, 0.10, 0.06], up: false },
   { id: 'bird-body', name: 'Body', off: [0, 0, 0.74] },
-  { id: 'bird-wing', name: 'Wing', off: [-0.10, 0.60, 0.40] },
+  { id: 'bird-wing', name: 'Wing', off: [0.06, 0.62, 0.52] },
   { id: 'bird-thigh', name: 'Thigh', off: [0.66, 0.34, 0.22] },
   { id: 'bird-drumstick', name: 'Drumstick', off: [0.66, 0.34, 0.06], up: false },
 ];
@@ -22,18 +30,19 @@ const SECTIONS = [
 const cuts = (neck, wide, drum) => {
   const out = rings => rings.map(([x, y, ...r]) => [x, y + wide, ...r]);
   const THIGH = out([[0.56, 0.36, 1.66, 0.26, 0.17, 0], [0.50, 0.42, 1.46, 0.38, 0.25, 0], [0.38, 0.45, 1.24, 0.36, 0.25, 0], [0.26, 0.46, 1.04, 0.26, 0.20, 0]]);
-  const DRUMETTE = out([[-0.94, 0.46, 1.71, 0.05, 0.05, 1.57], [-0.86, 0.50, 1.72, 0.12, 0.10, 1.57], [-0.62, 0.62, 1.745, 0.155, 0.125, 1.57], [-0.28, 0.67, 1.755, 0.14, 0.11, 1.57], [0.06, 0.67, 1.76, 0.10, 0.09, 1.57]]);
-  const FLAT = out([[-0.88, 0.55, 1.51, 0.035, 0.04, 1.57], [-0.78, 0.60, 1.495, 0.09, 0.08, 1.57], [-0.52, 0.68, 1.47, 0.12, 0.10, 1.57], [-0.18, 0.71, 1.50, 0.115, 0.09, 1.57], [0.14, 0.70, 1.56, 0.095, 0.08, 1.57]]);
-  const TIP = out([[-0.80, 0.59, 1.37, 0.02, 0.03, 1.57], [-0.70, 0.63, 1.33, 0.06, 0.06, 1.57], [-0.48, 0.69, 1.27, 0.08, 0.06, 1.57], [-0.14, 0.72, 1.31, 0.07, 0.05, 1.57], [0.16, 0.70, 1.38, 0.03, 0.025, 1.57]]);
+  const wing = (a, b, rows) => limb(a, b, rows).map(ring => ({ ...ring, c: [ring.c[0], ring.c[1] + wide, ring.c[2]] }));
+  const DRUMETTE = wing(SHOULDER, ELBOW, [[0, 0.10, 0.09], [0.12, 0.165, 0.13], [0.30, 0.185, 0.145], [0.52, 0.15, 0.12], [0.76, 0.10, 0.09], [0.93, 0.095, 0.085], [1, 0.075, 0.07]]);
+  const FLAT = wing(ELBOW, WRIST, [[0, 0.075, 0.07], [0.10, 0.10, 0.085], [0.32, 0.135, 0.095], [0.58, 0.125, 0.085], [0.82, 0.09, 0.075], [0.94, 0.085, 0.07], [1, 0.065, 0.055]]);
+  const TIP = wing(WRIST, WING_END, [[0, 0.06, 0.055], [0.12, 0.085, 0.065], [0.34, 0.095, 0.06], [0.62, 0.065, 0.045], [0.85, 0.035, 0.03], [1, 0.008, 0.008]]);
   return [
     { id: 'neck', name: 'Neck', in: 'bird-body', tube: neck, mid: true, tones: DARK, off: [-0.34, 0, 0.12], up: true },
     { id: 'back', name: 'Back', in: 'bird-body', x: [-1.02, 1.32], a: [30, 90], r: [0.62, 1], more: [{ x: [0.62, 1.32], a: [-90, 30], r: [0.5, 1] }], tones: DARK, off: [0.12, 0.02, 0.12], up: true },
     { id: 'wishbone', name: 'Wishbone', in: 'bird-breast', x: [-1.22, -1.02], a: [-90, 90], r: [0.2, 1], tones: WHITE, off: [-0.34, 0.02, 0.06] },
     { id: 'breast', name: 'Breast', in: 'bird-breast', x: [-1.02, 0.62], a: [-90, 30], r: [0.55, 1], tones: WHITE, off: [-0.02, 0.10, 0] },
     { id: 'tender', name: 'Tender', in: 'bird-breast', x: [-0.72, 0.36], a: [-84, -66, -70, -20], r: [0.24, 0.5], tones: WHITE, off: [0.04, 0.42, -0.66] },
-    { id: 'drumette', name: 'Drumette', in: 'bird-wing', tube: DRUMETTE, tones: WHITE, off: [-0.36, 0.04, 0.12], up: true },
-    { id: 'flat', name: 'Flat', in: 'bird-wing', tube: FLAT, tones: WHITE, off: [0.30, 0.10, 0.10], up: true },
-    { id: 'wing-tip', name: 'Wing tip', in: 'bird-wing', tube: TIP, tones: WHITE, off: [0.92, 0.14, 0.34], up: true },
+    { id: 'drumette', name: 'Drumette', in: 'bird-wing', tube: DRUMETTE, tones: WHITE, off: [-0.12, 0.02, 0.14], up: true },
+    { id: 'flat', name: 'Flat', in: 'bird-wing', tube: FLAT, tones: WHITE, off: [0.10, 0.08, 0.02], up: true },
+    { id: 'wing-tip', name: 'Wing tip', in: 'bird-wing', tube: TIP, tones: WHITE, off: [0.02, 0.14, -0.12], up: true },
     { id: 'thigh', name: 'Thigh', in: 'bird-thigh', tube: THIGH, tones: DARK, off: [0.12, 0.04, 0.02], up: true },
     { id: 'drumstick', name: 'Drumstick', in: 'bird-drumstick', tube: [[0.26, 0.46, 1.04, 0.26, 0.20, 0], ...drum].map(([x, y, ...r]) => [x, y + wide, ...r]), tones: DARK, off: [0.12, 0.04, -0.02] },
   ];
@@ -44,8 +53,8 @@ const foot = (x, y, z, k) => {
   return [[[[x, y, z, 0.085 * k, 0.08 * k, 0], [x - 0.04, y, z * 0.6, 0.05 * k, 0.05 * k, 0], [x - 0.11, y, 0.10, 0.05 * k, 0.05 * k, 0], [x - 0.12, y, 0.02, 0.065 * k, 0.065 * k, 0]]],
     ...[[-0.36, 0], [-0.28, 0.20], [-0.28, -0.20], [0.20, 0]].map(([a, b]) => [toe(a * k, b * k)])];
 };
-// the long feathers of a folded wing
-const wingFeathers = y => [0, 1, 2, 3].map(i => [feather([0.02, y, 1.72 - 0.11 * i], [0.98 - 0.13 * i, y - 0.10, 1.70 - 0.13 * i], 0.10, [0.05, 0, 1])]);
+// the flight feathers of a folded wing: the long ones low, each lying over the next
+const wingFeathers = y => [0, 1, 2, 3, 4, 5].map(i => [feather([0.10 - 0.02 * i, y - 0.012 * i, 1.70 - 0.085 * i], [0.66 + 0.075 * i, y - 0.10 - 0.012 * i, 1.74 - 0.075 * i], 0.085, [0.12, 0, 1], [0, 0.02, -0.03])]);
 
 const CHICKEN_NECK = [[-0.98, 0, 1.90, 0.27, 0.23, 0.35], [-1.06, 0, 2.12, 0.21, 0.18, 0.25], [-1.12, 0, 2.34, 0.165, 0.14, 0.15], [-1.16, 0, 2.54, 0.14, 0.12, 0.1]];
 const CHICKEN_DRUM = [[0.33, 0.46, 0.88, 0.215, 0.17, 0], [0.42, 0.46, 0.70, 0.135, 0.115, 0], [0.48, 0.46, 0.56, 0.085, 0.08, 0]];
@@ -68,7 +77,7 @@ export const CHICKEN = {
   ghosts: [
     { off: [-0.46, 0, 1.06], tubes: CHICKEN_HEAD }, { off: [0.44, 0, 0.86], tubes: CHICKEN_TAIL },
     { off: [0.78, 0.38, 0], both: true, tubes: foot(0.48, 0.46, 0.56, 1) },
-    { off: [1.02, 0.70, 0.52], both: true, tubes: wingFeathers(0.69) },
+    { off: [0.40, 0.66, 0.86], both: true, tubes: wingFeathers(0.69) },
   ],
   view: { at: [0.20, 1.62], rise: 0.45, half: [2.05, 0.75], high: [1.75, 0.45], over: true, scan: [-1.7, 2.3], sheet: [0.95, 3.2], marks: [[-2.6, -1.5, 0], [3.0, 1.5, 4.2]] },
 };
@@ -94,7 +103,7 @@ export const TURKEY = {
   ghosts: [
     { off: [-0.46, 0, 1.06], tubes: TURKEY_HEAD }, { off: [0.62, 0, 0.80], tubes: FAN },
     { off: [0.78, 0.38, 0], both: true, tubes: foot(0.50, 0.58, 0.50, 1.15) },
-    { off: [1.02, 0.70, 0.52], both: true, tubes: wingFeathers(0.81) },
+    { off: [0.40, 0.66, 0.86], both: true, tubes: wingFeathers(0.81) },
   ],
   view: { at: [0.10, 1.70], rise: 0.45, half: [2.15, 0.75], high: [1.85, 0.45], over: true, scan: [-1.9, 1.9], sheet: [1.45, 3.45], marks: [[-2.7, -1.75, 0], [3.0, 1.75, 4.4]] },
 };
