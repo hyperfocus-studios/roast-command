@@ -1437,7 +1437,8 @@ def _serve(tmp_path, probes):
 
     pfile = tmp_path / "probes.json"
     pfile.write_text(json.dumps(probes), encoding="utf-8")
-    radio = {"exe": sys.executable, "probes": str(pfile), "args": ["-c", "import time; time.sleep(120)"], "max_restarts": 0}
+    # a stand-in radio that outlasts any test: when it ends, the server raises its "Radio has stopped" alarm on every page
+    radio = {"exe": sys.executable, "probes": str(pfile), "args": ["-c", "import time; time.sleep(1800)"], "max_restarts": 0}
     hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key=LIVE_KEY, radio=radio)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -1461,6 +1462,7 @@ def _serve(tmp_path, probes):
     yield base, hub, post
     server.should_exit = True
     th.join(10)
+    hub.radio.stop()   # uvicorn can fail while a page is closing, and then the server never stops its radio
     assert not th.is_alive(), "the test server did not stop within 10 s"
 
 
@@ -1959,13 +1961,29 @@ def _close(screens):
         page.close()
 
 
+def _wait_alarm(page, js, what, arg=None):
+    """60 s: on a loaded machine with no graphics card (as in CI) the dashboard showed an alarm up to 30 s late (#624). Shorter than the server's repeat of a pull
+    alarm (alerts.PULL_REPEAT_MIN), so a lost alarm still fails. Then the page's own banners and notices say which it was."""
+    try:
+        page.wait_for_function(js, arg=arg, timeout=60000)
+    except PWTimeout:
+        try:   # not evaluate(): it has no time limit if the page is stuck
+            seen = page.wait_for_function("""import('/js/state.js').then(s => ({
+                banners: [...document.querySelectorAll('.banners')].map(b => b.innerText),
+                notices: s.store.view.notices.map(n => [n.level, n.cook_id, n.text]) }))""", timeout=10000).json_value()
+            seen = f"banners: {seen['banners']}\nnotices: {seen['notices']}"
+        except PWTimeout:
+            seen = "the page did not answer for 10 s more, so its banners and notices are not known"
+        raise AssertionError(f"{what} within 60 s on {page.url.split('?')[0]}\n{seen}") from None
+
+
 def _rings(page, text):
-    page.wait_for_function("t => [...document.querySelectorAll('.banner-alarm')].some(b => b.textContent.includes(t))", arg=text, timeout=20000)
+    _wait_alarm(page, "t => [...document.querySelectorAll('.banner-alarm')].some(b => b.textContent.includes(t))", f"no alarm with {text!r}", text)
     assert page.evaluate(SOUNDING) is True
 
 
 def _quiet(page):
-    page.wait_for_function("!document.querySelector('.banner-alarm')", timeout=10000)
+    _wait_alarm(page, "!document.querySelector('.banner-alarm')", "an alarm did not go away")
     assert page.evaluate(SOUNDING) is False
 
 
@@ -2136,11 +2154,11 @@ def test_an_answered_relink_question_stops_only_its_own_alarms(browser, live, la
         _rings(page, CHECK)
     _ask_relink(hub)                                       # takes that alarm's place on the first cook's banner
     for page in (one, two):
-        page.wait_for_function("[...document.querySelectorAll('.banner-alarm')].filter(b => b.textContent.includes('transmitter 4000')).length === 2", timeout=20000)
+        _wait_alarm(page, "[...document.querySelectorAll('.banner-alarm')].filter(b => b.textContent.includes('transmitter 4000')).length === 2", "not two alarms with 'transmitter 4000'")
     _answer(asker, label)
     for page in (one, two):
         _rings(page, CHECK)                                # nobody answered this one: back, with its sound
-        page.wait_for_function("document.querySelectorAll('.banner-alarm').length === 1", timeout=10000)
+        _wait_alarm(page, "document.querySelectorAll('.banner-alarm').length === 1", "not one alarm left")
         assert "transmitter 4000" not in page.inner_text(".banners")
     _press_silence(two)
     for page in (one, two):
@@ -9153,6 +9171,45 @@ def test_setup_shows_the_data_folder_and_warns_when_it_is_new(browser, live):
     page.reload()
     page.wait_for_selector("#dataFolder:not([hidden])")
     assert page.is_hidden("#dataNew") and not problems
+
+
+# ------------------------------------------------------------------ asking whether the door was opened (#590)
+
+_DIP = {"at": "2026-12-24T16:10:00-08:00", "from_f": 348.0, "to_f": 305.0}
+
+
+def _asked_about_the_door(browser, site, control=True):
+    page, st, sent = _doubtful(browser, site, "phone.html", 390, 844, control)
+    page.evaluate("n => tell(n)", {"type": "notice", "id": "c/n9", "level": "warn", "t": st["now"], "cook_id": st["cook_id"],
+                                   "cook_name": st["cook_name"], "door_dip": _DIP,
+                                   "text": "The oven air dropped from 348 to 305 F. Was the door opened?"})
+    page.locator(".banner-warn button", has_text="Dismiss").first.click()    # the probe warning, to leave the question up top
+    page.wait_for_selector(".banner-warn button:has-text('Yes, door opened')")
+    return page, sent
+
+
+def test_yes_logs_the_door_at_the_start_of_the_dip(browser, site):
+    page, sent = _asked_about_the_door(browser, site)
+    if shots := os.environ.get("BROWSER_SHOTS"):
+        page.screenshot(path=f"{shots}/door-question-390.png")
+    page.locator(".banner-warn button", has_text="Yes, door opened").click()
+    page.wait_for_function("!document.querySelector('.banner-warn')")
+    assert [(c[1]["cmd"], c[1]["t"]) for c in sent] == [("door", _DIP["at"])]
+    page.close()
+
+
+def test_no_sends_nothing_and_without_control_there_is_no_question_to_answer(browser, site):
+    page, sent = _asked_about_the_door(browser, site)
+    page.locator(".banner-warn button", has_text="No").click()
+    page.wait_for_function("!document.querySelector('.banner-warn')")
+    assert sent == []
+    page.close()
+    page, _, _ = _doubtful(browser, site, "phone.html", 390, 844, control=False)
+    page.evaluate("n => tell(n)", {"type": "notice", "id": "c/n9", "level": "warn", "t": _MOVED[0]["t"], "cook_id": "x", "cook_name": "x",
+                                   "door_dip": _DIP, "text": "The oven air dropped from 348 to 305 F. Was the door opened?"})
+    page.wait_for_function("document.querySelectorAll('.banner').length === 2")
+    assert not page.locator(".banner button", has_text="Yes, door opened").count()
+    page.close()
 
 
 # ---------------------------------------------------------------- the question at the pull temp (#586)

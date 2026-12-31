@@ -27,7 +27,7 @@
   <span id="picked" role="status"></span>
 </div>
 <script type="module">
-// ?animal=beef|pork|lamb|chicken|turkey, ?frame=1..210 holds the clip on a frame, ?still stops the turning, ?noplay starts taken apart, ?pick=<cut id>, ?section=<section id>, ?bare hides the buttons, ?quality=low
+// ?animal=<a key of ANIMALS_3D, such as pork or frog>, ?frame=1..210 holds the clip on a frame, ?still stops the turning, ?noplay starts taken apart, ?pick=<cut id>, ?section=<section id>, ?bare hides the buttons, ?quality=low
 import { createCuts, cutsOf } from './cuts3d.js';
 import { ANIMALS_3D } from './animals/index.js';
 const q = new URLSearchParams(location.search), $ = id => document.getElementById(id);

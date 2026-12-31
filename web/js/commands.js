@@ -98,6 +98,9 @@ export const snoozeAlarm = (n, min) =>
 // The cook checked a probe that may have moved: its position is right. It may be another cook's than this page's.
 export const confirmProbe = (cookId, probeId) =>
   post(`/api/cooks/${encodeURIComponent(cookId)}/command`, { cmd: 'confirm_probe', args: { probe_id: probeId }, t: null });
+// The oven air dipped and the cook says the door was opened: logged at the start of the dip, not now (#590).
+export const logDoorAt = (cookId, at) =>
+  post(`/api/cooks/${encodeURIComponent(cookId)}/command`, { cmd: 'door', args: {}, t: at });
 // The probes in doubt, from State (`moved_probes`), each with its button: they stay after the warning's banner is gone.
 // Drawn again only when they change, so the button keeps its focus and a press is not lost.
 const WARN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="var(--rc-status-warn)" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="var(--rc-status-warn)" stroke-width="2.4" stroke-linecap="round"/></svg>';
