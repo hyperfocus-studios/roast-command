@@ -61,7 +61,6 @@
     <h2 class="rc-title" id="crewH">Who was on this cook?</h2>
     <p class="notes" id="crewText" hidden></p>
     <form id="crewForm" hidden>
-      <p class="why">Exports include these names unless you leave them out. Names in notes and in the cook&rsquo;s name stay.</p>
       <div id="crewRows"></div>
       <datalist id="crewNames"></datalist>
       <div class="go"><button type="button" class="plain" id="crewAdd">Add a person</button><button type="submit" id="crewSave">Save crew</button><span id="crewMsg" role="status"></span></div>
@@ -73,6 +72,13 @@
     <form id="notesForm" hidden>
       <textarea id="notes" rows="6" maxlength="10000" aria-labelledby="notesH" placeholder="What would you change next time?"></textarea>
       <div class="go"><button type="submit" id="saveBtn">Save notes</button><span id="saveMsg" role="status"></span></div>
+    </form>
+  </section>
+  <section class="p" id="exportBox" aria-labelledby="exportH" hidden>
+    <h2 class="rc-title" id="exportH">Export this cook</h2>
+    <p class="notes">Download a zip of its readings, forecasts, alerts, and notes.</p>
+    <form id="exportForm">
+      <div class="go"><button type="submit" id="exportBtn">Download cook</button><span id="exportMsg" role="status"></span></div>
     </form>
   </section>
   <section class="p logp" aria-labelledby="logH">

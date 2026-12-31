@@ -83,12 +83,12 @@ probe (unchanged); the server says which cook holds each probe:
   minutes are than the best five minutes this run) and a `hint` when that drop is 10 dB or more (a guess for now: it
   says the distance, the oven door or the battery may be the cause, and leaves the battery out for a device that reports
   its own), and from the models table `name`, `tested` and `battery_reported` (null for a model not in it). The reply
-  also has `summary`: `{ours, others, connected, weak, lost, not_heard, radio_silent, receiver_error, receiver_message, worst}` for a dashboard card. It starts
+  also has `summary`: `{ours, others, connected, weak, lost, not_heard, radio_silent, start_error, receiver_error, receiver_message, worst}` for a dashboard card. It starts
   from the probe map: `ours` counts the map's transmitters, and `not_heard` is those nothing has been heard from since the
   server started (a flat battery at the start looks like this), which `worst` ranks first, then lost, weak and connected;
   among equals `worst` is one with a hint. "Connected" means the transmitter is heard, not that a probe is plugged in
   (an unplugged jack still counts). When rtl_433 itself prints nothing, every transmitter turns "lost", so the card should
-  check `radio_silent` first and say the radio is silent, as the pages do. `receiver_error` is what rtl_433 said when it keeps ending at once without printing (the `usb_open` or `usb_claim_interface` line when another program holds the USB receiver, "No supported devices found" when none is plugged in, otherwise its exit code; #274), otherwise null, and it clears when a run stays alive for 30 s or the radio is started again. `receiver_message` is what is wrong with the receiver in plain words, the same as the notice, and null while `receiver_error` is null; the Probes page and the home card show it with `receiver_error` in place of the advice to check the dongle and the antenna, also for a transmitter that was heard earlier in the cook (#312); the cook gets a notice too, and while `receiver_message` is set the Probes page and the home card say "the radio can't hear anything" in place of the counts, the silence notice, the Probes page and the home card leave out the advice to switch each transmitter off and on (the receiver message is the only advice), and every `not_heard` row's hint says what is wrong with the receiver, not that the battery is flat. A device that is not ours is named with "or a
+  check `radio_silent` first and say the radio is silent, as the pages do. `start_error` is why the radio is not running (a probe list that is missing or does not load), as in its notice, else null; the Probes page shows it in place of the advice to restart the server (#584). `receiver_error` is what rtl_433 said when it keeps ending at once without printing (the `usb_open` or `usb_claim_interface` line when another program holds the USB receiver, "No supported devices found" when none is plugged in, otherwise its exit code; #274), otherwise null, and it clears when a run stays alive for 30 s or the radio is started again. `receiver_message` is what is wrong with the receiver in plain words, the same as the notice, and null while `receiver_error` is null; the Probes page and the home card show it with `receiver_error` in place of the advice to check the dongle and the antenna, also for a transmitter that was heard earlier in the cook (#312); the cook gets a notice too, and while `receiver_message` is set the Probes page and the home card say "the radio can't hear anything" in place of the counts, the silence notice, the Probes page and the home card leave out the advice to switch each transmitter off and on (the receiver message is the only advice), and every `not_heard` row's hint says what is wrong with the receiver, not that the battery is flat. A device that is not ours is named with "or a
   similar model", because the TP12 decoder also covers other ThermoPro models. `unheard` lists those never-heard
   transmitters in the shape of a device (with `probes`, `hint` and status `not_heard`, but no signal, first or last heard, or packet fields; `seconds_since` is a placeholder), so a page can show them.
   The 10 dB hint is a guess. In 4,795 packets from our logs (Dec 20 to 23) nothing was weaker than -12.1 dB, which looks like
@@ -135,6 +135,9 @@ an alert down on every page and stops its sound (`alerts.ended_steps`, `alarm_ov
 Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast,
 its notes and the pages' text in the rest and the preheat (State `rest_oven`) use too. With no oven probe reading, the
 "check the oven" step and the alarm to start the sear both wait for the end of the rest and the planned preheat.
+When the rest ends is also decided in one place, `CookEngine.rest_end`: with a sear, a rest waits for a later dinner, at most until
+90 min after the pull (`docs/VIEW_STATE.md`, #398). "The rest" in the table is that one. When the dinner time moves the end of the
+rest past an alert that is up, the alert is taken down and sounds again at its new time.
 
 | Alert | Level | When |
 |---|---|---|
@@ -333,12 +336,17 @@ python -m roastcmd.archive export COOK_ID [-o FILE] [--raw] [--no-names]     # w
 python -m roastcmd.archive import FILE
 ```
 
+On a page: open the cook under Past cooks and use "Export this cook" (only with the control key). It always leaves out the crew's names and the raw radio log. There is no import button yet.
+
 The server does the same with `GET /api/cooks/{id}/export` and `POST /api/cooks/import`, both with the
 control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
 
 * The raw radio log is left out unless you ask for it (`--raw`, `?raw=1`), because it holds every nearby
   thermometer heard during the cook, not only yours, with their ids, so look before you share it. It comes from `data/radio/`, cut to the cook's time span (from 5 min before its first
   reading or event to 5 min after its last), or from the cook's folder for a cook from before. Nothing needs it unless the cook has no radio readings in `readings.jsonl`.
+* `export.json` in the zip holds the cook's GUID, the app versions that opened it (`runs`) and the version that made the zip (`exported_by`).
+  An import keeps the GUID, so copies of one cook can be matched even when the import gave it another id. A version from before GUIDs still
+  imports the zip. An older cook gets its GUID when it is next opened or exported, and the versions that opened it before that are not known.
 * The names of the people on the cook (`roast.crew`, #221) are included by default. Leave them out with `--no-names` or `?names=0`. What
   stays: names in the notes (`notes.txt`, timed notes, event notes) and in the cook's name, which is in the cook id and the zip's file name.
   An import keeps the names it can read and drops the rest, never refusing the cook for them.
@@ -473,7 +481,7 @@ a login can refuse that request; the pages then work but do not install.
 * Readings go out in batches, at most once a second. `state` goes out on every change and at
   least every 60 s.
 * `schedule` is derived: rest starts at the (predicted) pull. The oven heats to sear
-  temperature during the rest, so the sear starts at max(pull + rest, pull + sear preheat), and
+  temperature during the rest, so the sear starts at max(end of the rest, pull + sear preheat), and
   done is the sear start + sear minutes, or now if the sear has run over. On the final rest after the sear, done is when
   that rest was marked, or now while the cut is "NOT SAFE YET" (then the reading that cleared it). An oven probe that reads sear temperature after the pull removes the preheat:
   the sear then starts at the end of the rest, or now if that has passed. Phases that have already happened carry their actual

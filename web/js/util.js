@@ -60,6 +60,7 @@ export function noteLevel(n) {
   const s = String(n);
   if (/^(PULL|CHECK) NOW/i.test(s)) return 'alarm';
   if (/ is the slower spot \(.*: the pull waits for it\.$/.test(s)) return 'info';   // has probe labels in it, which can say "hot side"
+  if (/(^| )Oven is hot\. Sear at [^.]*\.$/.test(s)) return 'info';   // the oven is ready and the rest goes on: nothing is wrong
   if (/^Check |^Oven probe reads /.test(s)) return 'warn';   // a note that asks for something
   if (/^NOT SAFE|off-center|\bhot(ter)?\b|\bcold(er)?\b(?!\s*(oven|start))/i.test(s)) return 'warn';
   return 'info';
@@ -194,10 +195,11 @@ export function dinnerLine(st, dinner) {
   const buffer = ['setup', 'low_roast'].includes(st.phase) ? Math.round((st.plan || {}).buffer_min || 0) : 0;
   return `Dinner at ${ampm(dinner)}` + (buffer ? ` · ${buffer} min buffer` : '');
 }
-// Rest end = pull + rest_min (the sear preheat may overlap the rest).
+// Rest end: the server's answer, which waits for a later dinner (CookEngine.rest_end), else pull + rest_min (the sear
+// preheat may overlap the rest).
 export function restEnd(st, pt) {
   const r = pt.t.rest; if (r == null) return null;
-  const e = r + ((st.plan || {}).rest_min ?? 30) * MIN;
+  const e = T(st.rest_oven?.rest_end) ?? r + ((st.plan || {}).rest_min ?? 30) * MIN;
   return pt.t.sear != null ? Math.min(e, pt.t.sear) : e;
 }
 // Meat probes are pulled before the sear: silence then is expected, not a fault.

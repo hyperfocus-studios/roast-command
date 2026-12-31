@@ -188,6 +188,9 @@ export function createCuts(container, animal, opts = {}) {
   fat(mk, fatMat(WHITE, 1.5, 1.6), marksG);
   root.add(marksG);
 
+  // ---- state (`goal` is where the camera is going, `cam` where it is)
+  const S = { apart: 0, cuts: 0, want: 0, focus: null, cam: null, goal: null, clip: null, hold: null, sel: null, hover: null, yaw: 0.5, spin: 0, W: 1, H: 1, reduced: false, until: 0 };
+
   // labels: real buttons, so that touch, keyboard and screen readers can use them
   const layer = document.createElement('div');
   layer.className = 'cut-labels'; layer.setAttribute('role', 'group'); layer.setAttribute('aria-label', `${animal.name} sections and cuts`);
@@ -220,8 +223,7 @@ export function createCuts(container, animal, opts = {}) {
     delete l.b.dataset.id; l.b.dataset.section = l.id; });
   container.appendChild(layer);
 
-  // ---- state
-  const S = { apart: 0, cuts: 0, want: 0, focus: null, cam: null, clip: null, hold: null, sel: null, hover: null, yaw: 0.5, spin: 0, W: 1, H: 1, reduced: false, until: 0 };
+  // ---- commands
   const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const readMotion = () => { S.reduced = !!mq?.matches || document.documentElement.getAttribute('data-motion') === 'reduce'; if (S.reduced && S.clip != null) finish(); };
   function finish() { S.clip = S.hold = null; S.apart = S.cuts = S.want; S.yaw = CLIP.yaw(END); S.spin = 0; }
@@ -236,6 +238,7 @@ export function createCuts(container, animal, opts = {}) {
   // id: a section to move in on, or null for the whole animal
   function focus(id) {
     const was = S.focus;
+    S.goal = null;
     S.focus = SECTIONS.some(s => s.id === id) ? id : null; S.hover = null;
     if (S.focus) { if (S.clip != null) finish(); setApart(true); }
     if (S.sel && CUTS.find(c => c.id === S.sel).section !== S.focus) select(null);
@@ -316,6 +319,7 @@ export function createCuts(container, animal, opts = {}) {
       goal = [mid.x, mid.y, mid.z, Math.max((size.x / 2 + 0.35) / (tan * camera.aspect), (size.z / 2 + 0.55) / tan) + size.y / 2];
     }
     S.cam = !S.cam || clip || S.reduced ? goal : mix(S.cam, goal, Math.min(1, dt * 5));
+    S.goal = goal;
     const [tx, ty, tz, dist] = S.cam;
     camera.position.set(tx, ty + dist * Math.sin(el), tz + dist * Math.cos(el));
     camera.lookAt(tx, ty, tz);
@@ -399,7 +403,8 @@ export function createCuts(container, animal, opts = {}) {
 
   return {
     sections: SECTIONS, cuts: CUTS, play, seek, select, focus, setApart,
-    get state() { return { apart: Math.min(S.apart, S.cuts), focus: S.focus, want: S.want, playing: S.clip != null, selected: S.sel }; },
+    // settled: the pieces and the camera have arrived
+    get state() { return { settled: S.clip == null && S.apart === S.want && S.cuts === S.want && !!S.goal && S.goal.every((g, i) => Math.abs(g - S.cam[i]) < 0.01), apart: Math.min(S.apart, S.cuts), focus: S.focus, want: S.want, playing: S.clip != null, selected: S.sel }; },
     get stats() { return { triangles: pieces.reduce((s, p) => s + p.geo.tri.length / 9, 0), calls: renderer.info.render.calls }; },
     setAutoRotate(b) { o.autoRotate = !!b; },
     dispose() {
