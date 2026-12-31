@@ -112,29 +112,55 @@ A tap (`inspect()`) skips the clip, and on the dashboard so does Escape (`skipTr
 a step back (undo) or a skipped phase, under reduced motion (the device's or the Reduce motion setting), or while the tab is
 hidden or the view is off screen. A clip that is playing when one of those starts ends at once.
 
-## Beef cuts (`cow.js`)
+## Cuts in 3D (`cuts3d.js`, `animals/`)
 
-`cow.html` shows a steer that comes apart into 27 cuts, such as tri-tip, picanha and flat iron. It has the look of the roast and
-the clips: a scan turns a cyan hologram into meat, the cut lines flash, and the animal opens first into its nine sections and
-then into the cuts. The model is built in code, with no model file.
+`cuts3d.html` shows an animal that comes apart into its cuts: beef (27), pork (18), lamb (13), chicken and turkey (10 each). It has
+the look of the roast and the clips: a scan turns a cyan hologram into meat, the cut lines flash, and the animal opens first into
+its sections and then into the cuts. The models are built in code, with no model file.
 
 ```js
-import { createCow } from './roast3d/cow.js';
-const cow = createCow(el, { onSelect: (cut, section) => {}, onFocus: section => {} });   // ids, or null
-cow.play(); cow.select('tri-tip'); cow.focus('sirloin'); cow.focus(null); cow.setApart(false); cow.dispose();
+import { createCuts } from './roast3d/cuts3d.js';
+import { ANIMALS_3D } from './roast3d/animals/index.js';   // or one animal: { PORK } from './roast3d/animals/pork.js'
+const cuts = createCuts(el, ANIMALS_3D.pork, { onSelect: (cut, section) => {}, onFocus: section => {} });   // ids, or null
+cuts.play(); cuts.select('rib-roast'); cuts.focus('pork-loin'); cuts.focus(null); cuts.setApart(false); cuts.dispose();
 ```
 
+- To show another animal, `dispose()` this one and create the next. `cow.js` is the beef-only entry (`createCow(el, options)`).
 - Options: `autoRotate`, `play` (start with the clip), `labels`, `quality` (`'low'` turns bloom off), `onSelect` and `onFocus`.
-- Section ids: `chuck`, `rib`, `short-loin`, `sirloin`, `round`, `brisket`, `shank`, `plate`, `flank`, as on the Cuts page (#576).
-  `CUTS` lists the cuts with their section.
-- To add or move a cut, edit `TRUNK_CUTS` or `TUBE_CUTS`: each is a range along the body, a range around it and a depth. Steaks
-  that are slices of a roast (rib-eye, strip, T-bone) are not pieces of their own.
+- Section ids are the ones of the Cuts page (#576). Its whole pig, whole lamb and whole goat are not pieces.
+- Steaks and chops that are slices of a roast (rib-eye, T-bone, rib chops) are not pieces of their own.
 - `focus()` moves in on one section. Under 700 px wide the whole animal names only its sections, and a tap moves in on one.
 - The labels are buttons, so touch, the keyboard and screen readers can use them. A drag turns the model.
 - Under reduced motion there is no clip and no turning: the pieces are shown apart.
 - The shapes and places are simplified, not a cutting guide. The colors only tell surface, fat and lean apart. They are not
-  temperatures, so never put the temperature scale or a number beside them. Head, tail and feet stay a hologram.
-- `cow.html` takes `frame=1..210`, `pick=<cut id>`, `section=<section id>`, `noplay`, `still`, `bare` and `quality=low`.
+  temperatures, so never put the temperature scale or a number beside them. Heads, tails and most feet stay a hologram.
+- `cuts3d.html` takes `animal=<id>`, `frame=1..210`, `pick=<cut id>`, `section=<section id>`, `noplay`, `still`, `bare` and `quality=low`.
+
+### Adding or changing an animal
+
+An animal is one data file in `animals/`, listed in `animals/index.js`. X runs from nose to tail, Z is up, feet on 0.
+
+| Field | What it is |
+|---|---|
+| `trunk` | Rings along the body: `[x, top, bottom, half width]` |
+| `split`, `skin`, `tones` | Ring angle where the surface color changes, the two surface colors, and the lean colors (optional) |
+| `sections` | `id`, `name` and `off`, where it goes when the animal opens. `apart`: its cuts lie far from each other, like shanks. `up`: name above or below |
+| `cuts` | A block of the trunk (`x` range, `a` angle range, `r` depth range) or a `tube` with an optional wedge `a`. `more` adds blocks to the same piece, `mid` is a single piece on the middle line, `off` is its own move, `up` names it above |
+| `ghosts` | What is in no cut and stays a hologram: head, tail, feet |
+| `view` | Framing: center `at`, `half` width and `high` (whole, plus what opening adds), `scan` range, scan `sheet` size and corner `marks` |
+
+### Where the cut places come from
+
+- **Pork:** the National Pork Board chart ([copy at Illinois Extension](https://extension.illinois.edu/sites/default/files/ogle_pork_cuts.pdf))
+  for shoulder butt, picnic, loin, side and leg; [USDA IMPS 400](https://www.ams.usda.gov/sites/default/files/media/IMPS_400_Fresh_Pork%5B1%5D.pdf)
+  for each cut, such as the inside, outside and tip of the leg (402G).
+- **Lamb:** [USDA IMPS 200](https://www.ams.usda.gov/sites/default/files/media/Lamb_IMPS200Series_2022.pdf). The rack is ribs 5 to 12,
+  the shoulder is in front of it and the loin behind. The sirloin comes off the leg.
+- **Chicken and turkey:** [9 CFR 381.170](https://www.law.cornell.edu/cfr/text/9/381.170) for breast, wishbone, back, neck, thigh,
+  drumstick and drumette, and the
+  [Canadian meat cuts manual](https://inspection.canada.ca/en/food-labels/labelling/industry/meat-and-poultry-products/meat-cuts/poultry)
+  for the tender and the two outer wing parts.
+- **Beef:** general knowledge. Not yet checked against a published chart.
 
 ## Performance
 
