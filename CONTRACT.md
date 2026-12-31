@@ -101,6 +101,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   `identity.json` (`identity.py`) holds `{guid, runs: [{t, version, commit?, tag?}]}`: a GUID that never changes, also through export and import,
   and each app version that opened the cook (a line only when it differs from the last). `CookSession` writes it. Use the GUID, not the cook id,
   to refer to a cook outside its own machine. A cook from before gets one when it is next opened or exported.
+  A damaged run is skipped; a file without a usable GUID is kept as `identity.json.bad`.
   `unlocks.json` in the cooks folder itself holds the looks the Record has unlocked (#258). A live server writes it the first time the
   Record or Settings is read after a look is earned, not at the moment the cook ends. A demo or replay server never reads or writes it.
   An unreadable file is kept as `unlocks.json.bad` and entries this version does not know are kept.

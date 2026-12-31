@@ -125,6 +125,39 @@ def test_a_busy_file_does_not_give_the_cook_a_second_guid(tmp_path, monkeypatch)
     assert identity.read(store.path(cid))["guid"] == guid
 
 
+@pytest.mark.parametrize("bad", [{"t": T0.isoformat(), "version": "0.4.0 beta"}, 5, {}])
+def test_a_damaged_run_does_not_cost_the_cook_its_guid(tmp_path, bad):
+    store = CookStore(tmp_path)
+    cid = cook(store)
+    open_cook(store, cid)
+    path = store.path(cid) / identity.IDENTITY_FILE
+    d = json.loads(path.read_text())
+    path.write_text(json.dumps(d | {"runs": [bad, *d["runs"]]}))
+    open_cook(store, cid)
+    assert identity.read(store.path(cid)) == d
+
+
+@pytest.mark.parametrize("text", ["{half", "[]", '{"guid": "x"}'])
+def test_a_file_without_a_usable_guid_is_set_aside(tmp_path, text):
+    store = CookStore(tmp_path)
+    cid = cook(store)
+    path = store.path(cid) / identity.IDENTITY_FILE
+    path.write_text(text)
+    guid = identity.ensure(store.path(cid))["guid"]
+    assert identity.ensure(store.path(cid))["guid"] == guid
+    assert path.with_name("identity.json.bad").read_text() == text
+
+
+def test_the_build_has_the_release_tag_and_can_always_be_read_back(monkeypatch):
+    monkeypatch.setenv("ROAST_SOURCE_TAG", "v0.3.0")
+    monkeypatch.setattr(identity, "__version__", "0.3.0 (my fork)")
+    b = identity._build()
+    assert b["tag"] == "v0.3.0" and b["version"] == "0.3.0-my-fork"
+    assert identity._check_run({"t": T0.isoformat(), **b})
+    monkeypatch.setenv("ROAST_SOURCE_TAG", "not a tag")
+    assert "tag" not in identity._build()
+
+
 def test_the_commit_is_read_from_a_checkout_a_worktree_and_packed_refs(tmp_path):
     sha, other = "b" * 40, "c" * 40
     assert identity.git_commit(tmp_path) is None   # a ZIP download

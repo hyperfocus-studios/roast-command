@@ -3,7 +3,7 @@
 How to learn from a finished cook the same way every time. Do it soon: how it ate is only in the cook's memory.
 
 1. **Check that it is over.** Leave a running cook alone.
-2. **Run the report.** It saves a backup first and never changes the log.
+2. **Run the report.** It saves a backup first and never changes the log. An older cook gets its GUID here.
 
    ```
    python scripts/post_roast.py <cook_id>

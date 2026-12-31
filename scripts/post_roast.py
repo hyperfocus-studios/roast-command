@@ -2,7 +2,8 @@
 
     python scripts/post_roast.py COOK_ID
 
-1. Saves a copy of the log (backup.zip) before anything else. The saved cook is never changed.
+1. Saves a copy of the log (backup.zip) before anything else. The saved log is never changed; a cook from before GUIDs gets
+   its GUID (identity.json in its folder).
 2. Looks for entries that do not fit the readings, and lists the questions only the cook can answer.
 3. Reports the timeline, forecast, surface heat, rest, oven, probes and alerts.
 
@@ -236,11 +237,12 @@ def late_text(minutes: float | None) -> str:
     return f", {abs(minutes):.0f} min {'late' if minutes > 0 else 'early'}"
 
 
-def versions(who: dict, began: datetime | None) -> str:
-    """The app versions that ran the cook, for the top of the report."""
+def versions(who: dict, forecast: datetime | None) -> str:
+    """The app versions that opened the cook, for the top of the report. ``forecast``: when its first forecast was made. One made
+    before the first version was noted came from a version nobody recorded. (Readings can be typed in for an earlier time.)"""
     runs = [f"{r['version']}" + (f" ({r.get('tag') or r['commit'][:8]})" if "tag" in r or "commit" in r else "")
             + f" from {datetime.fromisoformat(r['t']):%Y-%m-%d %H:%M}" for r in who["runs"]]
-    if not runs or (began and datetime.fromisoformat(who["runs"][0]["t"]) > began):
+    if not runs or (forecast and datetime.fromisoformat(who["runs"][0]["t"]) > forecast):
         runs.insert(0, "not recorded at the start of the cook")
     return ", then ".join(runs)
 
@@ -258,7 +260,9 @@ def build(data: Path, cook_id: str) -> tuple[str, dict]:
            "scripts/post_roast.py; a starting point, not the finished analysis.", ""]
     who = identity.read(data / cook.path)
     if who:
-        out += [f"Cook GUID: `{who['guid']}`. App version: {versions(who, min((r.t for r in eng.readings), default=None))}.", ""]
+        folder = data / cook.path
+        made = [datetime.fromisoformat(p["computed_at"]) for p in CookStore(folder.parent).load_predictions(folder.name)]
+        out += [f"Cook GUID: `{who['guid']}`. App version: {versions(who, min(made, default=None))}.", ""]
     out += ["## Ask the cook", ""]
     out += [f"- {q}" for q in ask]
     if cook.corrections:
@@ -361,22 +365,30 @@ def logs(zipped: bytes) -> dict[str, bytes]:
         return {n: z.read(n) for n in z.namelist() if n != MANIFEST}
 
 
+def has_guid(zipped: bytes) -> bool:
+    with zipfile.ZipFile(io.BytesIO(zipped)) as z:
+        return MANIFEST in z.namelist() and "guid" in json.loads(z.read(MANIFEST))
+
+
 def back_up(out: Path, new: bytes) -> None:
-    """Keep the log safe. A backup is replaced only by one that holds all of it and more; otherwise both are kept."""
+    """Keep the log safe. A backup is replaced only by one that holds all of it and more; otherwise both are kept.
+    More can be just the GUID: a cook restored from its backup must still match its post-mortem."""
     path, now = out / "backup.zip", logs(new)
     if path.exists():
         try:
             old = logs(path.read_bytes())
         except zipfile.BadZipFile:
             old = None
-        if old == now:
+        if old == now and (has_guid(path.read_bytes()) or not has_guid(new)):
             return
         if old is None or any(not now.get(n, b"").startswith(data) for n, data in old.items()):
             n, path = 2, out / "backup-2.zip"
             while path.exists():
                 try:
                     if logs(path.read_bytes()) == now:
-                        return
+                        if has_guid(path.read_bytes()) or not has_guid(new):
+                            return
+                        break   # the same log, without its GUID: replace it
                 except zipfile.BadZipFile:
                     pass
                 n += 1
