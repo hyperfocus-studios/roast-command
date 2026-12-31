@@ -2,7 +2,6 @@
 // A page opened with ?cook=<id> sends its commands to that cook (/api/cooks/<id>/command).
 import { KEY, FIXTURE, COOK, store, localNotice, toOverview } from './state.js';
 import { esc } from './util.js';
-import { silence } from './alerts.js';
 
 async function post(path, body) {
   if (FIXTURE) {
@@ -76,6 +75,7 @@ export function relinkButtons(q, canControl) {
   const b = (ok, label) => `<button type="button" class="relink-btn" data-model="${esc(q.model)}" data-old="${esc(q.old_id)}" data-new="${esc(q.new_id)}" data-ok="${ok}">${label}</button>`;
   return `<span class="relink">${b(1, 'Accept')}${b(0, 'Not mine')}</span>`;
 }
+// The server stops the question's own alarms on every screen (the `silenced` message, alerts.js); all others go on (#507).
 export function bindRelinkButtons(el) {
   el.addEventListener('click', async e => {
     const btn = e.target.closest('.relink-btn');
@@ -83,7 +83,6 @@ export function bindRelinkButtons(el) {
     const { model, old: old_id, new: new_id } = btn.dataset;
     el.querySelectorAll('.relink-btn').forEach(x => { if (x.dataset.new === new_id && x.dataset.model === model) x.disabled = true; });
     const j = await post('/api/radio/relink', { model, old_id, new_id, accept: btn.dataset.ok === '1' });
-    if (j.ok) silence();
     localNotice(j.ok ? 'info' : 'warn', j.message || (j.ok ? 'answered' : 'not answered'));
   });
 }

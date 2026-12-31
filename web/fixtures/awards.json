@@ -8,7 +8,7 @@
    "why": "The safe temperature was not confirmed on every probe. This cook earns nothing."
   },
   {
-   "cook_id": "20261222-1100-prime_rib-15",
+   "cook_id": "20261222-1100-prime-rib-15",
    "label": "prime rib 15",
    "why": "Simulated readings only."
   }
@@ -43,13 +43,13 @@
    "level": 1,
    "levels": 1,
    "earned_on": "2026-12-20",
-   "cook_id": "20261220-1300-pork_rib_roast-13",
+   "cook_id": "20261220-1300-pork-rib-roast-13",
    "period": "December 2026"
   },
   {
    "level": 1,
    "earned_on": "2026-12-20",
-   "cook_id": "20261220-1300-pork_rib_roast-13",
+   "cook_id": "20261220-1300-pork-rib-roast-13",
    "id": "campaign-pork-rib-roast",
    "name": "Pork Rib Roast Campaign Medal",
    "group": "craft",
@@ -62,13 +62,13 @@
    "level": 2,
    "levels": 2,
    "earned_on": "2026-12-12",
-   "cook_id": "20261212-1000-prime_rib-12",
+   "cook_id": "20261212-1000-prime-rib-12",
    "period": "2026"
   },
   {
    "level": 2,
    "earned_on": "2026-12-05",
-   "cook_id": "20261205-0900-prime_rib-11",
+   "cook_id": "20261205-0900-prime-rib-11",
    "id": "second-opinion",
    "name": "Second Opinion",
    "group": "completion",
@@ -77,7 +77,7 @@
   {
    "level": 2,
    "earned_on": "2026-12-05",
-   "cook_id": "20261205-0900-prime_rib-11",
+   "cook_id": "20261205-0900-prime-rib-11",
    "id": "full-record",
    "name": "Complete Record",
    "group": "completion",
@@ -338,7 +338,7 @@
     {
      "level": 1,
      "earned_on": "2026-02-14",
-     "cook_id": "20260214-1100-prime_rib-1"
+     "cook_id": "20260214-1100-prime-rib-1"
     }
    ],
    "progress": null,
@@ -379,7 +379,7 @@
     {
      "level": 2,
      "earned_on": "2026-11-26",
-     "cook_id": "20261126-1100-prime_rib-10"
+     "cook_id": "20261126-1100-prime-rib-10"
     }
    ],
    "progress": {
@@ -417,12 +417,12 @@
     {
      "level": 1,
      "earned_on": "2026-04-04",
-     "cook_id": "20260404-1100-prime_rib-3"
+     "cook_id": "20260404-1100-prime-rib-3"
     },
     {
      "level": 2,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": {
@@ -472,12 +472,12 @@
     {
      "level": 1,
      "earned_on": "2026-11-26",
-     "cook_id": "20261126-1100-prime_rib-10"
+     "cook_id": "20261126-1100-prime-rib-10"
     },
     {
      "level": 2,
      "earned_on": "2026-12-12",
-     "cook_id": "20261212-1000-prime_rib-12"
+     "cook_id": "20261212-1000-prime-rib-12"
     }
    ],
    "progress": {
@@ -539,7 +539,7 @@
     {
      "level": 1,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": {
@@ -577,12 +577,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": {
@@ -620,12 +620,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": {
@@ -663,12 +663,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": {
@@ -702,12 +702,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": null,
@@ -735,12 +735,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": null,
@@ -768,12 +768,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-10-10",
-     "cook_id": "20261010-1100-prime_rib-7"
+     "cook_id": "20261010-1100-prime-rib-7"
     }
    ],
    "progress": null,
@@ -805,12 +805,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": {
@@ -880,7 +880,7 @@
     {
      "level": 1,
      "earned_on": "2026-10-10",
-     "cook_id": "20261010-1100-prime_rib-7"
+     "cook_id": "20261010-1100-prime-rib-7"
     }
    ],
    "progress": {
@@ -918,12 +918,12 @@
     {
      "level": 1,
      "earned_on": "2026-05-10",
-     "cook_id": "20260510-1100-pork_loin-4"
+     "cook_id": "20260510-1100-pork-loin-4"
     },
     {
      "level": 2,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": {
@@ -957,7 +957,7 @@
     {
      "level": 1,
      "earned_on": "2026-10-10",
-     "cook_id": "20261010-1100-prime_rib-7"
+     "cook_id": "20261010-1100-prime-rib-7"
     }
    ],
    "progress": {
@@ -991,12 +991,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-12-05",
-     "cook_id": "20261205-0900-prime_rib-11"
+     "cook_id": "20261205-0900-prime-rib-11"
     }
    ],
    "progress": null,
@@ -1028,12 +1028,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-11-26",
-     "cook_id": "20261126-1100-prime_rib-10"
+     "cook_id": "20261126-1100-prime-rib-10"
     }
    ],
    "progress": {
@@ -1067,12 +1067,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-12-05",
-     "cook_id": "20261205-0900-prime_rib-11"
+     "cook_id": "20261205-0900-prime-rib-11"
     }
    ],
    "progress": null,
@@ -1142,17 +1142,17 @@
     {
      "level": 1,
      "earned_on": "2026-02-14",
-     "cook_id": "20260214-1100-prime_rib-1"
+     "cook_id": "20260214-1100-prime-rib-1"
     },
     {
      "level": 2,
      "earned_on": "2026-04-04",
-     "cook_id": "20260404-1100-prime_rib-3"
+     "cook_id": "20260404-1100-prime-rib-3"
     },
     {
      "level": 3,
      "earned_on": "2026-10-24",
-     "cook_id": "20261024-1100-prime_rib-8"
+     "cook_id": "20261024-1100-prime-rib-8"
     }
    ],
    "progress": null,
@@ -1254,7 +1254,7 @@
     {
      "level": 1,
      "earned_on": "2026-12-20",
-     "cook_id": "20261220-1300-pork_rib_roast-13"
+     "cook_id": "20261220-1300-pork-rib-roast-13"
     }
    ],
    "progress": {
@@ -1292,7 +1292,7 @@
     {
      "level": 1,
      "earned_on": "2026-05-10",
-     "cook_id": "20260510-1100-pork_loin-4"
+     "cook_id": "20260510-1100-pork-loin-4"
     }
    ],
    "progress": {
@@ -1358,12 +1358,12 @@
     {
      "level": 1,
      "earned_on": "2026-02-14",
-     "cook_id": "20260214-1100-prime_rib-1"
+     "cook_id": "20260214-1100-prime-rib-1"
     },
     {
      "level": 2,
      "earned_on": "2026-10-10",
-     "cook_id": "20261010-1100-prime_rib-7"
+     "cook_id": "20261010-1100-prime-rib-7"
     }
    ],
    "progress": null,
@@ -1391,7 +1391,7 @@
     {
      "level": 1,
      "earned_on": "2026-04-04",
-     "cook_id": "20260404-1100-prime_rib-3"
+     "cook_id": "20260404-1100-prime-rib-3"
     }
    ],
    "progress": {
@@ -1425,7 +1425,7 @@
     {
      "level": 1,
      "earned_on": "2026-04-04",
-     "cook_id": "20260404-1100-prime_rib-3"
+     "cook_id": "20260404-1100-prime-rib-3"
     }
    ],
    "progress": {
@@ -1735,7 +1735,7 @@
     {
      "level": 1,
      "earned_on": "2026-05-10",
-     "cook_id": "20260510-1100-pork_loin-4"
+     "cook_id": "20260510-1100-pork-loin-4"
     }
    ],
    "progress": {
@@ -1769,7 +1769,7 @@
     {
      "level": 1,
      "earned_on": "2026-05-10",
-     "cook_id": "20260510-1100-pork_loin-4"
+     "cook_id": "20260510-1100-pork-loin-4"
     }
    ],
    "progress": {
@@ -1807,7 +1807,7 @@
     {
      "level": 1,
      "earned_on": "2026-02-14",
-     "cook_id": "20260214-1100-prime_rib-1"
+     "cook_id": "20260214-1100-prime-rib-1"
     },
     {
      "level": 2,
@@ -1882,7 +1882,7 @@
      "label": "December 2026",
      "level": 1,
      "earned_on": "2026-12-20",
-     "cook_id": "20261220-1300-pork_rib_roast-13"
+     "cook_id": "20261220-1300-pork-rib-roast-13"
     }
    ],
    "periods_earned": 1
@@ -1928,14 +1928,14 @@
      "label": "2026 quarter 1",
      "level": 1,
      "earned_on": "2026-02-14",
-     "cook_id": "20260214-1100-prime_rib-1"
+     "cook_id": "20260214-1100-prime-rib-1"
     },
     {
      "key": "2026-Q2",
      "label": "2026 quarter 2",
      "level": 1,
      "earned_on": "2026-04-04",
-     "cook_id": "20260404-1100-prime_rib-3"
+     "cook_id": "20260404-1100-prime-rib-3"
     },
     {
      "key": "2026-Q3",
@@ -1949,7 +1949,7 @@
      "label": "2026 quarter 4",
      "level": 1,
      "earned_on": "2026-10-10",
-     "cook_id": "20261010-1100-prime_rib-7"
+     "cook_id": "20261010-1100-prime-rib-7"
     }
    ],
    "periods_earned": 4
@@ -1976,14 +1976,14 @@
      "label": "2026",
      "level": 1,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     },
     {
      "key": "2026",
      "label": "2026",
      "level": 2,
      "earned_on": "2026-12-12",
-     "cook_id": "20261212-1000-prime_rib-12"
+     "cook_id": "20261212-1000-prime-rib-12"
     }
    ],
    "periods_earned": 1
@@ -2010,7 +2010,7 @@
      "label": "2026",
      "level": 1,
      "earned_on": "2026-10-10",
-     "cook_id": "20261010-1100-prime_rib-7"
+     "cook_id": "20261010-1100-prime-rib-7"
     }
    ],
    "periods_earned": 1
@@ -2048,7 +2048,7 @@
      "label": "2026",
      "year": 2026,
      "earned_on": "2026-02-14",
-     "cook_id": "20260214-1100-prime_rib-1"
+     "cook_id": "20260214-1100-prime-rib-1"
     }
    ]
   },
@@ -2069,7 +2069,7 @@
      "label": "2026",
      "year": 2026,
      "earned_on": "2026-04-04",
-     "cook_id": "20260404-1100-prime_rib-3"
+     "cook_id": "20260404-1100-prime-rib-3"
     }
    ]
   },
@@ -2090,7 +2090,7 @@
      "label": "2026",
      "year": 2026,
      "earned_on": "2026-05-10",
-     "cook_id": "20260510-1100-pork_loin-4"
+     "cook_id": "20260510-1100-pork-loin-4"
     }
    ]
   },
@@ -2160,7 +2160,7 @@
      "label": "2026",
      "year": 2026,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ]
   },
@@ -2181,7 +2181,7 @@
      "label": "2026",
      "year": 2026,
      "earned_on": "2026-11-26",
-     "cook_id": "20261126-1100-prime_rib-10"
+     "cook_id": "20261126-1100-prime-rib-10"
     }
    ]
   },
@@ -2216,7 +2216,7 @@
      "label": "2026 to 2027",
      "year": 2026,
      "earned_on": "2026-02-14",
-     "cook_id": "20260214-1100-prime_rib-1"
+     "cook_id": "20260214-1100-prime-rib-1"
     }
    ]
   }
@@ -2242,7 +2242,7 @@
     {
      "level": 1,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": {
@@ -2279,7 +2279,7 @@
     {
      "level": 1,
      "earned_on": "2026-10-10",
-     "cook_id": "20261010-1100-prime_rib-7"
+     "cook_id": "20261010-1100-prime-rib-7"
     }
    ],
    "progress": {
@@ -2312,7 +2312,7 @@
     {
      "level": 1,
      "earned_on": "2026-10-10",
-     "cook_id": "20261010-1100-prime_rib-7"
+     "cook_id": "20261010-1100-prime-rib-7"
     }
    ],
    "progress": {
@@ -2421,17 +2421,17 @@
     "unit": "lb",
     "text": "12 lb",
     "earned_on": "2026-09-05",
-    "cook_id": "20260905-0400-prime_rib-6",
+    "cook_id": "20260905-0400-prime-rib-6",
     "label": "prime rib-6"
    },
    {
     "id": "closest-forecast",
     "name": "Closest forecast",
-    "value": 0.8,
+    "value": 0.6,
     "unit": "min",
     "text": "1 min off the forecast",
     "earned_on": "2026-12-12",
-    "cook_id": "20261212-1000-prime_rib-12",
+    "cook_id": "20261212-1000-prime-rib-12",
     "label": "prime rib-12"
    },
    {
@@ -2441,7 +2441,7 @@
     "unit": "min",
     "text": "40 min",
     "earned_on": "2026-11-26",
-    "cook_id": "20261126-1100-prime_rib-10",
+    "cook_id": "20261126-1100-prime-rib-10",
     "label": "prime rib-10"
    },
    {
@@ -2451,7 +2451,7 @@
     "unit": "cooks",
     "text": "3 cooks in December 2026",
     "earned_on": "2026-12-01",
-    "cook_id": "20261205-0900-prime_rib-11",
+    "cook_id": "20261205-0900-prime-rib-11",
     "label": "prime rib-11"
    }
   ],
