@@ -33,7 +33,7 @@ from .probe_names import first_word, name_probes
 from .radio import RadioError  # noqa: F401  (was defined here; the radio itself is in radio.py)
 from .spikes import ProbeMove, SpikeFilter, confirm_note, confirmed_probe
 from .store import CookStore, _dt, plan_to_dict, signal_to_dict
-from .words import carve_check, clock, no_readings, phase_name, pull_ask, quiet_check
+from .words import carve_check, clock, no_readings, phase_name, quiet_check
 
 PROBES = {
     "m": ("manual-meat-1", ProbeRole.MEAT), "m1": ("manual-meat-1", ProbeRole.MEAT),
@@ -231,19 +231,26 @@ class CookSession:
         self.changed("event")
         return e
 
-    def pull_next(self) -> dict[str, Any]:
-        """What one Yes at the pull starts (#586): the rest, and the sear preheat when the plan has a sear."""
-        plan = self.eng.plan
-        pre = plan.sear_oven_f if has_sear(plan) else None
-        return {"ask": pull_ask(plan.rest_min, pre), "rest_min": plan.rest_min, "preheat_f": pre}
+    def pull_next(self, now: datetime | None = None) -> dict[str, Any]:
+        """What one Yes at the question at the pull temp starts (#586): `CookEngine.pull_next`, for a pull now."""
+        return self.eng.pull_next(now or self.now(), self.kitchen().roasting)
 
-    def pull_and_preheat(self, t: datetime) -> list[str]:
-        """Yes at the pull prompt: mark the pull and, with a sear, the preheat at the same time, so the rest and the
-        oven's climb run side by side (`CookEngine.post_pull_times` takes the later of the two for the sear)."""
+    def pull_from_prompt(self, t: datetime) -> list[str]:
+        """Yes, or one of its Earlier choices, at the pull temp question (#586): mark the pull at `t` and, when the oven is
+        due soon after it (`CookEngine.pull_next`), the preheat now: the oven was not turned on in the minutes since an
+        earlier pull. One Undo takes back both. A roast that is already out stays as it is: a second screen's Yes."""
         with self.lock:
+            now = self.now()
+            if self.eng.phase_at(now) != Phase.LOW_ROAST or self.eng.phase_start(Phase.REST) is not None:
+                return ["ok: the roast is already out, nothing changed"]
+            want = self.eng.pull_next(t, self.kitchen().roasting)["preheat"]
             out = self.phase_change(Phase.REST, t)
-            if has_sear(self.eng.plan):
-                out += self.phase_change(Phase.SEAR_PREHEAT, t)
+            if want:
+                before = len(self.undo_stack)
+                out += self.phase_change(Phase.SEAR_PREHEAT, t if now - t < timedelta(seconds=30) else now)   # Yes: the same time
+                if len(self.undo_stack) == before + 1 and len(self.undo_stack) >= 2:   # the two marks are one step to undo
+                    last, first = self.undo_stack.pop(), self.undo_stack.pop()
+                    self.undo_stack.append(("group", [first[1], last[1]]))
             return out
 
     def phase_change(self, phase: Phase, t: datetime, sp: float | None = None) -> list[str]:
@@ -380,13 +387,17 @@ class CookSession:
             self._save_plan()
         return f"planned to serve at {float(f):.0f} F: the pull temp is worked out from it"
 
-    def silence_alarm(self, alarm: str) -> str:
-        """The cook has heard this pull alarm (its notice's `pull_alarm`): don't repeat it, on any screen."""
+    def silence_alarm(self, alarm: str, snooze_min: float | None = None) -> str:
+        """The cook has heard this pull alarm (its notice's `pull_alarm`): don't repeat it, on any screen. With `snooze_min`
+        (Not yet at the pull question, #586) only for that long: then it asks again, with the reading then."""
         with self.lock:
             for a in self.pull_alarms.values():
                 if a.id == alarm:
-                    a.silenced = True
-                    return "alarm silenced"
+                    if snooze_min is None:
+                        a.silenced = True
+                        return "alarm silenced"
+                    a.snooze_until = self.now() + timedelta(minutes=snooze_min)
+                    return f"asking again in {snooze_min:.0f} min"
         return "that alarm is already over"
 
     def set_rest_min(self, m: float) -> None:
@@ -420,10 +431,12 @@ class CookSession:
                         del self.probe_last[obj.probe_id]
                 msg = f"removed reading {self.probe_name(obj.probe_id)} {obj.temp_f:.0f} F at {fmt_t(obj.t)}"
             else:
-                self.eng.events.remove(obj)
+                gone = obj if kind == "group" else [obj]
+                for e in gone:
+                    self.eng.events.remove(e)
                 self.store.rewrite_events(self.cid, self.eng.events)
                 self.eng._warm = None
-                msg = f"removed {self._event_text(obj)} at {fmt_t(obj.t)}"
+                msg = f"removed {' and '.join(self._event_text(e) for e in gone)} at {fmt_t(gone[0].t)}"
         self.changed("undo")
         return msg
 
@@ -463,8 +476,11 @@ class CookSession:
                 ready = oven_ready_notice(*oven_check(self.eng.plan, self.eng.readings, now), self.alerts_fired)
                 if ready:
                     due.append(("warn", ready))
-            real = self.pull_alarms.get("pull-now")   # the probe is at the pull temp: ask, and say what comes next (#586)
-            asking = real.id if real is not None and real.gone is None else None
+            # the probe is at the pull temp: ask, and say what comes next (#586). Not for a reading in doubt or one that has
+            # stopped: those alarms ask for a check, and the question would invite a pull on them
+            real = self.pull_alarms.get("pull-now")
+            sure = pull_now and pull_now["reading"] and not pull_now["doubt"] and not pull_now["estimated"]
+            asking = real.id if real is not None and real.gone is None and sure else None
             over = ringing if active_alarm(self.pull_alarms) != ringing else None
             if any(alarm is None for *_, alarm in pull_due):
                 self.steps_up |= {PULL_SOON}
@@ -474,7 +490,7 @@ class CookSession:
         for level, text, alarm in pull_due:
             extra = {"pull_alarm": alarm} if alarm else {"step_alert": PULL_SOON}
             if alarm and alarm == asking:
-                extra["pull_next"] = self.pull_next()
+                extra["pull_next"] = self.pull_next(now)
             self.notice(text, level, **extra)
         if ask:
             if asked_before:   # the new request replaces the old one

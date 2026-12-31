@@ -141,11 +141,18 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     `alarm` and `info` notices are not sent again; a pull alarm repeats by itself. A notice of any level sent while a page
     is still connecting reaches that page as a new one, without `age_s`. The list is in memory: a server restart or closing
     the cook empties it.
-    The first alarm for a probe at the pull temp (not "pull-doubt", not "check") also has `"pull_next": {"ask": str,
-    "rest_min": number, "preheat_f": number|null}` (#586): the question and what Yes starts, the rest and, for a cook with a sear,
-    the preheat to `preheat_f`. A page with the control key shows Yes, Earlier and Not yet; Yes sends the `pull` command with
-    `"with_preheat": true` when `preheat_f` is set, which marks the pull and the preheat at the same time. Nothing starts
-    before that. Other screens show the question and SILENCE. A repeat of the alarm has it again.
+    The alarm for a probe at the pull temp that is a reading to trust (not "pull-doubt", not "check", not a probe that may
+    have moved, and not a reading that has stopped: "Confirm roast still in oven") also has `"pull_next": {"ask": str,
+    "rest_min": number, "preheat_f": number|null, "preheat": bool, "heat_at": iso|null}` (#586): the question and what Yes
+    starts. Yes marks the rest and, for a cook with a sear, the preheat only when `preheat` is true: the oven is due within
+    15 min of the pull (the end of the rest less the planned preheat; `rest_oven.heat_at` when dinner stretches the rest).
+    Later, `preheat` is false, Yes marks only the rest, and `ask` says to turn the oven to `preheat_f` at `heat_at`. `ask`
+    names the oven as the cook's to turn on ("Turn oven to 550 F now.") and, for a preheat now, any other roast that may be in
+    it. A page with the control key shows Yes, Earlier (2, 5 or 10 min: the pull is backdated, the preheat is marked now) and
+    Not yet; Yes and Earlier send the `pull` command with `{"prompt": true}`, and the page takes the question down only when
+    the reply is `ok`, otherwise it shows it again with the reason. Not yet sends `silence` with `"snooze_min": 5`: quiet for
+    5 min on every screen, then the alarm asks again, with the reading then. Nothing starts before a tap. Other screens show
+    the question and SILENCE. A repeat of the alarm has the question again when it still holds.
     A pull alarm also has `"pull_alarm": str`. A missed one is raised again, as a new notice with a new `id`
     but the same `pull_alarm`: every 5 min with the reading now, or every 10 min when there is no recent
     reading (radio over 3 min old, typed in over 10 min for the first request). That goes on until the
@@ -176,8 +183,9 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     repeat after a server restart) no longer holds (a probe that went quiet is back or was moved to another cook, a probe that was moved away is back, the roast is in so the oven-ready note is over). Pages take down its banner and notice. The
     newest 20 are sent again to a socket right after its snapshot, so a page that was away catches up; a page that connects later
     and never had the warning is not sent it (#470, #560).
-  * `{"type": "silenced", "cook_id": str|null, "id"?: str, "t"?: iso, "pull_alarm"?: str, "answered"?: true}`, to every socket: a page with
-    the control key silenced that alarm (the `silence` command). Pages take its banner down and stop its sound, on every screen,
+  * `{"type": "silenced", "cook_id": str|null, "id"?: str, "t"?: iso, "pull_alarm"?: str, "answered"?: true, "snooze"?: true}`, to every socket: a page with
+    the control key silenced that alarm (the `silence` command). With `"snooze": true` (Not yet, #586) it is quiet for a few minutes only:
+    pages take down the banner of that notice and nothing else, and its repeats are not hushed. Pages take its banner down and stop its sound, on every screen,
     and keep its notice: it was heard, not answered. It is for the notice with that `id` and `t` (ids can repeat after a
     server restart) and, with `pull_alarm`, for every repeat of that alarm of that cook. Anything else that sounds goes on: a
     newer alarm, another cook's, or the same step raised again. A socket gets the newest 20 right after its snapshot, so a page that was away
@@ -454,7 +462,7 @@ pushed `state` update. A command with a bad value or an unknown name is still a 
 | cmd | args | Same as CLI |
 |---|---|---|
 | `in` | `{"setpoint_f"?: n}` | `in [250]` (cold start: when the oven is switched on) |
-| `pull` / `preheat` / `sear` / `done` | `{"setpoint_f"?: n}` | phase changes |
+| `pull` / `preheat` / `sear` / `done` | `{"setpoint_f"?: n}`; for `pull` also `{"prompt": true}`, the answer to the question at the pull temp | phase changes. With `prompt` (#586) the pull is marked at `t` and, when `pull_next.preheat` holds for that pull, the preheat now (at `t` too when `t` is now). It is one step for `undo`. A roast that is already out is left as it is and the reply says so |
 | `setpoint` | `{"setpoint_f": n}` | `sp 225` |
 | `door` | `{}` | `door` |
 | `reading` | `{"probe": "m"\|"m2"\|"o", "temp_f": n}` | manual reading |
@@ -463,7 +471,7 @@ pushed `state` update. A command with a bad value or an unknown name is still a 
 | `pulltemp` | `{"temp_f": n}` | `pulltemp 120` |
 | `servetemp` | `{"temp_f": n}`, until the pull; refused below the cut's safe temperature and for a cut that can't have one | `servetemp 130` |
 | `undo` | `{}` | `undo` |
-| `silence` | `{"id": str, "t": iso, "pull_alarm"?: str}`, from the alarm's notice | none. Stops that alarm, and only that one, on every screen (the `silenced` message); a pull alarm also stops repeating. Nothing else changes: the step is not marked and the notice is kept. Send it to the notice's cook, active or not, or to `/api/command` when its `cook_id` is null (also with several cooks active). `{"pull_alarm": str}` alone works for an active cook's pull alarm. `ok` too when it is already over |
+| `silence` | `{"id": str, "t": iso, "pull_alarm"?: str, "snooze_min"?: n}`, from the alarm's notice | none. Stops that alarm, and only that one, on every screen (the `silenced` message); a pull alarm also stops repeating, or with `snooze_min` (a pull alarm, over 0 up to 60) only for that long, then asks again. Nothing else changes: the step is not marked and the notice is kept. Send it to the notice's cook, active or not, or to `/api/command` when its `cook_id` is null (also with several cooks active). `{"pull_alarm": str}` alone works for an active cook's pull alarm. `ok` too when it is already over |
 
 Other endpoints:
 * `POST /api/cook` starts a new cook from `{roast: {...}, plan: {...}, label?, probes?, move?, share?}`,

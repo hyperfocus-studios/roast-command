@@ -553,11 +553,34 @@ def test_a_failing_step_check_is_said_once_and_leaves_the_other_cook(live, monke
 
 def test_pull_command_with_preheat_marks_both_at_one_time(live):   # #586
     c, hub = live
-    a = start(c, RIB)
+    a = start(c, {"roast": RIB["roast"], "label": "rib"})   # no dinner time: the oven is due 15 min after the pull
     assert cmd(c, a, "in").json()["ok"]
-    assert cmd(c, a, "pull", {"with_preheat": True}).json()["ok"]
+    assert cmd(c, a, "pull", {"prompt": True}).json()["ok"]
     ev = c.get(f"/api/cooks/{a}/state").json()["events"]
     assert [e["phase"] for e in ev[-2:]] == ["rest", "sear_preheat"] and ev[-1]["t"] == ev[-2]["t"]
-    b = start(c, RIB)
-    assert cmd(c, b, "in").json()["ok"] and cmd(c, b, "pull").json()["ok"]   # a plain pull still marks only the pull
-    assert c.get(f"/api/cooks/{b}/state").json()["phase"] == "rest"
+    assert "already out" in cmd(c, a, "pull", {"prompt": True}).json()["message"]   # a second screen's Yes
+    assert [e["phase"] for e in c.get(f"/api/cooks/{a}/state").json()["events"]][-2:] == ["rest", "sear_preheat"]
+    b = start(c, RIB)   # dinner is far off: the rest is stretched and the oven is not due, so Yes starts only the rest
+    assert cmd(c, b, "in").json()["ok"] and cmd(c, b, "pull", {"prompt": True}).json()["ok"]
+    assert [e["phase"] for e in c.get(f"/api/cooks/{b}/state").json()["events"]][-2:] == ["low_roast", "rest"]
+    d = start(c, RIB)
+    assert cmd(c, d, "in").json()["ok"] and cmd(c, d, "pull").json()["ok"]   # a plain pull still marks only the pull
+    assert c.get(f"/api/cooks/{d}/state").json()["phase"] == "rest"
+
+
+def test_not_yet_is_a_snooze_on_every_screen_and_only_for_a_pull_alarm(live, monkeypatch):   # #586
+    c, hub = live
+    a = start(c, RIB)
+    told = []
+    monkeypatch.setattr(hub.find(a), "silence_alarm", lambda alarm, snooze_min=None: told.append((alarm, snooze_min)) or "ok")
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()
+        args = {"id": "n1", "t": "2030-01-01T18:30:00-08:00", "pull_alarm": "p1", "snooze_min": 5}
+        assert cmd(c, None, "silence", args).json()["ok"]
+        assert told == [("p1", 5.0)]
+        sent = wait_for(ws, lambda m: m["type"] == "silenced")
+        assert sent["snooze"] is True and sent["pull_alarm"] == "p1" and "snooze_min" not in sent   # the pages hush this notice only
+    for bad in ({"id": "n1", "t": "x", "snooze_min": 5}, {"pull_alarm": "p1", "snooze_min": 0}, {"pull_alarm": "p1", "snooze_min": 61},
+                {"pull_alarm": "p1", "snooze_min": "5"}, {"pull_alarm": "p1", "snooze_min": True}):
+        assert not cmd(c, None, "silence", bad).json()["ok"], bad
+    assert told == [("p1", 5.0)]

@@ -91,6 +91,10 @@ export function bindRelinkButtons(el) {
 export const silenceAlarm = n =>
   post(n.cook_id ? `/api/cooks/${encodeURIComponent(n.cook_id)}/command` : '/api/command',
     { cmd: 'silence', args: { id: n.id, t: n.t, ...(n.pull_alarm ? { pull_alarm: n.pull_alarm } : {}) }, t: null });
+// Not yet at the question at the pull temp: the alarm is quiet on every screen for `min` minutes, then asks again (#586).
+export const snoozeAlarm = (n, min) =>
+  post(n.cook_id ? `/api/cooks/${encodeURIComponent(n.cook_id)}/command` : '/api/command',
+    { cmd: 'silence', args: { id: n.id, t: n.t, pull_alarm: n.pull_alarm, snooze_min: min }, t: null });
 // The cook checked a probe that may have moved: its position is right. It may be another cook's than this page's.
 export const confirmProbe = (cookId, probeId) =>
   post(`/api/cooks/${encodeURIComponent(cookId)}/command`, { cmd: 'confirm_probe', args: { probe_id: probeId }, t: null });

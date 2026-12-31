@@ -15,7 +15,7 @@ import { prefs } from './prefs.js';
 import { showBanner, removeBanner } from './banners.js';
 import { play, stopAll } from './soundsets.js';
 import { noticeText, pullAlarmKey, alertKey, store as live, FIXTURE } from './state.js';
-import { silenceAlarm, command } from './commands.js';
+import { silenceAlarm, snoozeAlarm, command } from './commands.js';
 
 const PREF = 'rc-sound';
 const ALARM_EVERY_MS = 6000;
@@ -49,6 +49,11 @@ function hush(n) {
 // SILENCE was pressed on another screen, or a battery-change question was answered (`answered`): then an alarm that the
 // question had replaced comes back. Only that alarm: this page's banner may be up for a newer one.
 function silencedElsewhere(m) {
+  if (m.snooze) {   // Not yet (#586): this notice only. The alarm asks again, so neither the alarm nor its repeats are hushed
+    hushed.add(nid(m));
+    for (const [id, n] of [...alarmIds]) if (nid(n) === nid(m)) silence(id);
+    return;
+  }
   hush(m);
   for (const [id, n] of [...alarmIds]) if ((m.id && nid(n) === nid(m)) || (m.pull_alarm && alertKey(n) === alertKey(m))) { silence(id); if (m.answered) bringBack(live.view, id); }
 }
@@ -140,15 +145,25 @@ function setWant(v) {
 }
 
 const EARLIER_MIN = [2, 5, 10];
-// Yes, Earlier (the pull was a few minutes ago: the same backdating as the phase buttons) and Not yet.
-function pullPrompt(id, n, notYet) {
-  const pull = back => { silence(id); hush(n); if (!FIXTURE) command('pull', { with_preheat: n.pull_next.preheat_f != null }, back ? Date.now() - back * 60000 : null, n.cook_id || undefined); };
-  return [
-    { label: 'Yes', run: () => pull(0) },
-    { label: 'Earlier', run: () => showBanner({ id, level: 'alarm', text: 'Pulled how long ago?', facts: [n.pull_next.ask],
-      actions: [...EARLIER_MIN.map(m => ({ label: m + ' min', run: () => pull(m) })), { label: 'Back', run: () => startAlarm(n, true) }] }) },
+const SNOOZE_MIN = 5;   // Not yet: quiet this long, on every screen, then the server asks again
+const earlierOpen = new Set();   // alarms showing the Earlier choices: a repeat must not put the first question back
+// The question at the pull temp (#586): Yes (the server decides what it starts, see `pull_next`), Earlier (the pull was a few
+// minutes ago: the pull is backdated, the preheat is marked now) and Not yet. The prompt goes away only when the server says
+// ok: with the request blocked it comes back with the reason, so the alarm is not lost on this screen. `error`: that reason.
+function pullPrompt(id, n, error = '') {
+  earlierOpen.delete(id);
+  const answer = async back => {
+    const r = FIXTURE ? { ok: true } : await command('pull', { prompt: true }, back ? Date.now() - back * 60000 : null, n.cook_id || undefined);
+    if (r && r.ok) { silence(id); hush(n); }   // answered here, and through the server on every other screen
+    else pullPrompt(id, n, (r && r.message) || 'no answer from the server');
+  };
+  const notYet = () => { silence(id); hushed.add(nid(n)); if (!FIXTURE) snoozeAlarm(n, SNOOZE_MIN); };
+  showBanner({ id, level: 'alarm', text: noticeText(n), facts: [n.pull_next.ask, ...(error ? [`Not sent: ${error}`] : [])], actions: [
+    { label: 'Yes', run: () => answer(0) },
+    { label: 'Earlier', run: () => { earlierOpen.add(id); showBanner({ id, level: 'alarm', text: 'Pulled how long ago?', facts: [n.pull_next.ask],
+      actions: [...EARLIER_MIN.map(m => ({ label: m + ' min', run: () => answer(m) })), { label: 'Back', run: () => pullPrompt(id, n) }] }); } },
     { label: 'Not yet', run: notYet },
-  ];
+  ] });
 }
 
 function startAlarm(n, quiet = false) {
@@ -156,12 +171,17 @@ function startAlarm(n, quiet = false) {
   if (n.pull_alarm && readSilenced().includes(pullAlarmKey(n))) return;
   const id = 'alarm' + (n.cook_id ? '-' + n.cook_id : '');
   alarmIds.set(id, n);
-  const notYet = () => { silence(id); hush(n); if (canControl() && !FIXTURE) silenceAlarm(n); };
   // The probe is at the pull temp: ask, and name what Yes starts (#586). Nothing starts before the tap, and only a screen
-  // with the control key can answer; the others show the question and SILENCE.
-  const ask = n.pull_next && canControl() ? pullPrompt(id, n, notYet) : null;
-  showBanner({ id, level: 'alarm', text: noticeText(n), facts: n.pull_next ? [n.pull_next.ask] : undefined,
-    actions: ask || [{ label: 'SILENCE', run: notYet }] });   // another cook's alarm starts with its name
+  // with the control key can answer; the others show the question and SILENCE. A reading in doubt or one that has stopped
+  // comes without the question (`pull_next`).
+  if (n.pull_next && canControl()) {
+    if (earlierOpen.has(id)) return;   // the cook is choosing: a repeat of the alarm waits
+    pullPrompt(id, n);
+  } else {
+    earlierOpen.delete(id);
+    showBanner({ id, level: 'alarm', text: noticeText(n), facts: n.pull_next ? [n.pull_next.ask] : undefined,
+      actions: [{ label: 'SILENCE', run: () => { silence(id); hush(n); if (canControl() && !FIXTURE) silenceAlarm(n); } }] });   // another cook's alarm starts with its name
+  }
   if (quiet) return;   // put back by a seek: the banner only, the sound is for an alarm that just came
   alarmUntil = Date.now() + ALARM_FOR_MS;
   if (prefs.vibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
@@ -184,7 +204,7 @@ export const soundApi = {
 
 // With an id: that alarm only, and the sound goes on while another cook's alarm is still up. Without: all of them.
 export function silence(id) {
-  for (const x of id ? [id] : ['alarm', ...alarmIds.keys()]) { removeBanner(x); alarmIds.delete(x); }
+  for (const x of id ? [id] : ['alarm', ...alarmIds.keys()]) { removeBanner(x); alarmIds.delete(x); earlierOpen.delete(x); }
   if (alarmIds.size) return;
   stopAll(ctx);
   clearInterval(alarmTimer);
