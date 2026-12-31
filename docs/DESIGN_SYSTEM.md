@@ -17,6 +17,7 @@ The words on the pages have their own guide: [COPY_STYLE.md](COPY_STYLE.md).
 | Icons (interface icons and cuts) | `web/js/icons.js` (the one place to edit), `web/css/icons.css` |
 | App icon and favicon | `web/icons/` |
 | Fonts (B612 Mono for the large page titles and cook names, Share Tech Mono for everything else; both OFL 1.1) | `web/fonts/` |
+| The landing page's styles | `site/site.css`, which uses the same tokens (`site/build.py` copies them next to the page) |
 | The live style guide | `/styleguide.html` on a running server |
 | How to hand the tokens to a designer | `web/tokens/README.md` |
 

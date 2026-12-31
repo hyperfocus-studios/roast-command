@@ -206,6 +206,7 @@ class Hub:
                  radio: dict | None = None):
         self.store = store
         self.mode = mode
+        self.temp_data = False  # the cooks folder is a temp one (a simulated radio without --data): always new
         self.key = key or secrets.token_urlsafe(9)
         self.clock = clock or RealClock()
         self.radio_cfg = radio  # {"exe", "probes", "gain"} (tests: also "args", "max_restarts") or None
@@ -1408,8 +1409,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
             hub.driver.start()
         yield
         task.cancel()
-        await asyncio.to_thread(simulations.stop)
-        await asyncio.to_thread(hub.shutdown)
+        try:
+            await asyncio.to_thread(simulations.stop)
+        finally:
+            await asyncio.to_thread(hub.shutdown)   # it ends the radio process (#620)
 
     app = FastAPI(title="Roast Command", lifespan=lifespan)
     app.state.hub = hub

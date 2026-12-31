@@ -115,10 +115,10 @@ cooks page (`/cooks.html`) and resume it there.
 By default cooks are kept in a Docker named volume, `roast-data`. It needs nothing from you. If you would rather have
 a folder you can see (`./data`), the container runs as user 10001, not as root, so on a Linux host a folder you made
 as yourself is read-only to it and the server stops with `PermissionError: /data/cooks`. Make the folder first and give
-it to that user (Docker Desktop on macOS and Windows does not need the `chown`):
+it to that user (`-R` covers cooks already in it; Docker Desktop on macOS and Windows does not need the `chown`):
 
 ```
-mkdir -p data && sudo chown 10001:10001 data
+mkdir -p data && sudo chown -R 10001:10001 data
 ```
 
 then change the volume line in `compose.yaml` to `- ./data:/data`. A checkout may already have a `data/` folder
@@ -149,18 +149,57 @@ docker run --rm -v roast-data:/data -v "$PWD":/backup alpine tar czf /backup/roa
 docker run --rm -v "$PWD/data":/data -v "$PWD":/backup alpine tar czf /backup/roast-data.tgz -C /data .
 ```
 
-Check the archive before you rely on it: `tar tzf roast-data.tgz | head` should list `./cooks/` and your cook
-folders.
+Check the archive before you rely on it: `tar tzf roast-data.tgz` should list `./cooks/` and your cook folders, and
+end without an error. Then start the server again (`docker compose start`).
 
-To restore, stop the server and extract into an empty volume or folder the other way round, then start it again:
+### Restore everything
 
-```
-docker run --rm -v roast-data:/data -v "$PWD":/backup alpine tar xzf /backup/roast-data.tgz -C /data
-# or, for a folder:
-docker run --rm -v "$PWD/data":/data -v "$PWD":/backup alpine tar xzf /backup/roast-data.tgz -C /data
-```
+**A restore can lose cooks.** It overwrites every file that has the same name in the backup, so a cook you went on with
+after the backup loses what was added since. Do the steps in order, in the folder that holds `compose.yaml` and
+`roast-data.tgz`. On a new machine, run `docker compose up -d` once first (with `--build` in a checkout). If you use a
+`./data` folder, write `-v "$PWD/data":/data` in place of `-v roast-data:/data` in every command below.
 
-The files keep their owner (user 10001), so nothing else is needed.
+1. Stop the server, and keep it stopped until the last step. A running server can write to the files while you replace them.
+
+   ```
+   docker compose stop
+   ```
+
+2. Check that the backup is whole and lists the cooks you want back.
+
+   ```
+   tar tzf roast-data.tgz
+   ```
+
+3. Save what is there now, under another name, so you can go back. (The backup command above would replace
+   `roast-data.tgz`, the backup you are about to restore.) Check this file the same way.
+
+   ```
+   docker run --rm -v roast-data:/data -v "$PWD":/backup alpine tar czf /backup/before-restore.tgz -C /data .
+   tar tzf before-restore.tgz
+   ```
+
+4. Only if you want the backup and nothing else, empty the volume or folder. **This deletes every cook in it**, so do not
+   run it until steps 2 and 3 have worked. Skip this step to keep the cooks that are not in the backup.
+
+   ```
+   docker run --rm -v roast-data:/data alpine find /data -mindepth 1 -delete
+   ```
+
+5. Put the backup back.
+
+   ```
+   docker run --rm -v roast-data:/data -v "$PWD":/backup alpine tar xzf /backup/roast-data.tgz -C /data
+   ```
+
+6. Start the server and check that your cooks are listed under Past cooks.
+
+   ```
+   docker compose start
+   ```
+
+The files keep their owner (user 10001), so nothing else is needed. To undo a restore, do steps 1, 4, 5 and 6 with
+`before-restore.tgz` in step 5.
 
 ## Updating
 

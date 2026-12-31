@@ -22,6 +22,21 @@ log = logging.getLogger(__name__)
 BODY_MAX = 64 * 1024  # bytes: room for the longest note, whatever characters it uses
 
 
+def data_folder(hub: Any, cook_count: int) -> dict[str, Any]:
+    """Which folder the cooks are read from, and whether it looks new (#591): no cooks and no saved cookers.
+
+    `new` is only for a live server on a folder that lasts: a demo, a replay, or a simulated radio without `--data`
+    uses a temp folder, which is empty on every start. A cookers folder that cannot be read counts as not new."""
+    from .launch import in_container
+    try:
+        cookers = len(hub.cookers.list())
+    except OSError:
+        cookers = None
+    return {"path": str(hub.store.root.resolve()), "cooks": cook_count, "cookers": cookers or 0,
+            "container": in_container(),
+            "new": hub.mode == "live" and not hub.temp_data and cook_count == 0 and cookers == 0}
+
+
 def add_debrief_routes(app: FastAPI, hub: Any, can_control: Callable[[Request], bool],
                        reply: Callable[..., Response]) -> None:
     """`hub` is the app's Hub, `can_control` checks a request's control key, `reply(obj, status)` is JSON."""
@@ -80,9 +95,13 @@ def add_debrief_routes(app: FastAPI, hub: Any, can_control: Callable[[Request], 
         return reply({"ok": True, "message": done, "timed_notes": debrief.log_notes(notes)})
 
     @app.get("/api/cooks")
-    async def get_cooks():
+    async def get_cooks(request: Request):
         try:
-            return reply({"cooks": await asyncio.to_thread(debrief.list_cooks, hub.store)})
+            cooks = await asyncio.to_thread(debrief.list_cooks, hub.store)
+            body: dict[str, Any] = {"cooks": cooks}
+            if can_control(request):   # a path can hold a person's name: not for a view-only link
+                body["data_folder"] = await asyncio.to_thread(data_folder, hub, len(cooks))
+            return reply(body)
         except OSError as e:
             return reply({"ok": False, "message": f"the cooks folder could not be read: {e.strerror}"}, 500)
 
