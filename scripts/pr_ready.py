@@ -4,7 +4,7 @@
     python scripts/pr_ready.py --body-file d.md check the PR description in d.md (default: the open PR for this branch)
     python scripts/pr_ready.py --no-prs         skip the open-PR lookup (no network, no gh)
 
-It only reports, and reads committed work (HEAD), so commit first. It never pushes, posts or changes your branch or files (it does fetch other PRs' commits, with
+It only reports, and reads committed work (HEAD), so commit first (a note says when the tree is not clean). It never pushes, posts or changes your branch or files (it does fetch other PRs' commits, with
 `git fetch`, to try them). Exit code 1 means an ERROR; NOTEs are advice. Plain Python, no packages; the open-PR lookup
 needs the `gh` command, and is skipped with a note without it. Text conflicts are what git merge-tree sees; two PRs can
 still break each other without one. What this does not do yet: undo each change and see if a test notices.
@@ -29,6 +29,8 @@ SEEN_PREFIXES = ("web/", "site/")
 NOT_SEEN = ("web/vendor/", "web/fixtures/")
 SHOT = re.compile(r"!\[[^\]]*\]\(|<img\b|user-attachments|pr-shots|\.(png|jpe?g|gif|webp)\b", re.I)
 NO_VISIBLE = re.compile(r"no\s+visible\s+change", re.I)
+NO_FIXTURE = re.compile(r"no\s+fixture\s+(?:is\s+|are\s+)?(?:needed|required)", re.I)
+BEFORE_AFTER = re.compile(r"\bbefore\b.*\bafter\b|\bafter\b.*\bbefore\b", re.I | re.S)
 BACKTEST = re.compile(r"backtest", re.I)
 # a line of added JS that probably sets text a person reads
 COPY_JS = re.compile(r"textContent|innerText|innerHTML|placeholder|aria-label|\.title\s*=|\btitle:|`[^`]*[A-Za-z]{2,} [A-Za-z]{2,}"
@@ -61,9 +63,11 @@ def description(files: set[str], body: str | None) -> list[Finding]:
                                     "does not mention the backtest. Run `python -m roastcmd.backtest` on master and on "
                                     "this branch and put both results in the PR."))
     if seen and not SHOT.search(text) and not NO_VISIBLE.search(text):
-        out.append(Finding("error", f"This touches something a person sees ({', '.join(seen[:3])}"
+        words = BEFORE_AFTER.search(text) is not None   # before/after in words: AGENTS.md allows it, a person checks it
+        out.append(Finding("note" if words else "error", f"This touches something a person sees ({', '.join(seen[:3])}"
                                     f"{', ...' if len(seen) > 3 else ''}) but the description has no screenshots and "
-                                    "does not say \"no visible change\"."))
+                                    "does not say \"no visible change\"."
+                                    + (" It does give before and after in words; check that is enough." if words else "")))
     return out
 
 
@@ -82,8 +86,8 @@ def claims_no_change(files: set[str], added: dict[str, list[str]], body: str | N
             hits.append(f + " (text)")
     if not hits:
         return []
-    return [Finding("error", "The description says \"no visible change\" but these changed: " + ", ".join(hits[:5])
-                    + (", ..." if len(hits) > 5 else "") + ". Add before and after screenshots, or check the claim.")]
+    return [Finding("note", "The description says \"no visible change\" but these changed: " + ", ".join(hits[:5])
+                    + (", ..." if len(hits) > 5 else "") + ". Fine for a refactor with pixel diffs or one page only; otherwise add before and after screenshots.")]
 
 
 def constants(text: str) -> dict[str, str]:
@@ -147,6 +151,19 @@ def added_lines(base: str, paths: list[str]) -> dict[str, list[str]]:
     return out
 
 
+def refresh_base(base: str, network: bool) -> list[Finding]:
+    """Fetch master when `base` is a remote branch, so the conflict check is not run on an old copy."""
+    if not base.startswith(REMOTE + "/"):
+        return []
+    if not network:
+        return [Finding("note", f"{base} was not fetched (--no-prs); it may be old, so a conflict with master can be missed.")]
+    try:
+        check.git("fetch", "-q", REMOTE, base[len(REMOTE) + 1:])
+    except RuntimeError as e:
+        return [Finding("note", f"could not fetch {base} ({e}); it may be old, so a conflict with master can be missed.")]
+    return []
+
+
 def open_prs() -> list[dict]:
     r = subprocess.run(["gh", "api", f"repos/{REPO}/pulls?state=open&per_page=100", "--jq",
                         "[.[] | {number, title, ref: .head.ref, sha: .head.sha, body}]"],
@@ -170,8 +187,10 @@ def against_prs(base: str, prs: list[dict], mine: set[str]) -> list[Finding]:
         bad = merge_tree("HEAD", sha)
         if bad is None:
             out.append(Finding("note", f"could not try this branch against PR {label}."))
-        else:
-            bad = [f for f in bad if f not in (merge_tree(base, sha) or [])]   # theirs with master already: not yours
+            bad = []
+        else:   # not yours: what that PR already has with master, and what this branch already has with master
+            skip = set(merge_tree(base, sha) or []) | set(merge_tree("HEAD", base) or [])
+            bad = [f for f in bad if f not in skip]
         if bad:
             out.append(Finding("note", f"text conflict with open PR {label} in: {', '.join(bad[:5])}."))
         common = check.git("merge-base", "HEAD", sha).strip()
@@ -196,11 +215,11 @@ def run(argv: list[str] | None = None) -> int:
     if base is None:
         print("No origin/master or master to compare with.")
         return 1
+    findings: list[Finding] = refresh_base(base, not a.no_prs)
     tracked, untracked = check.changed_files(base)
     files = tracked | untracked
     branch = check.git("rev-parse", "--abbrev-ref", "HEAD").strip()
     head = check.git("rev-parse", "HEAD").strip()
-    findings: list[Finding] = []
 
     body = Path(a.body_file).read_text(encoding="utf-8") if a.body_file else None
     prs: list[dict] = []
@@ -215,7 +234,15 @@ def run(argv: list[str] | None = None) -> int:
     others = [p for p in prs if p not in own]
 
     print(f"== PR ready? (this branch since {base})")
-    findings += [f for f in check.rules(tracked, untracked) if f.level == "error"]   # models/CONTRACT, VIEW_STATE/fixture, vendor, data
+    for f in check.rules(tracked, untracked):   # models/CONTRACT, VIEW_STATE/fixture, vendor, data
+        if f.level != "error":
+            continue
+        if f.text.startswith("docs/VIEW_STATE.md changed but no fixture") and NO_FIXTURE.search(strip_comments(body)):
+            f = Finding("note", f.text + " The description says no fixture is needed; check the reason.")
+        findings.append(f)
+    if check.git("status", "--porcelain").strip():
+        findings.append(Finding("note", "The working tree is not clean. Most checks read committed work, but the file "
+                                        "rules also count uncommitted files, so commit first and run this again."))
     findings += check.subjects([s for s in check.git("log", "--format=%s", f"{base}..HEAD").split("\n") if s])
     findings += description(files, body)
     findings += claims_no_change(files, added_lines(base, seen_files(files)), body)
@@ -225,7 +252,8 @@ def run(argv: list[str] | None = None) -> int:
         findings.append(Finding("note", f"could not try this branch against {base} (needs git 2.38 or newer)."))
     elif bad:
         findings.append(Finding("error", f"text conflict with {base} in: {', '.join(bad[:8])}. Merge it in "
-                                         "(`git merge`, not rebase) and resolve."))
+                                         "(`git merge`, not rebase) and resolve. Then run this again: until then a clash "
+                                         "in the same file with another PR can be hidden."))
     if others:
         findings += against_prs(base, others, tracked)
     elif not a.no_prs and not prs:

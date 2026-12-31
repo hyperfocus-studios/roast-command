@@ -40,18 +40,24 @@ def test_the_templates_own_hint_does_not_count_as_no_visible_change():
     assert pr_ready.claims_no_change({"web/css/app.css"}, {}, TEMPLATE) == []
 
 
-def test_no_visible_change_with_css_or_html_changed_is_an_error():
+def test_before_and_after_in_words_is_a_note_not_an_error():
+    ui = {"web/css/app.css"}
+    assert _levels(pr_ready.description(ui, "Before: a grey bar. After: a blue bar.")) == ["note"]
+    assert _levels(pr_ready.description(ui, "Tidy.")) == ["error"]
+
+
+def test_no_visible_change_with_css_or_html_changed_is_a_note():
     found = pr_ready.claims_no_change({"web/css/app.css"}, {}, "No visible change.")
-    assert _levels(found) == ["error"] and "web/css/app.css" in found[0].text
-    assert _levels(pr_ready.claims_no_change({"web/cooks.html"}, {}, "no visible change")) == ["error"]
+    assert _levels(found) == ["note"] and "web/css/app.css" in found[0].text
+    assert _levels(pr_ready.claims_no_change({"web/cooks.html"}, {}, "no visible change")) == ["note"]
     assert pr_ready.claims_no_change({"web/css/app.css"}, {}, "Before and after: ![x](a.png)") == []
     assert pr_ready.claims_no_change({"web/css/app.css"}, {}, None) == []
 
 
-def test_no_visible_change_with_new_script_text_is_flagged_but_a_refactor_is_not():
+def test_no_visible_change_with_new_script_text_is_noted_but_a_refactor_is_not():
     files = {"web/js/banners.js"}
     assert _levels(pr_ready.claims_no_change(files, {"web/js/banners.js": ["el.textContent = 'Rest the roast';"]},
-                                             "no visible change")) == ["error"]
+                                             "no visible change")) == ["note"]
     assert pr_ready.claims_no_change(files, {"web/js/banners.js": ["const n = items.length;"]}, "no visible change") == []
 
 
@@ -128,8 +134,68 @@ def test_run_reports_a_long_subject_and_a_missing_screenshot_and_exits_1(tmp_pat
     out = capsys.readouterr().out
     assert "commit subject is 81" in out and "no screenshots" in out
     body.write_text("no visible change", encoding="utf-8")
-    assert pr_ready.run(["--base", "master", "--no-prs", "--body-file", str(body)]) == 1   # css changed, so the claim is wrong
+    assert pr_ready.run(["--base", "master", "--no-prs", "--body-file", str(body)]) == 1   # long subject still fails
     assert "web/css/app.css" in capsys.readouterr().out
     body.write_text("Before and after: ![a](a.png)", encoding="utf-8")
     _git(repo, "commit", "-q", "--amend", "-m", "Edit the css")
     assert pr_ready.run(["--base", "master", "--no-prs", "--body-file", str(body)]) == 0
+
+
+def test_refresh_base_notes_when_master_is_not_fetched(monkeypatch):
+    calls = []
+    monkeypatch.setattr(pr_ready.check, "git", lambda *a: calls.append(a) or "")
+    assert pr_ready.refresh_base("master", True) == [] and calls == []            # a local base: nothing to fetch
+    assert pr_ready.refresh_base("origin/master", True) == [] and calls == [("fetch", "-q", "origin", "master")]
+    assert "--no-prs" in pr_ready.refresh_base("origin/master", False)[0].text
+
+    def boom(*a):
+        raise RuntimeError("offline")
+    monkeypatch.setattr(pr_ready.check, "git", boom)
+    found = pr_ready.refresh_base("origin/master", True)
+    assert _levels(found) == ["note"] and "offline" in found[0].text
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_view_state_without_fixture_is_a_note_when_the_description_says_none_is_needed(tmp_path, monkeypatch, capsys):
+    repo = tmp_path / "r"
+    (repo / "docs").mkdir(parents=True)
+    _git(repo, "init", "-q", "-b", "master")
+    _commit(repo, "README.md", "x\n")
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(repo, "docs/VIEW_STATE.md", "words\n")
+    body = tmp_path / "body.md"
+    monkeypatch.setattr(pr_ready.check, "ROOT", repo)
+    body.write_text("Docs only.", encoding="utf-8")
+    assert pr_ready.run(["--base", "master", "--no-prs", "--body-file", str(body)]) == 1
+    capsys.readouterr()
+    body.write_text("Docs only. No fixture needed: the shape did not change.", encoding="utf-8")
+    assert pr_ready.run(["--base", "master", "--no-prs", "--body-file", str(body)]) == 0
+    assert "NOTE: docs/VIEW_STATE.md" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_against_prs_leaves_out_conflicts_that_come_from_master(tmp_path, monkeypatch):
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    _git(origin, "init", "-q", "-b", "master")
+    for n in ("a", "b", "c"):
+        _commit(origin, f"{n}.txt", "one\n")
+    _git(origin, "checkout", "-q", "-b", "pr1", "master")
+    _commit(origin, "a.txt", "pr1\n")
+    _git(origin, "checkout", "-q", "-b", "pr2", "master")
+    _commit(origin, "c.txt", "pr2\n")
+    _git(origin, "checkout", "-q", "master")
+    _commit(origin, "a.txt", "master\n")
+    _git(origin, "update-ref", "refs/pull/1/head", "pr1")
+    _git(origin, "update-ref", "refs/pull/2/head", "pr2")
+    repo = tmp_path / "r"
+    _git(tmp_path, "clone", "-q", str(origin), "r")
+    _git(repo, "checkout", "-q", "-b", "mine", "origin/master~1")
+    _commit(repo, "a.txt", "mine\n")    # clashes with master, and so looks like a clash with pr1 (in a.txt)
+    _commit(repo, "c.txt", "mine\n")    # the one real clash: with pr2
+    monkeypatch.setattr(pr_ready.check, "ROOT", repo)
+    if pr_ready.merge_tree("HEAD", "origin/master") is None:
+        pytest.skip("git is older than 2.38 (no merge-tree --write-tree)")
+    prs = [{"number": 1, "title": "one"}, {"number": 2, "title": "two"}]
+    notes = [f.text for f in pr_ready.against_prs("origin/master", prs, set())]
+    assert len(notes) == 1 and "#2" in notes[0] and "c.txt" in notes[0] and "a.txt" not in notes[0]
