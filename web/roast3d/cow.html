@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roast Command · beef cuts in 3D</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;color:#c8fff8;font:14px/1.35 Consolas,"Lucida Console","Cascadia Mono",monospace}
+  body{display:flex;flex-direction:column;height:100vh;height:100dvh}
+  #view{position:relative;flex:1;min-height:260px}
+  #bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 12px;border-top:1px solid #16403c;background:#020707}
+  #bar button{font:inherit;background:#041514;color:#c8fff8;border:1px solid #1e5a54;padding:5px 12px;min-height:44px;cursor:pointer}
+  #bar button[aria-pressed=true]{background:#0b3d39;border-color:#26ffe6}
+  #picked{margin-left:auto;color:#ffd27a}
+  body.bare #bar{display:none}
+</style>
+</head>
+<body>
+<main id="view"></main>
+<div id="bar">
+  <button type="button" id="play">Play</button>
+  <button type="button" id="apart" aria-pressed="true">Take apart</button>
+  <button type="button" id="spin" aria-pressed="true">Turn</button>
+  <span id="picked" role="status"></span>
+</div>
+<script type="module">
+// ?frame=1..180 holds the clip on a frame, ?still stops the turning, ?noplay starts taken apart, ?pick=<section id>, ?bare hides the buttons, ?quality=low
+import { createCow, SECTIONS } from './cow.js';
+const q = new URLSearchParams(location.search), $ = id => document.getElementById(id);
+document.body.classList.toggle('bare', q.has('bare'));
+const cow = window.viewer = createCow($('view'), {
+  autoRotate: !q.has('still'), play: !q.has('noplay') && !q.has('pick'), quality: q.get('quality') || 'high',
+  onSelect: id => { $('picked').textContent = SECTIONS.find(s => s.id === id)?.name || ''; if (id) press('apart', true); },
+});
+const press = (id, on) => $(id).setAttribute('aria-pressed', String(on)), pressed = id => $(id).getAttribute('aria-pressed') === 'true';
+press('spin', !q.has('still'));
+$('play').onclick = () => { cow.play(); press('apart', true); };
+$('apart').onclick = () => { const on = !pressed('apart'); press('apart', on); cow.setApart(on); };
+$('spin').onclick = () => { const on = !pressed('spin'); press('spin', on); cow.setAutoRotate(on); };
+if (q.has('frame')) cow.seek(+q.get('frame'));
+if (q.has('pick')) cow.select(q.get('pick'));
+document.body.dataset.ready = '1';
+</script>
+</body>
+</html>

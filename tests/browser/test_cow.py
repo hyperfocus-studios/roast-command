@@ -1,0 +1,103 @@
+"""The 3D beef cuts (web/roast3d/cow.js): the clip ends with the pieces apart, every section can be picked by pointer and
+keyboard, the names stay readable on a phone, and reduced motion skips the clip."""
+from __future__ import annotations
+
+import http.server
+import os
+import threading
+from functools import partial
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("playwright.sync_api")
+from playwright.sync_api import sync_playwright  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+IDS = {"chuck", "rib", "short-loin", "sirloin", "round", "brisket", "shank", "plate", "flank"}
+APART = "viewer.state.apart === 1 && !viewer.state.playing"
+
+
+class _Handler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args) -> None:
+        pass
+
+
+@pytest.fixture(scope="module")
+def site():
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), partial(_Handler, directory=str(ROOT / "web")))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(channel=os.environ.get("PW_CHANNEL") or None, headless=True, args=["--enable-unsafe-swiftshader"])
+        yield b
+        b.close()
+
+
+def _open(browser, site, query, w=960, h=540, **ctx):
+    page = browser.new_page(viewport={"width": w, "height": h}, **ctx)
+    page.problems = []
+    page.on("pageerror", lambda e: page.problems.append(str(e)))
+    page.goto(f"{site}/roast3d/cow.html?quality=low&still&{query}")
+    page.wait_for_selector("body[data-ready='1']")
+    return page
+
+
+def test_the_clip_starts_whole_and_a_pick_during_it_ends_it(browser, site):
+    page = _open(browser, site, "frame=60")
+    assert page.evaluate("viewer.state.apart") == 0
+    assert not page.is_visible(".cow-labels button[data-id=rib]")   # no names on the whole animal
+    page.evaluate("viewer.select('rib')")
+    page.wait_for_function(APART)
+    assert page.evaluate("viewer.state.selected") == "rib" and page.inner_text("#picked") == "Rib"
+    assert not page.problems, page.problems
+    page.close()
+
+
+def test_every_section_has_one_name_and_works_from_the_keyboard(browser, site):
+    page = _open(browser, site, "noplay")
+    page.wait_for_function(APART)
+    ids = page.eval_on_selector_all(".cow-labels button", "bs => bs.map(b => b.dataset.id)")
+    assert set(ids) == IDS and len(ids) == len(IDS)
+    for i in ids:
+        page.focus(f".cow-labels button[data-id='{i}']")
+        page.keyboard.press("Enter")
+        assert page.evaluate("viewer.state.selected") == i
+        assert page.get_attribute(f".cow-labels button[data-id='{i}']", "aria-pressed") == "true"
+    page.keyboard.press("Enter")   # again lets go
+    assert page.evaluate("viewer.state.selected") is None
+    page.close()
+
+
+def test_a_click_on_the_model_picks_a_cut(browser, site):
+    page = _open(browser, site, "noplay")
+    page.wait_for_function(APART)
+    end = page.get_attribute(".cow-labels button[data-id=chuck] >> xpath=../*[name()='svg']/*[name()='path'][1]", "d")
+    x, y = map(float, end.split("L")[1].split())     # the leader line ends on the top of the chuck
+    page.mouse.click(x, y + 30)
+    assert page.evaluate("viewer.state.selected") == "chuck"
+    page.close()
+
+
+@pytest.mark.parametrize("w,h", [(390, 700), (1280, 720)])
+def test_the_names_are_on_screen_and_do_not_overlap(browser, site, w, h):
+    page = _open(browser, site, "noplay", w, h)
+    page.wait_for_function(APART)
+    page.wait_for_timeout(300)
+    r = page.eval_on_selector_all(".cow-labels button", "bs => bs.map(b => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })")
+    assert all(a >= 0 and b >= 0 and c <= w and d <= h for a, b, c, d in r), r
+    assert not [1 for i, p in enumerate(r) for q in r[i + 1:] if p[0] < q[2] and q[0] < p[2] and p[1] < q[3] and q[1] < p[3]], r
+    page.close()
+
+
+def test_reduced_motion_shows_the_pieces_without_the_clip(browser, site):
+    page = _open(browser, site, "", reduced_motion="reduce")
+    assert page.evaluate(APART)
+    page.click("#apart")
+    assert page.evaluate("viewer.state.apart") == 0   # at once
+    page.close()

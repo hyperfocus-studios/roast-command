@@ -112,6 +112,25 @@ A tap (`inspect()`) skips the clip, and on the dashboard so does Escape (`skipTr
 a step back (undo) or a skipped phase, under reduced motion (the device's or the Reduce motion setting), or while the tab is
 hidden or the view is off screen. A clip that is playing when one of those starts ends at once.
 
+## Beef cuts (`cow.js`)
+
+`cow.html` shows a steer that comes apart into the nine beef sections. It has the look of the roast and the clips: a scan turns
+a cyan hologram into meat, the cut lines flash, and the pieces slide apart. The model is built in code, with no model file.
+
+```js
+import { createCow } from './roast3d/cow.js';
+const cow = createCow(el, { onSelect: id => {} });   // id is a section id, or null
+cow.play(); cow.select('rib'); cow.setApart(false); cow.dispose();
+```
+
+- Options: `autoRotate`, `play` (start with the clip), `labels`, `quality` (`'low'` turns bloom off) and `onSelect`.
+- Section ids: `chuck`, `rib`, `short-loin`, `sirloin`, `round`, `brisket`, `shank`, `plate`, `flank`, as on the Cuts page (#576).
+- The labels are buttons, so touch, the keyboard and screen readers can pick a section. A drag turns the model.
+- Under reduced motion there is no clip and no turning: the pieces are shown apart.
+- The shapes are simplified. The colors only tell surface, fat and lean apart. They are not temperatures, so never put the
+  temperature scale or a number beside them. Head, tail and feet are in no section and stay a hologram.
+- `cow.html` takes `frame=1..180`, `pick=<section id>`, `noplay`, `still`, `bare` and `quality=low`.
+
 ## Performance
 
 The largest model, the rib roast, has about 10k triangles. Tier 0 uses bloom, a HalfFloat target with 4x MSAA and a
