@@ -65,7 +65,12 @@ def relink_question(model: str, old: str, new: str, detail: dict[str, Any]) -> s
 
 
 class RadioError(RuntimeError):
-    pass
+    """The radio can't start. The text is for the person at the computer (command line and log) and may hold the path of the
+    probe list; `shown` is for the pages and notices, which anyone with the view link can read, so it holds no path (#627)."""
+
+    def __init__(self, text: str, shown: str):
+        super().__init__(text)
+        self.shown = shown
 
 
 def radio_dir(store: CookStore) -> Path:
@@ -275,17 +280,20 @@ class RadioService:
         return self.clock.now() if self.clock else datetime.now().astimezone()
 
     def load_map(self):
-        """The probe map from `probes_path`; RadioError with a user-facing text."""
+        """The probe map from `probes_path`; RadioError when it can't be loaded."""
         if self.probe_map is not None and (len(self.probe_map) or self.running):
             return self.probe_map
         try:
             pm = self._read_map()
         except FileNotFoundError as e:
             raise RadioError(f"can't load probe map {self.probes_path}: there is no such file. Check the path, or create it with: "
-                             "python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe") from e
+                             "python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe",
+                             shown="the probe list is missing. Check its path in the server log, then restart the server.") from e
         except (OSError, ValueError, KeyError, TypeError, OverflowError) as e:
+            why = (e.strerror or "the file can't be opened") if isinstance(e, OSError) else e   # an OSError's own text has the path
             raise RadioError(f"can't load probe map {self.probes_path}: {e}\n"
-                             "    run: python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe") from e
+                             "    run: python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe",
+                             shown=f"the probe list can't be read: {why}. Fix the file named in the server log, then restart the server.") from e
         if self.probe_map is not None:   # it was empty: read again, in case discover has filled it since
             self.probe_map.assignments = pm.assignments
         else:
@@ -480,7 +488,7 @@ class RadioService:
 
     def start(self, on_reading: Callable[[Reading], None], on_watch: Callable[[], None] | None = None,
               watch_every_s: float = 20.0) -> list[tuple[str, str]]:
-        """Start rtl_433. Returns [(probe_id, role)]; raises RadioError with a user-facing text.
+        """Start rtl_433. Returns [(probe_id, role)]; raises RadioError when it can't.
         `on_watch` runs every `watch_every_s` while the radio runs (dropout checks). A second call
         while it runs (say a cook started during server startup) starts nothing."""
         with self._starting:
@@ -489,8 +497,8 @@ class RadioService:
             try:
                 out = self._start(on_reading, on_watch, watch_every_s)
             except RadioError as e:   # told on the Probes page and in the log, not only once as a notice at start-up
-                self.start_error = str(e)
-                logging.getLogger("roastcmd.radio").warning("radio did not start: %s", e)
+                self.start_error = e.shown
+                logging.getLogger("roastcmd.radio").warning("radio did not start (probe list %s): %s", Path(self.probes_path).resolve(), e)
                 raise
             self.start_error = None
             return out
@@ -559,8 +567,9 @@ class RadioService:
         from .ingest.rtl433 import DEFAULT_ARGS, Rtl433Source
         pm = self.load_map()
         if not len(pm):
-            self.notice(f"No probes are set up yet. Name them on the Probes page. The probe list is {Path(self.probes_path).resolve()}.",
-                        "warn")
+            # the path goes in the log only: anyone with the view link reads the notices (#627)
+            logging.getLogger("roastcmd.radio").warning("no probes are set up yet; the probe list is %s", Path(self.probes_path).resolve())
+            self.notice("No probes are set up yet. Name them on the Probes page.", "warn")
         relinker = self.relinker = self.make_relinker(pm)
         if self._args is not None:
             args = list(self._args)

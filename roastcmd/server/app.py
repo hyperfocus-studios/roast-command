@@ -391,7 +391,8 @@ class Hub:
             self.radio.start(self._on_radio_reading, on_watch=self._check_probes)
         except (RadioError, OSError) as e:
             logging.getLogger("roastcmd.server").warning("radio is off: %s", e)
-            self.notice(f"radio: {e}", "alarm")
+            # `e` itself can hold a path of this computer, and anyone with the view link reads the notices (#627)
+            self.notice(f"radio: {e.shown if isinstance(e, RadioError) else 'it did not start. The server log says why.'}", "alarm")
             return
         for cid in self.cook_ids():
             self._refresh_probes(cid)

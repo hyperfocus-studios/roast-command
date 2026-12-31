@@ -176,6 +176,16 @@ def test_endpoints(api):
     assert c.get("/api/notices?limit=0").status_code == 422
 
 
+def test_a_path_kept_by_an_older_version_is_not_shown(api):
+    """#627: files kept before the fix hold the path of the probe list, and this needs no key."""
+    c, hub = api
+    path = r"C:\Users\someone\data\probes.json"
+    notices.record(hub.store, note(1, "warn", f"No probes are set up yet. Name them on the Probes page. The probe list is {path}."))
+    notices.record(hub.store, note(2, "alarm", f"radio: can't load probe map {path}: there is no such file. Check the path."))
+    assert {n["text"] for n in c.get("/api/notices").json()["app"]} == {
+        "No probes are set up yet. Name them on the Probes page.", "radio: the probe list is missing or can't be read."}
+
+
 def test_the_server_keeps_each_notice_when_it_sends_it(api):
     c, hub = api
     cid = hub.store.create(Roast(9, 9, 19, ribs=4), plan_for(), T, "t")
