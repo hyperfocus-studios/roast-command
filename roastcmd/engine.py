@@ -35,7 +35,7 @@ from .probe_names import first_word, typed_name
 from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, serve_rise_share, two_spots
 from .words import SEAR, STALLED, after, carve_check, clock, preheat
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in, roast_geometry, simulate, temp_at)
-from .safecheck import safe_result
+from .safecheck import safe_result, silent_probes
 from .spikes import CONFIRMED, HAND_OLD, SETTLE_FOR, ProbeMove, confirmations, moved_probes, still_settling
 
 DT = 60.0
@@ -127,6 +127,35 @@ def _probe_start(rs: list[tuple[float, float]], end: float) -> tuple[float, floa
         return None
     # 5. The first reading near the coldest level: the coldest one itself is low by the noise.
     return next((m, f) for m, f in since if f <= coldest + START_SAME_F)
+
+
+def drop_air_readings(meat: list[Reading], t_in: datetime) -> list[Reading]:
+    """The meat readings without the ones a probe took in the air, before it was pushed in more than START_LATE_MIN after put-in.
+
+    Meat in the oven does not get colder. So when a probe's level falls for good, to START_AIR_F or more below what it read
+    before, and the fall is later than `start_reading_f` looks, everything it read up to then was air, not meat (#543). Left
+    in, those readings pin the start at the oven's temperature and the fit never recovers. Typed-in readings are each taken
+    in a different spot by hand, so they stay.
+
+    A probe that was in the meat before the fall (it read colder than its new level after minute START_LATE_MIN) is not
+    dropped: that is a slip and the probe falling out again, or a roast that went back in, and the slip rules handle it.
+    """
+    late = timedelta(minutes=START_LATE_MIN)
+    cut: dict[str, datetime] = {}
+    for pid in {r.probe_id for r in meat if r.source != "manual"}:
+        rs = [r for r in meat if r.probe_id == pid]
+        # a single reading below both its neighbors is a bad one, not a fall (as in `_probe_start`)
+        lvl = [max(r.temp_f, min(a.temp_f, b.temp_f)) if 0 < i < len(rs) - 1 else r.temp_f
+               for i, (a, r, b) in enumerate(zip([rs[0], *rs], rs, [*rs[1:], rs[-1]]))]
+        later = float("inf")
+        for i in range(len(rs) - 1, -1, -1):
+            # a probe in the air never read colder than its new level before the fall, one that was in the meat did
+            if (rs[i].t - t_in > late and lvl[i] - later > START_AIR_F
+                    and min(r.temp_f for r in rs[:i + 1] if r.t - t_in > late) > later):
+                cut[pid] = rs[i].t
+                break
+            later = min(later, lvl[i])
+    return [r for r in meat if r.probe_id not in cut or r.source == "manual" or r.t > cut[r.probe_id]]
 
 
 def start_reading_f(meat: list[Reading], t_in: datetime, now: datetime, entered_f: float | None) -> float | None:
@@ -505,7 +534,7 @@ class CookEngine:
         self._oven_offset = off
         air_c = f2c(air_f)
         ids = self.meat_probe_ids()
-        meat = [r for r in self.readings if r.role == ProbeRole.MEAT and r.t <= now]
+        meat = drop_air_readings([r for r in self.readings if r.role == ProbeRole.MEAT and r.t <= now], t_in)
         # start temp prior: a meat reading taken around the time it went in
         t0m, t0s = t0_prior(self.roast.start_temp_f, start_reading_f(meat, t_in, now, self.roast.start_temp_f))
         fitted = self._without_slips(meat, now)
@@ -1069,6 +1098,11 @@ class CookEngine:
         if low is None or low < safe:
             seen = "no reading since the pull" if low is None else f"peak so far {low:.0f} F"
             return f"NOT SAFE YET: {seen}, needs {safe:.0f} F. {carve_check(self.roast.cut)} {STALLED}", False
+        if gone := silent_probes([r for r in self.readings if r.t <= now], self.meat_probe_ids(), pull, end, safe, self.t_in):
+            r = min(gone, key=lambda r: r.temp_f)   # a probe that went quiet may have ended anywhere colder: the coolest speaks
+            return (f"NOT SAFE YET: {self.probe_name(r.probe_id)} last read {r.temp_f:.0f} F at {clock(r.t)} and then went silent, so "
+                    f"it is not confirmed. Check {safe_spot(self.roast.cut)} with another thermometer and enter it as "
+                    f"{self._entry('manual-meat-1')}: it needs {safe:.0f} F.", False)
         if len(peaks) > 1:
             return f"Reached {safe:.0f} F at all {len(peaks)} meat probes.", True
         if two_spots(self.roast.cut):
