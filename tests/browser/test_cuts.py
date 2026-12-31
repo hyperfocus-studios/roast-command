@@ -361,6 +361,37 @@ def test_beef_shows_the_3d_model_in_place_of_the_drawing_and_a_click_opens_the_c
     page.close()
 
 
+def test_a_slow_tap_on_a_cut_in_the_3d_view_keeps_the_card_open_and_switches_cut(browser, site):
+    """Mike's #577 review: a press in the model closed the card, because the press-outside rule did not know the model. A real
+    tap holds the button down for a moment, so click(delay=100) is the test; the instant click of Playwright hid it."""
+    page = _open3d(browser, site)
+    page.wait_for_selector("#view3d canvas", timeout=20000)
+    page.locator("#view3d button:visible", has_text="Sirloin").first.click(delay=100)
+    assert page.get_attribute("#card", "data-open") == "sirloin"
+    page.locator("#view3d button:visible", has_text="Tri-tip").first.click(delay=100)
+    assert page.get_attribute("#card", "data-open") == "sirloin"
+    assert page.locator("#card li[data-cut-id='beef-tri-tip-roast'].picked").count() == 1
+    page.locator("#view3d button:visible", has_text="Picanha").first.click(delay=100)   # and on to the next cut
+    assert page.get_attribute("#card", "data-open") == "sirloin"
+    assert page.locator("#card li[data-cut-id='beef-picanha'].picked").count() == 1
+    page.close()
+
+
+def test_a_drag_to_turn_the_3d_model_does_not_close_the_card(browser, site):
+    page = _open3d(browser, site)
+    page.wait_for_selector("#view3d canvas", timeout=20000)
+    page.locator("#view3d button:visible", has_text="Sirloin").first.click(delay=100)
+    box = page.locator("#view3d canvas").bounding_box()
+    x, y = box["x"] + 20, box["y"] + 20   # an empty corner on screen: a press there picks no cut
+    assert page.evaluate("([x, y]) => document.elementFromPoint(x, y).tagName", [x, y]) == "CANVAS"
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 120, y + 10, steps=8)
+    page.mouse.up()
+    assert page.get_attribute("#card", "data-open") == "sirloin"
+    page.close()
+
+
 def test_the_list_still_has_every_cut_and_the_drawing_comes_back_on_request(browser, site):
     page = _open3d(browser, site)
     page.wait_for_selector("#view3d canvas", timeout=20000)

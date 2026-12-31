@@ -212,7 +212,7 @@ $('to2d').addEventListener('click', () => { want3d = false; unmount3d(); });
 $('to3d').addEventListener('click', () => { want3d = true; mount3d(); });
 
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && (open || pinned)) close(); });
-addEventListener('pointerdown', e => { if (pinned && !e.target.closest('#chart, #card, #list')) close(); });
+addEventListener('pointerdown', e => { if (pinned && !e.target.closest('#chart, #model3d, #card, #list')) close(); });   // the model is part of the picture (#577)
 (async () => {
   try { profiles = (await getProfiles()).profiles; }
   catch (e) { console.warn(e); $('msg').textContent = 'Could not load the cook profiles. Check that the server is running, then reload this page.'; }
