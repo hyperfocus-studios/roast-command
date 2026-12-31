@@ -60,6 +60,7 @@ export function noteLevel(n) {
   const s = String(n);
   if (/^(PULL|CHECK) NOW/i.test(s)) return 'alarm';
   if (/ is the slower spot \(.*: the pull waits for it\.$/.test(s)) return 'info';   // has probe labels in it, which can say "hot side"
+  if (/(^| )Oven is hot\. Sear at [^.]*\.$/.test(s)) return 'info';   // the oven is ready and the rest goes on: nothing is wrong
   if (/^Check |^Oven probe reads /.test(s)) return 'warn';   // a note that asks for something
   if (/^NOT SAFE|off-center|\bhot(ter)?\b|\bcold(er)?\b(?!\s*(oven|start))/i.test(s)) return 'warn';
   return 'info';

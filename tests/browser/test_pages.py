@@ -7703,6 +7703,15 @@ def test_a_probe_label_does_not_make_a_note_a_warning(browser, site):
     page.close()
 
 
+def test_an_oven_that_is_ready_early_is_not_a_warning(browser, site):   # #398
+    page = _open_state(browser, site, "phone.html", 390, 844, _state(), "#rec")
+    ready = ["Resting: 35 min left. Oven is hot. Sear at 6:50 PM.", "Oven is hot. Sear at 6:50 PM."]
+    unsafe = "NOT SAFE YET: coolest meat probe reads 138 F, needs 145 F."
+    _change(page, _resting(18, step="in", rest_over=False, oven_f=495) + f"st.prediction.notes = {json.dumps([unsafe] + ready)};")
+    assert page.locator("#notes .note").all_inner_texts() == [unsafe]
+    page.close()
+
+
 def test_a_page_without_control_shows_the_doubt_but_no_button(browser, site):
     page, _, _ = _doubtful(browser, site, "phone.html", 390, 844, control=False)
     assert "the tip of Meat 1 is in the center. Probe move suspected." in page.inner_text("#moved") and page.locator("#moved button").count() == 0
