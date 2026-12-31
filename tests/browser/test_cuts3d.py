@@ -22,11 +22,18 @@ SECTIONS = {
     "lamb": {"lamb-shoulder", "lamb-rack", "lamb-loin", "lamb-leg", "lamb-breast", "lamb-shank"},
     "chicken": BIRD,
     "turkey": BIRD,
+    "kangaroo": {"kangaroo-shoulder", "kangaroo-loin", "kangaroo-leg", "kangaroo-tail"},
+    "frog": {"frog-body", "frog-leg"},
+    "alligator": {"alligator-head", "alligator-neck", "alligator-back", "alligator-ribs", "alligator-tail", "alligator-leg"},
+    "ostrich": BIRD - {"bird-breast"},      # the breast plate has no cut
+    "trex": BIRD,
 }
-COUNTS = {"beef": 27, "pork": 18, "lamb": 13, "chicken": 10, "turkey": 10}
+COUNTS = {"beef": 27, "pork": 18, "lamb": 13, "chicken": 10, "turkey": 10, "kangaroo": 11, "frog": 4, "alligator": 9, "ostrich": 13, "trex": 11}
 MUST = {
     "beef": {"tri-tip", "prime-rib", "top-loin"}, "pork": {"rib-roast", "loin-roast", "boston-butt", "belly", "inside-ham", "outside-ham", "ham-tip"},
     "lamb": {"rack", "leg-butt", "leg-shank", "fore-shank"}, "chicken": {"breast", "thigh", "drumstick"}, "turkey": {"breast", "thigh", "drumstick"},
+    "kangaroo": {"loin", "long-fillet", "striploin", "tail"}, "frog": {"thigh", "calf"}, "alligator": {"tail-meat", "tail-tender", "jowl", "wing"},
+    "ostrich": {"fan", "oyster", "back-tender"}, "trex": {"drumstick", "drumette", "parsons-nose"},
 }
 SHOWN = "bs => bs.filter(b => b.offsetParent)"
 APART = "viewer.state.apart === 1 && !viewer.state.playing"

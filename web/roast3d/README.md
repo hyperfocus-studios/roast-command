@@ -114,7 +114,8 @@ hidden or the view is off screen. A clip that is playing when one of those start
 
 ## Cuts in 3D (`cuts3d.js`, `animals/`)
 
-`cuts3d.html` shows an animal that comes apart into its cuts: beef (27), pork (18), lamb (13), chicken and turkey (10 each). It has
+`cuts3d.html` shows an animal that comes apart into its cuts: beef (27), pork (18), lamb (13), chicken and turkey (10 each).
+Five more are there for fun: kangaroo (11), frog (4), alligator (9), ostrich (13) and T. rex (11). The app has no profile for them. All have
 the look of the roast and the clips: a scan turns a cyan hologram into meat, the cut lines flash, and the animal opens first into
 its sections and then into the cuts. The models are built in code, with no model file.
 
@@ -146,12 +147,15 @@ An animal is one data file in `animals/`, listed in `animals/index.js`. X runs f
 
 | Field | What it is |
 |---|---|
-| `trunk` | Rings along the body: `[x, top, bottom, half width]` |
+| `trunk` | Rings along the body: `[x, top, bottom, half width]`. Empty for a body made only of tubes |
 | `split`, `skin`, `tones` | Ring angle where the surface color changes, the two surface colors, and the lean colors (optional) |
 | `sections` | `id`, `name` and `off`, where it goes when the animal opens. `apart`: its cuts lie far from each other, like shanks. `up`: name above or below |
 | `cuts` | A block of the trunk (`x` range, `a` angle range, `r` depth range) or a `tube` with an optional wedge `a`. `more` adds blocks to the same piece, `mid` is a single piece on the middle line, `off` is its own move, `up` names it above |
 | `ghosts` | What is in no cut and stays a hologram: head, tail, feet |
 | `view` | Framing: center `at`, `half` width and `high` (whole, plus what opening adds), `scan` range, scan `sheet` size and corner `marks` |
+
+`animals/shape.js` makes tubes for a body that does not run level, such as an upright kangaroo: `along(rows)` puts a smooth tube
+through `[x, y, z, half height, half width]` rows, `part(path, from, to)` takes a piece of it, and `ball` and `spike` make eyes and teeth.
 
 ### Where the cut places come from
 
@@ -165,6 +169,15 @@ An animal is one data file in `animals/`, listed in `animals/index.js`. X runs f
   [Canadian meat cuts manual](https://inspection.canada.ca/en/food-labels/labelling/industry/meat-and-poultry-products/meat-cuts/poultry)
   for the tender and the two outer wing parts.
 - **Beef:** general knowledge. Not yet checked against a published chart.
+- **Kangaroo:** the cuts and muscles in Table 2 of a [South Australian report](https://cdn.environment.sa.gov.au/landscape/images/saal/Increasing-kangaroo-value-through-improved-quality-product-diversity-and-consistency.pdf)
+  (from Spiegel and Greenwood, 2019). Forequarter, shank and tail are not in that table. The long fillet and striploin are muscles of the
+  tail base, but are shown under Loin.
+- **Alligator:** the cut groups of [University of Florida AN137](https://journals.flvc.org/edis/article/download/108748/103913/151230). It names
+  the groups without drawing them, so the exact places are ours. Neck and legs are part of its "processing meat".
+- **Ostrich:** the [Canadian ostrich nomenclature](https://inspection.canada.ca/en/food-labels/labelling/industry/meat-and-poultry-products/ostrich).
+  It has no breast cut, so `bird-breast` is missing here. The pearl, a very small thigh muscle, is left out.
+- **Frog:** kitchen use, not a standard. The legs are the meat, and some are sold with the back on.
+- **T. rex:** a joke with a bird's cuts. There is no source.
 
 ## Performance
 
