@@ -1462,6 +1462,7 @@ def _serve(tmp_path, probes):
     yield base, hub, post
     server.should_exit = True
     th.join(10)
+    hub.radio.stop()   # uvicorn can fail while a page is closing, and then the server never stops its radio
     assert not th.is_alive(), "the test server did not stop within 10 s"
 
 
