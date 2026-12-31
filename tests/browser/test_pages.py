@@ -1442,7 +1442,9 @@ def _serve(tmp_path, probes):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(create_app(hub), host="127.0.0.1", port=port, log_level="warning"))
+    # A page may still be open when the test ends, and by default uvicorn waits for its connections with no limit.
+    server = uvicorn.Server(uvicorn.Config(create_app(hub), host="127.0.0.1", port=port, log_level="warning",
+                                           timeout_graceful_shutdown=1))
     th = threading.Thread(target=server.run, daemon=True)
     th.start()
     base = f"http://127.0.0.1:{port}"
@@ -1459,6 +1461,7 @@ def _serve(tmp_path, probes):
     yield base, hub, post
     server.should_exit = True
     th.join(10)
+    assert not th.is_alive(), "the test server did not stop within 10 s"
 
 
 def _live_page(browser, w=1512, h=860):
