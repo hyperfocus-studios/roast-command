@@ -27,15 +27,18 @@
 </header>
 <main>
   <h1 class="pageh">Cuts</h1>
-  <p class="rc-lede">Pick an animal, then hover, tap, or press Enter on a section to see its cuts and what the app can plan. Cuts with no profile say coming soon. Spike: only beef has a drawing.</p>
+  <p class="rc-lede">Pick a group and an animal, then hover, tap, or press Enter on a section to see its cuts and what the app can plan. Cuts with no profile say coming soon. Spike: beef, pork, lamb and poultry have drawings; the rest are lists.</p>
   <p id="msg" class="msg" role="status"></p>
+  <div id="groups" class="cuts-tabs" role="group" aria-label="Group"></div>
   <div id="animals" class="cuts-tabs" role="group" aria-label="Animal"></div>
+  <p id="groupNote" class="rc-lede" hidden></p>
   <div class="cuts">
     <div class="cuts-draw">
       <svg id="chart" viewBox="0 0 600 310" role="group" aria-label="Beef sections">
         <title>Beef sections</title>
         <g id="regions"></g>
       </svg>
+      <p id="placeholder" class="cuts-ph" hidden>Placeholder drawing. The final art will replace it.</p>
       <p id="noDrawing" class="cuts-card hint" hidden>Drawing coming soon. The list has its cuts.</p>
       <aside id="card" class="cuts-card" aria-live="polite" aria-label="Section details"></aside>
     </div>

@@ -123,31 +123,74 @@ def test_a_cut_with_a_profile_shows_the_profiles_own_temperatures_and_one_withou
     page.close()
 
 
-def test_every_cut_the_app_plans_sits_in_some_animal_and_pork_shows_its_profiles(browser, site):
+def _group(page, name):
+    page.click(f"#groups button[data-group='{name}']")
+
+
+def test_every_cut_the_app_plans_sits_in_some_animal_and_pork_shows_its_profile(browser, site):
     page, _ = _open(browser, site)
     catalog = json.loads((ROOT / "web/fixtures/profiles.json").read_text())["profiles"]
     assert page.is_hidden("#other")   # nothing is left off every chart
     page.click("#animals button[data-animal='pork']")
-    assert page.is_hidden("#chart") and page.is_visible("#noDrawing")   # list only for now
-    page.click("#list button[data-id='pork-loin']")
+    assert page.is_visible("#chart") and page.is_hidden("#noDrawing")
+    page.click("#chart .reg[data-id='pork-loin']")
     loin = next(p for p in catalog if p["cut"] == "pork_loin")
     text = page.inner_text("#card [data-profile]")
     assert f"Pull at {loin['pull_temp_f']:g}°F" in text and f"Safe at {loin['safe_temp_f']:g}°F" in text
-    page.click("#animals button[data-animal='chicken']")
-    page.click("#list button[data-id='chicken-whole']")
+    _group(page, "poultry")
+    assert page.get_attribute("#animals button[aria-pressed=true]", "data-animal") == "chicken"
+    page.click("#list button[data-id='bird-whole']")
     assert page.locator("#card [data-profile]").count() >= 1
     page.close()
 
 
-def test_the_list_only_animals_are_there_and_say_coming_soon(browser, site):
+def test_groups_hold_their_animals_and_a_group_with_one_animal_has_no_animal_row(browser, site):
     page, _ = _open(browser, site)
-    names = page.eval_on_selector_all("#animals button", "els => els.map(e => e.textContent)")
-    for want in ("Beef", "Pork", "Lamb", "Chicken", "Turkey", "Rabbit", "Venison", "Bison", "Seafood"):
-        assert want in names
-    page.click("#animals button[data-animal='seafood']")
-    page.click("#list button[data-id='fish']")
+    names = lambda sel: page.eval_on_selector_all(sel, "els => els.map(e => e.textContent)")   # noqa: E731
+    assert names("#groups button") == ["Meat", "Poultry", "Game", "Seafood"]
+    assert names("#animals button") == ["Beef", "Pork", "Lamb"]
+    _group(page, "poultry")
+    assert names("#animals button") == ["Chicken", "Turkey", "Duck and goose"]
+    _group(page, "game")
+    assert names("#animals button") == ["Venison", "Bison", "Rabbit"]
+    assert page.is_hidden("#chart") and page.is_visible("#noDrawing")   # list only
+    page.click("#list button[data-id='venison-loin']")
     assert page.locator("#card .none").first.get_attribute("title") == "Coming soon"
+    _group(page, "seafood")
+    assert page.is_hidden("#animals")
+    assert "thick roasts, not quick-cook or raw seafood" in page.inner_text("#groupNote")
     page.close()
+
+
+def test_seafood_has_only_roast_shaped_cuts_and_none_has_a_profile(browser, site):
+    page, _ = _open(browser, site)
+    _group(page, "seafood")
+    cuts = page.eval_on_selector_all("#list li", "els => els.map(e => e.textContent)")
+    assert cuts == ["Whole roasted fish", "Thick salmon side"]
+    page.click("#list button[data-id='fish']")
+    assert page.locator("#card [data-profile]").count() == 0
+    assert page.locator("#card .none").count() == 2
+    page.close()
+
+
+def test_placeholder_drawings_say_so_and_birds_share_one_drawing(browser, site):
+    page, problems = _open(browser, site)
+    assert page.is_hidden("#placeholder")   # beef is the first drawing, not a placeholder
+    drawn = {}
+    for group, animals in (("meat", ["pork", "lamb"]), ("poultry", ["chicken", "turkey", "duck"])):
+        _group(page, group)
+        for a in animals:
+            page.click(f"#animals button[data-animal='{a}']")
+            assert page.is_visible("#placeholder") and "Placeholder drawing" in page.inner_text("#placeholder")
+            ids = page.eval_on_selector_all("#chart .reg", "els => els.map(e => e.dataset.id)")
+            listed = page.eval_on_selector_all("#list section", "els => els.map(e => e.dataset.id)")
+            assert ids and set(ids) <= set(listed), a   # every polygon is a section of that animal
+            drawn[a] = ids
+            page.click("#chart .reg >> nth=0")
+            assert page.get_attribute("#card", "data-open") == ids[0]
+    assert drawn["chicken"] == drawn["turkey"] == drawn["duck"]
+    page.close()
+    assert not problems, problems
 
 
 def test_the_page_fits_a_phone_and_a_tap_opens_the_card_in_view(browser, site):
@@ -159,5 +202,15 @@ def test_the_page_fits_a_phone_and_a_tap_opens_the_card_in_view(browser, site):
     assert box["x"] >= 0 and box["x"] + box["width"] <= 390
     assert "Top loin roast" in page.inner_text("#card")
     assert page.locator("nav.rail a[data-section='cuts']").count() == 1
+    page.close()
+    assert not problems, problems
+
+
+def test_the_group_row_fits_a_phone_in_every_group(browser, site):
+    page, problems = _open(browser, site, 390, 844)
+    for g in ("meat", "poultry", "game", "seafood"):
+        _group(page, g)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), g
+        assert page.evaluate("[...document.querySelectorAll('#groups button, #animals button')].every(b => b.getBoundingClientRect().right <= innerWidth)"), g
     page.close()
     assert not problems, problems
