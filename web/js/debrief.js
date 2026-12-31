@@ -5,6 +5,7 @@ import { KEY, FIXTURE } from './state.js';   // also moves ?key= into sessionSto
 import { MIN, T, $, hm, ampm, isoLocal, f0, durHM, PHASE_NAME, roastName, hasSear, withKey } from './util.js';
 
 const NS = 'http://www.w3.org/2000/svg';
+const edits = [];   // [part of the page, whether it has unsaved changes]: an export holds only what is saved
 function add(el, attrs, kids) {
   for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
   el.append(...kids.flat().filter(k => k != null));   // strings become text nodes
@@ -143,6 +144,7 @@ function renderDebrief(d) {
 
   crew(d);
   notes(d);
+  exporter(d);
   status('');
   $('debrief').hidden = false;
 }
@@ -251,6 +253,7 @@ function timedNotes(d, entries, replace, reveal) {
   const typed = () => JSON.stringify([time.value, date.value, text.value.trim()]);
   const dirty = () => !form.hidden && typed() !== start;
   const same = x => ({ t: x.t, text: x.text });
+  edits.push(['log', dirty]);
   const editBtn = nid => $('log').querySelector(`[data-note="${CSS.escape(nid)}"]`);
 
   // The cook's own times, to tell which day a clock time belongs to when the cook ran past midnight. Not the alerts:
@@ -388,6 +391,7 @@ function notes(d) {
   const dirty = () => box.value.trim() !== saved;
   const say = (text, err) => { msg.textContent = text; msg.className = err ? 'err' : ''; };
   box.addEventListener('input', () => say(dirty() ? 'Not saved' : ''));
+  edits.push(['notes', dirty]);
   window.addEventListener('beforeunload', e => { if (dirty()) e.preventDefault(); });
   $('notesForm').addEventListener('submit', async e => {
     e.preventDefault();
@@ -399,6 +403,34 @@ function notes(d) {
       if (r.ok && j.ok) { saved = j.notes; say(dirty() ? 'Not saved' : 'Saved'); } else say(`Not saved: ${j.message || `the server answered ${r.status}`}`, true);
     } catch (err) { say('Not saved: server unreachable', true); }
     $('saveBtn').disabled = false;
+  });
+}
+
+// The zip is fetched, not linked to: a link would put the control key in the address and the browser's history.
+function exporter(d) {
+  if (!d.can_control) return;   // the server gives the zip only to a page with the control key
+  const msg = $('exportMsg'), say = (text, err) => { msg.textContent = text; msg.className = err ? 'err' : ''; };
+  $('exportBox').hidden = false;
+  $('exportForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (FIXTURE) { say('Fixture mode: not downloaded'); return; }
+    const open = edits.filter(([, dirty]) => dirty()).map(([part]) => part);
+    if (open.length) { say(`Not downloaded: save changes to ${open.join(' and ')} first`, true); return; }
+    $('exportBtn').disabled = true; say('Preparing…');
+    try {
+      const r = await fetch(`/api/cooks/${encodeURIComponent(d.id)}/export?names=0`, { headers: { 'X-Roast-Key': KEY } });
+      if (r.ok) {
+        const url = URL.createObjectURL(await r.blob());
+        const name = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '');
+        h('a', { href: url, download: name ? name[1] : 'cook.zip' }).click();
+        setTimeout(() => URL.revokeObjectURL(url), 60e3);   // some browsers read it after the click
+        say('Download started');   // the page is not told whether the file was saved
+      } else {
+        const j = await r.json().catch(() => null);
+        say(`Not downloaded: ${(j && j.message) || `the server answered ${r.status}`}`, true);
+      }
+    } catch (err) { say('Not downloaded: server unreachable', true); }
+    $('exportBtn').disabled = false;
   });
 }
 
