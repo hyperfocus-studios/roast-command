@@ -92,6 +92,53 @@ def test_evaporation_cools_a_wet_surface():
     assert wet.surface_c() < 55
 
 
+def plain_step(food, t, t_surface, dt, air_c, walls_c, h_conv, cover, evaporate, vapour_pa):
+    """What Food.step does, written out one surface at a time. Returns the cells, the surfaces and the three heats."""
+    nr, k = len(t), food.k
+    faces = food.r_in + food.dr * np.arange(nr + 1)
+    ring = math.pi * (faces[1:] ** 2 - faces[:-1] ** 2)
+    surfaces = {"outer": ((-1, slice(None)), 2 * math.pi * food.r_out * food.dz, food.dr / 2, 1.0),
+                "end": ((slice(None), -1), ring, food.dz / 2, 1.0)}
+    if food.r_in > 0:
+        surfaces["cavity"] = ((0, slice(None)), 2 * math.pi * food.r_in * food.dz, food.dr / 2, food.cavity_factor)
+    net = np.zeros_like(t)
+    flow = (k * 2 * math.pi * faces[1:-1] * food.dz / food.dr)[:, None] * (t[1:] - t[:-1])
+    net[:-1] += flow
+    net[1:] -= flow
+    flow = (k * ring / food.dz)[:, None] * (t[:, 1:] - t[:, :-1])
+    net[:, :-1] += flow
+    net[:, 1:] -= flow
+    heats, after = [0.0, 0.0, 0.0], {}
+    for name, (index, area, half, exposure) in surfaces.items():
+        ts = t_surface.get(name, t[index])
+        hc = h_conv * cover * exposure
+        a, b = ts + 273.15, walls_c + 273.15
+        hr = food.emissivity * sim.SIGMA * (a * a + b * b) * (a + b) * cover * exposure
+        q_evap = sim.evaporation_w_m2(ts, hc, food.wetness * evaporate, vapour_pa)
+        inside = k / half
+        ts = (hc * air_c + hr * walls_c - q_evap + inside * t[index]) / (hc + hr + inside)
+        net[index] += inside * (ts - t[index]) * area
+        for i, q in enumerate((hc * (air_c - ts), hr * (walls_c - ts), q_evap)):
+            heats[i] += 2 * float(np.sum(q * area))
+        after[name] = ts
+    return t + dt * net / food.heat_capacity, after, tuple(heats)
+
+
+@pytest.mark.parametrize("r_in", [0.0, 0.03])
+def test_fast_step_gives_exactly_the_plain_numbers(r_in):
+    """Not approximately: the committed cooks must come out the same after a change that only makes it faster."""
+    food = sim.Food(0.07, 0.16, 5.0, K, RHO, CP, r_in=r_in, wetness=0.6, cavity_factor=0.3)
+    t, surfaces = food.t, {}
+    oven = 190.0, 185.0, 20.0, 1.0, 1.0, 9000.0
+    tented = 21.0, 21.0, 8.0, 0.4, 0.4, 1200.0
+    bare = 21.0, 21.0, 8.0, 1.0, 1.0, 1200.0
+    for conditions in [oven] * 400 + [tented] * 100 + [bare] * 100 + [oven] * 100:
+        t, surfaces, heats = plain_step(food, t, surfaces, 2.0, *conditions)
+        assert food.step(2.0, *conditions) == heats
+        assert np.array_equal(food.t, t)
+        assert np.array_equal(food.t_surface, np.concatenate(list(surfaces.values())))
+
+
 @pytest.mark.parametrize("name,version", COOKS)
 def test_energy_adds_up(name, version):
     led = cook(name, version)[2]
