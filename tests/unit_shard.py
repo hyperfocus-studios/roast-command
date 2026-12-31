@@ -12,10 +12,22 @@ from collections.abc import Iterable, Mapping
 # file that is not here counts as OTHER_S, and an old number costs balance, never a test. Each part prints fresh
 # numbers at the end of its log.
 SECONDS = {
-    "tests/test_demo_history.py": 60,
-    "tests/test_debrief_fixture.py": 30,
+    "scenarios/tests/test_simulate.py": 156,
+    "tests/test_engine.py": 89,
+    "tests/test_scenarios.py": 87,
+    "tests/test_profile_check.py": 67,
+    "tests/test_simulation_routes.py": 66,
+    "tests/test_demo_history.py": 65,
+    "tests/test_server.py": 56,
+    "tests/test_two_cook_demo.py": 54,
+    "tests/test_debrief_fixture.py": 42,
+    "tests/test_presim.py": 32,
+    "tests/test_mcp_tools.py": 21,
+    "tests/test_serve_temp.py": 21,
+    "tests/test_build_icons.py": 17,
+    "tests/test_ble_bridge.py": 16,
 }
-OTHER_S = 4
+OTHER_S = 3
 # Part 1 also runs the backtest: about 25 s in which the four test workers do nothing.
 BACKTEST_S = 100
 
