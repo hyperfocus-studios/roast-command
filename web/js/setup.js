@@ -538,6 +538,18 @@ function syncPicker() {
   }
   if ($('pk-none')) $('pk-none').checked = noProbes;
   $('probeNeed').hidden = probesChosen();
+  startFromProbe();
+}
+// The starting temperature follows the coldest selected meat probe that is reporting (seen in the last two minutes, and a
+// reading a roast could have before it goes in), until the cook types one. With no such probe nothing changes.
+const START_HINT = 'Probe it before it goes in';
+function startFromProbe() {
+  const live = (ov?.probes || []).filter(p => p.role === 'meat' && pick[p.probe_id]?.on && p.last_temp_f != null
+    && p.last_temp_f >= 30 && p.last_temp_f <= 80 && Date.now() - Date.parse(p.last_seen) < 120000);
+  if (typed.has('start') || !live.length) { $('startHint').textContent = START_HINT; return; }
+  const p = live.reduce((a, b) => (b.last_temp_f < a.last_temp_f ? b : a)), t = Math.round(p.last_temp_f);
+  $('startHint').textContent = `From the ${p.label || p.probe_id} probe, reading ${t}°F now. Type a number to use your own.`;
+  if (st.start !== t) { st.start = t; $('start').value = t; changed(); }
 }
 $('picker').addEventListener('change', e => {
   const t = e.target, set = id => { Object.assign(pick[id], { touched: true, heldAt: heldBy((ov.probes || []).find(p => p.probe_id === id) || {}) }); };
