@@ -4,6 +4,7 @@ The server owns the cook. That means the engine, the cook store, the radio and t
 Browsers only render what the server sends and post commands back. This document is the
 interface between `roastcmd/server/` (server agent) and `web/` (dashboard and 3D agents). Change
 it only deliberately, and update the example fixture (`web/fixtures/state.json`) with it.
+`web/fixtures/state_safety.json` has the same object for a pork loin before and after it reaches its safe temperature.
 
 Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones can connect.
 
@@ -325,7 +326,8 @@ Notes for page builders:
 * `prediction.notes` are `{code, level, unsafe, text}` (`models.Note`, #561). Show `text`, and go by the other fields, never by the
   words: a reworded note must not change what a page does. `level` is `info`, `warn` or `alarm`. `unsafe` true is a food-safety
   warning ("NOT SAFE ..."): pages must always show it, whatever else they cap (`warnNotes` in `web/js/util.js`). To tell the
-  alarms apart, use `code` or `pull_due` below. Forecasts saved before this change (`predictions.jsonl`) have plain strings; nothing reads them.
+  alarms apart, use `code` or `pull_due` below. For one release the pages also take a plain string from an older server, and count one that
+  starts with "NOT SAFE" as `unsafe` (`noteList` in `web/js/util.js`). Forecasts saved before this change (`predictions.jsonl`) have plain strings; nothing reads them.
 
 | Note `code` | `level` | When |
 |---|---|---|

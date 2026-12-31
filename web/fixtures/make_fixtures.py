@@ -9,11 +9,14 @@ Writes
   web/fixtures/cook_timeline.json  {"messages": [{"at": iso, "msg": <ws message>}, ...]}
                                    a whole cook from "no cook" through done, as the WebSocket
                                    would send it: snapshot, then readings / state / notice messages.
+  web/fixtures/state_safety.json   {"not_yet": State, "reached": State}: a pork loin 4 and 25 minutes into its rest, before and
+                                   after its readings show 145 F. The cook in state.json is beef, with no safe
+                                   temperature, so its `prediction.safety` is null. Written by the server's own code.
   web/fixtures/overview.json       GET /api/overview with two cooks: the state.json cook and a made-up
                                    top loin in a second oven, one resumable cook, and a spare probe
                                    that no cook holds. The loin's numbers and its warning are typed in, not computed.
 
-tests/test_state_fixtures.py fails when state.json or overview.json no longer matches this script or the server, when
+tests/test_state_fixtures.py fails when state.json, state_safety.json or overview.json no longer matches this script or the server, when
 profiles.json is not the server's list, or when an expected peak in cook_timeline.json is not the engine's.
 
 Readings are synthetic (cold-start oven at 250 F, two meat probes + oven air, one reading a
@@ -25,6 +28,7 @@ from __future__ import annotations
 import json
 import math
 import sys
+import tempfile
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -35,7 +39,10 @@ sys.path.insert(0, str(ROOT))
 from roastcmd.engine import CookEngine  # noqa: E402
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast  # noqa: E402
 from roastcmd.profiles import catalog, display_info, plan_for  # noqa: E402
-from roastcmd.store import plan_to_dict, reading_to_dict, roast_to_dict  # noqa: E402
+from roastcmd.server.app import Hub, jsonable  # noqa: E402
+from roastcmd.server.demo import SimRadio  # noqa: E402
+from roastcmd.session import CookSession  # noqa: E402
+from roastcmd.store import CookStore, plan_to_dict, reading_to_dict, roast_to_dict  # noqa: E402
 
 TZ = timezone(timedelta(hours=-8))
 DAY = datetime(2026, 12, 24, tzinfo=TZ)
@@ -309,6 +316,46 @@ def mid_cook() -> dict:
     return st
 
 
+PORK_IN, PORK_PULL = at(16, 0), at(17, 30)
+
+
+def pork_f(t: datetime) -> float:
+    m, rest = (t - PORK_IN).total_seconds() / 60, (t - PORK_PULL).total_seconds() / 60
+    return 40 + m * 95 / 90 if rest <= 0 else 135 + 14 * (1 - math.exp(-rest / 12))   # 40 F to 135 F, then the rise in the rest
+
+
+def safety_states() -> dict[str, dict]:
+    """The States in state_safety.json, as `Hub.state` answers them for a pork loin in its rest."""
+    return {name: _pork_state(PORK_PULL + timedelta(minutes=m)) for name, m in (("not_yet", 4), ("reached", 25))}
+
+
+def _pork_state(now: datetime) -> dict:
+    class Stopped:
+        speed = 1.0
+
+        def now(self):
+            return now
+
+    loin = Roast(weight_lb=4.5, length_in=9.0, girth_in=13.0, bone_in=False, cut="pork_loin", start_temp_f=40.0)
+    loin_plan = plan_for("pork-loin", sear_min=0.0, dinner_time=at(18, 0))
+    with tempfile.TemporaryDirectory() as tmp:
+        hub = Hub(CookStore(Path(tmp) / "cooks"), mode="demo", clock=Stopped())
+        hub.radio = SimRadio({"tp08s-1": "meat", "tp07s-1": "ambient"}, {"tp08s-1": "Meat 1", "tp07s-1": "Oven air"})
+        s = CookSession(hub.store, hub.store.create(loin, loin_plan, PORK_IN, "pork"), CookEngine(loin, loin_plan), clock=hub.clock)
+        hub.add_session(s)
+        s.eng.add_event(PhaseEvent(PORK_IN, Phase.LOW_ROAST, loin_plan.low_oven_f, "In the oven"))
+        s.eng.add_event(PhaseEvent(PORK_PULL, Phase.REST, None, "Pulled"))
+        t = PORK_IN
+        while t <= now:
+            s.ingest_reading(Reading(t, "tp08s-1", ProbeRole.MEAT, round(pork_f(t), 1), "rtl_433"))
+            s.ingest_reading(Reading(t, "tp07s-1", ProbeRole.AMBIENT, loin_plan.low_oven_f if t < PORK_PULL else 200.0, "rtl_433"))
+            t += timedelta(minutes=1)
+        s.predict(now)
+        st = jsonable(hub.state())
+        hub.set_session(None)
+    return st
+
+
 def overview(st: dict) -> dict:
     """GET /api/overview for the overview page's fixture: the cook in `st`, plus a second, synthetic cook."""
     p, probes = st["prediction"] or {}, st["probes"]
@@ -357,6 +404,7 @@ def main():
     (OUT / "profiles.json").write_text(json.dumps(catalog(), indent=1), encoding="utf-8")
     st = mid_cook()
     (OUT / "state.json").write_text(json.dumps(st, indent=1), encoding="utf-8")
+    (OUT / "state_safety.json").write_text(json.dumps(safety_states(), indent=1), encoding="utf-8")
     write_overview(st)
 
     frames = [at(13, 15), SETUP_T + timedelta(minutes=2), IN_T + timedelta(minutes=5)]

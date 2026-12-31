@@ -42,7 +42,7 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
 - **`roastcmd/models.py` is the shared data contract.** Do not change it without telling the
   lead, and update `CONTRACT.md` with it.
 - **`docs/VIEW_STATE.md` is the server-to-browser contract.** Change it deliberately, and update
-  the fixture it describes in the same change: `web/fixtures/state.json`, `overview.json`, `debrief.json`,
+  the fixture it describes in the same change: `web/fixtures/state.json`, `state_safety.json`, `overview.json`, `debrief.json`,
   `awards.json`, `cookers.json`, `plan_preview.json` or `cook_timeline.json` (the live state through a whole cook, so also after
   the pull).
   The one exception is "No fixture needed" under "Reviewing and merging".
