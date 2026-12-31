@@ -32,7 +32,7 @@ from .probe_names import first_word, name_probes
 from .radio import RadioError  # noqa: F401  (was defined here; the radio itself is in radio.py)
 from .spikes import ProbeMove, SpikeFilter, confirm_note, confirmed_probe
 from .store import CookStore, _dt, plan_to_dict, signal_to_dict
-from .words import carve_check, clock, phase_name
+from .words import carve_check, clock, no_readings, phase_name, quiet_check
 
 PROBES = {
     "m": ("manual-meat-1", ProbeRole.MEAT), "m1": ("manual-meat-1", ProbeRole.MEAT),
@@ -55,6 +55,9 @@ def now_local() -> datetime:
 
 def fmt_t(t: datetime | None) -> str:
     return "--:--" if t is None else clock(t)
+
+
+NO_FIRST_READING = timedelta(minutes=1)   # a roast that went in with no reading at all is told sooner than one that went quiet
 
 
 class RealClock:
@@ -96,6 +99,8 @@ class CookSession:
         self.radio_expected: dict[str, str] = {}  # probe_id -> role
         self.radio_labels: dict[str, str] = {}
         self.radio_dropped: set[str] = set()
+        self.radio_ble: set[str] = set()   # held probes that connect by Bluetooth: their notices do not talk about plugs
+        self.no_readings_up = False        # the "no meat reading" warning is up (check_readings)
         eng.probe_name = self.probe_name   # the engine's notes use the pages' names
         self.radio_released: set[str] = set()  # moved to another cook: not shown any more (eng.released)
         # predictions
@@ -584,7 +589,7 @@ class CookSession:
 
     # ------------------------------------------------------------------ radio probes
     def expect_probes(self, expected: dict[str, str], labels: dict[str, str], since: datetime | None,
-                      released: dict[str, datetime] | None = None) -> None:
+                      released: dict[str, datetime] | None = None, ble: set[str] | None = None) -> None:
         """The radio probes this cook holds (probe_id -> role), listened for since `since` (None:
         the radio is not running). `released`: probes it held before, with when it lost them; they
         stop being shown, and the pull stops waiting for them from then on."""
@@ -595,6 +600,7 @@ class CookSession:
             self.radio_expected = dict(expected)
             self.radio_labels = {p: labels[p] for p in (*expected, *released) if p in labels}
             self.radio_started = since
+            self.radio_ble = set(ble or ()) & set(expected)
             self.radio_dropped &= set(expected)
         self.changed("probe")
 
@@ -608,6 +614,28 @@ class CookSession:
             return []
         return [pid for pid, role in self.radio_expected.items() if role == "meat"]
 
+    def check_readings(self, now: datetime | None = None) -> None:
+        """Warn when the roast is in and no meat probe has been read for a few minutes, whatever the cause: no probe mapped,
+        no transmitter or bridge running, a radio that is off (#584). The per-probe warning above needs a mapped probe.
+        One warning per spell: a new reading ends it."""
+        now = now or self.now()
+        with self.lock:
+            t_in = self.eng.t_in
+            if t_in is None or self.eng.phase_at(now) in (Phase.SETUP, Phase.DONE):
+                self.no_readings_up = False
+                return
+            seen = [r.t for r in self.eng.readings if r.role == ProbeRole.MEAT and t_in <= r.t <= now]
+            since = max(seen, default=t_in)
+            quiet = now - since
+            if quiet < (STALE_AFTER if seen else NO_FIRST_READING):
+                self.no_readings_up = self.no_readings_up and not seen   # a reading ends the spell
+                return
+            if self.no_readings_up:
+                return
+            self.no_readings_up = True
+        self.notice(no_readings(quiet.total_seconds() / 60), "warn", about=("noreading", ""))
+        self.changed("probe")
+
     def check_probes(self, now: datetime | None = None) -> None:
         """Warn once about each of this cook's radio probes that has gone quiet."""
         now = now or self.now()
@@ -620,7 +648,7 @@ class CookSession:
                     self.radio_dropped.add(pid)
                     quiet.append((pid, self.probe_name(pid), since))
         for pid, name, since in quiet:
-            self.notice(f"Check {name}: plug, distance, and batteries. "
+            self.notice(f"{quiet_check(name, pid in self.radio_ble)} "
                         f"No reading for {int((now - since).total_seconds()) // 60} min.", "warn", about=("quiet", pid))
         if quiet:
             self.changed("probe")

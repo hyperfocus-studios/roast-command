@@ -388,6 +388,7 @@ class Hub:
         try:
             self.radio.start(self._on_radio_reading, on_watch=self._check_probes)
         except (RadioError, OSError) as e:
+            logging.getLogger("roastcmd.server").warning("radio is off: %s", e)
             self.notice(f"radio: {e}", "alarm")
             return
         for cid in self.cook_ids():
@@ -453,7 +454,7 @@ class Hub:
         roles = self.radio.roles()
         held = {p: roles[p] for p in roles if p in set(self.assignments.probes_of(cid))}
         s.expect_probes(held, self.radio.labels(), self.now() if self.radio.running else None,
-                        self.assignments.released(cid))
+                        self.assignments.released(cid), ble=self.radio.bluetooth_probes())
 
     def _probe_names(self) -> dict[str, dict[str, str]]:
         """What each active cook calls the probes it shows: read it before a probe moves, and never under the hub lock
@@ -622,6 +623,7 @@ class Hub:
                 "summary": {"ours": len(cands), "others": len(rows) - len(ours),
                             **{k: sum(1 for d in cands if d["status"] == k) for k in rank},
                             "radio_silent": bool(r and r.silent_since),
+                            "start_error": getattr(r, "start_error", None),   # why the radio is not running: the probe map, rtl_433 (#584)
                             "receiver_error": getattr(r, "receiver_error", None),   # the USB receiver can't be used (#274)
                             # what is wrong with it, in the words of the notice (#312); null while receiver_error is
                             "receiver_message": (RECEIVER_WORDS.get(getattr(r, "receiver_kind", ""), RECEIVER_WORDS["other"])[0]
@@ -877,6 +879,8 @@ class Hub:
             return n["cook_id"] not in self.assignments.holders(what)
         if kind == "once":
             return False
+        if kind == "noreading":
+            return bool(s and s.no_readings_up)
         return kind != "phase" or st["phase"] == what
 
     def send_recent(self, c: Client, st: dict[str, Any], since: float) -> None:
@@ -1015,6 +1019,7 @@ class Hub:
         """The alerts after the pull, on every tick: they must not wait for the next forecast or reading."""
         try:
             sl.session.check_steps(wait=False)
+            sl.session.check_readings()
         except Exception as e:  # one cook's trouble must not stop the others; say so once, not on every tick
             if not sl.steps_failed:
                 sl.steps_failed = True
