@@ -1442,7 +1442,9 @@ def _serve(tmp_path, probes):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(create_app(hub), host="127.0.0.1", port=port, log_level="warning"))
+    # A page may still be open when the test ends, and by default uvicorn waits for its connections with no limit.
+    server = uvicorn.Server(uvicorn.Config(create_app(hub), host="127.0.0.1", port=port, log_level="warning",
+                                           timeout_graceful_shutdown=1))
     th = threading.Thread(target=server.run, daemon=True)
     th.start()
     base = f"http://127.0.0.1:{port}"
@@ -1459,6 +1461,7 @@ def _serve(tmp_path, probes):
     yield base, hub, post
     server.should_exit = True
     th.join(10)
+    assert not th.is_alive(), "the test server did not stop within 10 s"
 
 
 def _live_page(browser, w=1512, h=860):
@@ -6501,6 +6504,50 @@ def test_the_rest_text_goes_by_the_engines_oven_answer(browser, site, page_name,
     page.close()
 
 
+@pytest.mark.parametrize("page_name,w,h,sel", [("phone.html", 390, 844, "#rec"), ("index.html", 1512, 860, "#pullat")])
+def test_a_rest_that_waits_for_a_later_dinner_counts_down_to_its_own_end(browser, site, page_name, w, h, sel):   # #398
+    page = _open_state(browser, site, page_name, w, h, _state(profile={"safe_temp_f": None}), sel)
+    phone = page_name == "phone.html"
+
+    def text(ago, **ro):   # the rest ends 65 min after the pull (30 planned), the oven goes on at 50
+        minutes = lambda m: f"new Date(new Date(st.now).getTime() + {m - ago} * 60000).toISOString()"
+        _change(page, _resting(ago, **{"rest_over": False, **ro}) + f"st.rest_oven.rest_end = {minutes(65)}; st.rest_oven.heat_at = {minutes(50)}; "
+                      f"st.schedule = [{{phase: 'rest', start: {minutes(0)}, estimated: false}}, {{phase: 'sear_preheat', start: {minutes(50)}, estimated: true}}, "
+                      f"{{phase: 'sear', start: {minutes(65)}, estimated: true}}, {{phase: 'done', start: {minutes(75)}, estimated: true}}];")
+        clock = page.evaluate("""m => Promise.all([import('/js/state.js'), import('/js/util.js')]).then(([s, u]) => u.ampm(new Date(s.store.view.state.now).getTime() + m * 60000))""",
+                              (50 if ro["step"] == "wait" else 65) - ago)
+        return page.inner_text("#countL") + " | " + page.inner_text(sel), clock, page.inner_text("#count")
+
+    t, clock, count = text(40, step="wait")                   # past the planned rest, before the oven goes on
+    assert f"heat oven at {clock}".lower() in t.lower() and "rest ends in" in t.lower() and "is over" not in t.lower()
+    assert "preheat now" not in t.lower() and "NaN" not in t and (not phone or f"Heat oven to 500°F at {clock}. Leave meat probe in." in t)
+    assert "25" in count or "24:" in count
+    assert not phone or "65 min, " in page.inner_text("#steps")   # the step list agrees with the countdown
+    t, _, _ = text(52, step="heat")
+    assert "preheat now" in t.lower() and "rest ends in" in t.lower()
+    t, clock, _ = text(40, step="in", oven_f=495)             # hot early: ready, and still not time
+    assert f"sear at {clock}".lower() in t.lower() and "sear now" not in t.lower() and (not phone or "Oven is hot. Leave meat probe in." in t)
+    for bare, foil in ((True, "Tent roast with foil"), (False, "Keep roast tented with foil")):   # past the planned rest
+        _change(page, f"st.plan.rest_uncovered = {str(bare).lower()};")
+        for step in ("wait", "heat", "in"):
+            t, _, _ = text(40, step=step, tent=True)
+            assert foil.lower() in t.lower() and "resting" not in t.lower() and "uncovered" not in t.lower()
+            assert not phone or f"{foil} until the sear. It cools while it waits for dinner." in t
+        assert not phone or ("tented after 30 min" if bare else "65 min, tented with foil") in page.inner_text("#steps")
+        t, _, _ = text(20, step="wait", tent=False)
+        assert "foil until" not in t
+    _change(page, "st.plan.rest_uncovered = true;")
+    for step in ("wait", "heat", "in"):   # a wait that leaves the roast cool says so, before the foil and with it, and gives one reason
+        for ago, foil in ((20, False), (40, True)):
+            t, _, _ = text(ago, step=step, tent=foil, cool=True)
+            dinner = page.evaluate("() => Promise.all([import('/js/state.js'), import('/js/util.js')]).then(([s, u]) => u.ampm(new Date(s.store.view.state.plan.dinner_time)))")
+            assert (f"To serve roast warmer, move dinner earlier. It will be cool by {dinner}." if phone else f"roast cool by {dinner}").lower() in t.lower()
+            assert "It cools while" not in t and ("foil" in t) is foil
+    t, _, _ = text(40, step="wait", tent=True, cool=False)
+    assert "cool by" not in t
+    page.close()
+
+
 def test_the_phone_tells_a_chicken_cook_to_check_both_spots_and_what_to_do_if_it_stalls(browser, site):
     page = _open_state(browser, site, "phone.html", 390, 844, _chicken(), "#rec")
     _change(page, _resting(5))
@@ -7802,6 +7849,15 @@ def test_a_probe_label_does_not_make_a_note_a_warning(browser, site):
     page.close()
 
 
+def test_an_oven_that_is_ready_early_is_not_a_warning(browser, site):   # #398
+    page = _open_state(browser, site, "phone.html", 390, 844, _state(), "#rec")
+    ready = ["Resting: 35 min left. Oven is hot. Sear at 6:50 PM.", "Oven is hot. Sear at 6:50 PM."]
+    unsafe = "NOT SAFE YET: coolest meat probe reads 138 F, needs 145 F."
+    _change(page, _resting(18, step="in", rest_over=False, oven_f=495) + f"st.prediction.notes = {json.dumps([unsafe] + ready)};")
+    assert page.locator("#notes .note").all_inner_texts() == [unsafe]
+    page.close()
+
+
 def test_a_page_without_control_shows_the_doubt_but_no_button(browser, site):
     page, _, _ = _doubtful(browser, site, "phone.html", 390, 844, control=False)
     assert "the tip of Meat 1 is in the center. Probe move suspected." in page.inner_text("#moved") and page.locator("#moved button").count() == 0
@@ -8709,6 +8765,80 @@ def test_a_transmitter_that_goes_quiet_while_the_dialog_is_open_cannot_be_saved(
     assert page.locator("[data-jack]").count() == 0          # lost ones and unplugged probes offer no button
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def test_a_past_cook_downloads_as_a_zip_without_its_crew(browser, live):
+    import zipfile
+
+    from roastcmd.models import CrewMember
+    base, hub, post = live
+    post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})
+    cid = hub.store.list_cooks()[0]
+    hub.store.save_crew(cid, (CrewMember("Mike"),))
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/debrief.html?cook={cid}&key={LIVE_KEY}")
+    with page.expect_download() as got:
+        page.get_by_role("button", name="Download cook").click()
+    assert got.value.suggested_filename == f"cook-{cid}.zip" and LIVE_KEY not in got.value.url
+    with zipfile.ZipFile(got.value.path()) as z:
+        assert "crew" not in json.loads(z.read("roast.json"))
+        assert "rtl433_raw.jsonl" not in z.namelist()
+    page.wait_for_function("document.getElementById('exportMsg').textContent === 'Download started'")
+    assert page.locator("#exportBtn").is_enabled()
+    page.close()
+    assert not problems, problems
+
+
+def test_an_export_waits_for_unsaved_changes(browser, live):
+    """The zip holds only what is saved."""
+    from roastcmd.models import Phase, PhaseEvent, Roast
+    from roastcmd.profiles import plan_for
+    base, hub, _ = live
+    t = datetime.now(timezone.utc) - timedelta(hours=4)
+    cid = hub.store.create(Roast(9, 9, 19, ribs=4, start_temp_f=38), plan_for(), t, "rib")
+    for hours, phase in enumerate((Phase.LOW_ROAST, Phase.REST, Phase.DONE)):
+        hub.store.append_event(cid, PhaseEvent(t + timedelta(hours=hours), phase))
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/debrief.html?cook={cid}&key={LIVE_KEY}")
+    said = "document.getElementById('exportMsg').textContent === "
+    page.locator("#notes").fill("oven ran hot")
+    page.locator("#noteAddBtn").click()
+    page.locator("#noteText").fill("fan on")
+    asked: list[str] = []
+    page.on("request", lambda r: asked.append(r.url) if "/export" in r.url else None)
+    page.get_by_role("button", name="Download cook").click()
+    page.wait_for_function(said + "'Not downloaded: save changes to log and notes first'")
+    assert not asked
+    page.locator("#noteCancel").click()
+    page.locator("#saveBtn").click()
+    page.wait_for_function("document.getElementById('saveMsg').textContent === 'Saved'")
+    with page.expect_download():
+        page.get_by_role("button", name="Download cook").click()
+    page.close()
+    assert not problems, problems
+
+
+def test_a_failed_export_says_why_and_view_only_has_no_export(browser, live):
+    base, hub, post = live
+    post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})
+    cid = hub.store.list_cooks()[0]
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/debrief.html?cook={cid}")
+    page.wait_for_selector("#debrief:not([hidden])")
+    assert page.locator("#exportBox").is_hidden()
+    page.goto(f"{base}/debrief.html?cook={cid}&key={LIVE_KEY}")
+    page.route("**/export?*", lambda r: r.fulfill(status=413, json={"ok": False, "message": "this cook is too big to export"}))
+    page.get_by_role("button", name="Download cook").click()
+    page.wait_for_function("document.getElementById('exportMsg').textContent === 'Not downloaded: this cook is too big to export'")
+    page.unroute("**/export?*")
+    page.route("**/export?*", lambda r: r.abort())
+    page.get_by_role("button", name="Download cook").click()
+    page.wait_for_function("document.getElementById('exportMsg').textContent === 'Not downloaded: server unreachable'")
+    assert page.locator("#exportBtn").is_enabled()
+    page.close()
+    assert not problems, problems
+
+
 
 
 # ---------------------------------------------------------------- dinner too soon for any oven (#587)
