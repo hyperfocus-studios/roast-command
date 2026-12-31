@@ -45,3 +45,10 @@
 .cuts-list .pic{width:36px;height:36px;margin-right:8px}
 .ph-note{margin:10px 0 0;font-size:13px;color:var(--rc-text-secondary)}
 .cuts-card li>.pic{align-self:start}
+
+.cuts-search{margin:0 0 16px}
+.cuts-search label{display:block;margin:0 0 4px;color:var(--rc-text-secondary)}
+.cuts-search input{width:100%;max-width:420px;box-sizing:border-box;font:inherit;color:var(--rc-text-primary);background:var(--rc-bg-raised);border:1px solid var(--rc-line);border-radius:var(--rc-radius-md);padding:8px 10px}
+.cuts-found{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.cuts-found[hidden]{display:none}
+.cuts-found button small{color:var(--rc-text-secondary)}

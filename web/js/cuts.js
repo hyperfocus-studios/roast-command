@@ -7,13 +7,30 @@
 // The drawings are in js/cuts-art.js, one block per drawing, and nothing else needs to change:
 //   * A drawing is a 600 x 310 box with one closed polygon per section (`regions`), plus decorative lines (`body`).
 //   * Each polygon is keyed by a SECTION ID. The ids are the contract with the ANIMALS table below: the section with that
-//     id there holds the cuts that a click on the polygon shows. Beef: chuck, rib, short-loin, sirloin, round, brisket,
-//     shank, plate, flank. Pork: pork-shoulder, pork-rib, pork-loin, pork-belly, pork-leg. Lamb: lamb-shoulder, lamb-rack,
-//     lamb-loin, lamb-leg, lamb-breast, lamb-shank. Birds (chicken, turkey, duck and goose share one): bird-breast,
-//     bird-wing, bird-thigh, bird-drumstick.
+//     id there holds the cuts that a click on the polygon shows. Every drawing has a polygon for every section, and every
+//     section lists its cuts. Section ids by drawing:
+//       beef: chuck, rib, short-loin, sirloin, round, brisket, shank, plate, flank
+//       veal: veal-shoulder, veal-rib, veal-loin, veal-sirloin, veal-leg, veal-breast, veal-shank, veal-plate, veal-flank
+//       pork, wild boar: <p>-shoulder, <p>-rib, <p>-loin, <p>-belly, <p>-leg (p = pork or boar); pork also has pork-whole,
+//         the entire pig, drawn first so the others sit on top
+//       lamb, mutton, goat: <p>-shoulder, <p>-rack, <p>-loin, <p>-leg, <p>-breast, <p>-shank (p = lamb, mutton or goat);
+//         lamb and goat also have <p>-whole, the entire animal, drawn first
+//       every bird (chicken, turkey, duck, goose, guinea fowl, quail, pheasant, partridge, squab, ostrich, emu), the same five
+//         ids: bird-breast, bird-body (the whole bird is cut from here), bird-wing, bird-thigh, bird-drumstick
+//       venison, elk, moose, caribou, antelope: <p>-neck, <p>-shoulder, <p>-rib, <p>-loin, <p>-leg
+//       bison, yak, buffalo (water buffalo): <p>-front, <p>-rib, <p>-loin, <p>-round
+//       rabbit, hare: <p>-foreleg, <p>-body (the whole animal), <p>-saddle, <p>-hind
+//       alligator: alligator-head, alligator-neck, alligator-back, alligator-ribs, alligator-tail, alligator-leg
+//       kangaroo: kangaroo-shoulder, kangaroo-loin, kangaroo-leg, kangaroo-tail
+//       frog: frog-body, frog-leg
+//       fish (seafood, whole fish): fish-head, fish-collar, fish-fillet (also the whole roasted fish), fish-belly, fish-tail
+//       side (sides and loins of fish): side-thick, side-center
+//       Variety meats (beef, pork, lamb and goat, poultry) are lists: one section each, <key>-all, no drawing.
+//     The groups, animals, sections and cuts themselves are typed in js/cuts-data.js. Several drawings are one silhouette
+//     adapted (see cuts-art.js); each has its own block and can be redrawn alone.
 //   * A section in the table with no polygon still shows in the plain list; a polygon with no section is ignored.
 //   * Set `placeholder: false` in the block when the art is final, and the "placeholder drawing" note goes away.
-//   * To give an animal its own drawing, add a block and set `art` on the animal; to add cuts, edit the section's `cuts`.
+//   * To give an animal its own drawing, add a block and set `art` on the animal (in cuts-data.js); to add cuts, edit the section's `cuts`.
 //     A cut with `cut: '<id>'` (a cut id of roastcmd/profiles.py) shows the profiles for that cut, read from the app.
 //
 // CUT PICTURES (placeholders, for whoever draws the final ones)
@@ -30,51 +47,8 @@ import { FIXTURE } from './state.js';
 import { getProfiles, planPreview } from './commands.js';
 import { $, esc, durHM, withKey } from './util.js';
 import { ART } from './cuts-art.js';
+import { ANIMALS, GROUPS } from './cuts-data.js';
 
-const S = (id, name, ...cuts) => ({ id, name, cuts: cuts.map(c => typeof c === 'string' ? { name: c } : c) });
-const BEEF = [
-  S('chuck', 'Chuck', 'Chuck roast', 'Chuck eye roast', 'Flat iron steak'),
-  S('rib', 'Rib', { name: 'Prime rib roast', cut: 'prime_rib' }, 'Rib-eye steak', 'Back ribs'),
-  { ...S('short-loin', 'Short loin', { name: 'Top loin roast', cut: 'top_loin' }, 'Strip steak', 'T-bone steak', 'Porterhouse steak'), label: 'Loin' },
-  S('sirloin', 'Sirloin', 'Top sirloin steak', { name: 'Tri-tip roast', cut: 'tri_tip' }),
-  S('round', 'Round', 'Top round roast', 'Bottom round roast', 'Eye of round roast'),
-  S('brisket', 'Brisket', 'Brisket'),
-  S('shank', 'Shank', 'Fore shank'),
-  S('plate', 'Plate', 'Skirt steak', 'Short ribs'),
-  S('flank', 'Flank', 'Flank steak'),
-];
-const BIRD = (whole, ...extra) => [
-  S('bird-whole', 'Whole bird', ...whole),
-  S('bird-breast', 'Breast', ...(extra[0] || ['Bone-in breast'])), S('bird-wing', 'Wing', 'Wings'),
-  S('bird-thigh', 'Thigh', 'Bone-in thigh'), S('bird-drumstick', 'Drumstick', 'Drumsticks'),
-];
-// art: the drawing in cuts-art.js. No art, no drawing: the animal is a list for now.
-const ANIMALS = {
-  beef: { name: 'Beef', art: 'beef', regions: BEEF },
-  pork: { name: 'Pork', art: 'pork', regions: [S('pork-shoulder', 'Shoulder', 'Boston butt', 'Picnic shoulder'),
-    S('pork-rib', 'Rib', { name: 'Bone-in rib roast', cut: 'pork_rib_roast' }, 'Baby back ribs'),
-    S('pork-loin', 'Loin', { name: 'Boneless loin roast', cut: 'pork_loin' }, 'Pork chops', 'Tenderloin'),
-    S('pork-belly', 'Belly', 'Bacon', 'Spare ribs', 'Fresh belly'), S('pork-leg', 'Leg', 'Fresh ham', 'Ham hock')] },
-  lamb: { name: 'Lamb', art: 'lamb', regions: [S('lamb-shoulder', 'Shoulder', 'Shoulder roast', 'Shoulder chops'), S('lamb-rack', 'Rack', 'Rack of lamb', 'Rib chops'),
-    S('lamb-loin', 'Loin', 'Loin chops', 'Saddle'), S('lamb-leg', 'Leg', 'Leg of lamb', 'Butterflied leg'),
-    S('lamb-breast', 'Breast', 'Breast', 'Riblets'), S('lamb-shank', 'Shank', 'Lamb shank')] },
-  chicken: { name: 'Chicken', art: 'poultry', regions: BIRD([{ name: 'Whole chicken', cut: 'chicken' }, 'Spatchcocked chicken']) },
-  turkey: { name: 'Turkey', art: 'poultry', regions: BIRD(['Whole turkey', 'Spatchcocked turkey'], ['Turkey breast']) },
-  duck: { name: 'Duck and goose', art: 'poultry', regions: BIRD(['Whole duck', 'Whole goose'], ['Duck breast']) },
-  venison: { name: 'Venison', regions: [S('venison-loin', 'Loin', 'Backstrap', 'Tenderloin'), S('venison-leg', 'Leg', 'Hind leg roast', 'Round steak'),
-    S('venison-front', 'Front', 'Shoulder roast', 'Neck roast', 'Ribs')] },
-  bison: { name: 'Bison', regions: [S('bison-rib', 'Rib', 'Rib roast', 'Rib-eye steak'), S('bison-loin', 'Loin', 'Strip steak', 'Tenderloin', 'Sirloin'),
-    S('bison-front', 'Front', 'Chuck roast', 'Brisket'), S('bison-round', 'Round', 'Top round roast')] },
-  rabbit: { name: 'Rabbit', regions: [S('rabbit-whole', 'Whole', 'Whole rabbit'), S('rabbit-parts', 'Parts', 'Saddle', 'Hind legs', 'Forelegs')] },
-  // Roast-shaped items only, and none has a profile: Roast Command plans thick roasts heated from the outside in.
-  seafood: { name: 'Seafood', regions: [S('fish', 'Roast-shaped fish', 'Whole roasted fish', 'Thick salmon side')] },
-};
-const GROUPS = [
-  { id: 'meat', name: 'Meat', animals: ['beef', 'pork', 'lamb'] },
-  { id: 'poultry', name: 'Poultry', animals: ['chicken', 'turkey', 'duck'] },
-  { id: 'game', name: 'Game', animals: ['venison', 'bison', 'rabbit'] },
-  { id: 'seafood', name: 'Seafood', animals: ['seafood'], note: 'Roast Command plans thick roasts, not quick-cook or raw seafood.' },
-];
 const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 for (const [key, a] of Object.entries(ANIMALS)) for (const r of a.regions) for (const c of r.cuts) c.id = `${key}-${slug(c.name)}`;
 export const cutIds = () => Object.values(ANIMALS).flatMap(a => a.regions.flatMap(r => r.cuts.map(c => c.id)));
@@ -176,6 +150,20 @@ function drawTabs() {
   for (const b of document.querySelectorAll('#groups button')) b.addEventListener('click', () => pick(GROUPS.find(g => g.id === b.dataset.group), null));
   for (const b of document.querySelectorAll('#animals button')) b.addEventListener('click', () => pick(group, b.dataset.animal));
 }
+const norm = t => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// The search box: every cut of every animal whose animal, section or name has the words typed. A click goes to its animal and section.
+function drawSearch() {
+  const q = norm($('search').value), box = $('found');
+  const hits = !q ? [] : GROUPS.flatMap(g => g.animals.flatMap(id => ANIMALS[id].regions.flatMap(r => r.cuts
+    .filter(c => q.split(' ').every(w => norm(`${ANIMALS[id].name} ${r.name} ${c.name}`).includes(w))).map(c => ({ g, id, r, c }))))).slice(0, 40);
+  box.hidden = !q;
+  box.innerHTML = !q ? '' : hits.length ? hits.map((h, i) => `<li><button type="button" data-i="${i}">${esc(h.c.name)} <small>${esc(ANIMALS[h.id].name)}, ${esc(h.r.name)}</small></button></li>`).join('') : '<li class="none">No cut matches.</li>';
+  box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    const h = hits[+b.dataset.i]; pick(h.g, h.id); show(h.r.id, true);
+    document.querySelector(`#list li[data-cut-id="${h.c.id}"]`)?.scrollIntoView({ block: 'nearest' });
+  }));
+}
+$('search').addEventListener('input', drawSearch);
 function pick(g, id) { group = g; animalId = id || g.animals[0]; open = pinned = null; drawTabs(); drawAll(); }
 function drawAll() {
   const a = art();
