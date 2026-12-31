@@ -104,7 +104,7 @@ class Food:
         self.inside = np.concatenate([np.full(len(area), k / half) for _, area, half, _ in surfaces])
         self.exposure = np.concatenate([np.full(len(area), exposure) for _, area, _, exposure in surfaces])
         self.t_surface = np.full(ends[-1], float(t0_c))  # the outer surface comes first, from halfway along
-        self.coefficients = None  # for the last (h_conv, cover, evaporate)
+        self.coefficients = None  # for the last (h_conv, cover, wetness)
         self.radii = np.append(self.r, r_out)
         self.max_step = 0.4 / (k / (rho * cp) * (1 / self.dr ** 2 + 1 / self.dz ** 2))
 
@@ -121,10 +121,10 @@ class Food:
         net[:-1] += flow
         net[1:] -= flow
 
-        key = h_conv, cover, evaporate
+        key = h_conv, cover, self.wetness * evaporate
         if self.coefficients is None or self.coefficients[0] != key:
             hc = h_conv * cover * self.exposure
-            self.coefficients = key, hc, evaporation_factor(hc, self.wetness * evaporate)
+            self.coefficients = key, hc, evaporation_factor(hc, key[2])
         _, hc, wet = self.coefficients
         inside, ts = self.inside, self.t_surface
         behind = np.concatenate([t[cells] for _, cells in self.surfaces])

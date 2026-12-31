@@ -129,7 +129,9 @@ def test_fast_step_gives_exactly_the_plain_numbers(r_in):
     """Not approximately: the committed cooks must come out the same after a change that only makes it faster."""
     food = sim.Food(0.07, 0.16, 5.0, K, RHO, CP, r_in=r_in, wetness=0.6, cavity_factor=0.3)
     t, surfaces = food.t, {}
-    oven, tented, bare = (190.0, 185.0, 20.0, 1.0, 1.0, 9000.0), (21.0, 21.0, 8.0, 0.4, 0.4, 1200.0), (21.0, 21.0, 8.0, 1.0, 1.0, 1200.0)
+    oven = 190.0, 185.0, 20.0, 1.0, 1.0, 9000.0
+    tented = 21.0, 21.0, 8.0, 0.4, 0.4, 1200.0
+    bare = 21.0, 21.0, 8.0, 1.0, 1.0, 1200.0
     for conditions in [oven] * 400 + [tented] * 100 + [bare] * 100 + [oven] * 100:
         t, surfaces, heats = plain_step(food, t, surfaces, 2.0, *conditions)
         assert food.step(2.0, *conditions) == heats
