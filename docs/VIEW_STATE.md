@@ -28,7 +28,7 @@ Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones ca
 
 Every page also works with `?fixture=1`, which loads `web/fixtures/state.json` instead of
 connecting, and with `?fixture=1&play=1`, which reads `web/fixtures/cook_timeline.json` when that file exists: the dashboard opens on one frame of it and a demo slider moves through it (`web/js/scrub.js`), and the phone page steps through it. The overview (and the cook count on the other pages) reads
-`web/fixtures/overview.json` in fixture mode.
+`web/fixtures/overview.json` in fixture mode. The fixtures hold one cook's replay (`state.json`'s cook): a page opened with `?cook=<id>` for any other cook shows no cook running, not that replay. `web/fixtures/debrief.json` holds every cook the Record fixture links to, so each link on the Record page opens a debrief (`make_debrief_fixture.py` builds them, with the ids `awards.json` uses).
 
 The dashboard and phone pages take `?cook=<cook_id>`: they open `WS /ws?cook=` and send commands to
 `/api/cooks/{cook_id}/command`. Without it they use the bare paths, as before. When the server answers
@@ -167,12 +167,16 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     for the steps after it; any other undo ends nothing. If the mark that ended an alert is undone, the alert
     is raised again. State has the kinds that still hold in `step_alerts`; for the **other** active cooks, a socket
     gets an `alarm_over` for each kind that is not up right after its snapshot, so a page that was away catches up.
-  * `{"type": "silenced", "cook_id": str|null, "id"?: str, "t"?: iso, "pull_alarm"?: str}`, to every socket: a page with
+  * `{"type": "silenced", "cook_id": str|null, "id"?: str, "t"?: iso, "pull_alarm"?: str, "answered"?: true}`, to every socket: a page with
     the control key silenced that alarm (the `silence` command). Pages take its banner down and stop its sound, on every screen,
     and keep its notice: it was heard, not answered. It is for the notice with that `id` and `t` (ids can repeat after a
     server restart) and, with `pull_alarm`, for every repeat of that alarm of that cook. Anything else that sounds goes on: a
     newer alarm, another cook's, or the same step raised again. A socket gets the newest 20 right after its snapshot, so a page that was away
     catches up; ones that match nothing are to be ignored, but remembered in case the notice comes later.
+    With `"answered": true` it is about a battery-change question that was answered (below), not a press of SILENCE: one message for
+    each notice of that question (its newest 10), so one for each cook sharing the probe. A socket
+    gets the newest 20 of these too, after the others. If the question had taken the
+    banner of another alarm of that cook that still holds, a pull or step alarm that nobody silenced, pages bring that one back.
   * After a battery change the radio never switches a probe to a new transmitter on its own: it
     asks with an `alarm` notice that also has `"relink": {"model": str, "old_id": str, "new_id": str}`.
     Pages with the control key show **Accept** / **Not mine** on it, which call
@@ -323,7 +327,8 @@ Notes for page builders:
   the fit's own term. It says nothing about the dial: the forecast already counts the offset, so a dial instruction would
   disagree with the oven advice. It comes on at 10 F or more and stays until the offset is under 5 F. Only readings from
   after the settling time count: 30 min after the roast goes in or the set point changes, and the note waits until they
-  span 20 min. It is left out with no oven probe reading in 45 min, when an oven probe reading in the last 15 min is 30 F
+  span 20 min. It also waits until the forecast's own offset (every reading in the last 45 min, settling time included) is
+  within 5 F of the note's to come on (and within 10 F to stay on, so it does not flicker), so it never says "Forecast allows for it" before the forecast does. It is left out with no oven probe reading in 45 min, when an oven probe reading in the last 15 min is 30 F
   or more below the set point's air (an oven that is off, or a door: a known gap, see #392), and when the pull is due
   (PULL NOW or CHECK NOW). It is a note only: `recommendation` does not use it.
 * The coolest meat probe decides "PULL NOW", but only among probes heard within 3 minutes of the newest
@@ -500,7 +505,8 @@ Other endpoints:
   ignores the new id until the server stops. Returns `{ok, message}`; needs the control key (403). 400 for a
   bad body; 404 when the radio is off or there is no such open question (answered already, or the old id
   came back). The radio is the server's, not a cook's, so no cook id is needed. The answer is a notice to
-  the cooks holding those probes, and the question leaves `radio.relink` in the next `state`.
+  the cooks holding those probes, and the question leaves `radio.relink` in the next `state`. The question's alarms stop on
+  every screen (the `silenced` message) and all others go on; a refused answer stops nothing.
 * `POST /api/radio/name` names one probe of a transmitter the radio hears (#114): `{"model": str, "device_id": str, "probe": int,
   "confirm": true}` with either `"name": str, "role": "meat" | "ambient"` (a new name, 40 characters or fewer) or `"probe_id": str`
   (an existing name, which moves to this transmitter). Saves the probe map and uses it at once. Returns `{ok, message, probe_id}`;
@@ -513,8 +519,9 @@ Other endpoints:
   advice within the plan's oven limits; without one, that the oven is left alone. `put_in_by` is planned from a wider,
   more cautious range, so it can't be worked out from these. `notes` has the engine's "NOT SAFE" warning when the
   pull temperature may never reach the cut's safe minimum, in the same words as `prediction.notes` once the cook runs. With a
-  `serve_temp_f` (refused if it is unsafe) it says when a low pull is safe to eat. Otherwise it is empty. Every field is always there:
-  without a dinner time each `put_in_by` is null. Example: `web/fixtures/plan_preview.json`, a real answer for a pork rib roast with a
+  `serve_temp_f` (refused if it is unsafe) it says when a low pull is safe to eat. For a
+  tapered cut (`Cut.taper` over 1) with a `low_oven_f` above its profile's, it also says that a hotter oven cooks unevenly.
+  Otherwise it is empty. Every field is always there: without a dinner time each `put_in_by` is null. Example: `web/fixtures/plan_preview.json`, a real answer for a pork rib roast with a
   dinner time and a `serve_temp_f` of 145. No page reads it: in fixture mode the setup page shows its own rough estimate.
 
 ## Past cooks

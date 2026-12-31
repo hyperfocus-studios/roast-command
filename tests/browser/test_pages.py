@@ -245,8 +245,11 @@ def test_past_cooks_opens_a_debrief(browser, site, w, h):
 
 def test_unfinished_cooks_open_too(browser, site):
     page, problems = _open(browser, site, "debrief.html", 1440, 900)
+    unfinished = [c["id"] for c in json.loads((ROOT / "web" / "fixtures" / "debrief.json").read_text(encoding="utf-8"))["cooks"] if not c["finished"]]
     links = page.eval_on_selector_all("#cooks a", "as => as.map(a => a.href)")
-    for url in links[1:]:
+    links = [u for u in links if any(i in u for i in unfinished)]
+    assert len(links) == len(unfinished) == 2
+    for url in links:
         page.goto(url)
         page.wait_for_selector("#debrief:not([hidden])")
         assert page.inner_text("#acc").strip() == "--" and page.inner_text("#accP").strip()
@@ -1703,7 +1706,7 @@ def test_the_pull_takes_its_warnings_down_and_no_other(browser, live):   # #244
     page.close()
 
 
-@pytest.mark.parametrize("silenced", ["", "button", "relink"])
+@pytest.mark.parametrize("silenced", [False, True])
 def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live, silenced):
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
@@ -1723,10 +1726,8 @@ def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live,
     banner("Heat oven to")
     mark("sear", 50)
     banner("Sear time is up")
-    if silenced == "button":
+    if silenced:
         page.locator(".banner-alarm button", has_text="SILENCE").click()
-    elif silenced == "relink":
-        page.evaluate("import('/js/alerts.js').then(a => a.silence())")   # as an answered relink question does (commands.js)
     mark("undo")
     banner("Heat oven to")                    # one banner per cook: this one takes its place
     mark("sear", 51)                                      # corrected to earlier: the sear time is still up
@@ -1736,7 +1737,7 @@ def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live,
         assert page.locator(".banner-alarm").count() == 0
     else:
         banner("Sear time is up")
-    assert page.evaluate(SOUNDING) is not bool(silenced)
+    assert page.evaluate(SOUNDING) is not silenced
     assert "Sear time is up" in page.inner_text("#alarm") and "Heat oven to" not in page.inner_text("#alarm")
     mark("done")
     page.wait_for_function("!document.querySelector('.banner-alarm') && !document.querySelector('#alarm').textContent", timeout=20000)
@@ -2037,6 +2038,109 @@ def test_a_view_only_screen_hears_a_silence_and_sends_none(browser, live):   # #
             _quiet(two)
     assert not sent
     _close(control + view)
+
+
+def _ask_relink(hub, new="4000", old="3508", pid="air-a", model="Thermopro-TP11"):
+    """The radio asks about a new transmitter, as it does after a battery change."""
+    from collections import deque
+
+    from roastcmd.ingest.rtl433 import RelinkProposal
+    detail = {"probe_ids": [pid], "last_f": {pid: 240.0}, "new_f": {pid: 241.0}}
+    rl = hub.radio.relinker
+    with rl.lock:
+        rl.proposals[(model, new)] = RelinkProposal(model, old, new, detail, deque())
+        rl.on_propose(model, old, new, detail)
+
+
+def _answer(page, label, new="4000"):
+    page.locator(f"#alarm .relink-btn[data-new='{new}'], #relinkQ .relink-btn[data-new='{new}']", has_text=label).click()
+
+
+@pytest.mark.parametrize("label, first", [("Accept", ""), ("Not mine", "phone.html"), ("Accept", "cooks.html")])
+def test_an_answered_relink_question_stops_only_its_own_alarms(browser, live, label, first):   # #507
+    """A shared probe: each cook has its own notice of the question. One answer ends both, on every screen."""
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
+    b = post("/api/cook", {**LOIN, "probes": ["loin-1", "air-a"], "share": ["air-a"]})["cook_id"]
+    screens = _two_screens(browser, base, a, names=(first if first != "cooks.html" else "",)) + _two_screens(browser, base, b, names=("phone.html",))
+    one, two = screens[0][0], screens[1][0]
+    asker = one
+    if first == "cooks.html":   # the overview has the buttons too, and no alarms of its own
+        asker, problems = _live_page(browser)
+        asker.goto(f"{base}/cooks.html?key={LIVE_KEY}")
+        screens.append((asker, problems))
+    _overdue(post, a)
+    for page in (one, two):
+        _rings(page, CHECK)
+    _ask_relink(hub)                                       # takes that alarm's place on the first cook's banner
+    for page in (one, two):
+        page.wait_for_function("[...document.querySelectorAll('.banner-alarm')].filter(b => b.textContent.includes('transmitter 4000')).length === 2", timeout=20000)
+    _answer(asker, label)
+    for page in (one, two):
+        _rings(page, CHECK)                                # nobody answered this one: back, with its sound
+        page.wait_for_function("document.querySelectorAll('.banner-alarm').length === 1", timeout=10000)
+        assert "transmitter 4000" not in page.inner_text(".banners")
+    _press_silence(two)
+    for page in (one, two):
+        _quiet(page)
+    _ask_relink(hub, new="4001", old="4000" if label == "Accept" else "3508")   # a later question rings
+    for page in (one, two):
+        _rings(page, "transmitter 4001")
+    _answer(asker, label, new="4001")
+    for page in (one, two):
+        _quiet(page)
+        page.wait_for_timeout(1000)
+        assert page.locator(".banner-alarm").count() == 0  # the pull alarm was silenced: it stays quiet
+    _close(screens)
+
+
+def test_a_relink_answer_leaves_another_open_question_and_a_refused_one_stops_nothing(browser, live):   # #507
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
+    screens = _two_screens(browser, base, a)
+    (one, _), (two, _) = screens
+    _ask_relink(hub, new="3001")
+    for page, _ in screens:
+        _rings(page, "transmitter 3001")
+    _ask_relink(hub, new="3002")
+    for page, _ in screens:
+        _rings(page, "transmitter 3002")
+    _answer(one, "Not mine", new="3001")
+    one.wait_for_function("!document.querySelector(\".relink-btn[data-new='3001']\")", timeout=10000)
+    for page, _ in screens:
+        page.wait_for_timeout(1000)
+        _rings(page, "transmitter 3002")
+    hub.radio.relinker.proposals.clear()                   # its old id came back: the answer is refused
+    with one.expect_response("**/api/radio/relink") as r:
+        _answer(one, "Accept", new="3002")
+    assert r.value.status == 404
+    for page, _ in screens:
+        page.wait_for_timeout(1000)
+        _rings(page, "transmitter 3002")
+    _close(screens)
+
+
+def test_a_page_that_was_away_hears_of_the_relink_answer_when_it_reconnects(browser, live):   # #507
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
+    screens = _two_screens(browser, base, a)
+    (one, _), (two, _) = screens
+    _sear_overdue(post, a)
+    for page, _ in screens:
+        _rings(page, "Sear time is up")
+    _ask_relink(hub)
+    for page, _ in screens:
+        _rings(page, "transmitter 4000")
+    two.evaluate("window.__ws.onmessage = null")
+    _ask_relink(hub)                                       # asked again: only the first screen has the newer notice
+    one.wait_for_timeout(1000)
+    _answer(one, "Accept")
+    _rings(one, "Sear time is up")
+    _rings(two, "transmitter 4000")
+    two.evaluate("window.__ws.close()")                    # it reconnects
+    _rings(two, "Sear time is up")
+    assert "transmitter 4000" not in two.inner_text(".banners")
+    _close(screens)
 
 
 def test_the_overview_says_that_a_pull_is_due(browser, live):   # #195
@@ -3730,6 +3834,28 @@ def test_record_page_shows_totals_by_cut_and_month_and_personal_records(browser,
     assert not problems, "\n".join(problems)
 
 
+def test_every_record_link_opens_its_cook_in_the_fixture(browser, site):   # #385
+    page, problems = _open(browser, site, "record.html", 1280, 900)
+    hrefs = page.eval_on_selector_all("#bests li a", "els => els.map(a => a.href)")
+    assert len(hrefs) == 4
+    for href in hrefs:
+        page.goto(href)
+        page.wait_for_function("document.body.innerText.includes('Cook this again') || document.body.innerText.includes('Could not load')", timeout=10000)
+        text = page.inner_text("body")
+        assert "Could not load" not in text, href
+    page.close()
+
+
+def test_the_second_cook_in_fixture_mode_does_not_replay_the_first(browser, site):   # #385
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{site}/index.html?fixture=1&play=1&cook=2026-12-24_1455_loin")
+    page.wait_for_selector("text=No active cook", timeout=10000)
+    assert page.evaluate("document.querySelector('#count')?.textContent") in (None, "-:--:--", "")
+    page.goto(f"{site}/index.html?fixture=1&play=1&cook=2026-12-24_1340_xmas")
+    page.wait_for_function("document.querySelector('#count') && document.querySelector('#count').textContent !== '-:--:--'", timeout=10000)
+    page.close()
+
+
 @pytest.mark.parametrize("width", [390, 1280])
 def test_by_cut_rows_do_not_overlap(browser, site, width):
     page, problems = _open(browser, site, "record.html", width, 900)
@@ -3799,7 +3925,8 @@ LOG_KINDS = {"Alerts": {"alert"}, "Phases": {"phase"}, "Readings": {"reading", "
 def _debrief_with_log(browser, site, w, h, change=None):
     """The first cook of the fixture, its log changed by `change(log)`."""
     fx = json.loads((ROOT / "web" / "fixtures" / "debrief.json").read_text(encoding="utf-8"))
-    cid, deb = next(iter(fx["debriefs"].items()))
+    cid = "20261126-1410-simulated-roast"      # the one cook of the fixture with a full log
+    deb = fx["debriefs"][cid]
     if change:
         deb["log"] = change(deb["log"])
     page = browser.new_page(viewport={"width": w, "height": h}, timezone_id="America/Los_Angeles")
@@ -4226,6 +4353,32 @@ def test_setup_does_not_start_with_an_invalid_pull(browser, live_one_oven):
     page.wait_for_function("document.querySelector('#planPanel').textContent.includes('Pull at122°F')")
     page.wait_for_timeout(300)                         # the profiles, for the doneness words, load after it opens
     assert "Doneness" not in page.inner_text("#planPanel")
+    assert not problems, problems
+    page.close()
+
+
+def test_setup_says_a_hot_oven_cooks_a_tapered_roast_unevenly(browser, live_one_oven):
+    # #158: under the pull or the serving temperature, whichever is on the page. It never holds up Start.
+    base, _, _ = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("!document.querySelector('#startBtn').disabled")
+    page.select_option("#profile", "tri-tip")
+    page.wait_for_function("document.querySelector('#ans').textContent.includes('at 250°F')")
+    assert page.inner_text("#pullWarn") == ""              # the profile's own oven
+    page.fill("#oven", "280")
+    page.wait_for_function("document.querySelector('#pullWarn').textContent.includes('thin end')")
+    assert "set the oven to 250 F" in page.inner_text("#pullWarn") and page.is_enabled("#startBtn")
+    page.click('#by button[data-v="serve"]')
+    page.fill("#serveIn", "130")
+    page.wait_for_function("document.querySelector('#serveWarn').textContent.includes('thin end')")
+    page.fill("#oven", "250")
+    page.wait_for_function("document.querySelector('#serveWarn').textContent === ''")
+    page.fill("#oven", "280")
+    page.select_option("#profile", "prime-rib-preheated")  # an even roast
+    page.fill("#oven", "250")
+    page.wait_for_function("document.querySelector('#ans').textContent.includes('at 250°F')")
+    assert page.inner_text("#pullWarn") == ""
     assert not problems, problems
     page.close()
 
@@ -7749,10 +7902,10 @@ def test_home_open_on_phone_hides_when_the_browser_window_is_full_screen(browser
 def test_the_key_in_the_address_fragment_is_saved_and_removed_and_the_query_key_still_works(browser, site):
     for tail in ("#key=frag-key", "&key=query-key"):
         page = browser.new_page()
-        page.goto(f"{site}/phone.html?fixture=1&cook=x{tail}")
+        page.goto(f"{site}/phone.html?fixture=1&cook=2026-12-24_1340_xmas{tail}")
         _ready(page, settle=False)
         assert page.evaluate("sessionStorage.getItem('roastKey')") == tail.split("=")[1]
-        assert page.evaluate("location.hash + location.search") == "?fixture=1&cook=x"
+        assert page.evaluate("location.hash + location.search") == "?fixture=1&cook=2026-12-24_1340_xmas"
         page.close()
     page = browser.new_page()   # another fragment, such as a page anchor, is left alone
     page.goto(f"{site}/phone.html?fixture=1#top")
@@ -7804,14 +7957,14 @@ def test_a_page_says_when_the_cook_in_its_address_is_not_found(browser, site, pa
 
 def test_a_control_link_opened_in_a_tab_already_on_the_phone_page_takes_effect(browser, site):
     page = browser.new_page()
-    page.goto(f"{site}/phone.html?fixture=1&cook=x")
+    page.goto(f"{site}/phone.html?fixture=1&cook=2026-12-24_1340_xmas")
     _ready(page, settle=False)
     assert page.evaluate("sessionStorage.getItem('roastKey')") is None
     with page.expect_navigation():   # only the fragment changes, as when a scanned code opens in the same tab
         page.evaluate("location.hash = '#key=frag-key'")
     _ready(page, settle=False)
     assert page.evaluate("sessionStorage.getItem('roastKey')") == "frag-key"
-    assert page.evaluate("location.hash + location.search") == "?fixture=1&cook=x"   # the key is out of the address bar
+    assert page.evaluate("location.hash + location.search") == "?fixture=1&cook=2026-12-24_1340_xmas"   # the key is out of the address bar
     page.close()
 
 
@@ -7890,7 +8043,7 @@ def _results_fixture(browser, site, mutate=None, w=1280, h=900, settings=None, r
                 mutate(d)
         route.fulfill(json=j)
     page.route("**/fixtures/debrief.json", serve)
-    page.goto(f"{site}/done.html?fixture=1")
+    page.goto(f"{site}/done.html?fixture=1&cook=20261126-1410-simulated-roast")   # the first finished cook in the fixture is now a real-looking one
     _ready(page, settle=False)
     return page, problems
 

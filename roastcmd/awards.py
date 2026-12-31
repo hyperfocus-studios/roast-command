@@ -344,12 +344,24 @@ CUTS = (("prime_rib", "Prime Rib", False), ("chicken", "Whole Chicken", True), (
         ("pork_rib_roast", "Pork Rib Roast", True), ("pork_loin", "Pork Loin", True), ("tri_tip", "Tri-Tip", True))
 
 
+# The day each cut was added to CUTS, for cuts added after Full Muster existed (#542). A cut missing here was there from the start.
+# Add a line here when you add a cut: use the day AFTER the planned release, never an earlier day (a trophy earned on or after
+# this date but before the cook has the new version is taken back on update). If the release slips, move the date.
+# A cook who finished before that day is judged without the cut, so an earned Full Muster stays.
+CUT_ADDED: dict[str, date] = {}
+
+
 def _full_muster(cooks: list[Facts]) -> list[str]:
-    first: dict[str, int] = {}
-    for i, f in enumerate(cooks):
-        if _full(f) and f["cut"] in {c for c, _, _ in CUTS}:
-            first.setdefault(f["cut"], i)
-    return [cooks[max(first.values())]["id"]] if len(first) == len(CUTS) else []
+    """The first cook after which every cut that existed on that cook's dinner day has a full-method cook. A cut added later
+    never takes the trophy back, and someone who has not earned it yet needs the new cut as well."""
+    have: set[str] = set()
+    for f in cooks:
+        if _full(f):
+            have.add(f["cut"])
+        day = _dinner_day(f)
+        if all(c in have for c, _, _ in CUTS if CUT_ADDED.get(c, date.min) <= day):
+            return [f["id"]]
+    return []
 
 
 def _campaign(cut: str, name: str, provisional: bool) -> Trophy:
@@ -769,7 +781,9 @@ def _facts(store: CookStore, cid: str, allow_sim: bool) -> dict:
     elif (_mins(start, pull) or 0) < MIN_PULL_MIN:
         why = "Under 30 minutes from roast in to pull."
     elif safe_f is not None and (temps.get("reached_safe") is not True or not f["rest_safe_all"]):
-        why = "The safe temperature was not confirmed on every probe. This cook earns nothing."
+        why = ("Not every probe read the safe temperature in the rest. This cook earns nothing."
+               if temps.get("reached_safe") is True else
+               "The safe temperature was not confirmed on every probe. This cook earns nothing.")
     f["why_not"] = why
     f["counted"] = why is None
     if f["counted"]:
