@@ -14,7 +14,9 @@ from urllib.parse import urlsplit
 
 LOCAL_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal")
 BODY_MAX = 256 * 1024  # bytes. The biggest real body (a cook with several probes) is a few KB.
-HEADERS = ((b"referrer-policy", b"no-referrer"), (b"x-content-type-options", b"nosniff"))
+# same-origin: nothing goes to another site, so the key in a control URL stays here. Not no-referrer: with it Firefox and
+# WebKit send "Origin: null" on a same-origin POST made with mode "same-origin", which `origin_ok` refuses.
+HEADERS = ((b"referrer-policy", b"same-origin"), (b"x-content-type-options", b"nosniff"))
 
 
 def hostname_of(host: str) -> str:

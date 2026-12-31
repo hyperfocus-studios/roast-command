@@ -96,7 +96,7 @@ def test_foreign_origin_cannot_open_the_websocket(c):
 def test_security_headers_on_every_kind_of_response(c):
     for r in (c.get("/api/state"), c.get("/nope"), c.post("/api/command", json={}),
               c.get("/api/state", headers={"Host": "evil.example.com"})):
-        assert r.headers["referrer-policy"] == "no-referrer" and r.headers["x-content-type-options"] == "nosniff"
+        assert r.headers["referrer-policy"] == "same-origin" and r.headers["x-content-type-options"] == "nosniff"
 
 
 def test_body_over_the_limit_is_413(c):

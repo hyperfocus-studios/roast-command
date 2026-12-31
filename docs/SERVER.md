@@ -421,7 +421,7 @@ The server is plain HTTP for a home network, with two checks against a web page 
   rewrites `Host`, pass it through unchanged. The refusal is a 403 with "Roast Command: this request came from another
   site, so it was refused." (for a WebSocket, the browser never sees a close code: the handshake fails with a 403, also when the host name is wrong).
 
-Every response carries `Referrer-Policy: no-referrer` (the key in a control URL is not sent on to other sites) and
+Every response carries `Referrer-Policy: same-origin` (the key in a control URL is not sent on to other sites) and
 `X-Content-Type-Options: nosniff`. A JSON request body over 256 KB is refused with 413 (cook notes: 64 KB; a cook
 import: 32 MB).
 
