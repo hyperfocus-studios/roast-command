@@ -50,6 +50,20 @@ def test_the_checklist_names_the_branch_and_the_tag_commands():
     assert "cherry-pick -x" in rb.checklist("0.2.2", hotfix=True) and rb.checklist("0.2.2", hotfix=True).startswith("Hotfix 0.2.2")
 
 
+@pytest.mark.parametrize("version,tag", [("0.3.0", ":0.3`"), ("1.0.0", ":1.0`")])
+def test_a_new_minor_version_checks_the_compose_file_before_the_candidate(version, tag):
+    steps = [line for line in rb.checklist(version).splitlines() if line.startswith("- [ ]")]
+    compose = [i for i, line in enumerate(steps) if "`compose.yaml`" in line]
+    assert len(compose) == 1 and tag in steps[compose[0]] and rb.branch_for(version) in steps[compose[0]]
+    assert compose[0] < next(i for i, line in enumerate(steps) if "Tag the candidate" in line)
+
+
+@pytest.mark.parametrize("version,hotfix", [("0.2.2", False), ("0.3.1", True)])
+def test_a_patch_version_does_not_ask_about_the_compose_file(version, hotfix):
+    text = rb.checklist(version, hotfix=hotfix)
+    assert "compose.yaml" not in text and "\n\n- [ ] CI is green" in text and "\n\n- [ ] Tag" not in text
+
+
 def test_the_command_line(capsys):
     assert rb.main(["branch", "0.4.1"]) == 0 and capsys.readouterr().out.strip() == "release/0.4"
     assert rb.main(["branch", "0.4"]) == 1
