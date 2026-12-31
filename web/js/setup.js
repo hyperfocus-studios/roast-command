@@ -238,7 +238,8 @@ async function loadProfiles() {
     const c = await getProfiles();
     profiles = c.profiles;
     $('profile').innerHTML = profiles.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
-    useProfile(profiles.find(p => p.id === c.default) || profiles[0]);
+    const asked = new URLSearchParams(location.search).get('profile');   // "Plan this cut" on the Cuts page (#577)
+    useProfile(profiles.find(p => p.id === asked) || profiles.find(p => p.id === c.default) || profiles[0]);
     $('profile').disabled = false;
     if (loadFailed) { loadFailed = false; msg(''); }
     render(null); fetchPreview(); copyWanted();

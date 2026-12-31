@@ -137,7 +137,9 @@ def test_every_cut_the_app_plans_sits_in_some_animal_and_pork_shows_its_profile(
     page.click("#chart .reg[data-id='pork-loin']")
     loin = next(p for p in catalog if p["cut"] == "pork_loin")
     text = page.inner_text("#card [data-profile]")
-    assert f"Pull at {loin['pull_temp_f']:g}°F" in text and f"Safe at {loin['safe_temp_f']:g}°F" in text
+    assert f"Pull at {loin['pull_temp_f']:g}°F" in text
+    assert f"Before carving, check the thickest part with a thermometer you trust. It must read {loin['safe_temp_f']:g}°F or higher." in text
+    assert "Safe at" not in text and "safe" not in text.lower().replace("food safety", "")   # the page never says a cut is safe (COPY_STYLE rule 5)
     _group(page, "poultry")
     assert page.get_attribute("#animals button[aria-pressed=true]", "data-animal") == "chicken"
     page.click("#list button[data-id='bird-body']")
@@ -341,8 +343,8 @@ def _wait3d(page):
     page.wait_for_function("document.querySelector('#model3d') && !document.querySelector('#model3d').hidden && window.__cuts3d !== undefined || document.querySelector('#view3d canvas')", timeout=20000)
 
 
-def _open3d(browser, site, **ctx):
-    page = browser.new_page(viewport={"width": 1280, "height": 900}, **ctx)
+def _open3d(browser, site, w=1280, h=900, **ctx):
+    page = browser.new_page(viewport={"width": w, "height": h}, **ctx)
     page.goto(site + URL3D)
     page.wait_for_selector("body[data-ready='1']")
     return page
@@ -389,6 +391,112 @@ def test_a_drag_to_turn_the_3d_model_does_not_close_the_card(browser, site):
     page.close()
 
 
+CARD_TOP = "() => Math.round(document.getElementById('card').getBoundingClientRect().top)"
+
+
+def test_on_a_phone_a_tap_on_the_model_brings_the_card_into_view_under_it(browser, site):
+    """#577 review: the card opened about 950 px down, under the screen. Now enough of it is on screen to read, with the model above it."""
+    page = _open3d(browser, site, 390, 844, has_touch=True, is_mobile=True)
+    page.wait_for_selector("#view3d canvas", timeout=20000)
+    page.wait_for_timeout(3500)   # the clip ends with the sections named
+    page.locator("#view3d button:visible", has_text="Sirloin").first.click(delay=100)
+    assert page.get_attribute("#card", "data-open") == "sirloin"
+    page.wait_for_function(f"({CARD_TOP})() < innerHeight - 200")
+    assert page.evaluate("document.getElementById('view3d').getBoundingClientRect().bottom") > 100   # the model is still on screen
+    page.close()
+
+
+def test_on_a_phone_a_tap_in_the_list_or_the_search_brings_the_card_to_the_top(browser, site):
+    page = _open3d(browser, site, 390, 844, has_touch=True, is_mobile=True)
+    page.wait_for_selector("#view3d canvas", timeout=20000)
+    page.click("#list button[data-id='rib']")
+    assert page.get_attribute("#card", "data-open") == "rib"
+    page.wait_for_function(f"(t => t >= 0 && t < 300)(({CARD_TOP})())")
+    page.fill("#search", "picanha")
+    page.click("#found button")
+    assert page.get_attribute("#card", "data-open") == "sirloin"
+    page.wait_for_function(f"(t => t >= 0 && t < 300)(({CARD_TOP})())")
+    page.close()
+
+
+def test_a_cut_found_in_the_search_lights_up_in_the_card_the_list_and_the_model(browser, site):
+    """#577 review: search opened the section and lit nothing in the model."""
+    page = _open3d(browser, site)
+    page.wait_for_selector("#view3d canvas", timeout=20000)
+    page.fill("#search", "tri-tip")
+    page.click("#found button")
+    assert page.get_attribute("#card", "data-open") == "sirloin"
+    assert page.locator("#card li[data-cut-id='beef-tri-tip-roast'].picked").count() == 1
+    assert page.locator("#list li[data-cut-id='beef-tri-tip-roast'].picked").count() == 1
+    assert page.locator("#view3d button[aria-pressed='true']").evaluate_all("bs => bs.map(b => b.dataset.id)") == ["tri-tip"]
+    page.fill("#search", "turkey drumsticks")   # another animal: its model arrives after the pick
+    page.click("#found button")
+    page.wait_for_selector("#model3d[data-animal='turkey'] #view3d canvas", timeout=20000)
+    page.wait_for_function("document.querySelector(\"#view3d button[aria-pressed='true']\")?.dataset.id === 'drumstick'")
+    assert page.locator("#card li[data-cut-id='turkey-turkey-drumsticks'].picked").count() == 1
+    page.close()
+
+
+def test_a_cut_without_a_safe_temperature_still_names_the_check_and_never_a_number(browser, site):
+    page, _ = _open(browser, site)
+    page.click("#chart .reg[data-id='rib']")
+    text = page.inner_text("#card [data-profile]")
+    assert "Before carving, check the thickest part with a thermometer you trust." in text and "must read" not in text and "Safe" not in text
+    page.close()
+
+
+def test_plan_this_cut_opens_that_cuts_profile_on_the_setup_page(browser, site):
+    """#577 review: the link carried ?profile= but the setup page did not read it, so every cut opened the default profile."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(site + "/setup.html?fixture=1&profile=pork-loin")
+    page.wait_for_function("document.querySelector('#profile') && !document.querySelector('#profile').disabled")
+    assert page.input_value("#profile") == "pork-loin"
+    page.goto(site + "/setup.html?fixture=1&profile=no-such-profile")   # an unknown one falls back to the default
+    page.wait_for_function("document.querySelector('#profile') && !document.querySelector('#profile').disabled")
+    assert page.input_value("#profile") != "no-such-profile"
+    page.close()
+
+
+def test_the_drawing_is_named_for_its_animal_and_the_page_asks_for_planner_times_only_for_the_open_card(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(site + URL)
+    page.wait_for_selector("body[data-ready='1']")
+    assert page.get_attribute("#chart", "aria-label") == "Beef sections"
+    page.click("#animals button[data-animal='lamb']")
+    assert page.get_attribute("#chart", "aria-label") == "Lamb sections" and page.evaluate("document.querySelector('#chart title').textContent") == "Lamb sections"
+    page.close()
+    # live mode asks the planner: nothing on load, then only the profiles of the card that is opened
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    asked = []
+    page.route("**/api/plan_preview**", lambda r: (asked.append(r.request.url), r.fulfill(status=200, content_type="application/json", body='{"prior_minutes":{"p50":200}}'))[1])
+    with open(ROOT / "web/fixtures/profiles.json") as f:
+        profiles = f.read()
+    page.route("**/api/profiles", lambda r: r.fulfill(status=200, content_type="application/json", body=profiles))
+    page.goto(site + "/cuts.html?3d=0")
+    page.wait_for_selector("body[data-ready='1']")
+    page.wait_for_timeout(500)
+    assert asked == []
+    page.click("#chart .reg[data-id='rib']")
+    page.wait_for_function("document.querySelector('#card').textContent.includes('Typically about 3h 20m to the pull')")
+    rib = [p["id"] for p in json.loads(profiles)["profiles"] if p["cut"] == "prime_rib"]
+    assert len(asked) == len(rib) and all(any(f"profile={i}" in u for u in asked) for i in rib)   # only that card's profiles, once each
+    page.click("#chart .reg[data-id='rib']")   # closing and opening again asks for nothing more
+    page.click("#chart .reg[data-id='rib']")
+    page.wait_for_timeout(300)
+    assert len(asked) == len(rib)
+    page.close()
+
+
+def test_escape_in_the_3d_view_gives_focus_to_a_name_in_the_model_not_the_top_of_the_page(browser, site):
+    page = _open3d(browser, site)
+    page.wait_for_selector("#view3d canvas", timeout=20000)
+    page.locator("#view3d button:visible", has_text="Sirloin").first.click(delay=100)
+    page.keyboard.press("Escape")
+    assert page.get_attribute("#card", "data-open") == ""
+    page.wait_for_function("document.activeElement && document.activeElement.closest('#view3d') && document.activeElement.tagName === 'BUTTON'")
+    page.close()
+
+
 def test_the_list_still_has_every_cut_and_the_drawing_comes_back_on_request(browser, site):
     page = _open3d(browser, site)
     page.wait_for_selector("#view3d canvas", timeout=20000)
@@ -411,9 +519,51 @@ def test_an_animal_with_no_model_keeps_the_drawing_and_a_modelled_one_gets_the_v
     page.close()
 
 
-def test_reduced_motion_keeps_the_drawing(browser, site):
+def test_reduced_motion_gets_the_still_model_not_the_drawing(browser, site):
+    """#577 review: reduced motion hid the model with no way back to it, but the viewer has a still version of its own."""
     page = _open3d(browser, site, reduced_motion="reduce")
-    assert page.is_visible("#chart") and page.is_hidden("#model3d")
+    page.wait_for_selector("#view3d canvas", timeout=20000)
+    assert page.is_visible("#model3d") and page.is_hidden("#chart")
+    page.locator("#view3d button:visible", has_text="Sirloin").first.click(delay=100)   # and it still works
+    assert page.get_attribute("#card", "data-open") == "sirloin"
+    page.close()
+
+
+def test_the_apps_own_reduced_motion_setting_gets_the_still_model_too(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.add_init_script("try { localStorage.setItem('rc-motion', 'reduce'); } catch (e) {}")
+    page.goto(site + URL3D)
+    page.wait_for_selector("body[data-ready='1']")
+    page.wait_for_selector("#view3d canvas", timeout=20000)
+    assert page.evaluate("document.documentElement.getAttribute('data-motion')") == "reduce"
+    assert page.is_visible("#model3d") and page.is_hidden("#chart")
+    page.close()
+
+
+def test_with_no_webgl_the_drawing_stays_and_the_page_does_not_offer_the_model(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.add_init_script("""const g = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (t, ...a) { return /webgl/.test(t) ? null : g.call(this, t, ...a); };""")
+    page.goto(site + URL3D)
+    page.wait_for_selector("body[data-ready='1']")
+    assert page.is_visible("#chart") and page.is_hidden("#model3d") and page.is_hidden("#to3d")
+    page.click("#animals button[data-animal='pork']")   # nor on another animal
+    assert page.is_visible("#chart") and page.is_hidden("#to3d")
+    page.click("#groups button[data-group='poultry']")
+    assert page.is_visible("#chart") and page.is_hidden("#to3d")
+    page.close()
+
+
+def test_a_lost_3d_context_returns_to_the_drawing_and_the_button_tries_again(browser, site):
+    page = _open3d(browser, site)
+    page.wait_for_selector("#view3d canvas", timeout=20000)
+    page.locator("#view3d button:visible", has_text="Sirloin").first.click(delay=100)
+    page.evaluate("document.querySelector('#view3d canvas').dispatchEvent(new Event('webglcontextlost', { cancelable: true }))")
+    assert page.is_visible("#chart") and page.is_hidden("#model3d") and page.locator("#view3d canvas").count() == 0
+    assert page.is_visible("#to3d")
+    page.click("#to3d")
+    page.wait_for_selector("#view3d canvas", timeout=20000)
+    assert page.is_visible("#model3d") and page.is_hidden("#chart")
     page.close()
 
 

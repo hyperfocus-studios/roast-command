@@ -46,6 +46,7 @@
 import { FIXTURE } from './state.js';
 import { getProfiles, planPreview } from './commands.js';
 import { $, esc, durHM, withKey } from './util.js';
+import { carveCheck } from './words.js';
 import { ART } from './cuts-art.js';
 import { ANIMALS, GROUPS, MODEL_3D } from './cuts-data.js';
 
@@ -82,9 +83,12 @@ const allCuts = () => Object.values(ANIMALS).flatMap(a => a.regions.flatMap(r =>
 
 function profileHtml(p) {
   const t = times[p.id];
-  const safe = p.safe_temp_f != null ? `<p>Safe at ${p.safe_temp_f}°F in ${esc(p.safe_spot)}.</p>` : '';
+  // The check before carving, in the shared words (COPY_STYLE rule 5): the page never says a cut is safe. A cut with no safe temperature in
+  // the app gets the check without a number.
+  const check = p.safe_temp_f != null ? carveCheck(p.safe_spot, p.safe_temp_f, p.safe_two_spots ?? /breast and thigh/.test(p.safe_spot))
+    : `Before carving, check ${p.safe_spot} with a thermometer you trust.`;
   return `<div class="prof" data-profile="${esc(p.id)}"><span class="nm">${esc(p.name)}</span>` +
-    `<p>Pull at ${p.pull_temp_f}°F.${t ? ` About ${durHM(t)} to the pull.` : ''}</p>${safe}<p>${esc(p.description)}</p>` +
+    `<p>Pull at ${p.pull_temp_f}°F.${t ? ` Typically about ${durHM(t)} to the pull for a ${p.example[0]} lb roast.` : ''}</p><p class="check">${esc(check)}</p><p>${esc(p.description)}</p>` +
     `<a href="${esc(withKey('setup.html?profile=' + encodeURIComponent(p.id)))}">Plan this cut</a></div>`;
 }
 function cutHtml(c) {
@@ -97,13 +101,31 @@ function drawCard() {
   el.dataset.open = open || '';
   el.innerHTML = r ? `<h2>${esc(r.name)}</h2><ul>${r.cuts.map(cutHtml).join('')}</ul><p class="ph-note">Placeholder pictures. The final ones will replace them.</p>` : '<p class="hint">Pick a section to see its cuts.</p>';
   fillPics(el);
+  loadTimes();
   document.querySelectorAll('#chart .reg').forEach(g => { g.classList.toggle('on', g.dataset.id === open); g.setAttribute('aria-expanded', String(g.dataset.id === pinned)); });
 }
-function show(id, pin) { open = id; if (pin) pinned = id; drawCard(); if (pin && id) viewer?.focus(id); }
-function close() { const had = pinned; open = pinned = null; drawCard(); viewer?.focus(null); if (had) document.querySelector(`#chart .reg[data-id="${had}"]`)?.focus(); }
+// One column (a phone): the card sits under the picture and above the list, so a tap on either can open it off screen (#577 review).
+// A tap on the picture brings in enough of the card to read, with the model still above it; a tap in the list or the search puts it near the top.
+function bringCard(from) {
+  if (!matchMedia('(max-width:900px)').matches || !open) return;
+  const r = $('card').getBoundingClientRect(), vh = innerHeight, at = from === 'picture' ? vh - 260 : 80;
+  if (from === 'picture' ? r.top > at : r.top < 0 || r.top > vh - 120) scrollBy({ top: r.top - at, behavior: reduced() ? 'auto' : 'smooth' });
+}
+let lastFrom = null;   // where the open card was asked for, so it can be brought in again when the model arrives and moves it
+function show(id, pin, from) { open = id; if (pin) pinned = id; drawCard(); if (pin && id) viewer?.focus(id); if (pin && id && from) bringCard(lastFrom = from); }
+function close() {
+  const had = pinned; open = pinned = null; drawCard(); viewer?.focus(null);
+  if (!had) return;
+  if (!$('model3d').hidden) {   // the model's own section name takes the focus back: the drawing is hidden, and focus on nothing drops to the top of the page
+    requestAnimationFrame(() => { const b = [...$('view3d').querySelectorAll(`button[data-section="${had}"]`)].find(x => x.offsetParent) || [...$('view3d').querySelectorAll('button')].find(x => x.offsetParent); b?.focus(); });
+    return;
+  }
+  document.querySelector(`#chart .reg[data-id="${had}"]`)?.focus();
+}
 
 function drawChart() {
   const a = art(), regs = animal().regions.filter(poly);
+  $('chart').setAttribute('aria-label', `${animal().name} sections`); $('chart').querySelector('title').textContent = `${animal().name} sections`;
   $('regions').innerHTML = (a ? `<g class="body">${a.body}</g>` : '') + regs.map(r => {
     const g = poly(r), [x, y] = centre(g), has = r.cuts.some(c => c.cut && byCut(c.cut).length);
     return `<g class="reg${has ? ' has' : ''}" data-id="${r.id}" role="button" tabindex="0" aria-expanded="false" aria-label="${esc(r.name)}${has ? ', has profiles' : ''}">` +
@@ -113,15 +135,15 @@ function drawChart() {
     const id = g.dataset.id;
     g.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && !pinned) show(id, false); });
     g.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !pinned) { open = null; drawCard(); } });
-    g.addEventListener('click', () => (pinned === id ? close() : show(id, true)));
-    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pinned === id ? close() : show(id, true); } });
+    g.addEventListener('click', () => (pinned === id ? close() : show(id, true, 'picture')));
+    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pinned === id ? close() : show(id, true, 'picture'); } });
   }
 }
 function drawList() {
   $('list').innerHTML = '<h2>Cuts by section</h2>' + animal().regions.map(r => `<section data-id="${r.id}"><h3><button type="button" data-id="${r.id}">${esc(r.name)}</button></h3><ul>` +
     r.cuts.map(c => `<li data-cut="${esc(c.name)}" data-cut-id="${esc(c.id)}">${pic(c)}${esc(c.name)}${c.cut && byCut(c.cut).length ? ' <small>(has a profile)</small>' : ''}</li>`).join('') + '</ul></section>').join('');
   fillPics($('list'));
-  for (const b of document.querySelectorAll('#list button')) b.addEventListener('click', () => show(b.dataset.id, true));
+  for (const b of document.querySelectorAll('#list button')) b.addEventListener('click', () => show(b.dataset.id, true, 'list'));
 }
 function drawOther() {
   const placed = new Set(allCuts());
@@ -130,15 +152,18 @@ function drawOther() {
   $('other').hidden = !rest.length;
 }
 
-// The typical time to the pull is the planner's, for the profile's example size. The fixture holds one preview, so there it is left out.
-async function loadTimes() {
-  if (FIXTURE) return;
-  const placed = new Set(allCuts());
-  await Promise.allSettled(profiles.filter(p => placed.has(p.cut)).map(async p => {
+// The typical time to the pull is the planner's, for the profile's example size. Only for the profiles in the card that is open, and once
+// each (#577 review: nine previews on every page load). The fixture holds one preview, so there it is left out.
+const askedTimes = new Set();
+function loadTimes() {
+  if (FIXTURE || !open) return;
+  const todo = (section(open)?.cuts || []).flatMap(c => c.cut ? byCut(c.cut) : []).filter(p => !askedTimes.has(p.id));
+  if (!todo.length) return;
+  todo.forEach(p => askedTimes.add(p.id));
+  Promise.allSettled(todo.map(async p => {
     const [weight_lb, length_in, girth_in] = p.example;
     times[p.id] = (await planPreview({ weight_lb, length_in, girth_in, profile: p.id })).prior_minutes.p50;
-  }));
-  drawCard();
+  })).then(() => drawCard());
 }
 
 function drawTabs() {
@@ -150,6 +175,20 @@ function drawTabs() {
   for (const b of document.querySelectorAll('#groups button')) b.addEventListener('click', () => pick(GROUPS.find(g => g.id === b.dataset.group), null));
   for (const b of document.querySelectorAll('#animals button')) b.addEventListener('click', () => pick(group, b.dataset.animal));
 }
+// A cut found in the search lights up in the card and the list, and in the model once it has one (#577 review). `quiet`: the model's own
+// answer to this is not a press, so it moves nothing on the page.
+let pendingCut = null, quiet = false;
+const markPicked = page => {
+  document.querySelectorAll('[data-cut-id].picked').forEach(e => e.classList.remove('picked'));
+  if (page) document.querySelectorAll(`[data-cut-id="${page}"]`).forEach(e => e.classList.add('picked'));
+};
+function lightCut() {
+  if (!pendingCut) return;
+  markPicked(pendingCut);
+  const model = Object.entries(MODEL_3D[animalId] || {}).find(([, v]) => `${animalId}-${v}` === pendingCut)?.[0];
+  if (!model) { pendingCut = null; return; }   // a cut the model has no piece for: the card and the list say it
+  if (viewer) { quiet = true; try { viewer.select(model); } finally { quiet = false; } pendingCut = null; }   // else mount3d does it
+}
 const norm = t => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 // The search box: every cut of every animal whose animal, section or name has the words typed. A click goes to its animal and section.
 function drawSearch() {
@@ -159,12 +198,12 @@ function drawSearch() {
   box.hidden = !q;
   box.innerHTML = !q ? '' : hits.length ? hits.map((h, i) => `<li><button type="button" data-i="${i}">${esc(h.c.name)} <small>${esc(ANIMALS[h.id].name)}, ${esc(h.r.name)}</small></button></li>`).join('') : '<li class="none">No cut matches.</li>';
   box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-    const h = hits[+b.dataset.i]; pick(h.g, h.id); show(h.r.id, true);
-    document.querySelector(`#list li[data-cut-id="${h.c.id}"]`)?.scrollIntoView({ block: 'nearest' });
+    const h = hits[+b.dataset.i]; if (h.g !== group || h.id !== animalId) pick(h.g, h.id); show(h.r.id, true, 'list');
+    pendingCut = h.c.id; lightCut();
   }));
 }
 $('search').addEventListener('input', drawSearch);
-function pick(g, id) { group = g; animalId = id || g.animals[0]; open = pinned = null; drawTabs(); drawAll(); }
+function pick(g, id) { group = g; animalId = id || g.animals[0]; open = pinned = pendingCut = null; drawTabs(); drawAll(); }
 function drawAll() {
   const a = art();
   $('chart').toggleAttribute('hidden', !a); $('noDrawing').hidden = !!a; $('placeholder').hidden = !a?.placeholder;
@@ -173,40 +212,46 @@ function drawAll() {
 }
 
 // The 3D model (roast3d/cuts3d.js, Mike's) goes where the drawing goes, for an animal that has one and a browser that can draw it.
-// Anything else keeps the drawing and the list: no WebGL, reduced motion, an animal with no model, or a cut the model has no piece for.
-let viewer = null, want3d = !/[?&]3d=0\b/.test(location.search), tried = 0;   // ?3d=0 starts on the drawing
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Anything else keeps the drawing and the list: no WebGL (then there is no "Show the 3D model" either), a viewer that failed, a context the
+// browser took back (the drawing returns, and the button tries again), an animal with no model, or a cut the model has no piece for.
+// Reduced motion, the device's or the app's own setting, gets the model's still version: the viewer skips the clip and every move.
+let viewer = null, want3d = !/[?&]3d=0\b/.test(location.search), tried = 0, broken3d = false;   // ?3d=0 starts on the drawing
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.getAttribute('data-motion') === 'reduce';
+const hasWebgl = () => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } };
 function show3d(on) {
   const a = art();
-  $('model3d').hidden = !on; $('to3d').hidden = on || !MODEL_3D[animalId] || reduced();
+  $('model3d').hidden = !on; $('to3d').hidden = on || !MODEL_3D[animalId] || broken3d;
   $('chart').toggleAttribute('hidden', on || !a); $('placeholder').hidden = on || !a?.placeholder; $('noDrawing').hidden = on || !!a;
 }
 function unmount3d() { viewer?.dispose(); viewer = null; $('view3d').replaceChildren(); show3d(false); }
 async function mount3d() {
   const id = animalId, n = ++tried;
   unmount3d();
-  if (!MODEL_3D[id] || reduced() || !want3d) return;
+  if (!MODEL_3D[id] || !want3d || broken3d) return;
+  if (!hasWebgl()) { broken3d = true; show3d(false); return; }
   try {
     const [{ createCuts }, { ANIMALS_3D }] = await Promise.all([import('../roast3d/cuts3d.js'), import('../roast3d/animals/index.js')]);
     if (n !== tried) return;
     show3d(true);   // the box needs its size before the viewer measures it
+    if (pinned) bringCard(lastFrom || 'picture');   // the model came in above the card and pushed it down
     const model = ANIMALS_3D[id], map = MODEL_3D[id];
     const v = createCuts($('view3d'), model, {
       quality: 'auto', play: true,
       onSelect: (cutId, sectionId) => {
         const page = cutId && map[cutId] && `${id}-${map[cutId]}`;
         const sec = animal().regions.find(r => page ? r.cuts.some(c => c.id === page) : r.id === sectionId);
-        if (sec) show(sec.id, true);
-        document.querySelectorAll('[data-cut-id].picked').forEach(e => e.classList.remove('picked'));
-        if (page) document.querySelectorAll(`[data-cut-id="${page}"]`).forEach(e => e.classList.add('picked'));
-        if (page) document.querySelector(`#card li[data-cut-id="${page}"]`)?.scrollIntoView({ block: 'nearest' });
+        if (sec) show(sec.id, true, quiet ? null : 'picture');
+        markPicked(page);
+        if (page && !quiet) document.querySelector(`#card li[data-cut-id="${page}"]`)?.scrollIntoView({ block: 'nearest' });
       },
-      onFocus: sectionId => { if (sectionId) { if (open !== sectionId && animal().regions.some(r => r.id === sectionId)) show(sectionId, true); } else if (pinned) close(); },
+      onFocus: sectionId => { if (sectionId) { if (open !== sectionId && animal().regions.some(r => r.id === sectionId)) show(sectionId, true, 'picture'); } else if (pinned) close(); },
     });
     if (n !== tried) { v.dispose(); return; }
     viewer = v;
     $('model3d').dataset.animal = id;
-  } catch (e) { console.warn('3D view not available, keeping the drawing', e); unmount3d(); }
+    $('view3d').querySelector('canvas')?.addEventListener('webglcontextlost', () => { if (viewer === v) { console.warn('3D context lost, back to the drawing'); unmount3d(); } });
+    lightCut();   // a cut found in the search before the model was here
+  } catch (e) { console.warn('3D view not available, keeping the drawing', e); broken3d = true; unmount3d(); }
 }
 $('to2d').addEventListener('click', () => { want3d = false; unmount3d(); });
 $('to3d').addEventListener('click', () => { want3d = true; mount3d(); });
@@ -218,5 +263,4 @@ addEventListener('pointerdown', e => { if (pinned && !e.target.closest('#chart, 
   catch (e) { console.warn(e); $('msg').textContent = 'Could not load the cook profiles. Check that the server is running, then reload this page.'; }
   drawTabs(); drawAll(); drawOther();
   document.body.dataset.ready = '1';
-  loadTimes();
 })();
