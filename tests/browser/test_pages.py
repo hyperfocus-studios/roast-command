@@ -1130,6 +1130,40 @@ def test_done_cook_that_is_not_safe_does_not_say_carve_and_enjoy(browser, site):
     page.close()
 
 
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+@pytest.mark.parametrize("old", [False, True])
+def test_the_safety_examples_say_the_same_from_a_server_older_than_the_fields(browser, site, page_name, w, h, old):
+    """#608 review: a state with plain-string notes and no `safety` must not hide NOT SAFE, on any part of the page."""
+    states = json.loads((ROOT / "web/fixtures/state_safety.json").read_text(encoding="utf-8"))
+    for name, unsafe in (("not_yet", True), ("reached", False)):
+        st = states[name]
+        note = st["prediction"]["notes"][0]["text"]
+        if old:
+            del st["prediction"]["safety"]
+            st["prediction"]["notes"] = [n["text"] for n in st["prediction"]["notes"]]
+        page = _open_state(browser, site, page_name, w, h, st, ".planline")
+        shown = page.locator("#notes .note span").all_inner_texts()
+        assert (note in shown) == unsafe and "undefined" not in page.inner_text("body")
+        page.click(".planline")
+        assert (note in page.locator(".planalarms div").all_inner_texts()) == unsafe
+        page.close()
+        st["phase"] = "done"
+        st["events"].append({"t": st["now"], "phase": "done", "oven_setpoint_f": None, "note": ""})
+        page = _open_state(browser, site, page_name, w, h, st, ".banners .banner")
+        body = page.inner_text("body")
+        assert ("Check for 145°F before carving" in body) == unsafe
+        assert ("Cook marked done, but not safe yet" in body) == unsafe and ("Cook complete" in body) != unsafe
+        page.close()
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+def test_an_old_safety_note_is_never_dropped_by_the_cap(browser, site, page_name, w, h):
+    notes = [f"NOT SAFE: reason {i}." for i in range(5)] + ["Not in the oven yet."]
+    page = _open_state(browser, site, page_name, w, h, _state(prediction={"notes": notes}), "#notes .note")
+    assert page.locator("#notes .note span").all_inner_texts() == notes[:5]
+    page.close()
+
+
 def _alarm_cook(st):
     st["prediction"]["notes"] = [_note("PULL NOW: the coolest probe reached 118 F.", "alarm"), _note("NOT SAFE: pulling at 118 F is below 165 F.", unsafe=True)]
 

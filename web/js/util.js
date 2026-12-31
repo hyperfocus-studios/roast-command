@@ -54,8 +54,18 @@ export function profileAt(prof, d) {
 export const line = (pts, x, y) => pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join('');
 export const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
-// The texts of the alarm notes. A note is { code, level, unsafe, text } (docs/VIEW_STATE.md): go by its fields, never its words.
-export const alarmNotes = notes => (notes || []).filter(n => n.level === 'alarm').map(n => n.text);
+// The notes as { code, level, unsafe, text } (docs/VIEW_STATE.md): go by the fields, never the words. For one release, a plain
+// string from a server older than the fields is read too, and one that starts with "NOT SAFE" is a food-safety warning (#561).
+// Remove this and the fallback in `notYetSafe` in the release after the one that has the fields.
+const OLD_UNSAFE = 'NOT SAFE';
+export const noteList = notes => (notes || []).map(n => {
+  if (typeof n !== 'string') return n;
+  const unsafe = n.toUpperCase().startsWith(OLD_UNSAFE);
+  return { code: null, level: unsafe ? 'warn' : 'info', unsafe, text: n };
+});
+
+// The texts of the alarm notes.
+export const alarmNotes = notes => noteList(notes).filter(n => n.level === 'alarm').map(n => n.text);
 
 // The pull is due and the roast is still in (VIEW_STATE pull_due), or null.
 export const pullDue = P => (P && P.fitted_params && P.fitted_params.pull_due) || null;
@@ -96,13 +106,15 @@ export function pastPull(d) {
 
 // The texts of the warning notes to show, at most `max`. The unsafe ones come first and are never dropped by the cap.
 export function warnNotes(notes, max) {
-  const unsafe = (notes || []).filter(n => n.unsafe), warn = (notes || []).filter(n => n.level === 'warn' && !n.unsafe);
+  const all = noteList(notes), unsafe = all.filter(n => n.unsafe), warn = all.filter(n => n.level === 'warn' && !n.unsafe);
   return unsafe.concat(warn.slice(0, Math.max(0, max - unsafe.length))).map(n => n.text);
 }
 
 // A cut with a safe minimum whose readings have not reached it (`prediction.safety`, which goes by
 // readings only), or whose plan may never get there. An expected peak never replaces the safe temperature while this is true.
-export const notYetSafe = st => st.prediction?.safety === 'not_yet';
+// A state from a server older than `safety` has only its "NOT SAFE" note.
+export const notYetSafe = st => st.prediction?.safety === 'not_yet'
+  || (st.prediction?.safety === undefined && !!st.profile?.safe_temp_f && noteList(st.prediction?.notes).some(n => n.unsafe));
 
 // How the roast rests, for use after "rest" or "resting" (plans without the field rest uncovered).
 export const restStyle = plan => plan.rest_uncovered === false ? 'tented with foil' : 'uncovered';

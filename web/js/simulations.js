@@ -2,7 +2,7 @@
 // finish can move and whether to put the roast in earlier. Each run borrows the trouble of one of the cooking stories
 // (scenarios/stories/), which can be read here. The runs come from POST /api/simulations and are drawn as they arrive.
 import { runSimulations, getStories } from './commands.js';
-import { MIN, T, ampm, durHM, esc, withKey } from './util.js';
+import { MIN, T, ampm, durHM, esc, withKey, noteList } from './util.js';
 
 const COOKS = 42;                        // in a run, however many stories there are
 const L = 54, R = 14, HOUR = 60 * MIN;   // side margins of the charts (px)
@@ -93,7 +93,7 @@ export function mountSimulations(el, { plan, off }) {
     try {
       await runSimulations({ roast: p.roast, plan: p.plan, n: COOKS }, x => {
         if (mine !== abort) return;
-        if (!head) { head = x; q('[data-notes]').textContent = x.notes.map(n => n.text).join(' '); q('[data-notes]').hidden = !x.notes.length; return; }
+        if (!head) { head = x; q('[data-notes]').textContent = noteList(x.notes).map(n => n.text).join(' '); q('[data-notes]').hidden = !x.notes.length; return; }
         if (x.earlier_min) { better = x; return; }
         if (x.trying) { trying = true; say('Trying an earlier start.'); running(x.done, head.n); return; }
         cooks.push(x);
