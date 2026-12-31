@@ -193,17 +193,27 @@ def test_assignment_log_skips_a_half_written_line(tmp_path):
 
 
 def test_readings_from_a_replayed_radio_session_are_routed(tmp_path):
-    """rtl_433 stand-in: waits until both cooks exist, then prints tests/fixtures/rtl433_session.jsonl."""
-    code = "import sys, time; time.sleep(1.0); sys.stdout.write(open(sys.argv[1], encoding='utf-8').read())"
+    """rtl_433 stand-in: waits for a file made once both cooks exist, then prints tests/fixtures/rtl433_session.jsonl."""
+    go = tmp_path / "go"
+    code = ("import os, sys, time\nwhile not os.path.exists(sys.argv[2]): time.sleep(0.05)\n"
+            "sys.stdout.write(open(sys.argv[1], encoding='utf-8').read())")
     probes = json.loads((FIX / "probes.json").read_text(encoding="utf-8"))
-    hub = radio_hub(tmp_path, probes, [sys.executable, "-c", code, str(FIX / "rtl433_session.jsonl")])
+    hub = radio_hub(tmp_path, probes, [sys.executable, "-c", code, str(FIX / "rtl433_session.jsonl"), str(go)])
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         a = start(c, RIB, probes=["tp08s-1", "tp07s-1"])
         b = start(c, LOIN, probes=["tp07s-1"], share=["tp07s-1"])
-        end = time.monotonic() + 15
-        while time.monotonic() < end and not (hub.radio_dir / "unassigned.jsonl").exists():
+        go.touch()   # only now does the stand-in print, so cook b never misses a reading
+        # wait for what the test checks (both cooks have their probes), not for a file and a fixed pause: a slow
+        # runner can write unassigned.jsonl well before the last reading is routed (#453)
+        end = time.monotonic() + 30
+        while True:
+            ra, rb = hub.store.load(a)[2], hub.store.load(b)[2]
+            done = ({r.probe_id for r in ra} >= {"tp08s-1", "tp07s-1"} and {r.probe_id for r in rb} >= {"tp07s-1"}
+                    and (hub.radio_dir / "unassigned.jsonl").exists())
+            if done or time.monotonic() > end:
+                break
             time.sleep(0.1)
-        time.sleep(0.3)
+        time.sleep(0.3)   # a moment for any later reading, so the equality checks below see the whole replay
         ra, rb = hub.store.load(a)[2], hub.store.load(b)[2]
         assert {r.probe_id for r in ra} == {"tp08s-1", "tp07s-1"} and {r.probe_id for r in rb} == {"tp07s-1"}
         assert [r.temp_f for r in ra if r.probe_id == "tp07s-1"] == [r.temp_f for r in rb]
@@ -986,3 +996,73 @@ def test_a_damaged_probe_map_is_a_notice_and_the_server_starts(tmp_path, raw):
     texts = [n["text"] for n in hub._notices]
     assert any("probes.json" in t and t.startswith("radio:") for t in texts), texts
     assert not hub.radio.running
+
+
+def overs_after(ws, text):
+    """The notice_over messages a socket gets before the notice with `text`."""
+    out = []
+    while (m := ws.receive_json()).get("text") != text:
+        if m["type"] == "notice_over":
+            out.append(m)
+    return out
+
+
+def _moved_away(c, hub, quiet=False):
+    """Cook a holds rib-1; it is moved to cook b. Returns (a, b)."""
+    a = start(c, RIB, probes=["rib-1", "air-a"])
+    b = start(c, LOIN, probes=["loin-1", "air-b"])
+    if quiet:
+        s = hub.find(a)
+        s.check_probes(s.now() + timedelta(minutes=30))
+    return a, b
+
+
+def test_a_moved_to_another_cook_warning_ends_when_the_probe_is_back_for_open_pages(two_ovens):   # #596
+    c, hub = two_ovens
+    a, b = _moved_away(c, hub)
+    assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": b, "action": "move"}, headers=H).json()["ok"]
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": a, "action": "move"}, headers=H).json()["ok"]
+        hub.notice("end")
+        assert len(overs_after(ws, "end")) == 1
+
+
+def test_a_moved_to_another_cook_warning_ends_for_a_page_that_was_away(two_ovens):   # #596
+    c, hub = two_ovens
+    a, b = _moved_away(c, hub)
+    assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": b, "action": "move"}, headers=H).json()["ok"]
+    assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": a, "action": "move"}, headers=H).json()["ok"]
+    from tests.test_late_page import sent
+    sent(hub)
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        hub.notice("end")
+        got = overs_after(ws, "end")
+    assert len(got) == 1 and got[0]["cook_id"] == a
+
+
+def test_a_quiet_probe_warning_ends_when_the_probe_is_moved_to_another_cook_for_open_pages(two_ovens):   # #596
+    c, hub = two_ovens
+    a, b = _moved_away(c, hub, quiet=True)
+    assert [n for n in hub.find(a).notice_about.values() if n == ("quiet", "rib-1")]
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": b, "action": "move"}, headers=H).json()["ok"]
+        hub.notice("end")
+        got = overs_after(ws, "end")
+    assert len(got) == 1 and got[0]["cook_id"] == a
+    assert ("quiet", "rib-1") not in hub.find(a).notice_about.values()
+
+
+def test_a_quiet_probe_warning_ends_for_a_page_that_was_away(two_ovens):   # #596
+    c, hub = two_ovens
+    a, b = _moved_away(c, hub, quiet=True)
+    assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": b, "action": "move"}, headers=H).json()["ok"]
+    from tests.test_late_page import sent
+    sent(hub)
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        hub.notice("end")
+        got = overs_after(ws, "end")
+    assert len(got) == 1 and got[0]["cook_id"] == a

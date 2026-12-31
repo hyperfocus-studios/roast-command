@@ -548,6 +548,27 @@ function syncPicker() {
   }
   if ($('pk-none')) $('pk-none').checked = noProbes;
   $('probeNeed').hidden = probesChosen();
+  startFromProbe();
+}
+// The starting temperature follows the coldest selected meat probe that is reporting (seen in the last two minutes, by the
+// server's clock) and reads 30 to 45 F, which a cold roast could. A warmer probe may be lying in room air, so the default stays.
+// It stops following when the cook types one; when no probe qualifies any more, a number that came from a probe goes back.
+const START_HINT = 'Probe it before it goes in', START_DEFAULT = 38, START_MAX_F = 45, START_STEP_F = 2;
+let startFromProbeOn = false;
+function startFromProbe() {
+  const now = ov?.now ? Date.parse(ov.now) : Date.now();
+  const live = (ov?.probes || []).filter(p => p.role === 'meat' && pick[p.probe_id]?.on && !heldBy(p).length && p.last_temp_f != null
+    && p.last_temp_f >= 30 && p.last_temp_f <= START_MAX_F && now - Date.parse(p.last_seen) < 120000);
+  if (typed.has('start')) { startFromProbeOn = false; $('startHint').textContent = START_HINT; return; }
+  if (!live.length) {
+    $('startHint').textContent = START_HINT;
+    if (startFromProbeOn) { startFromProbeOn = false; st.start = START_DEFAULT; $('start').value = START_DEFAULT; changed(); }
+    return;
+  }
+  const p = live.reduce((a, b) => (b.last_temp_f < a.last_temp_f ? b : a)), t = Math.round(p.last_temp_f);
+  $('startHint').textContent = `From the ${p.label || p.probe_id} probe, reading ${t}°F now. Type a number to use your own.`;
+  // a reading that hovers between two degrees must not keep stopping the simulations
+  if (st.start !== t && !(startFromProbeOn && Math.abs(t - st.start) < START_STEP_F)) { startFromProbeOn = true; st.start = t; $('start').value = t; changed(); }
 }
 $('picker').addEventListener('change', e => {
   const t = e.target, set = id => { Object.assign(pick[id], { touched: true, heldAt: heldBy((ov.probes || []).find(p => p.probe_id === id) || {}) }); };

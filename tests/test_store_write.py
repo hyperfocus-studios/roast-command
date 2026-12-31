@@ -41,7 +41,7 @@ def test_saved_plan_and_roast_load_back(tmp_path):
     st.save_roast(cid, Roast(8, 9, 20, ribs=3, start_temp_f=40))
     roast, loaded = st.load(cid)[:2]
     assert loaded.pull_temp_f == 121.5 and roast.weight_lb == 8
-    assert os.listdir(st.path(cid)).count("plan.json.tmp") == 0
+    assert not list(st.path(cid).glob("*.tmp"))
 
 
 def test_a_save_survives_a_reader_holding_the_file_for_a_moment(tmp_path, monkeypatch):
@@ -68,6 +68,53 @@ def test_a_reader_that_never_lets_go_still_raises(tmp_path, monkeypatch):
         st.save_plan(cid, replace_plan(st.load(cid)[1], 130.0))
     assert (st.path(cid) / "plan.json").read_bytes() == before
     assert sorted(p.name for p in st.path(cid).glob("plan.json*")) == ["plan.json"]
+
+
+def test_a_save_survives_windows_answering_file_not_found_for_a_moment(tmp_path, monkeypatch):
+    """A slow Windows runner answered WinError 2 while the old file was being swapped out (#453)."""
+    st, cid = _cook(tmp_path)
+    real, refused = os.replace, []
+
+    def replace(src, dst):
+        if len(refused) < 3:
+            refused.append(1)
+            raise FileNotFoundError(2, "pending delete")
+        real(src, dst)
+    monkeypatch.setattr(store_mod.os, "replace", replace)
+    st.save_plan(cid, replace_plan(st.load(cid)[1], 131.0))
+    assert len(refused) == 3 and st.load(cid)[1].pull_temp_f == 131.0
+
+
+def test_a_file_that_really_is_missing_raises_at_once(tmp_path, monkeypatch):
+    st, cid = _cook(tmp_path)
+    calls = []
+    # the temp file is removed by whoever else wrote the same path: nothing to wait for
+    def gone(a, b):
+        calls.append(1)
+        os.unlink(a)
+        raise FileNotFoundError(2, "gone")
+    monkeypatch.setattr(store_mod.os, "replace", gone)
+    with pytest.raises(FileNotFoundError):
+        st.save_plan(cid, replace_plan(st.load(cid)[1], 132.0))
+    assert len(calls) == 1
+
+
+def test_two_threads_saving_one_file_do_not_trip_over_each_other(tmp_path):
+    import threading
+    st, cid = _cook(tmp_path)
+    plan, errors = st.load(cid)[1], []
+
+    def save(n):
+        try:
+            for i in range(60):
+                st.save_plan(cid, replace_plan(plan, 120.0 + n + i / 100))
+        except BaseException as e:   # noqa: BLE001 - the test reports whatever went wrong
+            errors.append(e)
+    threads = [threading.Thread(target=save, args=(n,)) for n in range(4)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert not errors and st.load(cid)[1].pull_temp_f >= 120.0
+    assert not list(st.path(cid).glob("*.tmp"))
 
 
 def replace_plan(plan, pull):

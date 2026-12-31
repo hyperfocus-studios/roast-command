@@ -36,6 +36,17 @@ def no_reading(minutes: float) -> str:
     return f"No meat reading for {max(1, round(minutes))} min."
 
 
+def no_readings(minutes: float) -> str:
+    """The roast is in and no meat probe has been read: the probe, the radio or the Bluetooth bridge may be missing (#584)."""
+    return f"Check meat probe, then radio or Bluetooth bridge. {no_reading(minutes)}"
+
+
+def quiet_check(name: str, bluetooth: bool) -> str:
+    """The command for one silent probe. A Bluetooth probe has no plug and no batteries to check: it needs power and distance,
+    and only one program can hold it."""
+    return f"Check {name}: power, distance, and TempPro app closed." if bluetooth else f"Check {name}: plug, distance, and batteries."
+
+
 def skipped_readings(lines: list[int]) -> str:
     """Damaged lines of a cook's readings.jsonl, told when the cook is resumed."""
     if len(lines) == 1:

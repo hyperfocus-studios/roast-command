@@ -1255,8 +1255,22 @@ def test_the_new_trophies_have_unique_names_and_none_rewards_speed():
 
 def test_every_cut_the_app_plans_has_a_campaign_medal_so_full_muster_stays_in_step():
     """A new cut must be added to awards.CUTS on purpose. Full Muster needs every cut in CUTS, so adding one makes it need one more cook:
-    an earned Full Muster can be lost until that cut is cooked (known, as on master; a separate issue)."""
+    it must also be given a date in CUT_ADDED, so an earned Full Muster is not lost (#542)."""
     assert {c for c, _, _ in awards.CUTS} == set(awards.profiles.CUTS)
+    first = {"prime_rib", "chicken", "top_loin", "pork_rib_roast", "pork_loin", "tri_tip"}  # there when Full Muster was added
+    assert {c for c, _, _ in awards.CUTS} - first == set(awards.CUT_ADDED)
+
+
+def test_adding_a_cut_keeps_an_earned_full_muster(monkeypatch):
+    cuts = [c for c, _, _ in awards.CUTS]
+    facts = [cook(i, day=f"2026-11-{i + 1:02d}", cut=c) for i, c in enumerate(cuts)]
+    monkeypatch.setattr(awards, "CUTS", awards.CUTS + (("brisket", "Brisket", True),))
+    monkeypatch.setitem(awards.CUT_ADDED, "brisket", date(2026, 12, 1))
+    assert levels(awards.evaluate(facts, TODAY), "full-muster") == 1
+    # not yet earned: the new cut is needed too, once it exists on the dinner day
+    late = facts[:-1] + [cook(9, "2026-12-05", cut=cuts[-1])]
+    assert levels(awards.evaluate(late, TODAY), "full-muster") == 0
+    assert levels(awards.evaluate(late + [cook(10, "2026-12-06", cut="brisket")], TODAY), "full-muster") == 1
 
 
 # real cook folders, written only with the files a cook already had before these trophies existed
