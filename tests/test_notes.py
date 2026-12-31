@@ -75,14 +75,43 @@ def test_what_if_sends_the_safety_of_each_plan():
     assert [out[k]["prediction"]["safety"] for k in ("current", "changed")] == ["unknown", "not_yet"]
 
 
-def test_every_code_is_in_the_contract():
-    made = set()
-    for f in ("roastcmd/engine.py", "roastcmd/server/app.py"):
-        for call in ast.walk(ast.parse((ROOT / f).read_text(encoding="utf-8"))):
-            if isinstance(call, ast.Call) and getattr(call.func, "id", None) == "Note":
-                made.add(ast.literal_eval(call.args[1]))
+def _note_calls(path):
+    tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
+    return tree, [c for c in ast.walk(tree) if isinstance(c, ast.Call) and getattr(c.func, "id", None) == "Note"]
+
+
+def test_every_code_and_level_is_the_one_in_the_contract():
+    made: dict[str, set] = {}
+    for path in ("roastcmd/engine.py", "roastcmd/server/app.py"):
+        for call in _note_calls(path)[1]:
+            level = call.args[2] if len(call.args) > 2 else ast.Constant("info")
+            levels = {level.body.value, level.orelse.value} if isinstance(level, ast.IfExp) else {level.value}
+            unsafe = any(k.arg == "unsafe" and k.value.value for k in call.keywords)
+            made.setdefault(call.args[1].value, set()).update((x, unsafe) for x in levels)
     table = (ROOT / "docs/VIEW_STATE.md").read_text(encoding="utf-8").split("| Note `code` |")[1].split("\n\n")[0]
-    assert made == set(re.findall(r"^\| `([a-z-]+)`", table, re.M))
+    rows = re.findall(r"^\| `([a-z-]+)` \| ([^|]+) \|", table, re.M)
+    assert made == {code: {(x, "`unsafe`" in said) for x in re.findall("info|warn|alarm", said)} for code, said in rows}
+
+
+def test_the_engine_adds_only_notes_with_fields():
+    """A plain string has no level, so no page would know how to show it. Every note is a `Note` where it is added."""
+    tree, _ = _note_calls("roastcmd/engine.py")
+
+    def is_note(x):
+        if isinstance(x, ast.IfExp):
+            return is_note(x.body) and is_note(x.orelse)
+        name = getattr(x, "func", x)
+        return getattr(name, "id", None) in ("Note", "unsafe") or getattr(name, "attr", None) == "_safe_note"   # `unsafe` is unsafe_pull_note's
+    added = [c for c in ast.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr == "append"
+             and getattr(c.func.value, "id", None) == "notes"]
+    assert len(added) > 20 and [ast.unparse(c) for c in added if not is_note(c.args[0])] == []
+
+
+def test_the_oven_start_note_warns_only_when_something_is_wrong():
+    eng = CookEngine(Roast(9.6, 9.5, 23, ribs=4, start_temp_f=38), plan_for("prime-rib-cold-start", cold_start=True))
+    assert [n.level for n in eng.predict(T0).notes if n.code == "oven-start"] == ["info"]
+    eng.add_reading(Reading(T0, "oven", ProbeRole.AMBIENT, 200.0, "test"))
+    assert [n.level for n in eng.predict(T0).notes if n.code == "oven-start"] == ["warn"]
 
 
 def test_nothing_searches_the_words_of_a_note():

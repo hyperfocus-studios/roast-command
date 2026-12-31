@@ -257,8 +257,7 @@ def oven_check(plan: CookPlan, readings: list[Reading], now: datetime) -> tuple[
     States: "unknown" (no recent reading), "cold" and "warm" for a cold start; "heating", "warming" (the air
     is up to temperature, the walls not yet), "ready" and "off_target" (holding, but not at the set point) for
     a preheated one. ``readings`` is sorted by time.
-    The pages show a note with the word "hot" or "colder" as a warning (docs/VIEW_STATE.md), so only the
-    states that need action use those words.
+    The states that need action are in `engine.OVEN_START_WARNS`: the pages show their note as a warning.
     """
     sp = plan.low_oven_f
     amb = [r for r in readings if r.role == ProbeRole.AMBIENT and r.t <= now]

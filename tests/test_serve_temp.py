@@ -172,7 +172,7 @@ def test_pork_pull_is_never_set_below_135():
     eng = cook(PORK, plan, fld, 60)
     p = eng.predict(T0 + mins(60))
     assert plan.pull_temp_f == 135
-    assert any("never set below 135 F" in n for n in p.notes)
+    assert any("never set below 135 F" in n and n.level == "warn" for n in p.notes)
     m = int(np.argmax(c2f(fld[:, 0]) >= 135))                 # the first minute at 135
     assert pull_note(cook(PORK, plan, fld, m - 1, every=1).predict(T0 + mins(m - 1))) is None
     assert pull_note(cook(PORK, plan, fld, m, every=1).predict(T0 + mins(m)))

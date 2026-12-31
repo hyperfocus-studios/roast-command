@@ -1043,12 +1043,14 @@ class CookEngine:
         if done is not None and pull < done < now and pull_logged:
             note, reached = self._safe_note_to(pull, now, safe, done)
             if reached:
-                return Note(note, "safe-temp-reached")
-        note, reached = self._safe_note_to(pull, now, safe, None)
-        return Note(note, "safe-temp-reached") if reached else Note(note, "not-safe-yet", "warn", unsafe=True)
+                return note
+        return self._safe_note_to(pull, now, safe, None)[0]
 
-    def _safe_note_to(self, pull: datetime, now: datetime, safe: float, end: datetime | None) -> tuple[str, bool]:
+    def _safe_note_to(self, pull: datetime, now: datetime, safe: float, end: datetime | None) -> tuple[Note, bool]:
         """(the note, whether it says the safe temperature was reached), counting readings up to `end` (None: all)."""
+        def not_yet(text: str) -> tuple[Note, bool]:
+            return Note(text, "not-safe-yet", "warn", unsafe=True), False
+
         # unlike the debrief, a reading in the sear counts: the probe comes out for it, so the first safe reading can
         # come from a hand check then
         look = end or now   # a jump after `end` must not change what the note said as of then
@@ -1057,13 +1059,13 @@ class CookEngine:
         peaks, doubt, _ = safe_result([r for r in self.readings if r.t <= now], self.meat_probe_ids(), trusted, moves,
                                       self.first_jumps(look), pull, end, safe, held)
         if doubt is not None and self.confirmed_only(doubt, look):
-            return (f"NOT SAFE YET: {self.probe_name(doubt.probe_id)} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)}, so it does "
+            return not_yet(f"NOT SAFE YET: {self.probe_name(doubt.probe_id)} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)}, so it does "
                     f"not count, even with its position confirmed. Check {safe_spot(self.roast.cut)} with another "
-                    f"thermometer and enter it as {self._entry(_check_as(doubt))}: it needs {safe:.0f} F.", False)
+                    f"thermometer and enter it as {self._entry(_check_as(doubt))}: it needs {safe:.0f} F.")
         if doubt is not None:
-            return (f"NOT SAFE YET: {self.probe_name(doubt.probe_id)} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)} and may "
+            return not_yet(f"NOT SAFE YET: {self.probe_name(doubt.probe_id)} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)} and may "
                     f"have moved, so it does not count. Check {safe_spot(self.roast.cut)} with another thermometer and "
-                    f"enter it as {self._entry(_check_as(doubt))}: it needs {safe:.0f} F.", False)
+                    f"enter it as {self._entry(_check_as(doubt))}: it needs {safe:.0f} F.")
         low = min(peaks.values(), default=None)
         if low is not None and low < safe:
             lowest = min(peaks, key=peaks.__getitem__)
@@ -1077,15 +1079,15 @@ class CookEngine:
                         f"{self._entry(lowest)}.")
                 if ignored:   # a higher reading on that line did not count: say why, and what does
                     note += (f" Your {ignored[-1].temp_f:.0f} F at {clock(ignored[-1].t)} did not count: meat does not warm that fast.")
-                return note, False
+                return not_yet(note)
         if low is None or low < safe:
             seen = "no reading since the pull" if low is None else f"peak so far {low:.0f} F"
-            return f"NOT SAFE YET: {seen}, needs {safe:.0f} F. {carve_check(self.roast.cut)} {STALLED}", False
+            return not_yet(f"NOT SAFE YET: {seen}, needs {safe:.0f} F. {carve_check(self.roast.cut)} {STALLED}")
         if len(peaks) > 1:
-            return f"Reached {safe:.0f} F at all {len(peaks)} meat probes.", True
+            return Note(f"Reached {safe:.0f} F at all {len(peaks)} meat probes.", "safe-temp-reached"), True
         if two_spots(self.roast.cut):
-            return f"One spot reached {safe:.0f} F. {carve_check(self.roast.cut)}", True
-        return f"Reached {safe:.0f} F at the probe.", True
+            return Note(f"One spot reached {safe:.0f} F. {carve_check(self.roast.cut)}", "one-spot-reached"), True
+        return Note(f"Reached {safe:.0f} F at the probe.", "safe-temp-reached"), True
 
     # scripts/post_roast.py also calls this: if you rename it or change what it returns, change it there too
     def _rest_model(self, pull: datetime) -> tuple[str, float, np.ndarray] | None:
@@ -1223,7 +1225,7 @@ class CookEngine:
                 notes.append(Note(f"Resting: {max(0, rest_left):.0f} min left, probe left in. Then carve and serve.", "resting"))
         elif self.final_rest(now):
             check = carve_check(self.roast.cut)
-            if safe_ok and not any(check and check in n for n in notes):   # else the safe note says what to do
+            if safe_ok and not any(n.code == "one-spot-reached" for n in notes):   # else the safe note says what to do
                 notes.append(Note(f"Sear is done. {check}" if check else "Carve when you are ready. Sear is done.", "sear-done"))
         elif phase == Phase.REST:
             if plan.rest_uncovered:

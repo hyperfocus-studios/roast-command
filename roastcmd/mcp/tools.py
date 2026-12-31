@@ -27,6 +27,7 @@ from . import helptext
 from .api import Api, ToolProblem
 from .api import app_text as _app_text
 
+OLD_UNSAFE = "NOT SAFE"      # how a food-safety warning starts in an app older than the notes' fields (#561)
 MANUAL_OLD_MIN = 10.0      # a typed-in reading counts as recent this long (engine.MANUAL_STALE_AFTER)
 SILENT_MIN = 3.0           # and a radio reading this long (engine.STALE_AFTER)
 MAX_ALERTS = 15
@@ -236,8 +237,10 @@ def _split_notes(notes: Any) -> tuple[list[str], list[str]]:
 
 
 def _unsafe_notes(notes: Any) -> list[str]:
-    """The food-safety warnings among the notes, word for word."""
-    return [n["text"] for n in map(_d, _l(notes)) if n.get("unsafe") and isinstance(n.get("text"), str)]
+    """The food-safety warnings among the notes, word for word. An app older than the fields sends plain strings, and its words
+    can't change any more: only for those, go by how they start."""
+    return [n for n in _l(notes) if isinstance(n, str) and n.startswith(OLD_UNSAFE)] + [
+        n["text"] for n in map(_d, _l(notes)) if n.get("unsafe") and isinstance(n.get("text"), str)]
 
 
 def _versus(minutes: Any) -> str | None:

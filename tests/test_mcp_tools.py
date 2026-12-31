@@ -460,7 +460,15 @@ def test_safety_notes_go_by_the_fields_not_the_words():
              "NOT SAFE YET: an older app.", {"text": "No fields."}, None, 7]
     assert tools._split_notes(notes) == (["Not yet safe.", "Take it out.", "NOT SAFE YET: an older app.", "No fields."],
                                          ["PULL NOW is what the alarm will say.", "Check the oven."])
-    assert tools._unsafe_notes(notes) == ["Not yet safe."]
+    assert tools._unsafe_notes(notes) == ["NOT SAFE YET: an older app.", "Not yet safe."]
+
+
+def test_what_if_still_warns_with_an_older_app_whose_notes_are_plain_text():
+    f, note = Fake(), "NOT SAFE: pulling at 125 F may never reach 145 F. Raise the pull temp to at least 140 F."
+    f.what_if["changed"]["prediction"]["notes"] = [note, "Expected rise in the rest: 5 F."]
+    f.what_if["current"]["prediction"] = {**f.what_if["current"]["prediction"], "notes": []}
+    out = tools.what_if(f, oven_f=220)
+    assert out["warning"] == f"The changed plan is NOT SAFE. Do not suggest it. The app says: {note}"
 
 
 @pytest.mark.parametrize("reading, note", [(True, "PULL NOW: coolest meat probe reads 119 F (target 118 F)."),

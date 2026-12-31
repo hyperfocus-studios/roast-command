@@ -1,12 +1,12 @@
 """Is the oven what the plan assumes before the roast goes in (#49)?"""
 import math
 import random
-import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from roastcmd.models import Phase, ProbeRole, Reading, Roast
+from roastcmd.engine import OVEN_START_WARNS
 from roastcmd.oven import COOL_TAU_MIN, oven_check
 from roastcmd.profiles import plan_for
 from roastcmd.session import CookSession
@@ -15,8 +15,6 @@ from roastcmd.store import CookStore
 T0 = datetime(2026, 12, 24, 12, 0, tzinfo=timezone(timedelta(hours=-8)))
 HOT = plan_for("prime-rib-preheated", low_oven_f=200.0)
 COLD = plan_for("prime-rib-preheated", low_oven_f=200.0, cold_start=True)
-# noteLevel() in web/js/util.js: the words that make the pages show a note as a warning
-WARN = re.compile(r"^NOT SAFE|off-center|\bhot(ter)?\b|\bcold(er)?\b(?!\s*(oven|start))", re.I)
 
 
 def at(m):
@@ -55,14 +53,14 @@ def test_air_up_first_then_ready_once_the_walls_have_had_time_and_it_stays_ready
     assert all(state(HOT, rs, m) == "warming" for m in range(warming, first))
     assert all(state(HOT, rs, m) == "ready" for m in range(first, 61))
     s, text = oven_check(HOT, rs, at(warming))
-    assert "walls" in text and "more min" in text and not WARN.search(text)
+    assert "walls" in text and "more min" in text and s not in OVEN_START_WARNS
 
 
 def test_no_note_before_the_roast_goes_in_reads_as_a_warning_unless_it_needs_action():
     rs = air(preheat, 60)
     for m in range(61):
         s, text = oven_check(HOT, rs, at(m))
-        assert s in ("heating", "warming", "ready") and not WARN.search(text), (m, text)
+        assert s in ("heating", "warming", "ready") and s not in OVEN_START_WARNS, (m, text)
 
 
 @pytest.mark.parametrize("rate", [1.0, 2.0, 2.5, 3.0])
@@ -96,7 +94,7 @@ def test_an_oven_settling_slowly_toward_the_set_point_is_not_called_off_target(t
     rs = air(lambda m: round(200 + side * math.exp(-m / tau)), end)
     seen = [oven_check(HOT, rs, at(m)) for m in range(end + 1)]
     assert "off_target" not in [s for s, _ in seen] and seen[-1][0] == "ready"
-    assert not any(WARN.search(text) for _, text in seen)
+    assert not any(s in OVEN_START_WARNS for s, _ in seen)
 
 
 def test_the_slowest_settling_that_counts_as_on_its_way():
@@ -158,14 +156,14 @@ def test_leveling_off_at_the_wrong_temperature_warns_before_it_has_quite_stopped
 
 def test_holding_off_target_with_a_slight_drift_still_warns():
     s, text = oven_check(HOT, air(lambda m: 160 + 0.2 * m, 12), at(12))
-    assert s == "off_target" and "set point in the app" in text and WARN.search(text)
+    assert s == "off_target" and "set point in the app" in text and s in OVEN_START_WARNS
 
 
 @pytest.mark.parametrize("temp, word", [(160, "colder"), (245, "hotter")])
 def test_holding_away_from_the_set_point_is_a_warning(temp, word):
     rs = air(temp, 12)
     s, text = oven_check(HOT, rs, at(12))
-    assert s == "off_target" and word in text and WARN.search(text)
+    assert s == "off_target" and word in text and s in OVEN_START_WARNS
 
 
 def test_an_oven_that_is_off_is_not_called_off_target():
@@ -174,16 +172,16 @@ def test_an_oven_that_is_off_is_not_called_off_target():
 
 def test_cold_start_confirms_a_cool_oven_and_warns_about_a_warm_one():
     s, text = oven_check(COLD, air(67, 2), at(2))
-    assert s == "cold" and not WARN.search(text)
+    assert s == "cold" and s not in OVEN_START_WARNS
     s, text = oven_check(COLD, air(150, 2), at(2))
-    assert s == "warm" and WARN.search(text)
+    assert s == "warm" and s in OVEN_START_WARNS
 
 
 @pytest.mark.parametrize("plan", [HOT, COLD])
 def test_no_recent_reading_asks_for_a_check_by_hand(plan):
     for rs in ([], air(200, 2)):
         s, text = oven_check(plan, rs, at(10))
-        assert s == "unknown" and "by hand" in text and not WARN.search(text)
+        assert s == "unknown" and "by hand" in text and s not in OVEN_START_WARNS
 
 
 def test_readings_typed_in_by_hand_can_show_it_is_ready():
