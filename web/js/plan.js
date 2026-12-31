@@ -40,6 +40,7 @@ function rows(st) {
   return [
     ['Profile', st.profile?.name || '--'],
     ['Cut', cap([st.profile?.cut_name || '--', ribs, bone].filter(Boolean).join(', '))],
+    ['Cut quality', { budget: 'Budget or tough', typical: 'Typical', premium: 'Premium' }[roast.cut_quality] || null],
     ['Weight', num(roast.weight_lb, 'lb')],
     ['Size', `${num(roast.length_in, 'in')} long, ${num(roast.girth_in, 'in')} around`],
     ['Start temperature', roast.start_temp_f == null ? null : deg(roast.start_temp_f)],

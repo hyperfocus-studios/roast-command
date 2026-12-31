@@ -22,7 +22,8 @@ def cook(i: int, day: str = "2026-12-01", **kw) -> dict:
          "done_on": day, "counted": True, "full_method": True, "why_not": None, "safe_cut": False, "reached_safe": None,
          "error_min": 4.0, "in_window": True, "window_min": 40.0, "pull_after_reached_min": 2.0, "cp25_err": 9.0, "cp75_err": 3.0,
          "dinner_late_min": 3.0, "cold_start": True, "start_hour": 11, "start_on": day, "weight_lb": 8.0, "roast_min": 300.0, "rest_min": 25.0,
-         "n_probes": 2, "all_probes_safe": False, "rest_safe_all": None, "notes_len": 0, "complete_record": True}
+         "n_probes": 2, "budget_cut": False, "all_probes_safe": False, "rest_safe_all": None, "notes_len": 0, "complete_record": True,
+         "wireless": False, "hand_off_f": None, "sear_off_min": None, "rest_off_min": 0.0, "doors": 0, "custom_pull": False}
     f.update(kw)
     return f
 
@@ -129,6 +130,8 @@ def test_the_page_fixture_is_what_evaluate_returns_shape_wise():
     assert set(awards.evaluate([], TODAY)) == set(fx) - {"this_cook"}
     assert {t["id"] for t in fx["trophies"]} == {t.id for t in awards.TROPHIES}
     assert {t["id"] for t in fx["recurring"]} == {t.id for t in awards.RECURRING}
+    assert [g["id"] for g in fx["groups"]] == [g for g, _ in awards.GROUPS] and set(fx["platinum"]) == set(awards.evaluate([], TODAY)["platinum"])
+    assert [set(g) for g in fx["groups"]] == [set(g) for g in awards.evaluate([], TODAY)["groups"]]
     assert {t["id"] for t in fx["seasonal"]} == {t.id for t in awards.SEASONAL} | {t.id for t in awards.LIMITED}
 
 
@@ -361,12 +364,19 @@ def _at(m):
 
 
 def save_cook(store, profile="prime-rib-cold-start", cut="prime_rib", pull_m=200, rest_m=40, probes=(("tp08s-1", 118.0, 126.0),), source="rtl_433",
-              plan_changes=None, extra_readings=(), pull_temp=None, dropped=()):
+              plan_changes=None, extra_readings=(), pull_temp=None, dropped=(), cut_quality="unstated", door_m=None, sear_len=None):
     """probes: (id, temperature at the pull, highest in the rest). The pull is at minute `pull_m`, done `rest_m` after it."""
     plan = plan_for(profile, **(plan_changes or {}))
-    cid = store.create(Roast(9, 9, 19, ribs=4, cut=cut), plan, T0, "t")
-    for m, ph, sp in ((0, Phase.LOW_ROAST, 250), (pull_m, Phase.REST, None), (pull_m + rest_m, Phase.DONE, None)):
+    cid = store.create(Roast(9, 9, 19, ribs=4, cut=cut, cut_quality=cut_quality), plan, T0, "t")
+    marks = [(0, Phase.LOW_ROAST, 250), (pull_m, Phase.REST, None), (pull_m + rest_m, Phase.DONE, None)]
+    if sear_len is not None:                  # the rest runs into a preheat, then the sear for `sear_len` minutes, then the last rest
+        end = pull_m + rest_m
+        marks = marks[:2] + [(end, Phase.SEAR_PREHEAT, 500), (end + 10, Phase.SEAR, 500), (end + 10 + sear_len, Phase.REST, None),
+                             (end + 12 + sear_len, Phase.DONE, None)]
+    for m, ph, sp in marks:
         store.append_event(cid, PhaseEvent(_at(m), ph, sp, ""))
+    if door_m is not None:
+        store.append_event(cid, PhaseEvent(_at(door_m), Phase.LOW_ROAST, None, "door"))
     target = plan.pull_temp_f if pull_temp is None else pull_temp
     for pid, at_pull, peak in probes:
         for m in range(0, pull_m - 4, 5):                                   # a steady rise to the pull
@@ -1036,3 +1046,439 @@ def test_forecast_and_weight_wording_at_the_edges():
     assert text(weight_lb=10.1875)["heaviest-roast"]["text"] == "10 lb 3 oz"
     assert text(weight_lb=12.0)["heaviest-roast"]["text"] == "12 lb"
     assert text(weight_lb=12.5)["heaviest-roast"]["text"] == "12 lb 8 oz"
+
+
+# ------------------------------------------------------------------ Made It Work: a full-method budget or tough cut, pulled on time
+
+def _mw(**kw) -> int:
+    return levels(awards.evaluate([cook(1, **kw)], TODAY), "made-it-work")
+
+
+def test_made_it_work_is_hidden_craft_with_one_level():
+    t = next(x for x in awards.TROPHIES if x.id == "made-it-work")
+    assert t.hidden and t.group == "craft" and t.levels == (1,)
+    assert t.rule == "A full-method cook of a budget or tough cut, pulled on time."
+    assert levels(awards.evaluate([cook(1)], TODAY), "made-it-work") == 0
+    assert trophy(awards.evaluate([cook(1)], TODAY), "made-it-work")["veiled"]
+
+
+def test_made_it_work_needs_a_budget_cut_pulled_on_time_with_the_full_method():
+    assert _mw(budget_cut=True) == 1
+    assert _mw(budget_cut=True, error_min=40.0) == 1 and _mw(budget_cut=True, error_min=-40.0) == 1   # the halfway forecast is not part of it
+    assert _mw(budget_cut=True, error_min=None) == 1
+    assert _mw(budget_cut=True, pull_after_reached_min=5.0) == 1
+    assert _mw(budget_cut=True, pull_after_reached_min=5.1) == 0
+    assert _mw(budget_cut=True, pull_after_reached_min=-0.5) == 0                                      # never before the pull temperature
+    assert _mw(budget_cut=True, pull_after_reached_min=None) == 0
+    assert _mw(budget_cut=False) == 0                                                                   # a typical, premium or unstated cut that otherwise qualifies
+    assert _mw(budget_cut=True, full_method=False) == 0
+
+
+def test_the_budget_flag_adds_nothing_anywhere_else():
+    plain = [cook(i, day=f"2026-12-{i + 1:02d}") for i in range(12)]
+    flagged = [dict(f, budget_cut=True) for f in plain]
+    a, b = awards.evaluate(plain, TODAY), awards.evaluate(flagged, TODAY)
+    drop = lambda r: {**r, "trophies": [t for t in r["trophies"] if t["id"] != "made-it-work"]}   # noqa: E731
+    assert drop(a)["rank"] == drop(b)["rank"] and a["counted_cooks"] == b["counted_cooks"]
+    strip = lambda r: json.loads(json.dumps({k: v for k, v in drop(r).items() if k not in ("latest", "in_progress")}))   # noqa: E731
+    assert strip(a) == strip(b)
+    only = awards.evaluate([cook(1, budget_cut=True, counted=False, why_not="x")], TODAY)
+    assert levels(only, "made-it-work") == 0 and only["rank"]["id"] == "cadet"                       # a cook that does not count earns nothing
+
+
+def test_the_facts_of_a_real_cook_carry_the_flag(store):
+    assert _f(store, save_cook(store, cut_quality="budget"))["budget_cut"] is True
+    assert _f(store, save_cook(store, cut_quality="typical"))["budget_cut"] is False
+    assert _f(store, save_cook(store, cut_quality="premium"))["budget_cut"] is False
+    assert _f(store, save_cook(store))["budget_cut"] is False
+    cid = save_cook(store)
+    path = store.path(cid) / "roast.json"
+    path.write_text(path.read_text(encoding="utf-8").replace('"cut_quality": "unstated"', '"cut_quality": "bogus"'), encoding="utf-8")
+    assert _f(store, cid)["budget_cut"] is False                                                       # a damaged value is simply not budget
+
+
+def test_a_trophy_added_later_is_earned_from_cooks_already_logged(store, monkeypatch):
+    """Nothing is stored per cook: the Record is worked out from the cook folders each time, so a new rule reaches the past."""
+    cids = [save_cook(store), save_cook(store, cut_quality="budget")]
+    awards._cache.clear()
+    before = {p.name for p in store.root.rglob("*")}
+    new = awards.Trophy("added-later", "Added Later", "craft", "A counted cook with a budget cut.", (1,),
+                        awards.per_cook(lambda f: f["budget_cut"]))
+    assert "added-later" not in {t["id"] for t in awards.evaluate(awards.all_facts(store), T0.date())["trophies"]}
+    monkeypatch.setattr(awards, "TROPHIES", (*awards.TROPHIES, new))
+    res = awards.evaluate(awards.all_facts(store), T0.date())
+    assert trophy(res, "added-later")["earned"] == [{"level": 1, "earned_on": trophy(res, "added-later")["earned"][0]["earned_on"], "cook_id": cids[1]}]
+    assert {p.name for p in store.root.rglob("*")} == before                                            # no file was written to remember it
+
+
+def test_setting_the_flag_by_hand_on_a_finished_cook_reaches_the_record_without_a_restart(store):
+    cid = save_cook(store)
+    assert awards.facts_for(store, cid)["budget_cut"] is False
+    path = store.path(cid) / "roast.json"
+    path.write_text(path.read_text(encoding="utf-8").replace('"cut_quality": "unstated"', '"cut_quality": "budget"'), encoding="utf-8")
+    assert awards.facts_for(store, cid)["budget_cut"] is True                                          # the cache stamp covers roast.json
+
+
+# ------------------------------------------------------------------ rules version 8: the date rule, the custom pull, six new trophies
+
+def at_time(i: int, done: datetime, **kw) -> dict:
+    """A cook finished at `done` (its own clock), with done_on taken from it the way _facts does."""
+    return cook(i, done.date().isoformat(), done=done, start=done - timedelta(hours=6), **kw)
+
+
+def test_a_12_30_am_dinner_is_the_evening_before_for_every_rule_that_uses_a_day():
+    late = at_time(1, datetime(2026, 12, 1, 0, 30, tzinfo=timezone.utc))          # done 12:30 am on Dec 1: Nov 30 dinner
+    r = awards.evaluate([late], TODAY)
+    # month: the dinner belongs to November, so the monthly award is filed under it and so is the by-month total
+    assert [m["key"] for m in r["stats"]["by_month"]] == ["2026-11"]
+    muster = next(x for x in r["recurring"] if x["id"] == "quarterly-muster")
+    assert muster["history"][0]["key"] == "2026-Q4"
+    # a quarter edge: 12:30 am on Oct 1 belongs to Q3
+    q = at_time(2, datetime(2026, 10, 1, 0, 30, tzinfo=timezone.utc))
+    assert next(x for x in awards.evaluate([q], TODAY)["recurring"] if x["id"] == "quarterly-muster")["history"][0]["key"] == "2026-Q3"
+    # earlier cooks in the day before: Nov 30 and the 12:30 am cook are one 'month' and two different days for nothing else
+    early = at_time(3, datetime(2026, 11, 5, 18, 0, tzinfo=timezone.utc))
+    assert levels(awards.evaluate([early, late], TODAY), "months-aboard") == 0 and trophy(awards.evaluate([early, late], TODAY), "months-aboard")["progress"]["have"] == 1
+
+
+def test_the_date_rules_agree_on_a_12_30_am_cook():
+    def run(rule, facts):
+        return rule(sorted(facts, key=lambda f: f["done"]))
+    # Long Weekend: Fri, Sat evening and a Sunday 12:30 am dinner (Saturday's second one) are two days, not three
+    fri = at_time(1, datetime(2026, 11, 6, 18, 0, tzinfo=timezone.utc))
+    sat = at_time(2, datetime(2026, 11, 7, 18, 0, tzinfo=timezone.utc))
+    late = at_time(3, datetime(2026, 11, 8, 0, 30, tzinfo=timezone.utc))
+    sun = at_time(4, datetime(2026, 11, 8, 18, 0, tzinfo=timezone.utc))
+    assert run(awards._long_weekend, [fri, sat, late]) == []
+    assert run(awards._long_weekend, [fri, sat, sun]) == ["c004"]
+    # Returns: 60 days counted by dinner day
+    a = at_time(5, datetime(2026, 9, 1, 18, 0, tzinfo=timezone.utc))
+    b = at_time(6, datetime(2026, 10, 31, 0, 30, tzinfo=timezone.utc))            # dinner on Oct 30: 59 days
+    c = at_time(7, datetime(2026, 11, 1, 0, 30, tzinfo=timezone.utc))             # dinner on Oct 31: 60 days
+    assert run(awards._returns, [a, b]) == [] and run(awards._returns, [a, c]) == ["c007"]
+    # Friday the 13th and February 29 look at the dinner day, not the clock date
+    fri13 = at_time(8, datetime(2026, 11, 14, 0, 30, tzinfo=timezone.utc))        # Nov 13, 2026 is a Friday
+    assert levels(awards.evaluate([fri13], TODAY), "ill-omened-service") == 1
+    sat13 = at_time(9, datetime(2026, 11, 13, 0, 30, tzinfo=timezone.utc))         # dinner on Thursday the 12th
+    assert levels(awards.evaluate([sat13], TODAY), "ill-omened-service") == 0
+    leap = at_time(10, datetime(2028, 3, 1, 0, 30, tzinfo=timezone.utc))
+    assert levels(awards.evaluate([leap], date(2028, 3, 5)), "intercalary-service") == 1
+    # 3 am sharp is the next day
+    assert awards._dinner_day(at_time(11, datetime(2026, 11, 8, 3, 0, tzinfo=timezone.utc))) == date(2026, 11, 8)
+    assert awards._dinner_day(at_time(12, datetime(2026, 11, 8, 2, 59, tzinfo=timezone.utc))) == date(2026, 11, 7)
+
+
+def test_the_limited_edition_uses_the_dinner_day_at_its_edge():
+    on_edge = at_time(1, datetime(2027, 7, 1, 0, 30, tzinfo=timezone.utc))        # dinner on June 30, 2027: the last day
+    r = awards.evaluate([on_edge], date(2027, 7, 2))
+    assert season(r, "founding-table")["editions"]
+
+
+def test_wireless_duty_needs_a_counted_cook_with_a_bluetooth_probe():
+    assert levels(awards.evaluate([cook(1, wireless=True)], TODAY), "wireless-duty") == 1
+    assert levels(awards.evaluate([cook(1)], TODAY), "wireless-duty") == 0
+    assert levels(awards.evaluate([cook(1, wireless=True, counted=False, why_not="x")], TODAY), "wireless-duty") == 0
+    assert levels(awards.evaluate([cook(i, wireless=True) for i in range(5)], TODAY), "wireless-duty") == 2
+
+
+def test_two_ways_agree_is_within_3_degrees_in_a_full_method_cook():
+    assert levels(awards.evaluate([cook(1, hand_off_f=3.0)], TODAY), "two-ways-agree") == 1
+    assert levels(awards.evaluate([cook(1, hand_off_f=3.1)], TODAY), "two-ways-agree") == 0
+    assert levels(awards.evaluate([cook(1, hand_off_f=0.0)], TODAY), "two-ways-agree") == 1
+    assert levels(awards.evaluate([cook(1, hand_off_f=None)], TODAY), "two-ways-agree") == 0
+    assert levels(awards.evaluate([cook(1, hand_off_f=1.0, full_method=False)], TODAY), "two-ways-agree") == 0
+
+
+def test_sear_discipline_is_within_a_minute_of_the_plan_either_way_and_full_method():
+    for off, want in [(0.0, 1), (1.0, 1), (-1.0, 1), (1.1, 0), (-1.1, 0), (None, 0)]:
+        assert levels(awards.evaluate([cook(1, sear_off_min=off)], TODAY), "sear-discipline") == want, off
+    assert levels(awards.evaluate([cook(1, sear_off_min=0.0, full_method=False)], TODAY), "sear-discipline") == 0
+
+
+def test_rest_as_planned_is_within_2_minutes_either_way_and_full_method():
+    for off, want in [(0.0, 1), (2.0, 1), (-2.0, 1), (2.1, 0), (-2.1, 0), (None, 0)]:
+        assert levels(awards.evaluate([cook(1, rest_off_min=off)], TODAY), "rest-as-planned") == want, off
+    assert levels(awards.evaluate([cook(1, rest_off_min=0.0, full_method=False)], TODAY), "rest-as-planned") == 0
+
+
+def test_rest_as_planned_and_full_rest_do_not_conflict():
+    """Full Rest asks for at least the rest; Rest as Planned asks for the plan to the minute. A long rest earns one, not the other."""
+    long_rest = awards.evaluate([cook(1, rest_off_min=30.0)], TODAY)
+    assert levels(long_rest, "full-rest") == 1 and levels(long_rest, "rest-as-planned") == 0
+    exact = awards.evaluate([cook(1, rest_off_min=0.0)], TODAY)
+    assert levels(exact, "full-rest") == 1 and levels(exact, "rest-as-planned") == 1
+
+
+def test_quiet_door_is_a_full_method_cook_with_no_door_logged():
+    assert levels(awards.evaluate([cook(1, doors=0)], TODAY), "quiet-door") == 1
+    assert levels(awards.evaluate([cook(1, doors=1)], TODAY), "quiet-door") == 0
+    assert levels(awards.evaluate([cook(1, doors=0, full_method=False)], TODAY), "quiet-door") == 0
+    # the words say what was logged and never ask anyone to open less
+    rule = next(t.rule for t in awards.TROPHIES if t.id == "quiet-door").lower()
+    assert "logged" in rule and "never" not in rule and "fewer" not in rule and "less" not in rule
+
+
+def test_double_header_is_two_counted_cooks_finished_on_one_day():
+    a, b, c = cook(1, "2026-12-01"), cook(2, "2026-12-01"), cook(3, "2026-12-01")
+    assert levels(awards.evaluate([a, b], TODAY), "double-header") == 1
+    assert levels(awards.evaluate([a], TODAY), "double-header") == 0
+    assert trophy(awards.evaluate([a, b, c], TODAY), "double-header")["progress"]["have"] == 1         # a third cook adds nothing
+    assert levels(awards.evaluate([a, cook(2, "2026-12-02")], TODAY), "double-header") == 0
+    assert levels(awards.evaluate([a, cook(2, "2026-12-01", counted=False, why_not="x")], TODAY), "double-header") == 0
+    days = [cook(i, f"2026-12-{1 + i // 2:02d}") for i in range(6)]
+    assert levels(awards.evaluate(days, TODAY), "double-header") == 2                                 # three days with two cooks
+    # a 12:30 am dinner is the evening before's second cook
+    late = at_time(9, datetime(2026, 12, 11, 0, 30, tzinfo=timezone.utc))
+    assert levels(awards.evaluate([cook(8, "2026-12-10"), late], TODAY), "double-header") == 1
+
+
+def test_the_new_trophies_have_unique_names_and_none_rewards_speed():
+    new = {"wireless-duty", "two-ways-agree", "sear-discipline", "quiet-door", "double-header", "rest-as-planned"}
+    names = [t.name for t in awards.TROPHIES] + [t.name for t in awards.RECURRING] + [t.name for t in awards.SEASONAL]
+    assert len(names) == len(set(names))
+    for t in awards.TROPHIES:
+        if t.id in new:
+            text = (t.name + " " + t.rule).lower()
+            for word in ("safe", "certified", "approved", "!", "fast", "quick", "early", "lower", "shorter"):
+                assert word not in text, (t.id, word)
+
+
+def test_every_cut_the_app_plans_has_a_campaign_medal_so_full_muster_stays_in_step():
+    """A new cut must be added to awards.CUTS on purpose. Full Muster needs every cut in CUTS, so adding one makes it need one more cook:
+    an earned Full Muster can be lost until that cut is cooked (known, as on master; a separate issue)."""
+    assert {c for c, _, _ in awards.CUTS} == set(awards.profiles.CUTS)
+
+
+# real cook folders, written only with the files a cook already had before these trophies existed
+
+def test_a_cook_logged_before_a_trophy_existed_earns_it_from_its_old_files(store, monkeypatch):
+    cid = save_cook(store, plan_changes={"rest_min": 40.0}, rest_m=40)
+    files_before = sorted(p.name for p in store.path(cid).iterdir())
+    f = _f(store, cid)
+    assert f["full_method"], f["why_not"]
+    new = {"wireless-duty", "two-ways-agree", "sear-discipline", "quiet-door", "double-header", "rest-as-planned"}
+    # the same facts, judged by the rules as they were before the new trophies: they do not exist
+    monkeypatch.setattr(awards, "TROPHIES", tuple(t for t in awards.TROPHIES if t.id not in new))
+    assert not new & {t["id"] for t in awards.evaluate([f], TODAY)["trophies"]}
+    monkeypatch.undo()
+    r = awards.evaluate([f], TODAY)
+    assert levels(r, "quiet-door") == 1 and levels(r, "rest-as-planned") == 1        # earned now, from files that were already there
+    assert levels(r, "wireless-duty") == 0 and levels(r, "sear-discipline") == 0       # the old files lack what these read: nothing is rewritten
+    # and reading the Record stores nothing in the cook
+    awards.awards(store, today=TODAY)
+    assert sorted(p.name for p in store.path(cid).iterdir()) == files_before
+    assert sorted(p.name for p in store.root.iterdir() if p.is_file()) == []
+
+
+def test_facts_read_from_a_real_cook_for_the_new_trophies(store):
+    base = dict(plan_changes={"rest_min": 40.0}, rest_m=40)
+    f = _f(store, save_cook(store, **base))
+    assert (f["doors"], f["wireless"], f["hand_off_f"], f["sear_off_min"], f["rest_off_min"], f["custom_pull"]) == (0, False, None, None, 0.0, False)
+    assert _f(store, save_cook(store, door_m=60, **base))["doors"] == 1
+    # a rest 2 minutes over the plan is as planned, 3 is not
+    assert _f(store, save_cook(store, plan_changes={"rest_min": 40.0}, rest_m=42))["rest_off_min"] == 2.0
+    assert _f(store, save_cook(store, plan_changes={"rest_min": 40.0}, rest_m=43))["rest_off_min"] == 3.0
+    # a Bluetooth probe is told apart by its dBm signal; the source of its readings is rtl_433
+    from roastcmd.models import Signal
+    ble = Reading(_at(100), "tp930-1", ProbeRole.MEAT, 100.0, "rtl_433", Signal("dbm", -70.0))
+    radio = Reading(_at(100), "tp08s-9", ProbeRole.MEAT, 100.0, "rtl_433", Signal("dbfs", -20.0))
+    assert _f(store, save_cook(store, extra_readings=[ble], **base))["wireless"] is True
+    assert _f(store, save_cook(store, extra_readings=[radio], **base))["wireless"] is False
+    after = Reading(_at(210), "tp930-1", ProbeRole.MEAT, 100.0, "rtl_433", Signal("dbm", -70.0))     # after the pull: not used
+    assert _f(store, save_cook(store, extra_readings=[after], **base))["wireless"] is False
+    # a hand check against the coolest meat probe, read where the probe was read closest in time to it (the probe read
+    # 60 + 58 * 195 / 200 = 116.55 F at minute 195): 3 F apart agrees, 3.1 does not
+    for hand, want in [(119.55, 3.0), (119.65, 3.1)]:
+        typed = Reading(_at(195), "manual-meat-1", ProbeRole.MEAT, hand, "manual")
+        assert round(_f(store, save_cook(store, extra_readings=[typed], **base))["hand_off_f"], 1) == want
+    # the sear: planned 3 min, held 3 or 4 is within a minute, 5 is not
+    for held, want in [(3, 0.0), (4, 1.0), (5, 2.0)]:
+        f = _f(store, save_cook(store, plan_changes={"rest_min": 40.0, "sear_min": 3.0}, rest_m=40, sear_len=held))
+        assert f["sear_off_min"] == want, f["why_not"]
+    # a cook with no sear has nothing to judge
+    assert _f(store, save_cook(store, **base))["sear_off_min"] is None
+
+
+def test_two_ways_agree_compares_the_hand_check_with_the_probe_at_the_same_time(store):
+    # a probe climbing 0.45 F a minute: 145.5 F at minute 190, 150 F at the pull (minute 200)
+    base = dict(plan_changes={"rest_min": 40.0}, rest_m=40, probes=(("tp08s-1", 150.0, 155.0),))
+    # a check that matches the probe when taken agrees, though it is 4.5 F below what the probe read at the pull
+    same = Reading(_at(190), "manual-meat-1", ProbeRole.MEAT, 145.5, "manual")
+    assert round(_f(store, save_cook(store, extra_readings=[same], **base))["hand_off_f"], 1) == 0.0
+    # one 3.5 F above the probe at that moment does not agree, though it is only 1 F off the probe at the pull
+    high = Reading(_at(190), "manual-meat-1", ProbeRole.MEAT, 149.0, "manual")
+    assert round(_f(store, save_cook(store, extra_readings=[high], **base))["hand_off_f"], 1) == 3.5
+
+
+def test_two_ways_agree_uses_the_coolest_meat_probe_and_the_last_hand_check(store):
+    base = dict(plan_changes={"rest_min": 40.0}, rest_m=40, probes=(("tp08s-1", 118.0, 126.0), ("tp08s-2", 130.0, 138.0)))
+    # 129.5 F is near the 130 F probe but 11 F from the 118 F one that decides the pull
+    near_warm = Reading(_at(195), "manual-meat-1", ProbeRole.MEAT, 129.5, "manual")
+    assert _f(store, save_cook(store, extra_readings=[near_warm], **base))["hand_off_f"] > awards.HAND_AGREE_F
+    # two checks: the earlier one agrees, the last one does not, so the last decides
+    early = Reading(_at(190), "manual-meat-1", ProbeRole.MEAT, 115.1, "manual")
+    late = Reading(_at(197), "manual-meat-2", ProbeRole.MEAT, 125.0, "manual")
+    assert _f(store, save_cook(store, extra_readings=[early, late], **base))["hand_off_f"] > awards.HAND_AGREE_F
+    # a check that is older than the 10 minutes before the pull is not about the pull
+    old = Reading(_at(150), "manual-meat-1", ProbeRole.MEAT, 103.5, "manual")
+    assert _f(store, save_cook(store, extra_readings=[old], **base))["hand_off_f"] is None
+
+
+def test_earned_on_is_the_day_of_the_dinner(store):
+    late = cook(1, "2026-03-01", done=datetime(2026, 3, 1, 0, 30, tzinfo=timezone.utc))
+    r = awards.evaluate([late], TODAY)
+    dates = {e["earned_on"] for t in r["trophies"] for e in t["earned"]} | {e["earned_on"] for e in r["latest"]}
+    assert dates == {"2026-02-28"}
+
+
+def test_a_custom_pull_temperature_is_said_on_the_record_and_never_full_method(store):
+    plain = _f(store, save_cook(store))
+    custom = _f(store, save_cook(store, plan_changes={"pull_temp_f": 109.0}, pull_temp=109.0, probes=(("tp08s-1", 109.0, 120.0),)))
+    assert plain["custom_pull"] is False and custom["counted"] and custom["custom_pull"] is True and not custom["full_method"]
+    r = awards.evaluate([plain, custom], TODAY)
+    assert [c["cook_id"] for c in r["custom_pull"]] == [custom["id"]]
+    assert "typed in" in r["custom_pull"][0]["why"] and "safe" not in r["custom_pull"][0]["why"].lower()
+    assert awards.evaluate([plain], TODAY)["custom_pull"] == []
+    # a cook that does not count is not listed here: it is already in `skipped`
+    assert awards.evaluate([{**custom, "counted": False, "why_not": "x"}], TODAY)["custom_pull"] == []
+
+
+# ---- group tiers and Platinum (#268, rules version 9)
+
+def _group(res: dict, gid: str) -> dict:
+    return next(g for g in res["groups"] if g["id"] == gid)
+
+
+def _many(n: int) -> list[dict]:
+    return [cook(i, day=f"2026-{i // 28 + 1:02d}-{i % 28 + 1:02d}") for i in range(n)]
+
+
+def test_the_rules_version_moved_with_the_made_it_work_trophy():   # 9 came with the group tiers
+    assert awards.RULES_VERSION == 10
+    assert awards.evaluate([], TODAY)["rules_version"] == 10
+
+
+def test_every_group_has_its_levels_counted_from_trophies_that_are_not_hidden():
+    res = awards.evaluate(_many(30), TODAY)
+    assert [g["id"] for g in res["groups"]] == ["service", "accuracy", "completion", "craft", "discipline"]
+    for g in res["groups"]:
+        mine = [t for t in res["trophies"] if t["group"] == g["id"] and not t["hidden"] and t["id"] != "wireless-duty"]
+        assert g["levels_total"] == sum(len(t["levels"]) for t in mine) > 0
+        assert g["levels_earned"] == sum(len(t["earned"]) for t in mine)
+        assert g["percent"] == round(100 * g["levels_earned"] / g["levels_total"])
+
+
+def test_bronze_silver_and_gold_are_a_quarter_half_and_three_quarters_of_a_groups_levels():
+    res = awards.evaluate([], TODAY)
+    # the levels needed are fixed by the catalog: pin them so a new trophy has to move them on purpose
+    assert {g["id"]: [t["need"] for t in g["tiers"]] for g in res["groups"]} == {
+        "service": [5, 9, 14], "accuracy": [7, 14, 21], "completion": [2, 4, 6], "craft": [8, 15, 23], "discipline": [3, 6, 9]}
+    assert [(t["name"], t["percent"]) for t in res["groups"][0]["tiers"]] == [("Bronze", 25), ("Silver", 50), ("Gold", 75)]
+    assert all(g["tier"] is None and not any(t["earned"] for t in g["tiers"]) for g in res["groups"])
+    # one real cook earns 7 accuracy levels, exactly Bronze there, and nothing yet elsewhere
+    one = awards.evaluate([cook(1)], TODAY)
+    acc = _group(one, "accuracy")
+    assert acc["levels_earned"] == 7 and acc["tier"] == {"id": "bronze", "name": "Bronze"}
+    assert acc["next"] == {"id": "silver", "name": "Silver", "need": 14, "left": 7}
+    assert _group(one, "service")["tier"] is None and _group(one, "service")["next"]["name"] == "Bronze"
+
+
+def test_wireless_duty_is_a_trophy_but_is_in_no_group_total():
+    res = awards.evaluate([{**cook(i), "wireless": True} for i in range(1, 6)], TODAY)
+    assert levels(res, "wireless-duty") == 2
+    comp = _group(res, "completion")
+    assert comp["levels_total"] == 7 and comp["levels_earned"] == sum(len(t["earned"]) for t in res["trophies"] if t["group"] == "completion" and t["id"] != "wireless-duty" and not t["hidden"])
+    # a cook with no Bluetooth probe can reach Gold in Completion: 6 of the 7 levels
+    assert [t["need"] for t in comp["tiers"]][-1] == 6
+
+
+def test_a_tier_is_dated_by_the_cook_that_reached_it():
+    res = awards.evaluate(_many(40), TODAY)
+    srv = _group(res, "service")
+    rows = sorted((e["earned_on"], e["cook_id"]) for t in res["trophies"] if t["group"] == "service" and not t["hidden"] for e in t["earned"])
+    bronze = srv["tiers"][0]
+    assert bronze["earned"] and (bronze["earned_on"], bronze["cook_id"]) == rows[bronze["need"] - 1]
+    assert srv["tiers"][2]["earned_on"] is None and srv["tiers"][2]["cook_id"] is None
+
+
+def test_a_hidden_trophy_is_never_needed_for_a_tier_and_never_adds_to_one():
+    plain = awards.evaluate([cook(1)], TODAY)
+    hog = awards.evaluate([cook(1, weight_lb=60.0)], TODAY)     # Operation Whole Hog (craft, hidden) and Heavy Lift
+    assert levels(hog, "operation-whole-hog") == 1
+    assert _group(hog, "craft")["levels_total"] == _group(plain, "craft")["levels_total"]
+    hidden_levels = sum(len(t["levels"]) for t in hog["trophies"] if t["group"] == "craft" and t["hidden"])
+    assert hidden_levels > 0
+    assert _group(hog, "craft")["levels_earned"] == sum(len(t["earned"]) for t in hog["trophies"] if t["group"] == "craft" and not t["hidden"])
+
+
+def test_a_recurring_award_or_an_edition_does_not_count_toward_a_group():
+    res = awards.evaluate([cook(1, "2026-11-26")], date(2026, 11, 27))      # Thanksgiving, a monthly and a quarterly award as well
+    assert season(res, "thanksgiving-table")["editions"]
+    for g in res["groups"]:
+        assert g["levels_earned"] == sum(len(t["earned"]) for t in res["trophies"] if t["group"] == g["id"] and not t["hidden"])
+
+
+def _one_per_group(monkeypatch, skip: str = "", levels_in: tuple[int, ...] = (1,)):
+    cat = tuple(awards.Trophy(f"t-{gid}", f"T {gid}", gid, "x", levels_in, awards.per_cook(lambda f: True))
+                for gid, _ in awards.GROUPS if gid != skip)
+    monkeypatch.setattr(awards, "TROPHIES", cat)
+
+
+def test_platinum_is_gold_in_all_five_groups_and_is_dated_by_the_last_one(monkeypatch):
+    _one_per_group(monkeypatch, levels_in=(1, 3))
+    # 3 cooks: every group at level 2 of 2 is gold
+    res = awards.evaluate([cook(1, "2026-12-01"), cook(2, "2026-12-02"), cook(3, "2026-12-03")], TODAY)
+    assert all(g["tier"]["id"] == "gold" for g in res["groups"])
+    p = res["platinum"]
+    assert p["earned"] and p["groups_gold"] == 5 and p["earned_on"] == "2026-12-03" and p["cook_id"] == "c003"
+    # 1 cook: level 1 of 2 is Silver (half), not Gold: no Platinum, and it says how far
+    part = awards.evaluate([cook(1, "2026-12-01")], TODAY)
+    assert part["platinum"]["earned"] is False and part["platinum"]["groups_gold"] == 0
+    assert part["platinum"]["earned_on"] is None and part["platinum"]["cook_id"] is None
+
+
+def test_platinum_needs_every_group(monkeypatch):
+    _one_per_group(monkeypatch, skip="craft")
+    res = awards.evaluate([cook(1)], TODAY)
+    craft = _group(res, "craft")
+    assert craft["levels_total"] == 0 and craft["tier"] is None and not any(t["earned"] for t in craft["tiers"])   # an empty group is not Gold
+    assert res["platinum"]["earned"] is False and res["platinum"]["groups_gold"] == 4
+
+
+def test_tiers_only_ever_grow_with_more_cooks():
+    prev = {}
+    for n in (1, 5, 12, 25, 40):
+        res = awards.evaluate(_many(n), TODAY)
+        for g in res["groups"]:
+            assert g["levels_earned"] >= prev.get(g["id"], 0)
+            prev[g["id"]] = g["levels_earned"]
+        done = {g["id"]: [t["id"] for t in g["tiers"] if t["earned"]] for g in res["groups"]}
+        again = awards.evaluate(_many(n) + [cook(99, "2026-12-30", full_method=False)], TODAY)
+        for g in again["groups"]:
+            assert [t["id"] for t in g["tiers"] if t["earned"]] >= done[g["id"]]       # a later cook never takes a tier back
+
+
+def test_a_cook_that_is_not_full_method_adds_no_accuracy_level_so_no_tier_for_pulling_early():
+    res = awards.evaluate([cook(1, full_method=False, error_min=0.0, pull_after_reached_min=-30.0)], TODAY)
+    assert _group(res, "accuracy")["levels_earned"] == 0 and _group(res, "accuracy")["tier"] is None
+    assert _group(res, "discipline")["tier"] is None
+
+
+def test_group_text_has_no_loss_language_and_no_safety_wording():
+    res = awards.evaluate(_many(12), TODAY)
+    text = json.dumps({"groups": res["groups"], "platinum": res["platinum"]}).lower()
+    for word in ("safe", "certified", "approved", "lost", "missed", "broken", "fell", "behind", "fast", "quick", "early", "lower"):
+        assert word not in text, word
+
+
+def test_group_tiers_apply_to_cooks_logged_before_they_existed(store):
+    """Nothing is stored per cook: cooks already on disk earn a tier from the files they have, and reading the Record writes nothing."""
+    ids = [save_cook(store, plan_changes={"rest_min": 40.0}, rest_m=40) for _ in range(5)]
+    before = {c: sorted(p.name for p in store.path(c).iterdir()) for c in ids}
+    assert all(_f(store, c)["full_method"] for c in ids)
+    res = awards.awards(store, today=TODAY)
+    disc = _group(res, "discipline")       # Full Rest and Rest as Planned reach level 2 on the fifth cook: 4 of 11 levels, past a quarter
+    assert (disc["levels_earned"], disc["tier"]) == (4, {"id": "bronze", "name": "Bronze"})
+    assert disc["tiers"][0]["cook_id"] in ids and disc["tiers"][0]["earned_on"]
+    assert {c: sorted(p.name for p in store.path(c).iterdir()) for c in ids} == before
+    assert sorted(p.name for p in store.root.iterdir() if p.is_file()) == []

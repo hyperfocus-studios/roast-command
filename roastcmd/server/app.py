@@ -32,12 +32,12 @@ from ..cli import PHASE_CMDS, parse_clock
 from ..cooker_runs import CookerRuns, cooks_with_cookers, set_cooker
 from ..cookers import CookerExists, CookerStore, NoCooker, cooker_to_dict, cookers_dir
 from ..engine import CookEngine, unsafe_pull_note
-from ..limits import check_cook, check_serve_temp, check_when
-from ..models import Cooker, CookPlan, Phase, Reading, Roast
+from ..limits import check_cook, check_crew, check_serve_temp, check_when
+from ..models import Cooker, CrewMember, CookPlan, Phase, Reading, Roast
 from ..probe_names import first_word
-from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
+from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, NameRefused, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
-from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict
+from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict, roast_to_dict
 from ..words import skipped_readings
 from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
@@ -212,7 +212,7 @@ class Hub:
         if radio:
             self.radio = RadioService(radio["exe"], radio["probes"], radio.get("gain"), folder=self.radio_dir,
                                       notice=self._radio_notice, args=radio.get("args"),
-                                      max_restarts=radio.get("max_restarts"))
+                                      max_restarts=radio.get("max_restarts"), new_ok=radio.get("new_ok", False))
             self.assignments = ProbeAssignments(self.radio_dir / ASSIGNMENTS)
         self.slots: dict[str, Slot] = {}  # cook id -> Slot, in the order they were started
         self.driver = None  # demo / replay driver (has .stop())
@@ -597,6 +597,8 @@ class Hub:
             return d
         for d in rows:
             d["probes"] = []
+            # the probes on it without a name, for a page that may give them one
+            d["unnamed"] = r.unnamed(d["model"], d["device_id"]) if full else []
         for d in (*ours, *missing):
             with_probes(d)
         # worst first: a mapped transmitter never heard, then lost, weak, connected; among equals one with a hint
@@ -617,6 +619,31 @@ class Hub:
                             "worst": None if worst is None else {k: worst[k] for k in ("transport", "model", "device_id", "name", "status", "hint")}},
                 "unheard": missing,
                 "others": len(rows) - len(ours)}
+
+    def name_probe(self, body: dict) -> tuple[str, str]:
+        """Name a probe of a heard transmitter (#114): {model, device_id, probe, confirm: true} with either a new `name` and
+        `role`, or `probe_id` to give it an existing name. Returns (probe_id, message). ValueError for a bad body,
+        LookupError when the radio is off, NameRefused when it does not fit what is there now."""
+        model, dev, n = body.get("model"), body.get("device_id"), body.get("probe")
+        pid, name, role = body.get("probe_id"), body.get("name"), body.get("role")
+        if body.get("confirm") is not True:
+            raise ValueError("Confirm that this transmitter is yours.")
+        if not isinstance(model, str) or not isinstance(dev, str) or type(n) is not int:
+            raise ValueError("model (text), device_id (text) and probe (number) are required")
+        if not all(v is None or isinstance(v, str) for v in (pid, name, role)):
+            raise ValueError("probe_id, name and role must be text")
+        if self.radio is None:
+            raise LookupError("The radio is off.")
+
+        def held() -> dict[str, str]:   # called with _mx held; a done cook holds nothing back
+            return {p: self.slots[cid].name for cid in self._active_others() for p in self.assignments.probes_of(cid)}
+        pid, msg = self.radio.name_probe(model, dev, n, probe_id=pid, name=name or "", role=role, held=held, guard=self._mx)
+        with self._mx:
+            self.radio_last.pop(pid, None)   # read by the transmitter that had the name before
+            for sl in self.slots.values():
+                sl.dirty = True
+            self._empty_state = 0.0
+        return pid, msg
 
     def answer_relink(self, body: dict) -> str:
         """Answer the radio's question after a battery change: {model, old_id, new_id, accept}.
@@ -679,7 +706,7 @@ class Hub:
             base.update(
                 now=now, cook_id=s.cid, cook_name=sl.name, phase=phase.value,
                 oven_setpoint_f=self._setpoint(eng, now, phase),
-                roast=asdict(eng.roast), plan=plan_to_dict(eng.plan),
+                roast=roast_to_dict(eng.roast), plan=plan_to_dict(eng.plan),
                 profile=profiles.display_info(eng.roast, eng.plan),
                 events=[event_to_dict(e) for e in eng.events],
                 prediction=pred.to_dict() if pred else None,
@@ -1070,6 +1097,24 @@ class Hub:
                 self.cookers.move(cooker_id, move_to)
             return c
 
+    def set_crew(self, cook_id: str, crew: Any) -> tuple[CrewMember, ...]:
+        """Say who was on a finished cook (#221), replacing the list, imported cooks included. Only roast.json's `crew` changes.
+        The hub lock keeps the cook from being resumed in between."""
+        crew = check_crew(crew)   # before anything is read
+        if cook_id not in self.store.list_cooks():   # an imported cook too: the crew is a label on this copy
+            raise ValueError(f"there is no cook {cook_id!r} recorded on this computer")
+        with self._mx:
+            if cook_id in self.slots:
+                raise CookBusy(f"cook {cook_id} is open. Close it first")
+            try:
+                events = self.store.load(cook_id)[3]
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+                raise ValueError(f"cook {cook_id} can't be read: {e}") from None
+            if not any(e.phase == Phase.DONE for e in events):   # not only the cooks of the last day
+                raise CookBusy(f"cook {cook_id} is not finished. Mark it served first")
+            self.store.save_crew(cook_id, crew)
+            return crew
+
     def set_cooks_of(self, cooker_id: str, cooks: Any) -> Cooker:
         """Record a cooker on finished cooks, or take it off: `{cook id: {"low_roast"?: bool, "sear"?: bool}}`. All of them or,
         when one is refused, none. The hub lock keeps a cook from being resumed, and the cooker from being deleted, in between."""
@@ -1098,7 +1143,7 @@ class Hub:
         now = self.now()
         plan = plan_from_body(body.get("plan") or {}, now)
         p = profiles.get_profile(plan.profile)
-        roast = roast_from_dict({"cut": p.cut, "bone_in": p.bone_in, **(body.get("roast") or {})})
+        roast = roast_from_dict({"cut": p.cut, "bone_in": p.bone_in, **{k: v for k, v in (body.get("roast") or {}).items() if k != "crew"}})   # crew is added after a cook
         profiles.check_cut(roast.cut)
         check_cook(roast, plan, [c.id for c in self.cookers.list()] if plan.cookers else ())
         eng = CookEngine(roast, plan)  # rejects a bad roast, so build it before anything is on disk
@@ -1480,6 +1525,20 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     @app.get("/api/about")
     async def get_about():
         return j({"version": __version__, "source": source_link()})
+
+    @app.post("/api/radio/name")
+    async def post_name(request: Request):
+        if not has_key(key_of(request)):
+            return j({"ok": False, "message": "control key required"}, 403)
+        try:
+            pid, msg = await asyncio.to_thread(hub.name_probe, await body_of(request))
+        except NameRefused as e:
+            return j({"ok": False, "message": str(e)}, 409)
+        except LookupError as e:
+            return j({"ok": False, "message": str(e.args[0]) if e.args else "The radio is off."}, 404)
+        except ValueError as e:
+            return j({"ok": False, "message": str(e)}, 400)
+        return j({"ok": True, "message": msg, "probe_id": pid})
 
     @app.post("/api/radio/relink")
     async def post_relink(request: Request):
