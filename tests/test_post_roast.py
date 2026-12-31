@@ -1,6 +1,7 @@
 """The post-roast report, and the list of real cooks with their corrections."""
 import json
 import sys
+import zipfile
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -11,6 +12,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import post_roast  # noqa: E402
 import real_cooks as RC  # noqa: E402
+from roastcmd import identity  # noqa: E402
 from roastcmd.engine import CookEngine  # noqa: E402
 from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast  # noqa: E402
 from roastcmd.physics import c2f, f2c, simulate, with_fit  # noqa: E402
@@ -163,6 +165,46 @@ def test_an_early_backup_is_completed_and_a_changed_log_never_replaces_one(tmp_p
     kept = backups(tmp_path, cid)
     assert set(kept) == {"backup.zip", "backup-2.zip", "backup-3.zip"}
     assert kept["backup.zip"] == whole["backup.zip"] and kept["backup-2.zip"] == second
+
+
+def test_the_report_and_the_backup_name_the_cook_by_its_guid(tmp_path):
+    cid = make_cook(tmp_path)
+    folder, out = tmp_path / "cooks" / cid, tmp_path / "analysis" / "cooks" / cid
+    assert post_roast.main([cid, "--data", str(tmp_path)]) == 0
+    guid = identity.read(folder)["guid"]
+    assert f"Cook GUID: `{guid}`. App version: not recorded at the start of the cook." in (out / "report.md").read_text(encoding="utf-8")
+    assert json.loads((out / "report.json").read_text(encoding="utf-8"))["guid"] == guid
+
+
+@pytest.mark.parametrize("name", ["backup.zip", "backup-2.zip"])
+def test_a_backup_from_before_guids_gets_the_guid(tmp_path, name):
+    cid = make_cook(tmp_path)
+    run, out = [cid, "--data", str(tmp_path)], tmp_path / "analysis" / "cooks" / cid
+    if name == "backup-2.zip":   # another log is in the first one
+        assert post_roast.main(run) == 0
+        edit(tmp_path, cid, saved(tmp_path, cid)[2][50:])
+    assert post_roast.main(run) == 0
+    with zipfile.ZipFile(out / name) as z:
+        files = {n: z.read(n) for n in z.namelist()}
+    with zipfile.ZipFile(out / name, "w") as z:
+        for n, b in files.items():
+            z.writestr(n, b if n != "export.json" else json.dumps({"cook_id": cid}))
+    had = sorted(p.name for p in out.glob("*.zip"))
+    assert post_roast.main(run) == 0
+    assert post_roast.has_guid((out / name).read_bytes()) and sorted(p.name for p in out.glob("*.zip")) == had
+
+
+def test_the_versions_are_said_in_words():
+    sha = "abcdef1234" * 4
+    run = lambda m, **kw: {"t": at(m).isoformat(), "version": "0.3.0", **kw}   # noqa: E731
+    said = lambda *runs, first=at(1): post_roast.versions({"runs": list(runs)}, first)   # noqa: E731
+    unknown = "not recorded at the start of the cook"
+    assert said() == unknown
+    assert said(run(0)) == said(run(0), first=None) == "0.3.0 from 2026-01-02 12:00"
+    assert said(run(0, commit=sha)) == "0.3.0 (abcdef12) from 2026-01-02 12:00"
+    assert said(run(0, commit=sha, tag="v0.3.0")) == "0.3.0 (v0.3.0) from 2026-01-02 12:00"
+    assert said(run(0), run(60, version="0.4.0")) == "0.3.0 from 2026-01-02 12:00, then 0.4.0 from 2026-01-02 13:00"
+    assert said(run(30)) == f"{unknown}, then 0.3.0 from 2026-01-02 12:30"   # its first forecast came before that
 
 
 def test_a_pull_that_was_never_logged_can_be_filled_in(tmp_path):

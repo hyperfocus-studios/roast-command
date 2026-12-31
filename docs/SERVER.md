@@ -344,6 +344,9 @@ control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
 * The raw radio log is left out unless you ask for it (`--raw`, `?raw=1`), because it holds every nearby
   thermometer heard during the cook, not only yours, with their ids, so look before you share it. It comes from `data/radio/`, cut to the cook's time span (from 5 min before its first
   reading or event to 5 min after its last), or from the cook's folder for a cook from before. Nothing needs it unless the cook has no radio readings in `readings.jsonl`.
+* `export.json` in the zip holds the cook's GUID, the app versions that opened it (`runs`) and the version that made the zip (`exported_by`).
+  An import keeps the GUID, so copies of one cook can be matched even when the import gave it another id. A version from before GUIDs still
+  imports the zip. An older cook gets its GUID when it is next opened or exported, and the versions that opened it before that are not known.
 * The names of the people on the cook (`roast.crew`, #221) are included by default. Leave them out with `--no-names` or `?names=0`. What
   stays: names in the notes (`notes.txt`, timed notes, event notes) and in the cook's name, which is in the cook id and the zip's file name.
   An import keeps the names it can read and drops the rest, never refusing the cook for them.
