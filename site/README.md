@@ -9,8 +9,9 @@ python -m http.server -d _site
 ```
 
 `build.py` copies the 3D viewer (`web/roast3d/`, `web/vendor/`), the six models in `assets/`, four
-screenshots from `web/screens/` and the favicon files from `web/icons/` next to the page, so they are never
-kept twice. The cut list in `site.js` mirrors `web/js/looks.js`; `tests/test_site.py` checks that the files exist and that the dashboard has
+screenshots from `web/screens/`, the favicon files from `web/icons/`, the design tokens (`web/css/tokens.css`),
+the script that applies the saved theme (`web/js/theme-boot.js`) and the fonts with their licenses (`web/fonts/`)
+next to the page, so they are never kept twice. The cut list in `site.js` mirrors `web/js/looks.js`; `tests/test_site.py` checks that the files exist and that the dashboard has
 the same ones. Add a cut in both places.
 
 `build.py` also builds the dashboard demo in `_site/demo/`: the app's own pages in fixture mode (a simulated cook replayed
@@ -18,8 +19,7 @@ in the browser, nothing sent anywhere). It rewrites the few absolute model and v
 page and sends an address without `?fixture=1` to the fixture mode. The build stops if an absolute path is left
 or a rewrite no longer matches; `tests/test_site.py` checks the same.
 
-Publishing uses `.github/workflows/pages.yml` (a copy of `site/pages-workflow.yml`; keep the two the same). It runs
-by hand. To switch the site on, a repository admin sets Settings > Pages > Source to GitHub Actions, then runs
+Publishing uses `.github/workflows/pages.yml` and runs by hand. To switch the site on, a repository admin sets Settings > Pages > Source to GitHub Actions, then runs
 "Landing page" from the Actions tab. The site address is then `https://hyperfocus-studios.github.io/roast-command/`;
 set it as the repository's website.
 

@@ -5280,14 +5280,16 @@ def test_home_shows_a_one_line_probe_health_card_that_opens_the_probes_page(brow
     assert not problems, "\n".join(problems)
 
 
-def _heard_variant(browser, site, page_name, change):
-    """Open a page in fixture mode with `heard.json` changed by `change(dict)`."""
+def _heard_variant(browser, site, page_name, change, overview=None):
+    """Open a page in fixture mode with `heard.json` changed by `change(dict)`, and with `overview` when given."""
     fx = json.loads((ROOT / "web" / "fixtures" / "heard.json").read_text(encoding="utf-8"))
     change(fx)
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     problems: list[str] = []
     page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
     page.route("**/fixtures/heard.json", lambda r: r.fulfill(json=fx))
+    if overview is not None:
+        page.route("**/fixtures/overview.json", lambda r: r.fulfill(json=overview))
     page.goto(f"{site}/{page_name}?fixture=1")
     _ready(page)
     return page, problems
@@ -8767,6 +8769,214 @@ def test_a_transmitter_that_goes_quiet_while_the_dialog_is_open_cannot_be_saved(
     assert not problems, "\n".join(problems)
 
 
+# ---------------------------------------------------------------- systems check on setup (#603)
+def _syscheck(page):
+    """{item: (state, text)} as the panel shows it."""
+    page.wait_for_selector("#sysList li")
+    return {n: (s, t) for n, s, t in page.eval_on_selector_all(
+        "#sysList li", "els => els.map(li => [li.querySelector('b').textContent, li.className, li.querySelector('small').textContent])")}
+
+
+def _setup_heard(browser, site, change=lambda fx: None, pick=("tp08s-1", "tp07s-1")):
+    live = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8")) | {"mode": "live"}
+    page, problems = _heard_variant(browser, site, "setup.html", change, overview=live)
+    page.wait_for_selector("#picker input[data-pick]")
+    for pid in pick:
+        page.check(f'#picker input[data-pick="{pid}"]')
+    for pid in page.eval_on_selector_all("#picker input[data-pick]:checked", "els => els.map(e => e.dataset.pick)"):
+        if pid not in pick:
+            page.uncheck(f'#picker input[data-pick="{pid}"]')
+    return page, problems
+
+
+def _tx(fx, model):
+    return next(d for d in fx["devices"] if d["model"] == model and d["ours"])
+
+
+def _bluetooth(fx, **over):
+    _tx(fx, "Thermopro-TP12").update(transport="ble", signal_scale="dbm", snr_db=None, **over)
+
+
+def _unheard(fx, model):
+    d = _tx(fx, model)
+    fx["devices"].remove(d)
+    d.update(status="not_heard", seconds_since=1e9)
+    for k in ("first_heard", "last_heard", "snr_db", "signal_scale"):
+        d.pop(k)
+    for p in d["probes"]:
+        p.update(temp_f=None, read_at=None)
+    fx["unheard"] = [d]
+
+
+def test_the_systems_check_lists_the_radio_and_each_selected_probe(browser, site):
+    page, problems = _setup_heard(browser, site)
+    got = _syscheck(page)                                                 # the ages keep counting, so only their words are checked
+    assert list(got) == ["Radio", "Meat 1", "Oven air"] and {s for s, _ in got.values()} == {"ok"}, got
+    assert got["Radio"][1] == "Running and receiving."
+    assert re.fullmatch(r"86°F, read \d+s ago", got["Meat 1"][1]) and re.fullmatch(r"245°F, read \d+s ago", got["Oven air"][1])
+    assert page.inner_text("#sysSum") == "Radio and probes OK"
+    page.uncheck('#picker input[data-pick="tp07s-1"]')
+    assert set(_syscheck(page)) == {"Radio", "Meat 1"}                    # it follows the picker at once
+    page.check("#pk-none")                                                # a handheld thermometer: no false problems
+    assert [s for s, _ in _syscheck(page).values()] == ["off"] and page.inner_text("#sysSum") == "No radio probes in use"
+    page.uncheck("#pk-none")
+    assert _syscheck(page)["Probes"][0] == "warn"
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def _radio_off(fx):
+    fx.update(radio=False, running=False, devices=[])
+
+
+def _quiet_before_a_cook(fx):   # the server says radio_silent only while a cook waits on its probes
+    for d in fx["devices"]:
+        d.update(status="lost", seconds_since=600.0)
+
+
+@pytest.mark.parametrize("change, item, state, says", [
+    (lambda fx: fx.update(running=False), "Radio", "warn", "rtl_433 is installed"),
+    (lambda fx: fx.update(running=False) or fx["summary"].update(start_error="can't load probe map."), "Radio", "warn", "did not start: can't load probe map."),
+    (lambda fx: fx["summary"].update(receiver_error="usb_open error -3", receiver_message="The USB receiver could not be opened."), "Radio", "warn", "could not be opened"),
+    (lambda fx: fx["summary"].update(radio_silent=True), "Radio", "warn", "Check the USB receiver"),
+    (_quiet_before_a_cook, "Radio", "warn", "Check the USB receiver"),
+    (_quiet_before_a_cook, "Meat 1", "warn", "No reading for 10 min."),
+    (lambda fx: fx.update(devices=[]), "Radio", "warn", "Nothing heard yet"),
+    # without the control key: neighbors heard at some time do not prove that the radio receives now
+    (lambda fx: (_quiet_before_a_cook(fx), fx.update(full=False), fx["summary"].update(others=3)), "Radio", "warn", "Check the USB receiver"),
+    (lambda fx: (fx.update(devices=[], full=False), fx["summary"].update(others=3)), "Radio", "ok", "Running. None of your radio transmitters heard yet."),
+    (_radio_off, "Radio and probes", "off", "without a radio"),
+    (lambda fx: _unheard(fx, "Thermopro-TP12"), "Meat 1", "warn", "Check plug, distance, and batteries. No reading yet."),
+    # unplugged: the transmitter is still heard, the probe's last number stays and goes old
+    (lambda fx: _tx(fx, "Thermopro-TP12")["probes"][0].update(read_at="2026-12-24T16:01:57-08:00"), "Meat 1", "warn", "No reading for 10 min."),
+    (lambda fx: _tx(fx, "Thermopro-TP11").update(snr_db=7.0), "Oven air", "warn", "Weak signal"),
+    # one quiet spell of 90 s to 3 min is not a fault
+    (lambda fx: _tx(fx, "Thermopro-TP11").update(status="weak", seconds_since=120.0), "Oven air", "ok", "read 2 min ago"),
+    (lambda fx: (_unheard(fx, "Thermopro-TP12"), fx["unheard"][0].update(transport="ble")), "Meat 1", "warn", "Check power, distance, and TempPro app closed. No reading yet."),
+])
+def test_the_systems_check_says_what_needs_attention_and_never_blocks_start(browser, site, change, item, state, says):
+    page, problems = _setup_heard(browser, site, change)
+    got = _syscheck(page)
+    assert got[item][0] == state and says in got[item][1], got
+    n = sum(s == "warn" for s, _ in got.values())
+    assert ("attention" in page.inner_text("#sysSum")) == bool(n)
+    if item == "Radio" and state == "warn":                               # one cause, said once: the probes are not blamed too
+        assert not any("batteries" in t for _, t in got.values()), got
+    assert page.is_enabled("#startBtn")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_systems_check_does_not_ask_for_a_usb_receiver_when_every_probe_uses_bluetooth(browser, site):
+    def change(fx):
+        _bluetooth(fx)
+        fx["summary"].update(receiver_error="No supported devices found.", receiver_message="No USB receiver was found. Is it plugged in?")
+    page, problems = _setup_heard(browser, site, change, pick=("tp08s-1",))
+    got = _syscheck(page)
+    assert got["Radio"][0] == "off" and got["Meat 1"][0] == "ok"
+    page.check('#picker input[data-pick="tp07s-1"]')                      # a radio probe needs it
+    assert _syscheck(page)["Radio"][0] == "warn"
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("over, says", [
+    ({"running": False}, "Check the Bluetooth bridge, then restart the server."),
+    ({"error": "exit code 1"}, "The bridge said: exit code 1"),          # the bridge itself keeps ending
+])
+def test_the_systems_check_names_the_bridge_when_only_bluetooth_is_used_and_it_is_down(browser, site, over, says):
+    def change(fx):
+        _unheard(fx, "Thermopro-TP12")
+        fx["unheard"][0].update(transport="ble")
+        fx["running"] = over.get("running", True)
+        if "error" in over:
+            fx["summary"].update(receiver_error=over["error"], receiver_message="rtl_433 keeps stopping right after it starts.")
+    page, problems = _setup_heard(browser, site, change, pick=("tp08s-1",))
+    got = _syscheck(page)
+    assert got["Radio"][0] == "warn" and says in got["Radio"][1] and "rtl_433" not in got["Radio"][1], got
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_systems_check_finds_no_faults_in_the_two_cook_demo(browser, live):
+    """The demo's simulated radio has probes with readings, but hears no transmitter."""
+    from roastcmd.server.demo import SimRadio
+    base, hub, _ = live
+    radio, mode = hub.radio, hub.mode
+    hub.radio, hub.mode = SimRadio({"rib-1": "meat", "air-a": "ambient"}, {}), "demo"
+    hub.radio.start(hub._on_radio_reading)
+    try:
+        page, problems = _live_page(browser, 1280, 1000)
+        page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+        page.wait_for_selector("#picker input[data-pick]")
+        got = _syscheck(page)
+        assert list(got) == ["Radio and probes"] and got["Radio and probes"][0] == "off" and "simulation" in got["Radio and probes"][1], got
+        page.close()
+    finally:
+        hub.radio, hub.mode = radio, mode
+    assert not problems, problems
+
+
+def test_the_systems_check_can_run_again_and_says_when_it_cannot(browser, site):
+    page, problems = _setup_heard(browser, site, _quiet_before_a_cook)
+    assert _syscheck(page)["Meat 1"][0] == "warn"
+    page.unroute("**/fixtures/heard.json")                                # the transmitters are switched on
+    page.focus("#sysAgain")
+    page.keyboard.press("Enter")
+    page.wait_for_function("document.querySelector('#sysSum').textContent === 'Radio and probes OK'")
+    page.wait_for_function("document.querySelector('#sysAgain').textContent === 'Check again'")
+    assert page.evaluate("document.activeElement.id") == "sysAgain"
+    page.route("**/fixtures/heard.json", lambda r: r.fulfill(status=500, body=""))
+    page.click("#sysAgain")
+    page.wait_for_function("document.querySelector('#sysList').textContent.includes('Could not load the radio status')")
+    assert page.is_enabled("#startBtn")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_systems_check_fits_a_phone(browser, site):
+    page, problems = _open(browser, site, "setup.html", 390, 844)
+    assert "Radio" in _syscheck(page)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_systems_check_on_a_live_server_follows_a_probe_that_is_switched_on(browser, live_one_oven):
+    base, hub, _ = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("document.querySelectorAll('#sysList li').length === 4")
+    got = _syscheck(page)
+    assert got["Radio"] == ("warn", "Switch on each transmitter. Nothing heard yet.")
+    assert all(s == "warn" for s, _ in got.values())
+    page.wait_for_function("!document.querySelector('#startBtn').disabled")
+    from datetime import datetime
+
+    from roastcmd.models import ProbeRole, Reading
+    now, first = datetime.now().astimezone(), THREE["probes"][0]
+    hub.radio._heard(json.dumps({"model": first["model"], "id": first["id"], "temperature_1_C": 4.0, "temperature_2_C": 4.0}), now, None)
+    for pid in ("rib-1", "rib-2"):
+        hub._on_radio_reading(Reading(now, pid, ProbeRole.MEAT, 39.2, "rtl_433"))
+    page.click("#sysAgain")
+    page.wait_for_function("document.querySelector('#sysSum').textContent === '1 item needs attention'")
+    got = _syscheck(page)
+    assert got["Radio"][0] == "ok" and [s for s, _ in got.values()].count("ok") == 3
+    assert any("39°F" in t for _, t in got.values())
+    page.close()
+    assert not problems, problems
+
+
+def test_the_systems_check_says_that_no_probe_has_a_name_yet(browser, live_no_probes):
+    base, _, _ = live_no_probes
+    page, problems = _live_page(browser, 1280, 1000)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("document.querySelector('#sysList').textContent.includes('Name your probes')")
+    assert not page.is_visible("#probeSec")
+    page.close()
+    assert not problems, problems
+
+
 def test_a_past_cook_downloads_as_a_zip_without_its_crew(browser, live):
     import zipfile
 
@@ -8925,6 +9135,24 @@ def test_setup_dinner_line_says_a_cold_oven_is_the_only_problem_as_a_condition(b
     page.wait_for_function("document.querySelector('#dinnerWarn').hidden")
     page.close()
     assert not problems, problems
+
+
+def test_setup_shows_the_data_folder_and_warns_when_it_is_new(browser, live):
+    """#591: the folder's full path is on the page; a folder with no cooks and no ovens gets a note, not a block."""
+    base, hub, post = live
+    page, problems = _live_page(browser, 1280, 1000)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#dataNew:not([hidden])")
+    folder = str(hub.store.root.resolve())
+    assert folder in page.inner_text("#dataFolder")
+    note = page.inner_text("#dataNew")
+    assert note.startswith(f"No earlier cooks, awards, or saved ovens were found in {folder}.") and "different copy of the app" in note
+    page.wait_for_function("!!document.querySelector('#profile option[value=\"top-loin-low-slow\"]')")
+    assert page.is_enabled("#profile")                      # a note, never a block
+    hub.cookers.add("Oven")                                  # a saved oven: the folder is not new
+    page.reload()
+    page.wait_for_selector("#dataFolder:not([hidden])")
+    assert page.is_hidden("#dataNew") and not problems
 
 
 # ------------------------------------------------------------------ asking whether the door was opened (#590)

@@ -555,7 +555,11 @@ saved and they work for any cook, finished or not. Times, units and errors (`{ok
 above. Reading needs no key. An id that is not in the cooks folder is a 404; a cook whose files are
 missing or can't be read is a 400 (and listed with a `problem`).
 
-* `GET /api/cooks` returns `{cooks: [...]}`, newest first. Each cook has `id`, `label`, `created` (the clock
+* `GET /api/cooks` returns `{cooks: [...], data_folder}`, newest first. `data_folder` is `{path, cooks, cookers, container, new}`: the full
+  path of the cooks folder in use, how many cooks and saved cookers it holds, whether the server runs in a container, and `new`
+  (a live server on a folder that lasts, with no cooks and no cookers: not a demo, a replay, or a simulated radio without `--data`).
+  **`data_folder` needs the control key** (a path can hold a person's name); without it the field is missing, and the setup page
+  hides the path and the note. The setup page shows the path and, when `new`, a note (#591). Each cook has `id`, `label`, `created` (the clock
   time in the id, which does not say its time zone, sent as UTC: show it in UTC),
   `start` (roast in, or null), `cut_name`, `weight_lb`, `finished` (marked done), `phase`,
   `setup` (below, or null), `error_min` (below, or null) and `problem`: null, or why the cook's files could not be read.

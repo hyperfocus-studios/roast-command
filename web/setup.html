@@ -32,6 +32,8 @@
   <section class="p" aria-label="Roast measurements">
     <h1>Measure the roast</h1>
     <p class="sub">Measure it cold, straight from the fridge, just before it goes in. The planner works backward from dinner.</p>
+    <p class="hint dataline" id="dataFolder" hidden>Cooks are kept in <code id="dataPath"></code></p>
+    <p class="datanew" id="dataNew" role="status" hidden></p>
     <form class="f" id="form" autocomplete="off" onsubmit="return false">
       <label class="wide">Cook profile<div class="in"><select id="profile" disabled><option>Loading…</option></select></div><span class="hint" id="profileHint"></span></label>
       <div class="fld wide" id="copyFld" hidden><label for="copyFrom">Copy settings from</label><div class="in"><select id="copyFrom" aria-describedby="copyHint"></select></div><span class="hint" id="copyHint" role="status"></span></div>
@@ -108,6 +110,12 @@
     <div class="p">
       <h2 class="rc-title">Back-planned schedule</h2>
       <div class="sched" id="sched"></div>
+    </div>
+    <div class="p syscheck" id="sysCheck" aria-labelledby="sysH">
+      <div class="top"><h2 class="rc-title" id="sysH">Systems check</h2><button type="button" id="sysAgain">Check again</button></div>
+      <p class="sum" id="sysSum" role="status">Checking…</p>
+      <ul id="sysList"></ul>
+      <p class="tblnote">Checks that the radio and probes are heard. It is not a food-safety check, and it never blocks Start.</p>
     </div>
     <div class="p roastpic">
       <svg viewBox="0 0 420 170" role="img" aria-label="Roast with measured dimensions" id="pic"></svg>
