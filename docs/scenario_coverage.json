@@ -90,7 +90,7 @@
    "number": 178,
    "title": "The dinner that kept moving",
    "status": "partial",
-   "gaps": "Run through the app ([result](https://github.com/hyperfocus-studios/roast-command/blob/master/scenarios/results/178-the-dinner-that-kept-moving.md)): it said to take the roast out on time, but after the pull the rest, preheat and sear ignore a later dinner, so it calls for the sear 40 to 45 minutes too early. No hold or portion advice."
+   "gaps": "Run through the app ([result](https://github.com/hyperfocus-studios/roast-command/blob/master/scenarios/results/178-the-dinner-that-kept-moving.md)): it said to take the roast out on time, but after the pull it called for the sear 40 to 45 minutes too early. Changed since that run: the rest, preheat and sear wait for a later dinner, up to 90 minutes after the pull (#398). No hold or portion advice."
   },
   {
    "number": 179,
