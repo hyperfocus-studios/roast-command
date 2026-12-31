@@ -4,8 +4,9 @@ name: Image scan
 # operating system and Python packages. Runs weekly, because new flaws are reported without any change here, and when
 # the image's ingredients change. Not a required check on pull requests.
 #
-# If the new build fails: the base image is pinned by digest, so a rebuild alone does not bring in a Debian fix. Put
-# the new digest in the Dockerfile, or for a Python package the new version in requirements.txt.
+# If the new build fails: the base image is pinned by digest, so a rebuild alone does not bring in a Debian fix. Merge
+# Dependabot's monthly pull request with the new digest, or put it in the Dockerfile by hand. For a Python package,
+# raise the version in requirements.txt.
 # The weekly and manual runs also scan the published image (:latest), even when the new build fails, because it is the
 # image people run. A flaw in it stays red until the next release, also after the fix is on master.
 #
