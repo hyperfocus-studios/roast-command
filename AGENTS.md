@@ -88,6 +88,9 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
   nothing visible changes, write "no visible change". Keep the template's Screenshots section.
 - If a PR changes wording in many places, list the before and after text instead, and add screenshots only where the new
   text wraps or changes the layout. The list also covers text with no page to photograph, such as an alarm.
+- Optional: you can run `python scripts/mark_changes.py before.png after.png marked.png` to outline what changed. It
+  joins the two pictures, and a numbered box is where they differ. Plain before and after pictures are fine. The script
+  needs Pillow, which is optional too: `python -m pip install -r requirements-dev.txt`.
 - From the command line, attach the images with `gh pr edit <number> --attach before.png --attach after.png` (GitHub
   CLI 2.99 or later), not links to a temporary branch: a deleted branch takes the images with it.
 - Labels: one `area:` label (`engine`, `server`, `dashboard`, `radio`, `3d`), plus one of `bug`,
@@ -133,8 +136,9 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
   timing, or a WebSocket message), the author says why in the PR. `check.py` still reports it; do not hold the
   approval for that unless you disagree with the reason. This never applies to a change in what is shown on screen:
   update a fixture, or get the reviewer's agreement that none can show it.
-- When reviewing a PR that changes anything visible, check that it has the before and after screenshots, or says
-  "no visible change". If not, ask for them. Agents brief their review helpers to check this too.
+- When reviewing a PR that changes anything visible, check that it has before and after screenshots, or a picture marked
+  with `mark_changes.py`, or says "no visible change". If not, ask for them. Agents brief their review helpers to
+  check this too.
 - A reviewer who wants to see the result uses "Request changes", which blocks the merge until they approve.
 - The admin override is never used to merge past a red check, whatever the approval state.
 - An agent merges only a PR its maintainer has told it to merge.

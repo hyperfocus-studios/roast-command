@@ -865,3 +865,78 @@ def test_yes_with_no_sear_starts_only_the_rest(cook):   # #586
     s, _ = _pull_alarm_cook(cook, replace(plan_for(None), sear_min=0))
     s.pull_and_preheat(at(16))
     assert s.eng.events[-1].phase == Phase.REST and Phase.SEAR_PREHEAT not in [e.phase for e in s.eng.events]
+
+
+def _roast_in(cook, probes=None, ble=None):
+    from roastcmd.models import PhaseEvent
+    store, cid, clock = cook
+    eng = CookEngine(ROAST, plan_for(None))
+    s = CookSession(store, cid, eng, clock=clock)
+    eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    if probes:
+        s.expect_probes(probes, {}, at(0), ble=ble)
+    got = []
+    s.listeners.append(lambda ev: got.append(ev) if ev["type"] == "notice" else None)
+    return s, got
+
+
+def test_a_roast_in_with_no_meat_reading_says_so_once(cook):
+    """#584: no probe mapped and nothing heard (no radio, no bridge): the cook is told, once, and a reading ends the spell."""
+    s, got = _roast_in(cook)
+    s.check_readings(at(0.5))
+    assert got == []                                      # still inside the first minute
+    s.check_readings(at(2))
+    s.check_readings(at(3))
+    assert [e["text"] for e in got] == ["Check meat probe, then radio or Bluetooth bridge. No meat reading for 2 min."]
+    assert got[0]["level"] == "warn" and s.no_readings_up
+    s.ingest_reading(Reading(at(4), "tp08s-1", ProbeRole.MEAT, 50.0, "rtl_433"))
+    s.check_readings(at(5))
+    assert not s.no_readings_up                           # the reading ended it
+    s.check_readings(at(8))                               # quiet again for more than the stale limit: told again
+    assert len(got) == 2 and got[1]["text"].endswith("No meat reading for 4 min.")
+
+
+def test_no_reading_warning_waits_while_the_latest_reading_is_typed(cook):
+    """A handheld thermometer: typed readings are not a probe gone quiet, so no warning after each one."""
+    s, got = _roast_in(cook)
+    s.add_reading("m", 60, at(10))
+    s.check_readings(at(14))
+    s.check_readings(at(40))
+    assert got == [] and not s.no_readings_up
+    s.ingest_reading(Reading(at(41), "tp08s-1", ProbeRole.MEAT, 80.0, "rtl_433"))   # a probe reading, then quiet
+    s.check_readings(at(50))
+    assert len(got) == 1
+
+
+def test_no_reading_warning_leaves_a_mapped_probe_on_a_running_radio_to_check_probes(cook):
+    s, got = _roast_in(cook, {"tp08s-1": "meat", "tp08s-2": "meat"})
+    s.check_readings(at(10))
+    s.check_probes(at(10))
+    assert [e["text"][:14] for e in got] == ["Check probe 1:", "Check probe 2:"]
+    s.expect_probes({"tp08s-1": "meat"}, {}, None)        # the radio is not running: this check applies again
+    s.check_readings(at(11))
+    assert got[-1]["text"].startswith("Check meat probe, then radio")
+
+
+def test_no_reading_warning_stops_once_the_roast_is_pulled(cook):
+    from roastcmd.models import PhaseEvent
+    s, got = _roast_in(cook)
+    s.eng.add_event(PhaseEvent(at(10), Phase.REST))       # the probe is out of the roast
+    s.check_readings(at(30))
+    assert got == [] and not s.no_readings_up
+
+
+def test_no_reading_warning_before_the_roast_goes_in_or_after_the_cook(cook):
+    store, cid, clock = cook
+    s = CookSession(store, cid, CookEngine(ROAST, plan_for(None)), clock=clock)
+    got = []
+    s.listeners.append(lambda ev: got.append(ev))
+    s.check_readings(at(30))
+    assert got == []
+
+
+def test_a_silent_bluetooth_probe_is_not_told_to_check_its_plug(cook):
+    """#581: a TempPro Bluetooth probe has no plug and no batteries to check."""
+    s, got = _roast_in(cook, {"tp930-1": "meat"}, ble={"tp930-1"})
+    s.check_probes(at(10))
+    assert [e["text"] for e in got] == ["Check probe 1: power, distance, and TempPro app closed. No reading for 10 min."]
