@@ -224,3 +224,19 @@ def test_note_waits_until_the_forecast_allows_for_the_offset():
 
     assert at(110) == (None, False)
     assert at(122)[0] == "Oven probe reads 15 F hot. Forecast allows for it."
+
+
+def test_note_stays_on_while_the_forecast_gap_is_between_5_and_10_f():
+    # The same cook as above at minute 111: the forecast's offset is about 6.5 F from the note's. That is too far to
+    # come on (5 F) but not far enough to go off (10 F), so a shown note does not flicker.
+    s = OvenSchedule(T0, [(T0, 300.0), (T0 + mins(60), 200.0)])
+    amb, temp = [], 315.0
+    for m in range(125):
+        if m >= 60:
+            temp = 215.0 + (temp - 215.0) * math.exp(-1 / 8.0)
+        amb.append((T0 + mins(m), temp + 3 * math.sin(m)))
+    now = T0 + mins(111)
+    s2 = replace(s, ambient=[a for a in amb if a[0] <= now])
+    assert dial_note(s2, now, False) == (None, False)
+    text, on = dial_note(s2, now, True)
+    assert on and text.startswith("Oven probe reads 15 F hot")

@@ -324,7 +324,7 @@ Notes for page builders:
   disagree with the oven advice. It comes on at 10 F or more and stays until the offset is under 5 F. Only readings from
   after the settling time count: 30 min after the roast goes in or the set point changes, and the note waits until they
   span 20 min. It also waits until the forecast's own offset (every reading in the last 45 min, settling time included) is
-  within 5 F of the note's, so it never says "Forecast allows for it" before the forecast does. It is left out with no oven probe reading in 45 min, when an oven probe reading in the last 15 min is 30 F
+  within 5 F of the note's to come on (and within 10 F to stay on, so it does not flicker), so it never says "Forecast allows for it" before the forecast does. It is left out with no oven probe reading in 45 min, when an oven probe reading in the last 15 min is 30 F
   or more below the set point's air (an oven that is off, or a door: a known gap, see #392), and when the pull is due
   (PULL NOW or CHECK NOW). It is a note only: `recommendation` does not use it.
 * The coolest meat probe decides "PULL NOW", but only among probes heard within 3 minutes of the newest
