@@ -1,0 +1,29 @@
+/* Cuts page (cuts.html, spike #576): a beef drawing in dashed sections, a card for the open section, and a plain list. */
+.cuts{display:grid;grid-template-columns:minmax(0,640px) minmax(0,1fr);gap:24px;align-items:start}
+.cuts-draw{display:flex;flex-direction:column;gap:14px}
+#chart{width:100%;height:auto;display:block;background:var(--rc-bg-card);border:1px solid var(--rc-line);border-radius:var(--rc-radius-md)}
+#chart .body{fill:none;stroke:var(--rc-text-secondary);stroke-width:1.5}
+#chart .reg{cursor:pointer;outline:none}
+#chart .reg path{fill:transparent;stroke:var(--rc-text-secondary);stroke-width:1.5;stroke-dasharray:6 4;stroke-linejoin:round}
+#chart .reg text{fill:var(--rc-text-secondary);font:15px var(--rc-font-mono);text-anchor:middle;pointer-events:none}
+#chart .reg:hover path,#chart .reg.on path{fill:var(--rc-tint-info);stroke:var(--rc-accent);stroke-dasharray:none}
+#chart .reg:hover text,#chart .reg.on text{fill:var(--rc-text-primary)}
+#chart .reg:focus-visible path{stroke:var(--rc-text-primary);stroke-width:3;stroke-dasharray:none}
+#chart .reg.has path{stroke-dasharray:6 4}
+.cuts-card{background:var(--rc-bg-card);border:1px solid var(--rc-line);border-radius:var(--rc-radius-md);padding:14px 16px;min-height:120px;line-height:1.45}
+.cuts-card h2{margin:0 0 8px;font-size:18px;color:var(--rc-text-primary)}
+.cuts-card .hint{color:var(--rc-text-secondary);margin:0}
+.cuts-card ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.cuts-card li>b{color:var(--rc-text-primary);font-weight:400}
+.cuts-card .none{color:var(--rc-text-secondary)}
+.cuts-card .prof{margin:6px 0 0;padding:8px 10px;border:1px solid var(--rc-line);border-left:3px solid var(--rc-accent);border-radius:var(--rc-radius-sm);background:var(--rc-bg-raised)}
+.cuts-card .prof p{margin:2px 0;color:var(--rc-text-secondary)}
+.cuts-card .prof .nm{color:var(--rc-text-primary)}
+.cuts-card .prof a{display:inline-block;margin-top:4px}
+.cuts-list h2,.cuts-other h2{font-size:18px;margin:0 0 8px}
+.cuts-list section{margin:0 0 14px}
+.cuts-list h3{margin:0 0 4px;font-size:16px}
+.cuts-list h3 button{min-height:44px;width:100%;justify-content:flex-start;text-align:left}
+.cuts-list ul,.cuts-other ul{margin:0;padding:0 0 0 18px}
+.cuts-list li small{color:var(--rc-text-secondary)}
+@media (max-width:900px){.cuts{grid-template-columns:minmax(0,1fr)}}

@@ -3068,7 +3068,7 @@ def test_the_menu_is_on_every_page_and_marks_where_you_are(browser, site, page_n
     page, problems = _open(browser, site, page_name, 1280, 900)
     links = _rail(page)
     texts = [t for t, _, _ in links]
-    assert texts[0] == "Home" and "Start a cook" in texts and texts[-5:] == ["Record", "Notifications", "Probes", "Cookers", "FAQ"]
+    assert texts[0] == "Home" and "Start a cook" in texts and texts[-6:] == ["Record", "Notifications", "Probes", "Cookers", "Cuts", "FAQ"]
     assert [t for t, _, c in links if c == "page"] == [here]
     assert all("fixture=1" in h for _, h, _ in links)        # the fixture mode rides along, like the key
     page.close()
@@ -3592,7 +3592,7 @@ def test_menu_flags_a_cook_with_an_unseen_warning_until_you_open_it(browser, sit
     page.close()
 
 
-@pytest.mark.parametrize("w,h", [(1920, 540), (1366, 600), (1280, 480), (2560, 1440)])
+@pytest.mark.parametrize("w,h", [(1920, 540), (1366, 600), (1280, 520), (2560, 1440)])
 def test_menu_scrolls_only_when_it_cannot_fit(browser, site, w, h):
     page = browser.new_page(viewport={"width": w, "height": h})
     page.goto(f"{site}/cooks.html?fixture=1")
