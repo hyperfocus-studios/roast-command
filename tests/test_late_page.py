@@ -133,6 +133,63 @@ def test_a_quiet_probe_warning_ends_when_the_probe_is_back(live):
     assert notices_on_connect(c, hub, f"/ws?cook={a}", "end 2") == []
 
 
+def test_open_pages_are_told_when_a_quiet_probe_warning_is_over(live):   # #560
+    c, hub = live
+    a = start(c)
+    s = hub.find(a)
+    s.expect_probes({"rib-1": "meat"}, {}, s.now() - timedelta(minutes=30))
+    s.check_probes()
+    sent(hub)
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        s.ingest_reading(Reading(t=s.now(), probe_id="rib-1", role=ProbeRole.MEAT, temp_f=60, source="rtl_433"))
+        seen = []
+        while (m := ws.receive_json()).get("type") != "notice" or "is back" not in m["text"]:
+            seen.append(m)
+        over = [m for m in seen if m["type"] == "notice_over"]
+        assert len(over) == 1 and over[0]["cook_id"] == a and over[0]["id"].startswith(a + "/")
+    assert not s.notice_about
+
+
+def test_notice_over_names_the_notice_by_id_and_time(live):   # #560
+    c, hub = live
+    a = start(c)
+    s = hub.find(a)
+    s.expect_probes({"rib-1": "meat"}, {}, s.now() - timedelta(minutes=30))
+    s.check_probes()
+    first = [n for n in notices_on_connect(c, hub, f"/ws?cook={a}")][0]
+    sent(hub)
+    s.ingest_reading(Reading(t=s.now(), probe_id="rib-1", role=ProbeRole.MEAT, temp_f=60, source="rtl_433"))
+    sent(hub)
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        hub.notice("after the snapshot")
+        seen = []
+        while (m := ws.receive_json()).get("text") != "after the snapshot":
+            seen.append(m)
+    over = [m for m in seen if m["type"] == "notice_over"]
+    assert len(over) == 1 and over[0]["id"] == first["id"] and over[0]["t"] == first["t"]   # a page that was away is told
+    assert not [m for m in seen if m["type"] == "notice" and m["id"] == first["id"]]
+
+
+def test_only_the_newest_notice_overs_are_kept_for_a_page_that_was_away(live):   # #560
+    c, hub = live
+    a = start(c)
+    s = hub.find(a)
+    for i in range(25):
+        s.notice(f"Check probe {i}", "warn", about=("quiet", f"p{i}"))
+        s.end_notices("quiet", f"p{i}")
+    sent(hub)
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        hub.notice("after the snapshot")
+        ids = []
+        while (m := ws.receive_json()).get("text") != "after the snapshot":
+            if m["type"] == "notice_over":
+                ids.append(m["id"])
+    assert len(ids) == 20 and ids[-1] == f"{a}/n25"
+
+
 def test_a_moved_probe_warning_is_sent_until_it_is_settled(live):
     c, hub = live
     a = start(c)

@@ -87,6 +87,7 @@ class CookSession:
         self.listeners: list[Listener] = []
         self.undo_stack: list[tuple[str, object]] = []
         self._ids = itertools.count(1)
+        self.notice_at: dict[str, str] = {}   # notice id -> its `t`, for those in notice_about
         self.notice_about: dict[str, tuple[str, str]] = {}   # notice id -> what it depends on, see notice()
         # probe health, from every reading (radio, manual, sim)
         self.probe_last: dict[str, Reading] = {}
@@ -140,10 +141,19 @@ class CookSession:
         """`about`: what the notice depends on when no message says that it is over: ("quiet", probe id), ("lost", probe
         id) for a probe this cook no longer holds, ("phase", phase), or ("once", "") for something that happened and is
         done with. The server reads it from `notice_about` to leave out one that no longer holds (#470)."""
-        nid = f"n{next(self._ids)}"
+        nid, t = f"n{next(self._ids)}", self.now()
         if about:
             self.notice_about[nid] = about
-        self.emit({"type": "notice", "id": nid, "level": level, "text": text, "t": self.now(), **extra})
+            self.notice_at[nid] = t
+        self.emit({"type": "notice", "id": nid, "level": level, "text": text, "t": t, **extra})
+
+    def end_notices(self, kind: str, what: str) -> None:
+        """The notices that depend on (kind, what) no longer hold: tell the pages, so they take them down."""
+        for nid, a in list(self.notice_about.items()):   # a copy: the server loop may drop entries meanwhile
+            if a == (kind, what):
+                self.notice_about.pop(nid, None)
+                # `t` too: ids start again at n1 after a restart, so a page may hold another notice with this id
+                self.emit({"type": "notice_over", "id": nid, "t": self.notice_at.pop(nid, None)})
 
     def changed(self, reason: str) -> None:
         self.emit({"type": "state", "reason": reason})
@@ -172,6 +182,7 @@ class CookSession:
             self.notice(f"Ignored a bad reading from {self.probe_name(spike.probe_id)}: {spike.temp_f:.0f} F at "
                         f"{clock(spike.t)}. The next one didn't back it up.")
         if back:
+            self.end_notices("quiet", r.probe_id)
             self.notice(f"{first_word(self.probe_name(r.probe_id), r.probe_id)} is back: {r.temp_f:.1f} F")
             self.changed("probe")
 

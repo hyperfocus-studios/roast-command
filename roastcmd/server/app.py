@@ -225,6 +225,7 @@ class Hub:
         self._mx = threading.RLock()
         self._notices: list[dict] = []
         self._silences: deque[dict] = deque(maxlen=20)   # the newest `silenced` messages, for a page that was away
+        self._overs: deque[dict] = deque(maxlen=20)   # the newest `notice_over` messages, for a page that was away
         self._answered: deque[dict] = deque(maxlen=20)   # the same for answered questions: apart, so they push no SILENCE out
         self._asked: dict[tuple[str, ...], deque[dict]] = {}   # battery-change question -> its newest notices, for its answer
         self._recent: list[tuple[float, dict]] = []   # notices sent in the last RECENT_S, with when: see send_recent
@@ -581,6 +582,8 @@ class Hub:
                     sl.dirty = sl.predict_now = True   # the pages' text and the rest note change with the alarm, not up to 30 s later
             elif ev["type"] == "alarm_over":
                 self._notices.append({**ev, "cook_id": sl.cid})
+            elif ev["type"] == "notice_over":
+                self._notices.append({"type": "notice_over", "id": f"{sl.cid}/{ev['id']}", "t": ev["t"], "cook_id": sl.cid})
             else:
                 sl.dirty = True
                 if ev.get("reason") in ("event", "plan", "undo"):
@@ -848,6 +851,13 @@ class Hub:
         for m in silences:
             c.q.put_nowait(dumps(m))
 
+    def tell_overs(self, c: Client) -> None:
+        """A page that reconnects may still show a warning that ended while it was away. A page that never had it ignores this."""
+        with self._mx:
+            overs = list(self._overs)
+        for m in overs:
+            c.q.put_nowait(dumps(m))
+
     def _keep_recent(self, n: dict) -> None:
         """Remember a notice that was just sent, for pages that connect later. The end of an alert forgets it."""
         now = time.monotonic()
@@ -858,6 +868,8 @@ class Hub:
             self._recent = [(at, x) for at, x in self._recent if now - at < RECENT_S]
             if n["type"] == "notice":
                 self._recent.append((now, n))
+            elif n["type"] == "notice_over":
+                self._recent = [(at, x) for at, x in self._recent if (x["id"], x["t"]) != (n["id"], n["t"])]
             else:
                 key = "pull_alarm" if "pull_alarm" in n else "step_alert"
                 self._recent = [(at, x) for at, x in self._recent
@@ -987,6 +999,8 @@ class Hub:
         for n in notices:
             m = dumps(n)
             self.broadcast({False: m, True: m}, everyone=True)
+            if n["type"] == "notice_over":
+                self._overs.append(n)
             if n["type"] != "silenced":   # that ends no alert, and may name none
                 self._keep_recent(n)
             if n["type"] == "notice":   # not `alarm_over` or `silenced`: they are about an alert, not one themselves
@@ -1684,6 +1698,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         hub.clients[ws] = c
         hub.catch_up(c)
         hub.tell_silences(c)
+        hub.tell_overs(c)
         hub.send_recent(c, st, since)
         hub._roster_changed = True  # a cook may have started or closed since the snapshot
 

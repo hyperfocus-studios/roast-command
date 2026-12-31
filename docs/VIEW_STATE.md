@@ -167,6 +167,10 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     for the steps after it; any other undo ends nothing. If the mark that ended an alert is undone, the alert
     is raised again. State has the kinds that still hold in `step_alerts`; for the **other** active cooks, a socket
     gets an `alarm_over` for each kind that is not up right after its snapshot, so a page that was away catches up.
+  * `{"type": "notice_over", "id": str, "t": iso, "cook_id": str}`, to every socket: the warning with that notice `id` and `t` (ids can
+    repeat after a server restart) no longer holds (a probe that went quiet is back). Pages take down its banner and notice. The
+    newest 20 are sent again to a socket right after its snapshot, so a page that was away catches up; a page that connects later
+    and never had the warning is not sent it (#470, #560).
   * `{"type": "silenced", "cook_id": str|null, "id"?: str, "t"?: iso, "pull_alarm"?: str, "answered"?: true}`, to every socket: a page with
     the control key silenced that alarm (the `silence` command). Pages take its banner down and stop its sound, on every screen,
     and keep its notice: it was heard, not answered. It is for the notice with that `id` and `t` (ids can repeat after a
