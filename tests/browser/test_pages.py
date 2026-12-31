@@ -5178,14 +5178,16 @@ def test_home_shows_a_one_line_probe_health_card_that_opens_the_probes_page(brow
     assert not problems, "\n".join(problems)
 
 
-def _heard_variant(browser, site, page_name, change):
-    """Open a page in fixture mode with `heard.json` changed by `change(dict)`."""
+def _heard_variant(browser, site, page_name, change, overview=None):
+    """Open a page in fixture mode with `heard.json` changed by `change(dict)`, and with `overview` when given."""
     fx = json.loads((ROOT / "web" / "fixtures" / "heard.json").read_text(encoding="utf-8"))
     change(fx)
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     problems: list[str] = []
     page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
     page.route("**/fixtures/heard.json", lambda r: r.fulfill(json=fx))
+    if overview is not None:
+        page.route("**/fixtures/overview.json", lambda r: r.fulfill(json=overview))
     page.goto(f"{site}/{page_name}?fixture=1")
     _ready(page)
     return page, problems
@@ -8612,7 +8614,8 @@ def _syscheck(page):
 
 
 def _setup_heard(browser, site, change=lambda fx: None, pick=("tp08s-1", "tp07s-1")):
-    page, problems = _heard_variant(browser, site, "setup.html", change)
+    live = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8")) | {"mode": "live"}
+    page, problems = _heard_variant(browser, site, "setup.html", change, overview=live)
     page.wait_for_selector("#picker input[data-pick]")
     for pid in pick:
         page.check(f'#picker input[data-pick="{pid}"]')
@@ -8673,8 +8676,11 @@ def _quiet_before_a_cook(fx):   # the server says radio_silent only while a cook
     (lambda fx: fx["summary"].update(receiver_error="usb_open error -3", receiver_message="The USB receiver could not be opened."), "Radio", "warn", "could not be opened"),
     (lambda fx: fx["summary"].update(radio_silent=True), "Radio", "warn", "Check the USB receiver"),
     (_quiet_before_a_cook, "Radio", "warn", "Check the USB receiver"),
-    (_quiet_before_a_cook, "Meat 1", "warn", "Fix the radio first. No reading for 10 min."),
+    (_quiet_before_a_cook, "Meat 1", "warn", "No reading for 10 min."),
     (lambda fx: fx.update(devices=[]), "Radio", "warn", "Nothing heard yet"),
+    # without the control key: neighbors heard at some time do not prove that the radio receives now
+    (lambda fx: (_quiet_before_a_cook(fx), fx.update(full=False), fx["summary"].update(others=3)), "Radio", "warn", "Check the USB receiver"),
+    (lambda fx: (fx.update(devices=[], full=False), fx["summary"].update(others=3)), "Radio", "ok", "Running."),
     (_radio_off, "Radio and probes", "off", "without a radio"),
     (lambda fx: _unheard(fx, "Thermopro-TP12"), "Meat 1", "warn", "Check plug, distance, and batteries. No reading yet."),
     # unplugged: the transmitter is still heard, the probe's last number stays and goes old
@@ -8682,7 +8688,7 @@ def _quiet_before_a_cook(fx):   # the server says radio_silent only while a cook
     (lambda fx: _tx(fx, "Thermopro-TP11").update(snr_db=7.0), "Oven air", "warn", "Weak signal"),
     # one quiet spell of 90 s to 3 min is not a fault
     (lambda fx: _tx(fx, "Thermopro-TP11").update(status="weak", seconds_since=120.0), "Oven air", "ok", "read 2 min ago"),
-    (lambda fx: (_unheard(fx, "Thermopro-TP12"), fx["unheard"][0].update(transport="ble")), "Meat 1", "warn", "TempPro app closed"),
+    (lambda fx: (_unheard(fx, "Thermopro-TP12"), fx["unheard"][0].update(transport="ble")), "Meat 1", "warn", "Close the TempPro app"),
 ])
 def test_the_systems_check_says_what_needs_attention_and_never_blocks_start(browser, site, change, item, state, says):
     page, problems = _setup_heard(browser, site, change)
@@ -8690,6 +8696,8 @@ def test_the_systems_check_says_what_needs_attention_and_never_blocks_start(brow
     assert got[item][0] == state and says in got[item][1], got
     n = sum(s == "warn" for s, _ in got.values())
     assert ("attention" in page.inner_text("#sysSum")) == bool(n)
+    if item == "Radio" and state == "warn":                               # one cause, said once: the probes are not blamed too
+        assert not any("batteries" in t for _, t in got.values()), got
     assert page.is_enabled("#startBtn")
     page.close()
     assert not problems, "\n".join(problems)
@@ -8706,6 +8714,43 @@ def test_the_systems_check_does_not_ask_for_a_usb_receiver_when_every_probe_uses
     assert _syscheck(page)["Radio"][0] == "warn"
     page.close()
     assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("over, says", [
+    ({"running": False}, "Check the Bluetooth bridge, then restart the server."),
+    ({"error": "exit code 1"}, "It said: exit code 1"),                   # the bridge itself keeps ending
+])
+def test_the_systems_check_names_the_bridge_when_only_bluetooth_is_used_and_it_is_down(browser, site, over, says):
+    def change(fx):
+        _unheard(fx, "Thermopro-TP12")
+        fx["unheard"][0].update(transport="ble")
+        fx["running"] = over.get("running", True)
+        if "error" in over:
+            fx["summary"].update(receiver_error=over["error"], receiver_message="rtl_433 keeps stopping right after it starts.")
+    page, problems = _setup_heard(browser, site, change, pick=("tp08s-1",))
+    got = _syscheck(page)
+    assert got["Radio"][0] == "warn" and says in got["Radio"][1] and "rtl_433" not in got["Radio"][1], got
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_systems_check_finds_no_faults_in_the_two_cook_demo(browser, live):
+    """The demo's simulated radio has probes with readings, but hears no transmitter."""
+    from roastcmd.server.demo import SimRadio
+    base, hub, _ = live
+    radio, mode = hub.radio, hub.mode
+    hub.radio, hub.mode = SimRadio({"rib-1": "meat", "air-a": "ambient"}, {}), "demo"
+    hub.radio.start(hub._on_radio_reading)
+    try:
+        page, problems = _live_page(browser, 1280, 1000)
+        page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+        page.wait_for_selector("#picker input[data-pick]")
+        got = _syscheck(page)
+        assert list(got) == ["Radio and probes"] and got["Radio and probes"][0] == "off" and "simulation" in got["Radio and probes"][1], got
+        page.close()
+    finally:
+        hub.radio, hub.mode = radio, mode
+    assert not problems, problems
 
 
 def test_the_systems_check_can_run_again_and_says_when_it_cannot(browser, site):

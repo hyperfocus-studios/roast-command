@@ -8,6 +8,8 @@ const WORD = { ok: 'OK', warn: 'Needs attention', off: 'Not used' }, SHAPE = { o
 const row = (name, state, text) => ({ name, state, text });
 const forTime = s => (s < 120 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
 const isBle = d => d.transport === 'ble';
+const wasRead = src => !!src && src.d.status !== 'not_heard' && src.p.temp_f != null;
+const fresh = (src, more) => wasRead(src) && probeBase(src.d, src.p) + more < LINK.lostGapS;
 
 // The transmitter that feeds a probe, the most recently read first (an entry without an id can match several)
 function source(heard, id) {
@@ -16,49 +18,56 @@ function source(heard, id) {
 }
 
 function radioLine(heard, probes, chosen, more) {
-  const sm = heard.summary;
+  const sm = heard.summary, bleOnly = chosen.length > 0 && chosen.every(c => c.src && isBle(c.src.d));
   if (!heard.running) {
     // a probe list that does not load leaves no probes to select, and the radio off
     const text = sm.start_error ? `The radio did not start: ${sm.start_error}`
-      : probes && !probes.length ? 'Check that rtl_433 is installed and the probe list loads, then restart the server.' : RADIO_STOPPED;
+      : bleOnly ? 'Check the Bluetooth bridge, then restart the server.'
+        : probes && !probes.length ? 'Check that rtl_433 is installed and the probe list loads, then restart the server.' : RADIO_STOPPED;
     return row('Radio', 'warn', text);
   }
-  if (chosen.length && chosen.every(c => c.src && isBle(c.src.d))) return row('Radio', 'off', 'Every selected probe uses Bluetooth.');
+  if (bleOnly) {
+    // The bridge runs in place of rtl_433 (docs/BLE_BRIDGE.md), so when it is the bridge that keeps ending, the server's receiver
+    // message is about it. While a probe is read the bridge works, and a missing USB receiver does not matter.
+    if (sm.receiver_message && !chosen.some(c => fresh(c.src, more))) return row('Radio', 'warn', `Check the Bluetooth bridge, then restart the server. It said: ${sm.receiver_error}`);
+    return row('Radio', 'off', 'Every selected probe uses Bluetooth.');
+  }
   if (sm.receiver_message) return row('Radio', 'warn', sm.receiver_message);
   // The server counts silence only while a cook waits on its probes, so before the first cook the ages say it. Without the
-  // control key the neighbors' ages are not sent, only how many there are: then silence is not known.
-  const radio = heard.devices.filter(d => !isBle(d)), hidden = heard.full ? 0 : sm.others;
-  const newest = Math.min(...radio.map(d => d.seconds_since + more));
-  if (sm.radio_silent || (radio.length && !hidden && newest >= LINK.lostGapS)) return row('Radio', 'warn', RADIO_SILENT);
-  if (!radio.length && !hidden) return row('Radio', 'warn', 'Switch on each transmitter. Nothing heard yet.');
+  // control key the neighbors' ages are not sent, only how many were ever heard, so they never prove that the radio receives now.
+  const radio = heard.devices.filter(d => !isBle(d)), newest = Math.min(...radio.map(d => d.seconds_since + more));
+  if (sm.radio_silent || (radio.length && newest >= LINK.lostGapS)) return row('Radio', 'warn', RADIO_SILENT);
+  if (!radio.length) return heard.full || !sm.others ? row('Radio', 'warn', 'Switch on each transmitter. Nothing heard yet.') : row('Radio', 'ok', 'Running.');
   return row('Radio', 'ok', 'Running and receiving.');
 }
 
-function probeLine({ name, src }, radioOk, more) {
-  const never = !src || src.d.status === 'not_heard' || src.p.temp_f == null;
-  const age = never ? null : probeBase(src.d, src.p) + more;
-  if (never || age >= LINK.lostGapS) {
-    const reason = never ? 'No reading yet.' : `No reading for ${forTime(age)}.`;
-    if (src && isBle(src.d)) return row(name, 'warn', `Check power, distance, and TempPro app closed. ${reason}`);
-    return row(name, 'warn', `${radioOk ? 'Check plug, distance, and batteries.' : 'Fix the radio first.'} ${reason}`);
+function probeLine({ name, src }, heard, radioOk, more) {
+  if (!fresh(src, more)) {
+    const reason = !wasRead(src) ? 'No reading yet.' : `No reading for ${forTime(probeBase(src.d, src.p) + more)}.`;
+    // When the radio line already says what to do, the probe is not blamed too. A Bluetooth probe does not need the USB receiver.
+    if (src && isBle(src.d)) return row(name, 'warn', heard.running ? `Close the TempPro app, then check power and distance. ${reason}` : reason);
+    return row(name, 'warn', radioOk ? `Check plug, distance, and batteries. ${reason}` : reason);
   }
-  const reads = `${Math.round(src.p.temp_f)}°F, read ${ageText(Math.round(age))}`;
+  const reads = `${Math.round(src.p.temp_f)}°F, read ${ageText(Math.round(probeBase(src.d, src.p) + more))}`;
   // the limit is for rtl_433's own scale (LINK, util.js)
   if (src.d.signal_scale === 'dbfs' && src.d.snr_db != null && src.d.snr_db < LINK.weakSnrDb) return row(name, 'warn', `Move the transmitter closer to the receiver. Weak signal: ${reads}.`);
   return row(name, 'ok', reads);
 }
 
 // One line per item. `probes`: the overview's (null: not loaded). `on(id)`: selected for this cook. `none`: "No radio probes".
+// `mode`: the overview's: live, demo or replay.
 // `more`: seconds since `heard` was fetched, so an answer that is not renewed goes old instead of staying OK.
-export function checkLines(heard, { probes, on, none }, more = 0) {
+export function checkLines(heard, { mode, probes, on, none }, more = 0) {
   if (none) return [row('Radio and probes', 'off', 'You chose "No radio probes". Type the readings in.')];
   if (!heard) return [row('Radio and probes', 'warn', 'Could not load the radio status. Check that the server is running. Your entries are kept.')];
+  // The simulated radio of the demo delivers readings but receives nothing, so there is no equipment to check
+  if ((mode === 'demo' || mode === 'replay') && !heard.devices.length && !(heard.unheard || []).length) return [row('Radio and probes', 'off', 'This is a simulation. Its readings do not come from a radio.')];
   if (!heard.radio) return [row('Radio and probes', 'off', 'The server runs without a radio. Type the readings in.')];
   const chosen = (probes || []).filter(p => on(p.probe_id)).map(p => ({ name: p.label || p.probe_id, src: source(heard, p.probe_id) }));
   const radio = radioLine(heard, probes, chosen, more), lines = [radio];
   if (probes && !probes.length) { if (heard.running) lines.push(row('Probes', 'warn', 'Name your probes on the Probes page. None has a name yet.')); }
   else if (probes && !chosen.length) lines.push(row('Probes', 'warn', 'Select this roast\'s probes, or "No radio probes".'));
-  return [...lines, ...chosen.map(c => probeLine(c, radio.state !== 'warn', more))];
+  return [...lines, ...chosen.map(c => probeLine(c, heard, radio.state !== 'warn', more))];
 }
 
 export function mountSystemsCheck(choices, recheck) {

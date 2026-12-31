@@ -467,7 +467,7 @@ const cookerPlan = () => (cookers?.some(c => c.id === cooker) ? { cookers: { low
 // default. Start then waits until a probe is checked or "no radio probes" is chosen.
 let ov = null, noProbes = false, pickerSig = '';
 // The systems check (#603): the radio and each probe selected here. It only warns; gate() decides when Start works.
-const systems = mountSystemsCheck(() => ({ probes: ov ? ov.probes || [] : null, on: id => !!pick[id]?.on, none: noProbes }), () => loadOverview());
+const systems = mountSystemsCheck(() => ({ mode: ov?.mode, probes: ov ? ov.probes || [] : null, on: id => !!pick[id]?.on, none: noProbes }), () => loadOverview());
 // probe_id -> {on, how: 'share' | 'move', touched: the user set it, heldAt: who held it then}
 const pick = {};
 const ovens = () => (ov?.probes || []).filter(p => p.role === 'ambient').length;
