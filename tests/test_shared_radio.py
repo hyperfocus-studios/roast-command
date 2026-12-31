@@ -996,3 +996,73 @@ def test_a_damaged_probe_map_is_a_notice_and_the_server_starts(tmp_path, raw):
     texts = [n["text"] for n in hub._notices]
     assert any("probes.json" in t and t.startswith("radio:") for t in texts), texts
     assert not hub.radio.running
+
+
+def overs_after(ws, text):
+    """The notice_over messages a socket gets before the notice with `text`."""
+    out = []
+    while (m := ws.receive_json()).get("text") != text:
+        if m["type"] == "notice_over":
+            out.append(m)
+    return out
+
+
+def _moved_away(c, hub, quiet=False):
+    """Cook a holds rib-1; it is moved to cook b. Returns (a, b)."""
+    a = start(c, RIB, probes=["rib-1", "air-a"])
+    b = start(c, LOIN, probes=["loin-1", "air-b"])
+    if quiet:
+        s = hub.find(a)
+        s.check_probes(s.now() + timedelta(minutes=30))
+    return a, b
+
+
+def test_a_moved_to_another_cook_warning_ends_when_the_probe_is_back_for_open_pages(two_ovens):   # #596
+    c, hub = two_ovens
+    a, b = _moved_away(c, hub)
+    assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": b, "action": "move"}, headers=H).json()["ok"]
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": a, "action": "move"}, headers=H).json()["ok"]
+        hub.notice("end")
+        assert len(overs_after(ws, "end")) == 1
+
+
+def test_a_moved_to_another_cook_warning_ends_for_a_page_that_was_away(two_ovens):   # #596
+    c, hub = two_ovens
+    a, b = _moved_away(c, hub)
+    assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": b, "action": "move"}, headers=H).json()["ok"]
+    assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": a, "action": "move"}, headers=H).json()["ok"]
+    from tests.test_late_page import sent
+    sent(hub)
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        hub.notice("end")
+        got = overs_after(ws, "end")
+    assert len(got) == 1 and got[0]["cook_id"] == a
+
+
+def test_a_quiet_probe_warning_ends_when_the_probe_is_moved_to_another_cook_for_open_pages(two_ovens):   # #596
+    c, hub = two_ovens
+    a, b = _moved_away(c, hub, quiet=True)
+    assert [n for n in hub.find(a).notice_about.values() if n == ("quiet", "rib-1")]
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": b, "action": "move"}, headers=H).json()["ok"]
+        hub.notice("end")
+        got = overs_after(ws, "end")
+    assert len(got) == 1 and got[0]["cook_id"] == a
+    assert ("quiet", "rib-1") not in hub.find(a).notice_about.values()
+
+
+def test_a_quiet_probe_warning_ends_for_a_page_that_was_away(two_ovens):   # #596
+    c, hub = two_ovens
+    a, b = _moved_away(c, hub, quiet=True)
+    assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": b, "action": "move"}, headers=H).json()["ok"]
+    from tests.test_late_page import sent
+    sent(hub)
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        hub.notice("end")
+        got = overs_after(ws, "end")
+    assert len(got) == 1 and got[0]["cook_id"] == a

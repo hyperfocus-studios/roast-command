@@ -432,7 +432,9 @@ class CookSession:
                     self.steps_up |= {FIRST_READING}
             if self.eng.phase_at(now) in (Phase.LOW_ROAST, Phase.REST):
                 moved = moved_alerts(self.eng.probe_moves(now)[1], self.alerts_fired, self.probe_name)
-            if self.eng.phase_at(now) == Phase.SETUP:
+            if self.eng.phase_at(now) != Phase.SETUP:
+                self.end_notices("phase", Phase.SETUP.value)   # the oven-ready note: the roast is in, the pages take it down (#596)
+            else:
                 ready = oven_ready_notice(*oven_check(self.eng.plan, self.eng.readings, now), self.alerts_fired)
                 if ready:
                     due.append(("warn", ready))
@@ -607,6 +609,10 @@ class CookSession:
             self.radio_labels = {p: labels[p] for p in (*expected, *released) if p in labels}
             self.radio_started = since
             self.radio_dropped &= set(expected)
+        for pid in released:   # this cook no longer holds it: its quiet warning has no end of its own (#596)
+            self.end_notices("quiet", pid)
+        for pid in expected:   # it holds the probe again: "moved to another cook" no longer holds (#596)
+            self.end_notices("lost", pid)
         self.changed("probe")
 
     def _probes_worth_watching(self, now: datetime) -> list[str]:
