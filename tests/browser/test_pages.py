@@ -2467,6 +2467,46 @@ def test_setup_keeps_the_starting_temperature_under_advanced(browser, site):
     assert not problems, problems
 
 
+def _setup_with_probe(browser, site, temp, role="meat"):
+    overview = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))
+    # heard "now" by the server's clock (ov.now), whatever this machine's clock says
+    overview["probes"] = [{"probe_id": "m1", "role": role, "label": "Loin center", "cook_ids": [],
+                           "last_seen": overview["now"], "last_temp_f": temp}]
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route("**/fixtures/overview.json*", lambda r: r.fulfill(json=overview))
+    page.goto(f"{site}/setup.html?fixture=1")
+    page.wait_for_selector("#picker input[data-pick]")
+    return page
+
+
+def test_setup_starting_temperature_follows_the_meat_probe_until_typed(browser, site):
+    page = _setup_with_probe(browser, site, 41.4)
+    page.wait_for_function("document.querySelector('#start').value === '41'")
+    assert "Loin center probe" in page.text_content("#startHint") and "41" in page.text_content("#startHint")
+    page.locator("#start").evaluate("e => { e.value = '45'; e.dispatchEvent(new Event('input')); }")
+    page.click("#picker input[data-pick]")   # off and on again: the probe is read again, the typed value stays
+    page.click("#picker input[data-pick]")
+    assert page.input_value("#start") == "45" and "Loin center" not in page.text_content("#startHint")
+    page.close()
+
+
+def test_setup_starting_temperature_is_left_alone_without_a_live_meat_probe(browser, site):
+    for temp, role in ((41.0, "ambient"), (150.0, "meat"), (70.0, "meat")):   # an oven probe, a hot probe, and one lying in room air
+        page = _setup_with_probe(browser, site, temp, role)
+        page.wait_for_function("document.querySelector('#ans').innerText !== '--'")
+        assert page.input_value("#start") == "38" and "probe it before" in page.text_content("#startHint").lower()
+        page.close()
+
+
+def test_setup_starting_temperature_goes_back_when_the_probe_is_gone(browser, site):
+    page = _setup_with_probe(browser, site, 41.4)
+    page.wait_for_function("document.querySelector('#start').value === '41'")
+    page.click("#picker input[data-pick]")   # deselected: nothing is the source any more
+    page.wait_for_function("document.querySelector('#start').value === '38'")
+    assert "probe it before" in page.text_content("#startHint").lower()
+    page.close()
+
+
 # ---------------------------------------------------------------- the back-planned schedule on setup (#126)
 def _schedule(page) -> list[dict]:
     """The entries of the schedule: the time, the entry's classes, and each event's name, detail and own class."""
