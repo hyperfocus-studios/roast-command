@@ -8601,3 +8601,42 @@ def test_a_transmitter_that_goes_quiet_while_the_dialog_is_open_cannot_be_saved(
     assert page.locator("[data-jack]").count() == 0          # lost ones and unplugged probes offer no button
     page.close()
     assert not problems, "\n".join(problems)
+
+
+# ------------------------------------------------------------------ asking whether the door was opened (#590)
+
+_DIP = {"at": "2026-12-24T16:10:00-08:00", "from_f": 348.0, "to_f": 305.0}
+
+
+def _asked_about_the_door(browser, site, control=True):
+    page, st, sent = _doubtful(browser, site, "phone.html", 390, 844, control)
+    page.evaluate("n => tell(n)", {"type": "notice", "id": "c/n9", "level": "warn", "t": st["now"], "cook_id": st["cook_id"],
+                                   "cook_name": st["cook_name"], "door_dip": _DIP,
+                                   "text": "The oven air dropped from 348 to 305 F. Was the door opened?"})
+    page.locator(".banner-warn button", has_text="Dismiss").first.click()    # the probe warning, to leave the question up top
+    page.wait_for_selector(".banner-warn button:has-text('Yes, door opened')")
+    return page, sent
+
+
+def test_yes_logs_the_door_at_the_start_of_the_dip(browser, site):
+    page, sent = _asked_about_the_door(browser, site)
+    if shots := os.environ.get("BROWSER_SHOTS"):
+        page.screenshot(path=f"{shots}/door-question-390.png")
+    page.locator(".banner-warn button", has_text="Yes, door opened").click()
+    page.wait_for_function("!document.querySelector('.banner-warn')")
+    assert [(c[1]["cmd"], c[1]["t"]) for c in sent] == [("door", _DIP["at"])]
+    page.close()
+
+
+def test_no_sends_nothing_and_without_control_there_is_no_question_to_answer(browser, site):
+    page, sent = _asked_about_the_door(browser, site)
+    page.locator(".banner-warn button", has_text="No").click()
+    page.wait_for_function("!document.querySelector('.banner-warn')")
+    assert sent == []
+    page.close()
+    page, _, _ = _doubtful(browser, site, "phone.html", 390, 844, control=False)
+    page.evaluate("n => tell(n)", {"type": "notice", "id": "c/n9", "level": "warn", "t": _MOVED[0]["t"], "cook_id": "x", "cook_name": "x",
+                                   "door_dip": _DIP, "text": "The oven air dropped from 348 to 305 F. Was the door opened?"})
+    page.wait_for_function("document.querySelectorAll('.banner').length === 2")
+    assert not page.locator(".banner button", has_text="Yes, door opened").count()
+    page.close()

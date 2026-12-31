@@ -23,7 +23,8 @@ from typing import Any
 from .alerts import (BY_CLOCK, FIRST_READING, PULL_SOON, PULL_WARN_MIN, Kitchen, PullAlarm, ReadingRequests, active_alarm,
                      ended_steps, first_reading_request, moved_alerts, no_meat_reading, possible_steps, pull_alerts,
                      step_alerts)
-from .engine import STALE_AFTER, CookEngine
+from .door_prompt import door_questions
+from .engine import STALE_AFTER, CookEngine, _note_kind
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number, check_serve_temp
 from .models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .oven import oven_check, oven_ready_notice
@@ -101,6 +102,7 @@ class CookSession:
         # predictions
         self.prediction: Prediction | None = None
         self.prediction_history: list[dict[str, Any]] = []
+        self.door_asked: set[str] = set()  # dips in the oven air already asked about (#590)
         self.alerts_fired: set[str] = set()  # pull alerts already raised (alerts.pull_alerts)
         self.pull_alarms: dict[str, PullAlarm] = {}  # the pull alarms that repeat until silenced
         self._confirmed_in_alarm = False   # a position was confirmed while the pull alarm only asked for a check
@@ -421,6 +423,11 @@ class CookSession:
                     self.steps_up |= {FIRST_READING}
             if self.eng.phase_at(now) in (Phase.LOW_ROAST, Phase.REST):
                 moved = moved_alerts(self.eng.probe_moves(now)[1], self.alerts_fired, self.probe_name)
+            dips = []
+            if self.eng.phase_at(now) == Phase.LOW_ROAST and self.eng.t_in is not None:
+                doors = [e.t for e in self.eng.events if _note_kind(e) == "door"]
+                dips = door_questions(self.eng.readings, doors, self.eng.schedule(self.eng.t_in).setpoint_at(now), now,
+                                      self.door_asked)
             if self.eng.phase_at(now) == Phase.SETUP:
                 ready = oven_ready_notice(*oven_check(self.eng.plan, self.eng.readings, now), self.alerts_fired)
                 if ready:
@@ -441,6 +448,8 @@ class CookSession:
             self.notice(text, level, about=("phase", Phase.SETUP.value))
         for level, text, m in moved:   # the pages put the Confirm button on it, and take it down once that move is settled
             self.notice(text, level, moved_probe=m.probe_id, moved_at=m.t)
+        for d in dips:   # the pages put Yes (a door at the dip's start) and No on it; a page that connects later is not asked
+            self.notice(d["text"], "warn", about=("once", ""), door_dip={"at": d["at"], "from_f": d["from_f"], "to_f": d["to_f"]})
         self.check_steps(now)
         return p
 
