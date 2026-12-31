@@ -117,11 +117,16 @@ function handle(msg) {
     case 'readings': addReadings(msg.readings || []); emit('readings'); break;
     case 'cooks': sentAway = true; break;   // the socket closes next; see ws.onclose
     case 'alarm_over': endAlerts(n => alertKey(n) === alertKey(msg)); break;
+    case 'notice_over':   // a warning that no longer holds, for example a probe that is back
+      // by id and t: ids start again after a server restart, so an older warning may have the same id
+      view.notices = view.notices.filter(n => !(n.id === msg.id && n.t === msg.t));
+      view.over.add('notice|' + msg.id + '|' + msg.t); emit('over'); break;
     case 'silenced': view.silenced = msg; emit('silenced'); break;   // the notice stays: the alarm was heard, not answered
     case 'notice':
       // age_s: a warning from before this page connected (#470). After a reconnect the page may have it already
       if (msg.age_s != null && view.notices.some(n => n.id === msg.id && n.t === msg.t)) break;
       view.over.delete(alertKey(msg));   // the same alert again
+      view.over.delete('notice|' + msg.id + '|' + msg.t);
       // a pull alarm that repeats replaces the one before it: its reading is out of date
       view.notices = view.notices.filter(n => n.id !== msg.id && !(msg.pull_alarm && n.pull_alarm && n.cook_id === msg.cook_id));
       view.notices.push({ ...msg, rx: Date.now() - (msg.age_s || 0) * 1000, other: isOther(msg) });

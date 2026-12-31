@@ -249,6 +249,7 @@ class SimRadio:
         self.last_packet: datetime | None = None
         self.silent_since: datetime | None = None   # a simulated radio never goes silent
         self.receiver_error: str | None = None      # nor does it lose its receiver
+        self.start_error: str | None = None         # and it always starts
         self._on = None
 
     def check_silence(self, waiting_since) -> None:
@@ -268,6 +269,9 @@ class SimRadio:
 
     def names(self) -> dict[str, str]:
         return name_probes(self._roles, self._labels, numbered=False)
+
+    def bluetooth_probes(self) -> set[str]:
+        return set()
 
     def start(self, on_reading, on_watch=None, watch_every_s: float = 20.0) -> list[tuple[str, str]]:
         self._on, self.running = on_reading, True
