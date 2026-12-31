@@ -54,9 +54,15 @@ def preheat_at(target_f: float, t: datetime) -> str:
     return f"Heat oven to {target_f:.0f} F at {clock(t)}."
 
 
-def tent(uncovered: bool) -> str:
-    """For a rest that has run past the planned one to wait for dinner. `uncovered`: how the plan rests the roast."""
-    return f"{'Tent roast' if uncovered else 'Keep roast tented'} with foil until the sear. It cools while it waits for dinner."
+def tent(uncovered: bool, cool: bool = False) -> str:
+    """For a rest that has run past the planned one to wait for dinner. `uncovered`: how the plan rests the roast.
+    `cool`: the cool-roast line comes with it and gives the reason."""
+    return f"{'Tent roast' if uncovered else 'Keep roast tented'} with foil until the sear.{'' if cool else ' It cools while it waits for dinner.'}"
+
+
+def cool_by(dinner: datetime) -> str:
+    """For a wait that leaves the roast cool: the cook can choose to eat sooner."""
+    return f"To serve roast warmer, move dinner earlier. It will be cool by {clock(dinner)}."
 
 
 def sear_when(target: str) -> str:

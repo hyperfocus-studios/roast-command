@@ -6399,6 +6399,15 @@ def test_a_rest_that_waits_for_a_later_dinner_counts_down_to_its_own_end(browser
         assert not phone or ("tented after 30 min" if bare else "65 min, tented with foil") in page.inner_text("#steps")
         t, _, _ = text(20, step="wait", tent=False)
         assert "foil until" not in t
+    _change(page, "st.plan.rest_uncovered = true;")
+    for step in ("wait", "heat", "in"):   # a wait that leaves the roast cool says so, before the foil and with it, and gives one reason
+        for ago, foil in ((20, False), (40, True)):
+            t, _, _ = text(ago, step=step, tent=foil, cool=True)
+            dinner = page.evaluate("() => Promise.all([import('/js/state.js'), import('/js/util.js')]).then(([s, u]) => u.ampm(new Date(s.store.view.state.plan.dinner_time)))")
+            assert (f"To serve roast warmer, move dinner earlier. It will be cool by {dinner}." if phone else f"roast cool by {dinner}").lower() in t.lower()
+            assert "It cools while" not in t and ("foil" in t) is foil
+    t, _, _ = text(40, step="wait", tent=True, cool=False)
+    assert "cool by" not in t
     page.close()
 
 

@@ -33,7 +33,7 @@ from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .oven import OvenSchedule, air_series, dial_note, nominal_air, oven_check, sear_oven_state
 from .probe_names import first_word, typed_name
 from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, serve_rise_share, two_spots
-from .words import SEAR, STALLED, after, carve_check, clock, preheat, preheat_at, tent
+from .words import SEAR, STALLED, after, carve_check, clock, cool_by, preheat, preheat_at, tent
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in, roast_geometry, simulate, temp_at)
 from .safecheck import safe_result
 from .spikes import CONFIRMED, HAND_OLD, SETTLE_FOR, ProbeMove, confirmations, moved_probes, still_settling
@@ -215,7 +215,7 @@ class CookEngine:
         # what the last low-roast forecast said of the pull, so that a wobble does not flip the status; a restart forgets it
         self._was_due = self._well_past = False
         self._dial_note_on = False   # the oven note's hysteresis (oven.dial_note)
-        self._peak_cache: tuple[tuple, tuple[str, float, np.ndarray]] | None = None  # (inputs, result)
+        self._peak_cache: tuple[tuple, tuple[str, float, np.ndarray], np.ndarray] | None = None  # (inputs, result, change in a stretched rest)
         # probe_id -> when the probe left this cook (moved to another one). Its readings stay in the
         # fit and the chart, but from then on the pull no longer waits for it or warns about it.
         self.released: dict[str, datetime] = {}
@@ -969,6 +969,7 @@ class CookEngine:
         marked; also with no oven reading until the planned preheat is over, as the alarm waits), "wait" (not there, and
         the rest is stretched for a later dinner: heat it at `heat_at`), "heat" (not there).
         `tent`: the planned rest is over and the roast is still waiting for dinner, so it should be under foil.
+        `cool`: the rest is stretched so long that the roast will be cool at dinner (`_wait_cools`). The cook can move dinner earlier.
         """
         pull = self.phase_start(Phase.REST)
         if self.phase_at(now) not in (Phase.REST, Phase.SEAR_PREHEAT) or pull is None or not planner.has_sear(self.plan):
@@ -986,7 +987,16 @@ class CookEngine:
             "wait" if heat_at is not None and now < heat_at else "heat")
         return {"step": step, "rest_over": over, "marked": marked, "target_f": target, "oven_f": oven_f,
                 "rest_end": end, "heat_at": heat_at,
-                "tent": heat_at is not None and not over and now >= pull + timedelta(minutes=self.plan.rest_min)}
+                "tent": heat_at is not None and not over and now >= pull + timedelta(minutes=self.plan.rest_min),
+                "cool": heat_at is not None and not over and self._wait_cools(pull, end)}
+
+    def _wait_cools(self, pull: datetime, end: datetime) -> bool:
+        """Does a rest stretched to `end` leave the center planner.COOL_BELOW_PULL_F or more below where it was at the pull? By the model,
+        fitted to this cook. False with no meat reading to fit, and for a bird, which the model has the wrong shape for."""
+        if two_spots(self.roast.cut) or self._rest_model(pull) is None:
+            return False
+        change = self._peak_cache[2]
+        return bool(change[min(len(change) - 1, round((end - pull).total_seconds() / 60))] <= -planner.COOL_BELOW_PULL_F)
 
     def _rest_oven_note(self, now: datetime, pull: datetime) -> str | None:
         """The rest note of a cook with a sear, or None when an alarm already gives the step (alerts.step_alerts)."""
@@ -1138,7 +1148,8 @@ class CookEngine:
             rise = planner.rest_rise_f(p, at_pull, rho, planner.rest_minutes(self.plan),
                                        uncovered=self.plan.rest_uncovered)
             pid = fc.fit.probe_ids[int(np.argmin(fc.fit.rho()))]
-            self._peak_cache = key, (pid, float(c2f(temp_at(at_pull[None, :], rho)[0])), rise)
+            self._peak_cache = (key, (pid, float(c2f(temp_at(at_pull[None, :], rho)[0])), rise),
+                                planner.wait_change_f(p, at_pull, rho, self.plan))
         return self._peak_cache[1]
 
     def _carryover_peak(self, pull: datetime, now: datetime) -> tuple[str, float, datetime, bool] | None:
@@ -1254,15 +1265,20 @@ class CookEngine:
             if safe_ok and not any(check and check in n for n in notes):   # else the safe note says what to do
                 notes.append(f"Sear is done. {check}" if check else "Carve when you are ready. Sear is done.")
         elif phase == Phase.REST:
-            if self.rest_oven(now)["tent"]:
-                notes.append(tent(plan.rest_uncovered))
+            ro = self.rest_oven(now)
+            if ro["tent"]:
+                notes.append(tent(plan.rest_uncovered, ro["cool"]))
             elif plan.rest_uncovered:
                 notes.append("Rest roast uncovered in a warm spot. Leave meat probe in until the sear.")
+            if ro["cool"]:
+                notes.append(cool_by(plan.dinner_time))
             if note := self._rest_oven_note(now, pull):
                 notes.append(note)
         elif phase == Phase.SEAR_PREHEAT:
             if (ro := self.rest_oven(now)) and ro["tent"]:
-                notes.append(tent(plan.rest_uncovered))
+                notes.append(tent(plan.rest_uncovered, ro["cool"]))
+            if ro and ro["cool"]:
+                notes.append(cool_by(plan.dinner_time))
             oven = self.sear_oven(now)[0]
             if oven != "hot" and not (oven == "unknown" and sear <= now):   # then the alarm says to check the oven and sear
                 # the rest is over and the oven reads low: the same words as the pages and the "oven-late" alarm

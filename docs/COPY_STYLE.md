@@ -68,6 +68,7 @@ and the rest stays word for word. If a shared line is false in some state, that 
 | Start the sear, oven not confirmed | When oven is at N, take meat probe out, put roast in oven, and mark the sear. |
 | The rest, until it is over | Leave meat probe in. |
 | The rest runs past the planned one to wait for dinner | Tent roast with foil until the sear. It cools while it waits for dinner. (Already tented: "Keep roast tented with foil until the sear.") |
+| The same wait leaves the roast cool at dinner | To serve roast warmer, move dinner earlier. It will be cool by N. (With it, the foil line above stops after "until the sear.") |
 | Check before carving (food safety) | Before carving, check the thickest part with a thermometer you trust. It must read N or higher. |
 | The same, for chicken | Before carving, check the thickest breast and thigh with a thermometer you trust. Both must read N or higher. |
 | It may not reach that temperature (food safety; only after a line that names the temperature) | If the temperature stops rising before that, put the roast back in the oven. |
