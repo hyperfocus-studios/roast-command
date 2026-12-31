@@ -136,6 +136,9 @@ def drop_air_readings(meat: list[Reading], t_in: datetime) -> list[Reading]:
     before, and the fall is later than `start_reading_f` looks, everything it read up to then was air, not meat (#543). Left
     in, those readings pin the start at the oven's temperature and the fit never recovers. Typed-in readings are each taken
     in a different spot by hand, so they stay.
+
+    Readings from a jump up on (`moved_probes`, #538) are not looked at: a slip, and the probe falling out again,
+    are not a late push-in, since air is read from the start and is not reached by a rise. The slip rules ask for a check.
     """
     late = timedelta(minutes=START_LATE_MIN)
     cut: dict[str, datetime] = {}
@@ -144,8 +147,11 @@ def drop_air_readings(meat: list[Reading], t_in: datetime) -> list[Reading]:
         # a single reading below both its neighbors is a bad one, not a fall (as in `_probe_start`)
         lvl = [max(r.temp_f, min(a.temp_f, b.temp_f)) if 0 < i < len(rs) - 1 else r.temp_f
                for i, (a, r, b) in enumerate(zip([rs[0], *rs], rs, [*rs[1:], rs[-1]]))]
+        # what it read from the jump up is in doubt: it may be the slip itself, or the probe falling out again
+        jump = moved_probes(rs)[1].get(pid)
+        n = len(rs) if jump is None or jump.began is None else sum(r.t <= jump.began for r in rs)
         later = float("inf")
-        for i in range(len(rs) - 1, -1, -1):
+        for i in range(n - 1, -1, -1):
             if lvl[i] - later > START_AIR_F and rs[i].t - t_in > late:
                 cut[pid] = rs[i].t
                 break

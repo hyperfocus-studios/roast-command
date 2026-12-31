@@ -176,3 +176,17 @@ def test_a_slip_a_dip_or_a_hand_check_is_not_taken_for_a_probe_that_was_in_the_a
     assert drop_air_readings(dip, T0) == dip
     typed = [_typed(10, 225.0), _typed(40, 60.0)]
     assert drop_air_readings(typed, T0) == typed
+
+
+def test_a_slip_after_a_late_push_in_is_left_to_the_slip_rules():    # #538 with #543
+    # air until +35, then the meat; at +90 the probe jumps up and falls out again, below where the meat read before
+    with_air, without = _air_then_meat(35, Roast(weight_lb=8, length_in=9, girth_in=22, start_temp_f=38))
+    mine = [r for r in with_air if r.t < T0 + timedelta(minutes=90)]
+    base = mine[-1].temp_f
+    slip = mine + [_r(90 + k, base + 20 + 3 * k) for k in range(3)] + [_r(93, base - 15), _r(94, base - 17)]
+    kept = drop_air_readings(slip, T0)
+    assert min(r.t for r in kept) > T0 + timedelta(minutes=34)      # the air is still left out
+    assert any(r.t == T0 + timedelta(minutes=89) for r in kept)     # the readings before the slip are not
+    # without the late push-in, the fall out again is no reason to drop the meat that came before it
+    plain = [r for r in without if r.t < T0 + timedelta(minutes=90)] + slip[len(mine):]
+    assert drop_air_readings(plain, T0) == plain
