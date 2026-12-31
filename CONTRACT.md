@@ -33,7 +33,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `web/roast3d/`, `web/vendor/three/` | 3D agent | three.js roast viewer, animation, vendored three.js |
 | `web/vendor/qrcode-generator/` | dashboard agent | vendored QR code library for "Open on phone" (`js/phone-link.js`) |
 | `scenarios/` | scenario agent | Cooking stories, and simulated cooks made from them. Only `run_app.py` may import `roastcmd`. To write a story, follow [WRITING.md](scenarios/WRITING.md); to test the app with one, [PROCESS.md](scenarios/PROCESS.md) |
-| `scripts/` | lead | `check.py`: what CI runs, plus the rules in `AGENTS.md`. `rules_comment.py`: puts what it finds in a comment on the pull request. `post_roast.py` and `real_cooks.py`: the report on a finished cook (`docs/POST_ROAST.md`). `build_tokens.py`: writes `web/css/tokens.css` from `web/tokens/tokens.json`. `mark_changes.py`: outlines what changed between two screenshots, for a PR. `hooks/`: the opt-in git hooks. Plain Python, so it runs on Windows and macOS |
+| `scripts/` | lead | `check.py`: what CI runs, plus the rules in `AGENTS.md`. `rules_comment.py`: puts what it finds in a comment on the pull request. `post_roast.py` and `real_cooks.py`: the report on a finished cook (`docs/POST_ROAST.md`). `build_tokens.py`: writes `web/css/tokens.css` from `web/tokens/tokens.json`. `mark_changes.py`: outlines what changed between two screenshots, for a PR. `weekly_backtest.py`: the weekly accuracy report (`.github/workflows/weekly-backtest.yml`). `hooks/`: the opt-in git hooks. Plain Python, so it runs on Windows and macOS |
 | `tests/` | each agent, `tests/test_<area>.py` | pytest; the page tests are in `tests/browser/` |
 
 ## Key interfaces

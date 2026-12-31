@@ -433,6 +433,19 @@ def test_plan_preview_has_the_engines_unsafe_pull_note(live, profile, pull_f, sa
                                               f"Raise the pull temp to at least {safe - 5} F."])
 
 
+@pytest.mark.parametrize("profile, oven, warned", [
+    ("tri-tip", None, False), ("tri-tip", 250, False), ("tri-tip", 230, False), ("tri-tip", 260, True), ("tri-tip", 300, True),
+    ("prime-rib-preheated", 250, False), ("pork-loin", 400, False)])
+@pytest.mark.parametrize("serve", [None, 145])
+def test_plan_preview_warns_that_a_hot_oven_cooks_a_tapered_roast_unevenly(live, profile, oven, warned, serve):
+    # #158: not at the profile's own oven, or it would be on every tri-tip
+    c, _ = live
+    q = {"weight_lb": 3, "length_in": 12, "girth_in": 13, "profile": profile, "low_oven_f": oven or "", "serve_temp_f": serve or ""}
+    notes = [n for n in c.get("/api/plan_preview", params=q).json()["notes"] if "thin end" in n]
+    assert notes == (["For a more even roast, set the oven to 250 F. The hotter the oven, the more done the thin end."]
+                     if warned else [])
+
+
 def test_plan_preview_uses_every_choice(live):
     """The preview must be for the cook that Start cook would create."""
     c, hub = live
