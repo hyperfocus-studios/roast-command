@@ -6670,7 +6670,7 @@ def test_an_open_cook_cannot_be_chosen_and_a_refusal_keeps_the_ticks(browser, li
 
 
 TEST_STEPS = [   # ?test=<step>: title, the main button, the wait, Skip, and whether the app warns that the oven is hot
-    ("on", "Turn oven on", "Oven is on", None, None, False),
+    ("on", "Set oven to 350°F", "Oven is on", None, None, False),
     ("preheated", "Let oven preheat", "Oven is preheated", None, None, True),
     ("door", "Hold at 350°F", "Door is open", "13 of 45 min", "Skip the door", True),
     ("door_closed", "Close the door", "Door is closed", None, None, True),
@@ -6730,6 +6730,28 @@ def test_skipping_the_cooling_never_says_the_oven_is_cool(browser, site):
     page.close()
 
 
+def test_the_end_of_the_cooling_never_says_the_oven_is_cool(browser, site):
+    fx = json.loads((ROOT / "web" / "fixtures" / "cooker_test.json").read_text(encoding="utf-8"))
+    fx["save"]["now"] = "2026-11-28T11:20:00-08:00"                      # 61 min after "Oven is off"
+    fx["save"]["test"]["recording"] = False
+    page = browser.new_page()
+    page.route("**/fixtures/cooker_test.json", lambda r: r.fulfill(json=fx))
+    page.goto(f"{site}/cookers.html?fixture=1&test=save")
+    page.wait_for_selector("#testP")
+    assert page.inner_text("#testSig") == "Cooling time is over. Save the run."
+    assert page.inner_text("#testLeft") == "30 min done" and "Check that oven is off." in page.inner_text("#testT")
+    page.close()
+
+
+def test_the_start_form_says_when_the_probes_did_not_load(browser, site):
+    page, _ = _cookers(browser, site)                                    # the failed request is a console error on purpose
+    page.route("**/fixtures/overview.json", lambda r: r.abort())
+    page.click("#testBtn")
+    page.wait_for_function("document.querySelector('#testWhy').textContent !== ''")
+    assert page.inner_text("#testWhy") == "Could not load probes. Check that the server is running, then reload this page."
+    page.close()
+
+
 def test_only_ovens_offer_the_empty_oven_test(browser, site):
     page, problems = _cookers(browser, site)
     page.click("#testBtn")
@@ -6768,11 +6790,11 @@ def test_an_empty_oven_test_from_start_to_saved_run(browser, live_one_oven):
     hear(0, 70.0)
     page.click("#testGo")
     page.wait_for_selector("#testP")
-    assert page.text_content("#testH") == "Turn oven on" and page.is_hidden("#testAgoL")
+    assert page.text_content("#testH") == "Set oven to 350°F" and page.is_hidden("#testAgoL")
     page.click("#testDo")
     page.wait_for_function("document.querySelector('#testH').textContent === 'Let oven preheat'")
     page.click("#testUndo")                                              # a wrong tap has a way back
-    page.wait_for_function("document.querySelector('#testH').textContent === 'Turn oven on'")
+    page.wait_for_function("document.querySelector('#testH').textContent === 'Set oven to 350°F'")
     page.click("#testCancel")
     page.click("#testSure")
     page.wait_for_selector("#testBtn")

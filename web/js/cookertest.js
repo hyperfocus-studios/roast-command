@@ -4,13 +4,14 @@
 import { getCookerTest, getOverview, FIXTURE } from './state.js';
 import { cookerTest, cookerError } from './commands.js';
 import { $, esc, T, ampm, f0, MIN } from './util.js';
+import { loadFailed } from './words.js';
 
 const POLL_MS = 5000, QUIET_MIN = 2, AGO = [1, 2, 3, 5, 10, 15, 20, 30, 45, 60];
 const NAME = { on: 'Oven is on', preheated: 'Oven is preheated', door: 'Door is open', door_closed: 'Door is closed', off: 'Oven is off' };
 const SKIP = { door: 'Skip the door', off: 'Skip cooling' };
 // What to do now, by the next step to mark
 const STAGE = {
-  on: t => ['Turn oven on', `Set it to ${f0(t.setpoint_f)}°F, then tap "Oven is on".`],
+  on: t => [`Set oven to ${f0(t.setpoint_f)}°F`, 'Turn it on, then tap "Oven is on".'],
   preheated: t => ['Let oven preheat', `Keep the door closed. When oven beeps, or its air reaches ${f0(t.setpoint_f)}°F, tap "Oven is preheated".`],
   door: t => [`Hold at ${f0(t.setpoint_f)}°F`, `Keep the door closed for ${t.wait_min} min. Then stand back, open it fully, and tap "Door is open".`],
   door_closed: () => ['Close the door', 'Leave it open for 30 seconds. Then close it and tap "Door is closed".'],
@@ -41,7 +42,7 @@ export function cookerTestPanel(page) {
     if (off) return ['Server cannot be reached. Check that it is running. Retrying.', true];
     if (test.cook) return [`${probeName()} is also in use by ${test.cook}. If that roast is in this oven, cancel the test.`, true];
     if (!test.recording) return skipped(test, 'off') ? ['Cooling is skipped. Recording has stopped.', false]
-      : test.next === 'save' ? ['Cooling is recorded. Save the run.', false] : ['This test is over 12 hours old. Cancel it, or skip the steps left and save.', true];
+      : test.next === 'save' ? ['Cooling time is over. Save the run.', false] : ['This test is over 12 hours old. Cancel it, or skip the steps left and save.', true];
     if (!test.radio) return ['Radio is off, so no readings arrive. Restart the server with the radio on.', true];
     if (seen == null || quiet >= QUIET_MIN) return [`Check ${probeName()}: plug, distance, and batteries. No reading for ${quiet} min. The test goes on.`, true];
     return [`${probeName()}: ${f0(test.last_temp_f)}°F at ${ampm(seen)}`, false];
@@ -140,7 +141,7 @@ export function cookerTestPanel(page) {
       $('testProbe').innerHTML = air.map(p => `<option value="${esc(p.probe_id)}"${holder(p) ? ' disabled' : ''}>${esc(p.label || p.probe_id)}${holder(p) ? `, in use by ${esc(holder(p).name)}` : p.last_temp_f == null ? ', no signal yet' : `, ${f0(p.last_temp_f)}°F`}</option>`).join('');
       const why = !o.radio.enabled ? 'Radio is off. Start the server with the radio on, then reload this page.' : !air.length ? 'No oven probe yet. Add one on the Probes page.' : air.every(holder) ? 'Every oven probe is in use by a cook. Start the test when that cook is done.' : '';
       $('testWhy').textContent = why; $('testGo').disabled = !!why;
-    } catch (e) { $('testWhy').textContent = 'Could not load your probes. Check that the server is running, then reload this page.'; }
+    } catch (e) { $('testWhy').textContent = loadFailed('probes'); }
   }
   const closeStart = () => { starting = false; draw(); };
 
