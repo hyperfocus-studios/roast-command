@@ -125,9 +125,13 @@ const cuts = createCuts(el, ANIMALS_3D.pork, { onSelect: (cut, section) => {}, o
 cuts.play(); cuts.select('rib-roast'); cuts.focus('pork-loin'); cuts.focus(null); cuts.setApart(false); cuts.dispose();
 ```
 
+- `onSelect` and `onFocus` run only when something changed. `cutsOf(animal)` lists an animal's cuts without the viewer.
+- The paths above are from `web/`. In a browser with no WebGL `createCuts` throws, so catch that and keep a plain list beside it.
 - To show another animal, `dispose()` this one and create the next. `cow.js` is the beef-only entry (`createCow(el, options)`).
 - Options: `autoRotate`, `play` (start with the clip), `labels`, `quality` (`'low'` turns bloom off), `onSelect` and `onFocus`.
-- Section ids are the ones of the Cuts page (#576). Its whole pig, whole lamb and whole goat are not pieces.
+- Section ids are the ones of the Cuts page (#576). Its whole pig and whole lamb are not pieces. A few cuts are in another section
+  than on that page: bavette (here sirloin, there flank) and sirloin tip (here round, there sirloin). Lamb sirloin and flank, which
+  that page does not list, are under leg and breast.
 - Steaks and chops that are slices of a roast (rib-eye, T-bone, rib chops) are not pieces of their own.
 - `focus()` moves in on one section. Under 700 px wide the whole animal names only its sections, and a tap moves in on one.
 - The labels are buttons, so touch, the keyboard and screen readers can use them. A drag turns the model.

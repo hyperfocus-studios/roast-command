@@ -23,6 +23,7 @@ SECTIONS = {
     "chicken": BIRD,
     "turkey": BIRD,
 }
+COUNTS = {"beef": 27, "pork": 18, "lamb": 13, "chicken": 10, "turkey": 10}
 MUST = {
     "beef": {"tri-tip", "prime-rib", "top-loin"}, "pork": {"rib-roast", "loin-roast", "boston-butt", "belly"},
     "lamb": {"rack", "leg-butt", "fore-shank"}, "chicken": {"breast", "thigh", "drumstick"}, "turkey": {"breast", "thigh", "drumstick"},
@@ -79,7 +80,7 @@ def test_every_cut_has_one_name_and_works_from_the_keyboard(browser, site, anima
     ids = page.eval_on_selector_all(".cut-labels button", SHOWN + ".map(b => b.dataset.id)")
     cuts = page.evaluate("viewer.cuts")
     assert {c["section"] for c in cuts} == SECTIONS[animal] and MUST[animal] <= {c["id"] for c in cuts}
-    assert sorted(ids) == sorted(c["id"] for c in cuts) and len(set(ids)) == len(ids)
+    assert sorted(ids) == sorted(c["id"] for c in cuts) and len(set(ids)) == len(ids) == COUNTS[animal]
     for i in ids:
         page.focus(f".cut-labels button[data-id='{i}']")
         page.keyboard.press("Enter")
@@ -153,4 +154,71 @@ def test_the_beef_only_module_still_works(browser, site):
         return [...out, box.children.length];
     }""")
     assert got == [27, 9, "tri-tip", True, 0]
+    page.close()
+
+
+OVERLAPS = """() => { const r = [...document.querySelectorAll('.cut-labels button')].filter(b => b.offsetParent).map(b => b.getBoundingClientRect());
+    return r.flatMap((p, i) => r.slice(i + 1).filter(q => p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom)).length; }"""
+
+
+@pytest.mark.parametrize("query", ["animal=beef&section=chuck", "animal=pork&section=pork-leg"])
+def test_turning_a_phone_keeps_the_names_apart(browser, site, query):
+    page = _open(browser, site, query, 390, 844)
+    page.wait_for_function(APART)
+    page.set_viewport_size({"width": 844, "height": 390})
+    page.wait_for_timeout(1500)   # the zoom settles
+    assert page.evaluate(OVERLAPS) == 0
+    page.select_option("#section", "")
+    page.wait_for_timeout(1500)
+    assert page.evaluate(OVERLAPS) == 0
+    page.close()
+
+
+def test_the_host_hears_every_change_and_nothing_else(browser, site):
+    page = _open(browser, site, "noplay")
+    got = page.evaluate("""async () => {
+        const { createCuts } = await import('./cuts3d.js'), { PORK } = await import('./animals/pork.js');
+        const box = document.body.appendChild(document.createElement('div')), log = [];
+        box.style.cssText = 'width:400px;height:300px';
+        const cuts = createCuts(box, PORK, { quality: 'low', onSelect: (...a) => log.push(['select', ...a]), onFocus: a => log.push(['focus', a]) });
+        const atStart = log.length;
+        cuts.focus('pork-loin'); cuts.select('tenderloin'); cuts.select('belly'); cuts.select('belly'); cuts.focus(null);
+        cuts.dispose();
+        return [atStart, log];
+    }""")
+    assert got == [0, [["focus", "pork-loin"], ["select", "tenderloin", "pork-loin"], ["focus", "pork-belly"], ["select", "belly", "pork-belly"],
+                       ["select", None, None], ["focus", None]]]
+    page.close()
+
+
+def test_the_section_menu_follows_a_pick_in_another_section(browser, site):
+    page = _open(browser, site, "section=sirloin")
+    page.evaluate("viewer.select('neck')")
+    assert page.input_value("#section") == "chuck" and page.inner_text("#picked") == "Neck"
+    page.close()
+
+
+def test_the_keyboard_stays_on_the_names_when_a_section_opens(browser, site):
+    page = _open(browser, site, "noplay", 390, 700)
+    page.wait_for_function(APART)
+    page.focus(".cut-labels button[data-section=sirloin]")
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.activeElement.dataset.id") == "top-sirloin"
+    page.close()
+
+
+def test_dispose_frees_the_graphics_context(browser, site):
+    page = _open(browser, site, "noplay")
+    lost = page.evaluate("""async () => {
+        const { createCuts } = await import('./cuts3d.js'), { LAMB } = await import('./animals/lamb.js');
+        const box = document.body.appendChild(document.createElement('div'));
+        box.style.cssText = 'width:200px;height:150px';
+        const held = [];
+        for (let i = 0; i < 20; i++) {
+            const cuts = createCuts(box, LAMB, { play: false, quality: 'low' }), gl = box.querySelector('canvas').getContext('webgl2');
+            cuts.dispose(); held.push(gl);
+        }
+        return [held.every(gl => gl.isContextLost()), document.querySelector('#view canvas').getContext('webgl2').isContextLost()];
+    }""")
+    assert lost == [True, False]
     page.close()

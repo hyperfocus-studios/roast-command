@@ -212,7 +212,10 @@ export function createCuts(container, animal, opts = {}) {
   // the near side of the animal carries the names: every cut, or only the sections where a small view shows the whole animal
   const near = pieces.filter(p => !p.ghost && p.side < 0);
   const cutLabels = !o.labels ? [] : near.map(p => ({ ...label(p.id, p.name, !!p.up, [p], () => select(S.sel === p.id ? null : p.id)), section: p.in }));
-  const sectionLabels = !o.labels ? [] : SECTIONS.map(s => label(s.id, s.name, s.up ?? s.off[2] > 0, near.filter(p => p.in === s.id), () => focus(s.id)));
+  const sectionLabels = !o.labels ? [] : SECTIONS.map(s => label(s.id, s.name, s.up ?? s.off[2] > 0, near.filter(p => p.in === s.id), e => {
+    focus(s.id); draw(0);                                  // the pressed name is gone now: keep the keyboard on the names
+    if (e.detail === 0) cutLabels.find(l => l.section === s.id).b.focus();
+  }));
   sectionLabels.forEach((l, i) => { l.one = SECTIONS[i].apart;            // its cuts lie far from each other: point at the first
     delete l.b.dataset.id; l.b.dataset.section = l.id; });
   container.appendChild(layer);
@@ -224,18 +227,19 @@ export function createCuts(container, animal, opts = {}) {
   function finish() { S.clip = S.hold = null; S.apart = S.cuts = S.want; S.yaw = CLIP.yaw(END); S.spin = 0; }
   // id: a cut, or null
   function select(id) {
-    const cut = CUTS.find(c => c.id === id);
+    const cut = CUTS.find(c => c.id === id), was = S.sel;
     S.sel = cut ? id : null;
-    if (cut) { if (S.clip != null) finish(); setApart(true); if (S.focus && S.focus !== cut.section) S.focus = cut.section; }
+    if (cut) { if (S.clip != null) finish(); setApart(true); if (S.focus && S.focus !== cut.section) { S.focus = cut.section; o.onFocus?.(S.focus); } }
     cutLabels.forEach(l => l.b.setAttribute('aria-pressed', String(l.id === S.sel)));
-    o.onSelect?.(S.sel, cut ? cut.section : null);
+    if (S.sel !== was) o.onSelect?.(S.sel, cut ? cut.section : null);
   }
   // id: a section to move in on, or null for the whole animal
   function focus(id) {
+    const was = S.focus;
     S.focus = SECTIONS.some(s => s.id === id) ? id : null; S.hover = null;
     if (S.focus) { if (S.clip != null) finish(); setApart(true); }
     if (S.sel && CUTS.find(c => c.id === S.sel).section !== S.focus) select(null);
-    o.onFocus?.(S.focus);
+    if (S.focus !== was) o.onFocus?.(S.focus);
   }
   function setApart(v) { S.want = v ? 1 : 0; if (S.clip != null) finish(); if (S.reduced) S.apart = S.cuts = S.want; if (!v) { if (S.sel) select(null); if (S.focus) focus(null); } }
   function play() { select(null); focus(null); S.want = 1; if (S.reduced) finish(); else { S.clip = 1; S.hold = null; S.spin = 0; } }
@@ -257,6 +261,7 @@ export function createCuts(container, animal, opts = {}) {
     const thin = Math.max(0.55, Math.min(1.3, S.W / 1100));
     fatMats.forEach(({ m, px }) => { m.linewidth = px * thin; });
     layer.classList.toggle('small', S.W < 700);
+    for (const l of [...cutLabels, ...sectionLabels]) l.w = 0;             // the type size may have changed: measure again
     draw(0);
   }
 
@@ -402,7 +407,8 @@ export function createCuts(container, animal, opts = {}) {
       on.forEach(([t, k, fn]) => t.removeEventListener(k, fn)); mq?.removeEventListener?.('change', readMotion);
       trash.forEach(d => d.dispose());
       if (composer) { composer.passes.forEach(p => p.dispose?.()); composer.dispose(); }
-      renderer.dispose(); canvas.remove(); layer.remove();
+      // free the context now: a browser keeps only a few
+      renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); layer.remove();
     },
   };
 }
