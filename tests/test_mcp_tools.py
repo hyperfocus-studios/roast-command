@@ -683,7 +683,8 @@ def test_a_real_client_session_over_stdio(live):
             listed = (await c.list_tools()).tools
             calls = {"list_cooks": {}, "get_cook": {}, "get_history": {"minutes": 30}, "list_profiles": {}, "get_debrief": {"cook_id": cid},
                      "what_if": {"rest_min": 25, "rest_uncovered": False}, "search_help": {"question": "where does the probe go"},
-                     "plan_cook": {"profile": "pork-loin", "weight_lb": 4.2, "length_in": 10, "girth_in": 12.5, "dinner_time": "18:00"}}
+                     "plan_cook": {"profile": "pork-loin", "weight_lb": 4.2, "length_in": 10, "girth_in": 12.5,
+                                   "dinner_time": (datetime.now().astimezone() + timedelta(hours=3)).replace(microsecond=0).isoformat()}}
             return listed, c.instructions, {n: await c.call_tool(n, a) for n, a in calls.items()}, await c.call_tool("get_cook", {"cook_id": "no"})
     listed, instructions, answers, wrong = asyncio.run(asyncio.wait_for(session(), 90))
     assert [t.name for t in listed] == [f.__name__ for f in tools.TOOLS] == list(dict.fromkeys(t.name for t in listed))
@@ -739,6 +740,7 @@ def test_a_dinner_time_in_the_current_minute_is_said_plainly_not_refused_later()
         tools._dinner("18:00", now)
     assert tools._dinner("18:01", now) == "2026-12-24T18:01:00"
     assert tools._dinner("17:59", now) == "2026-12-25T17:59:00"   # a minute earlier still means tomorrow
+    assert tools._dinner("2026-12-23T18:00", now) == "2026-12-23T18:00:00"   # a past date is not "this minute"; the server says it has passed
 
 
 def test_the_debrief_pull_temperature_is_the_one_in_force_at_the_pull(live):   # #132
