@@ -25,11 +25,12 @@ SECTIONS = {
 }
 COUNTS = {"beef": 27, "pork": 18, "lamb": 13, "chicken": 10, "turkey": 10}
 MUST = {
-    "beef": {"tri-tip", "prime-rib", "top-loin"}, "pork": {"rib-roast", "loin-roast", "boston-butt", "belly"},
-    "lamb": {"rack", "leg-butt", "fore-shank"}, "chicken": {"breast", "thigh", "drumstick"}, "turkey": {"breast", "thigh", "drumstick"},
+    "beef": {"tri-tip", "prime-rib", "top-loin"}, "pork": {"rib-roast", "loin-roast", "boston-butt", "belly", "inside-ham", "outside-ham", "ham-tip"},
+    "lamb": {"rack", "leg-butt", "leg-shank", "fore-shank"}, "chicken": {"breast", "thigh", "drumstick"}, "turkey": {"breast", "thigh", "drumstick"},
 }
 SHOWN = "bs => bs.filter(b => b.offsetParent)"
 APART = "viewer.state.apart === 1 && !viewer.state.playing"
+SETTLED = "viewer.state.settled"
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
@@ -106,8 +107,7 @@ def test_a_click_on_the_model_picks_a_cut(browser, site):
 @pytest.mark.parametrize("w,h", [(390, 700), (1280, 720)])
 def test_the_names_are_on_screen_and_do_not_overlap(browser, site, w, h, animal):
     page = _open(browser, site, f"noplay&animal={animal}", w, h)
-    page.wait_for_function(APART)
-    page.wait_for_timeout(300)
+    page.wait_for_function(SETTLED)
     assert page.locator(".cut-labels button:visible").count() == (len(SECTIONS[animal]) if w < 700 else len(page.evaluate("viewer.cuts")))
     r = page.eval_on_selector_all(".cut-labels button", SHOWN + ".map(b => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })")
     assert all(a >= 0 and b >= 0 and c <= w and d <= h for a, b, c, d in r), r
@@ -164,12 +164,12 @@ OVERLAPS = """() => { const r = [...document.querySelectorAll('.cut-labels butto
 @pytest.mark.parametrize("query", ["animal=beef&section=chuck", "animal=pork&section=pork-leg"])
 def test_turning_a_phone_keeps_the_names_apart(browser, site, query):
     page = _open(browser, site, query, 390, 844)
-    page.wait_for_function(APART)
+    page.wait_for_function(SETTLED)
     page.set_viewport_size({"width": 844, "height": 390})
-    page.wait_for_timeout(1500)   # the zoom settles
+    page.wait_for_function("document.querySelector('#view canvas').width === 844 && " + SETTLED)
     assert page.evaluate(OVERLAPS) == 0
     page.select_option("#section", "")
-    page.wait_for_timeout(1500)
+    page.wait_for_function(SETTLED)
     assert page.evaluate(OVERLAPS) == 0
     page.close()
 
