@@ -286,7 +286,7 @@ async function fetchPreview() {
   try { if (FIXTURE) throw new Error('fixture'); pv = await planPreview(params); offline = false; }
   catch (e) { pv = localPreview(din); offline = true; }
   if (my !== seq) return;
-  pv.pullKey = key; lastPreview = pv; render(pv, false); gate();
+  pv.pullKey = key; pv.dinner = din; lastPreview = pv; render(pv, false); gate();
 }
 
 // Girth check (#122). A roast of the same shape as the cut's example has a girth proportional to
@@ -312,17 +312,30 @@ function checkGirth() {
     : `Check the girth, weight, and length. ${usual}`;
 }
 
-// Dinner too soon for any oven set point (#587): every put-in time (and the preheat before it) is already past.
-// The same plan shifts minute for minute with dinner, so the shortfall is also how much later dinner has to be.
-function dinnerWarn(pv, din) {
-  const el = $('dinnerWarn'), rows = (pv?.table || []).filter(r => r.put_in_by), now = store.view.now();
-  const lead = (st.cold ? 0 : 30) * MIN, best = rows.length ? Math.max(...rows.map(r => T(r.put_in_by))) - lead : null;
-  const short = din != null && best != null ? Math.ceil((now - best) / MIN) : 0;
-  el.hidden = short <= 0;
-  el.textContent = short > 0 ? `Dinner at ${ampm(din)} is too soon: ${short} min short at any oven setting. Earliest dinner that works: ${ampm(din + short * MIN)}.` : '';
+// Dinner too soon (#587). The same plan shifts minute for minute with dinner, so the shortfall is also how much later
+// dinner has to be. Two cases: every put-in time is already past at every set point ("too soon"), or only the 30 min
+// preheat before it does not fit, which matters only if the oven is not hot yet (said as a condition).
+// Only for the preview of the dinner time now in the box: after an edit its numbers belong to the old time.
+const FIVE = 5 * MIN, minsWords = m => m < 90 ? `${m} min` : durHM(m);
+function dinnerWarn(pv, din, stale) {
+  const el = $('dinnerWarn'), now = store.view.state ? store.view.now() : Date.now();
+  const rows = [...(pv?.table || []), { oven_f: st.oven, put_in_by: pv?.put_in_by }].filter(r => r.put_in_by);
+  let text = '';
+  if (!stale && pv && din != null && pv.dinner === din && rows.length) {
+    const lead = (st.cold ? 0 : 30) * MIN, best = rows.reduce((a, r) => T(r.put_in_by) > T(a.put_in_by) ? r : a);
+    const put = T(best.put_in_by), shift = ms => Math.ceil(Math.ceil((din + ms) / FIVE) * FIVE);   // up to the next 5 min, the box's step
+    if (put < now) {
+      const short = Math.ceil((now - put + lead) / MIN);
+      text = `Dinner at ${ampm(din)} is too soon at any set point: ${minsWords(short)} short. Earliest dinner that works: ${ampm(shift(short * MIN))} at ${best.oven_f}°F.`;
+    } else if (put - lead < now) {
+      text = `If the oven is not hot yet, earliest dinner is ${ampm(shift(now - put + lead))} at ${best.oven_f}°F.`;
+    }
+  }
+  el.hidden = !text;
+  el.textContent = text;
 }
 function render(pv, stale) {
-  dinnerWarn(pv, dinnerMs());
+  dinnerWarn(pv, dinnerMs(), stale);
   weightWords();
   if (serving) serveWords(pv); else pullWords(pv);
   checkGirth();
