@@ -32,14 +32,18 @@ ABSOLUTE = re.compile(r"""['"`(]/(?:assets|roast3d)/""")
 
 # Every demo page, before anything else runs: without ?fixture=1 the app looks for a server and shows "connection lost",
 # so a shortened link (demo/ or demo/index.html) is sent to the same page in fixture mode. The home and phone pages replay.
-REDIRECT = r"""<script>(function(){var q=new URLSearchParams(location.search);if(q.get('fixture')!=='1'){q.set('fixture','1');
-if(!q.has('play')&&/(^|\/)(index|phone)\.html$|\/$/.test(location.pathname))q.set('play','1');if(!q.has('speed'))q.set('speed','120');
+# The phone page plays on its own clock, so it always gets a speed: Home's link to it carries none, and the app's default is 600x.
+# The styles move down what the app pins to the top of the window, so the strip covers none of it (tests/browser/test_built_demo.py).
+REDIRECT = r"""<script>(function(){var q=new URLSearchParams(location.search),bare=q.get('fixture')!=='1',slow=!q.has('speed')&&(bare||/(^|\/)phone\.html$/.test(location.pathname));
+if(bare){q.set('fixture','1');if(!q.has('play')&&/(^|\/)(index|phone)\.html$|\/$/.test(location.pathname))q.set('play','1');}
+if(slow)q.set('speed','120');if(bare||slow){
 location.replace(location.pathname+'?'+q+location.hash);}})();</script>
-<style>html{box-sizing:border-box;padding-top:30px}
+<style>html{box-sizing:border-box;padding-top:30px;scroll-padding-top:30px}html:has(#sel:not([hidden])){scroll-padding-top:106px!important}
 .demo-strip{position:fixed;top:0;left:0;right:0;height:30px;z-index:2147483000;display:flex;align-items:center;gap:.9em;
 padding:0 12px;box-sizing:border-box;background:#2b3a2e;color:#f3f5e8;font:600 13px/1 system-ui,sans-serif;white-space:nowrap;overflow:hidden}
 .demo-strip a{color:#cfe6b8;text-decoration:underline}.demo-strip .gap{flex:1}
 .drawer{top:30px!important}@media(min-width:601px){nav.rail,html.has-rail::before{top:30px!important}}
+.ph .banners,.results-screen,#sel{top:30px!important}.set-nav{top:42px!important}.banners.over{--strip-top:max(38px,var(--over-top,0px));top:var(--strip-top)!important;max-height:calc(100vh - var(--strip-top) - 8px)!important}
 .demo-strip a{flex:none}
 @media(max-width:520px){.demo-strip .long,.demo-strip .own{display:none}}</style>
 """

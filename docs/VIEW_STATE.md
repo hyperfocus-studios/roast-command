@@ -364,6 +364,12 @@ Notes for page builders:
   again; if not, the typed-in readings and the other probes decide. Putting the probe back does not clear it by
   itself. A probe that had already reached the safe temperature after the pull keeps that. A slip in small steps is
   found too, and the readings from where the rise began do not count (`ProbeMove.began`, #239).
+* A fall in the oven air probe during the low roast, too fast for a closed oven (`cooker_profile.door_dips`, the test that finds
+  unlogged doors after a cook) with no logged `door` within 1.5 min of it (the time the roast went in counts as one, and a dip that began before it is not asked about), once the air has turned back up by 3 F (#590): a `warn`
+  notice, "The oven air dropped from 348 to 305 F. Was the door opened?", with `door_dip: {"at": iso, "from_f": number, "to_f": number}`,
+  `at` being when the fall began. Once per fall, and not for a fall to under 60% of the set point (the probe left the oven). With the control
+  key the banner has **Yes, door opened**, which sends `door` with `t` = `door_dip.at`, and **No**. Nothing else changes: the door is
+  the same event the **Door opened** button logs. A page that connects later is not sent it again.
 * While a probe is in `moved_probes`, pages show **Confirm probe position** for it: on the warning's banner (that notice has
   `moved_probe`, the probe id, and `moved_at`, the time of the jump) and in a line that stays after the banner is gone. It sends
   `confirm_probe` (#455). The cook has looked and says that the probe is in the right place, so it is trusted again for the pull from then
@@ -549,7 +555,11 @@ saved and they work for any cook, finished or not. Times, units and errors (`{ok
 above. Reading needs no key. An id that is not in the cooks folder is a 404; a cook whose files are
 missing or can't be read is a 400 (and listed with a `problem`).
 
-* `GET /api/cooks` returns `{cooks: [...]}`, newest first. Each cook has `id`, `label`, `created` (the clock
+* `GET /api/cooks` returns `{cooks: [...], data_folder}`, newest first. `data_folder` is `{path, cooks, cookers, container, new}`: the full
+  path of the cooks folder in use, how many cooks and saved cookers it holds, whether the server runs in a container, and `new`
+  (a live server on a folder that lasts, with no cooks and no cookers: not a demo, a replay, or a simulated radio without `--data`).
+  **`data_folder` needs the control key** (a path can hold a person's name); without it the field is missing, and the setup page
+  hides the path and the note. The setup page shows the path and, when `new`, a note (#591). Each cook has `id`, `label`, `created` (the clock
   time in the id, which does not say its time zone, sent as UTC: show it in UTC),
   `start` (roast in, or null), `cut_name`, `weight_lb`, `finished` (marked done), `phase`,
   `setup` (below, or null), `error_min` (below, or null) and `problem`: null, or why the cook's files could not be read.

@@ -1437,7 +1437,8 @@ def _serve(tmp_path, probes):
 
     pfile = tmp_path / "probes.json"
     pfile.write_text(json.dumps(probes), encoding="utf-8")
-    radio = {"exe": sys.executable, "probes": str(pfile), "args": ["-c", "import time; time.sleep(120)"], "max_restarts": 0}
+    # a stand-in radio that outlasts any test: when it ends, the server raises its "Radio has stopped" alarm on every page
+    radio = {"exe": sys.executable, "probes": str(pfile), "args": ["-c", "import time; time.sleep(1800)"], "max_restarts": 0}
     hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key=LIVE_KEY, radio=radio)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -1461,6 +1462,7 @@ def _serve(tmp_path, probes):
     yield base, hub, post
     server.should_exit = True
     th.join(10)
+    hub.radio.stop()   # uvicorn can fail while a page is closing, and then the server never stops its radio
     assert not th.is_alive(), "the test server did not stop within 10 s"
 
 
@@ -1959,13 +1961,29 @@ def _close(screens):
         page.close()
 
 
+def _wait_alarm(page, js, what, arg=None):
+    """60 s: on a loaded machine with no graphics card (as in CI) the dashboard showed an alarm up to 30 s late (#624). Shorter than the server's repeat of a pull
+    alarm (alerts.PULL_REPEAT_MIN), so a lost alarm still fails. Then the page's own banners and notices say which it was."""
+    try:
+        page.wait_for_function(js, arg=arg, timeout=60000)
+    except PWTimeout:
+        try:   # not evaluate(): it has no time limit if the page is stuck
+            seen = page.wait_for_function("""import('/js/state.js').then(s => ({
+                banners: [...document.querySelectorAll('.banners')].map(b => b.innerText),
+                notices: s.store.view.notices.map(n => [n.level, n.cook_id, n.text]) }))""", timeout=10000).json_value()
+            seen = f"banners: {seen['banners']}\nnotices: {seen['notices']}"
+        except PWTimeout:
+            seen = "the page did not answer for 10 s more, so its banners and notices are not known"
+        raise AssertionError(f"{what} within 60 s on {page.url.split('?')[0]}\n{seen}") from None
+
+
 def _rings(page, text):
-    page.wait_for_function("t => [...document.querySelectorAll('.banner-alarm')].some(b => b.textContent.includes(t))", arg=text, timeout=20000)
+    _wait_alarm(page, "t => [...document.querySelectorAll('.banner-alarm')].some(b => b.textContent.includes(t))", f"no alarm with {text!r}", text)
     assert page.evaluate(SOUNDING) is True
 
 
 def _quiet(page):
-    page.wait_for_function("!document.querySelector('.banner-alarm')", timeout=10000)
+    _wait_alarm(page, "!document.querySelector('.banner-alarm')", "an alarm did not go away")
     assert page.evaluate(SOUNDING) is False
 
 
@@ -2136,11 +2154,11 @@ def test_an_answered_relink_question_stops_only_its_own_alarms(browser, live, la
         _rings(page, CHECK)
     _ask_relink(hub)                                       # takes that alarm's place on the first cook's banner
     for page in (one, two):
-        page.wait_for_function("[...document.querySelectorAll('.banner-alarm')].filter(b => b.textContent.includes('transmitter 4000')).length === 2", timeout=20000)
+        _wait_alarm(page, "[...document.querySelectorAll('.banner-alarm')].filter(b => b.textContent.includes('transmitter 4000')).length === 2", "not two alarms with 'transmitter 4000'")
     _answer(asker, label)
     for page in (one, two):
         _rings(page, CHECK)                                # nobody answered this one: back, with its sound
-        page.wait_for_function("document.querySelectorAll('.banner-alarm').length === 1", timeout=10000)
+        _wait_alarm(page, "document.querySelectorAll('.banner-alarm').length === 1", "not one alarm left")
         assert "transmitter 4000" not in page.inner_text(".banners")
     _press_silence(two)
     for page in (one, two):
@@ -5280,14 +5298,16 @@ def test_home_shows_a_one_line_probe_health_card_that_opens_the_probes_page(brow
     assert not problems, "\n".join(problems)
 
 
-def _heard_variant(browser, site, page_name, change):
-    """Open a page in fixture mode with `heard.json` changed by `change(dict)`."""
+def _heard_variant(browser, site, page_name, change, overview=None):
+    """Open a page in fixture mode with `heard.json` changed by `change(dict)`, and with `overview` when given."""
     fx = json.loads((ROOT / "web" / "fixtures" / "heard.json").read_text(encoding="utf-8"))
     change(fx)
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     problems: list[str] = []
     page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
     page.route("**/fixtures/heard.json", lambda r: r.fulfill(json=fx))
+    if overview is not None:
+        page.route("**/fixtures/overview.json", lambda r: r.fulfill(json=overview))
     page.goto(f"{site}/{page_name}?fixture=1")
     _ready(page)
     return page, problems
@@ -8767,6 +8787,214 @@ def test_a_transmitter_that_goes_quiet_while_the_dialog_is_open_cannot_be_saved(
     assert not problems, "\n".join(problems)
 
 
+# ---------------------------------------------------------------- systems check on setup (#603)
+def _syscheck(page):
+    """{item: (state, text)} as the panel shows it."""
+    page.wait_for_selector("#sysList li")
+    return {n: (s, t) for n, s, t in page.eval_on_selector_all(
+        "#sysList li", "els => els.map(li => [li.querySelector('b').textContent, li.className, li.querySelector('small').textContent])")}
+
+
+def _setup_heard(browser, site, change=lambda fx: None, pick=("tp08s-1", "tp07s-1")):
+    live = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8")) | {"mode": "live"}
+    page, problems = _heard_variant(browser, site, "setup.html", change, overview=live)
+    page.wait_for_selector("#picker input[data-pick]")
+    for pid in pick:
+        page.check(f'#picker input[data-pick="{pid}"]')
+    for pid in page.eval_on_selector_all("#picker input[data-pick]:checked", "els => els.map(e => e.dataset.pick)"):
+        if pid not in pick:
+            page.uncheck(f'#picker input[data-pick="{pid}"]')
+    return page, problems
+
+
+def _tx(fx, model):
+    return next(d for d in fx["devices"] if d["model"] == model and d["ours"])
+
+
+def _bluetooth(fx, **over):
+    _tx(fx, "Thermopro-TP12").update(transport="ble", signal_scale="dbm", snr_db=None, **over)
+
+
+def _unheard(fx, model):
+    d = _tx(fx, model)
+    fx["devices"].remove(d)
+    d.update(status="not_heard", seconds_since=1e9)
+    for k in ("first_heard", "last_heard", "snr_db", "signal_scale"):
+        d.pop(k)
+    for p in d["probes"]:
+        p.update(temp_f=None, read_at=None)
+    fx["unheard"] = [d]
+
+
+def test_the_systems_check_lists_the_radio_and_each_selected_probe(browser, site):
+    page, problems = _setup_heard(browser, site)
+    got = _syscheck(page)                                                 # the ages keep counting, so only their words are checked
+    assert list(got) == ["Radio", "Meat 1", "Oven air"] and {s for s, _ in got.values()} == {"ok"}, got
+    assert got["Radio"][1] == "Running and receiving."
+    assert re.fullmatch(r"86°F, read \d+s ago", got["Meat 1"][1]) and re.fullmatch(r"245°F, read \d+s ago", got["Oven air"][1])
+    assert page.inner_text("#sysSum") == "Radio and probes OK"
+    page.uncheck('#picker input[data-pick="tp07s-1"]')
+    assert set(_syscheck(page)) == {"Radio", "Meat 1"}                    # it follows the picker at once
+    page.check("#pk-none")                                                # a handheld thermometer: no false problems
+    assert [s for s, _ in _syscheck(page).values()] == ["off"] and page.inner_text("#sysSum") == "No radio probes in use"
+    page.uncheck("#pk-none")
+    assert _syscheck(page)["Probes"][0] == "warn"
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def _radio_off(fx):
+    fx.update(radio=False, running=False, devices=[])
+
+
+def _quiet_before_a_cook(fx):   # the server says radio_silent only while a cook waits on its probes
+    for d in fx["devices"]:
+        d.update(status="lost", seconds_since=600.0)
+
+
+@pytest.mark.parametrize("change, item, state, says", [
+    (lambda fx: fx.update(running=False), "Radio", "warn", "rtl_433 is installed"),
+    (lambda fx: fx.update(running=False) or fx["summary"].update(start_error="can't load probe map."), "Radio", "warn", "did not start: can't load probe map."),
+    (lambda fx: fx["summary"].update(receiver_error="usb_open error -3", receiver_message="The USB receiver could not be opened."), "Radio", "warn", "could not be opened"),
+    (lambda fx: fx["summary"].update(radio_silent=True), "Radio", "warn", "Check the USB receiver"),
+    (_quiet_before_a_cook, "Radio", "warn", "Check the USB receiver"),
+    (_quiet_before_a_cook, "Meat 1", "warn", "No reading for 10 min."),
+    (lambda fx: fx.update(devices=[]), "Radio", "warn", "Nothing heard yet"),
+    # without the control key: neighbors heard at some time do not prove that the radio receives now
+    (lambda fx: (_quiet_before_a_cook(fx), fx.update(full=False), fx["summary"].update(others=3)), "Radio", "warn", "Check the USB receiver"),
+    (lambda fx: (fx.update(devices=[], full=False), fx["summary"].update(others=3)), "Radio", "ok", "Running. None of your radio transmitters heard yet."),
+    (_radio_off, "Radio and probes", "off", "without a radio"),
+    (lambda fx: _unheard(fx, "Thermopro-TP12"), "Meat 1", "warn", "Check plug, distance, and batteries. No reading yet."),
+    # unplugged: the transmitter is still heard, the probe's last number stays and goes old
+    (lambda fx: _tx(fx, "Thermopro-TP12")["probes"][0].update(read_at="2026-12-24T16:01:57-08:00"), "Meat 1", "warn", "No reading for 10 min."),
+    (lambda fx: _tx(fx, "Thermopro-TP11").update(snr_db=7.0), "Oven air", "warn", "Weak signal"),
+    # one quiet spell of 90 s to 3 min is not a fault
+    (lambda fx: _tx(fx, "Thermopro-TP11").update(status="weak", seconds_since=120.0), "Oven air", "ok", "read 2 min ago"),
+    (lambda fx: (_unheard(fx, "Thermopro-TP12"), fx["unheard"][0].update(transport="ble")), "Meat 1", "warn", "Check power, distance, and TempPro app closed. No reading yet."),
+])
+def test_the_systems_check_says_what_needs_attention_and_never_blocks_start(browser, site, change, item, state, says):
+    page, problems = _setup_heard(browser, site, change)
+    got = _syscheck(page)
+    assert got[item][0] == state and says in got[item][1], got
+    n = sum(s == "warn" for s, _ in got.values())
+    assert ("attention" in page.inner_text("#sysSum")) == bool(n)
+    if item == "Radio" and state == "warn":                               # one cause, said once: the probes are not blamed too
+        assert not any("batteries" in t for _, t in got.values()), got
+    assert page.is_enabled("#startBtn")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_systems_check_does_not_ask_for_a_usb_receiver_when_every_probe_uses_bluetooth(browser, site):
+    def change(fx):
+        _bluetooth(fx)
+        fx["summary"].update(receiver_error="No supported devices found.", receiver_message="No USB receiver was found. Is it plugged in?")
+    page, problems = _setup_heard(browser, site, change, pick=("tp08s-1",))
+    got = _syscheck(page)
+    assert got["Radio"][0] == "off" and got["Meat 1"][0] == "ok"
+    page.check('#picker input[data-pick="tp07s-1"]')                      # a radio probe needs it
+    assert _syscheck(page)["Radio"][0] == "warn"
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("over, says", [
+    ({"running": False}, "Check the Bluetooth bridge, then restart the server."),
+    ({"error": "exit code 1"}, "The bridge said: exit code 1"),          # the bridge itself keeps ending
+])
+def test_the_systems_check_names_the_bridge_when_only_bluetooth_is_used_and_it_is_down(browser, site, over, says):
+    def change(fx):
+        _unheard(fx, "Thermopro-TP12")
+        fx["unheard"][0].update(transport="ble")
+        fx["running"] = over.get("running", True)
+        if "error" in over:
+            fx["summary"].update(receiver_error=over["error"], receiver_message="rtl_433 keeps stopping right after it starts.")
+    page, problems = _setup_heard(browser, site, change, pick=("tp08s-1",))
+    got = _syscheck(page)
+    assert got["Radio"][0] == "warn" and says in got["Radio"][1] and "rtl_433" not in got["Radio"][1], got
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_systems_check_finds_no_faults_in_the_two_cook_demo(browser, live):
+    """The demo's simulated radio has probes with readings, but hears no transmitter."""
+    from roastcmd.server.demo import SimRadio
+    base, hub, _ = live
+    radio, mode = hub.radio, hub.mode
+    hub.radio, hub.mode = SimRadio({"rib-1": "meat", "air-a": "ambient"}, {}), "demo"
+    hub.radio.start(hub._on_radio_reading)
+    try:
+        page, problems = _live_page(browser, 1280, 1000)
+        page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+        page.wait_for_selector("#picker input[data-pick]")
+        got = _syscheck(page)
+        assert list(got) == ["Radio and probes"] and got["Radio and probes"][0] == "off" and "simulation" in got["Radio and probes"][1], got
+        page.close()
+    finally:
+        hub.radio, hub.mode = radio, mode
+    assert not problems, problems
+
+
+def test_the_systems_check_can_run_again_and_says_when_it_cannot(browser, site):
+    page, problems = _setup_heard(browser, site, _quiet_before_a_cook)
+    assert _syscheck(page)["Meat 1"][0] == "warn"
+    page.unroute("**/fixtures/heard.json")                                # the transmitters are switched on
+    page.focus("#sysAgain")
+    page.keyboard.press("Enter")
+    page.wait_for_function("document.querySelector('#sysSum').textContent === 'Radio and probes OK'")
+    page.wait_for_function("document.querySelector('#sysAgain').textContent === 'Check again'")
+    assert page.evaluate("document.activeElement.id") == "sysAgain"
+    page.route("**/fixtures/heard.json", lambda r: r.fulfill(status=500, body=""))
+    page.click("#sysAgain")
+    page.wait_for_function("document.querySelector('#sysList').textContent.includes('Could not load the radio status')")
+    assert page.is_enabled("#startBtn")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_systems_check_fits_a_phone(browser, site):
+    page, problems = _open(browser, site, "setup.html", 390, 844)
+    assert "Radio" in _syscheck(page)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_systems_check_on_a_live_server_follows_a_probe_that_is_switched_on(browser, live_one_oven):
+    base, hub, _ = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("document.querySelectorAll('#sysList li').length === 4")
+    got = _syscheck(page)
+    assert got["Radio"] == ("warn", "Switch on each transmitter. Nothing heard yet.")
+    assert all(s == "warn" for s, _ in got.values())
+    page.wait_for_function("!document.querySelector('#startBtn').disabled")
+    from datetime import datetime
+
+    from roastcmd.models import ProbeRole, Reading
+    now, first = datetime.now().astimezone(), THREE["probes"][0]
+    hub.radio._heard(json.dumps({"model": first["model"], "id": first["id"], "temperature_1_C": 4.0, "temperature_2_C": 4.0}), now, None)
+    for pid in ("rib-1", "rib-2"):
+        hub._on_radio_reading(Reading(now, pid, ProbeRole.MEAT, 39.2, "rtl_433"))
+    page.click("#sysAgain")
+    page.wait_for_function("document.querySelector('#sysSum').textContent === '1 item needs attention'")
+    got = _syscheck(page)
+    assert got["Radio"][0] == "ok" and [s for s, _ in got.values()].count("ok") == 3
+    assert any("39°F" in t for _, t in got.values())
+    page.close()
+    assert not problems, problems
+
+
+def test_the_systems_check_says_that_no_probe_has_a_name_yet(browser, live_no_probes):
+    base, _, _ = live_no_probes
+    page, problems = _live_page(browser, 1280, 1000)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("document.querySelector('#sysList').textContent.includes('Name your probes')")
+    assert not page.is_visible("#probeSec")
+    page.close()
+    assert not problems, problems
+
+
 def test_a_past_cook_downloads_as_a_zip_without_its_crew(browser, live):
     import zipfile
 
@@ -8837,3 +9065,148 @@ def test_a_failed_export_says_why_and_view_only_has_no_export(browser, live):
     assert page.locator("#exportBtn").is_enabled()
     page.close()
     assert not problems, problems
+
+
+
+
+# ---------------------------------------------------------------- dinner too soon for any oven (#587)
+def _clock_in(page, minutes: int) -> str:
+    """HH:MM for `minutes` from now by the page's own clock (the fixture's, not the computer's): what the dinner box reads."""
+    return page.evaluate("async m => { const { store } = await import('/js/state.js'); const d = new Date(store.view.now() + m * 60000); "
+                         "return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }", minutes)
+
+
+def _hhmm(said: str, after: str) -> str:
+    """The clock time (as the dinner box wants it) that follows `after` in a warning, e.g. '10:40 AM'."""
+    m = re.search(re.escape(after) + r"(\d+):(\d\d) (AM|PM)", said)
+    assert m, said
+    h = int(m[1]) % 12 + (12 if m[3] == "PM" else 0)
+    return f"{h:02d}:{m[2]}"
+
+
+def _plus(hhmm: str, minutes: int) -> str:
+    t = (int(hhmm[:2]) * 60 + int(hhmm[3:]) + minutes) % 1440
+    return f"{t // 60:02d}:{t % 60:02d}"
+
+
+def _dinner_page(browser, site, zone, at):
+    """Setup in fixture mode with the computer's clock and time zone set to `zone` and `at` (UTC ISO): the line must go by
+    the page's own clock, whatever the computer says."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900}, timezone_id=zone)
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.clock.install(time=at)
+    page.goto(_url(site, "setup.html"))
+    _ready(page)
+    return page, problems
+
+
+@pytest.mark.parametrize("zone,at", [("UTC", "2026-12-31T00:15:00Z"), ("UTC", "2026-12-31T09:15:00Z"), ("Asia/Kolkata", "2026-12-31T19:15:00Z"), ("America/Los_Angeles", "2026-12-31T23:15:00Z")])
+def test_setup_says_when_dinner_is_too_soon_for_every_oven(browser, site, zone, at):
+    page, problems = _dinner_page(browser, site, zone, at)
+    assert page.is_hidden("#dinnerWarn")
+    page.click('#cold [data-v="0"]')
+    page.fill("#dinner", _clock_in(page, 20))
+    page.wait_for_function("!document.querySelector('#dinnerWarn').hidden")
+    said = page.inner_text("#dinnerWarn")
+    assert "too soon at any set point" in said and "oven setting" not in said, said
+    assert re.search(r"Earliest dinner that works: \d+:\d\d [AP]M at \d+°F\.$", said), said
+    # the time it names is on the box's 5 min step and works: typing it clears the line
+    best = _hhmm(said, "Earliest dinner that works: ")
+    assert int(best[3:]) % 5 == 0
+    page.fill("#dinner", best)
+    page.wait_for_function("document.querySelector('#dinnerWarn').hidden")
+    page.fill("#dinner", _clock_in(page, 600))   # hours away: some oven makes it
+    page.wait_for_function("document.querySelector('#dinnerWarn').hidden")
+    page.fill("#dinner", "")
+    assert page.is_hidden("#dinnerWarn")
+    page.close()
+    assert not problems, problems
+
+
+def test_setup_dinner_line_goes_quiet_while_the_new_plan_is_on_its_way(browser, site):
+    page, problems = _dinner_page(browser, site, "UTC", "2026-12-31T04:15:00Z")
+    page.fill("#dinner", _clock_in(page, 20))
+    page.wait_for_function("!document.querySelector('#dinnerWarn').hidden")
+    page.fill("#dinner", _clock_in(page, 600))
+    # at once, before the plan for the new time arrives: the old plan's numbers must not be read against it
+    assert page.evaluate("document.querySelector('#dinnerWarn').hidden && document.querySelector('#dinnerWarn').textContent === ''")
+    page.wait_for_timeout(900)
+    assert page.is_hidden("#dinnerWarn")
+    page.close()
+    assert not problems, problems
+
+
+def test_setup_dinner_line_says_a_cold_oven_is_the_only_problem_as_a_condition(browser, site):
+    page, problems = _dinner_page(browser, site, "UTC", "2026-12-31T04:15:00Z")
+    page.click('#cold [data-v="0"]')   # preheated: the 30 min before the roast goes in count
+    page.fill("#dinner", _clock_in(page, 20))
+    page.wait_for_function("!document.querySelector('#dinnerWarn').hidden")
+    best = _hhmm(page.inner_text("#dinnerWarn"), "Earliest dinner that works: ")
+    # 20 min earlier than the earliest: the roast could still go in, but the 30 min of preheat before it does not fit
+    page.fill("#dinner", _plus(best, -20))
+    page.wait_for_function("document.querySelector('#dinnerWarn').textContent.startsWith('If the oven is not hot yet')")
+    said = page.inner_text("#dinnerWarn")
+    assert re.fullmatch(r"If the oven is not hot yet, earliest dinner is \d+:\d\d [AP]M at \d+°F\.", said), said
+    assert "too soon" not in said
+    page.click('#cold [data-v="1"]')   # a cold-start cook has no preheat to fit
+    page.wait_for_function("document.querySelector('#dinnerWarn').hidden")
+    page.close()
+    assert not problems, problems
+
+
+def test_setup_shows_the_data_folder_and_warns_when_it_is_new(browser, live):
+    """#591: the folder's full path is on the page; a folder with no cooks and no ovens gets a note, not a block."""
+    base, hub, post = live
+    page, problems = _live_page(browser, 1280, 1000)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#dataNew:not([hidden])")
+    folder = str(hub.store.root.resolve())
+    assert folder in page.inner_text("#dataFolder")
+    note = page.inner_text("#dataNew")
+    assert note.startswith(f"No earlier cooks, awards, or saved ovens were found in {folder}.") and "different copy of the app" in note
+    page.wait_for_function("!!document.querySelector('#profile option[value=\"top-loin-low-slow\"]')")
+    assert page.is_enabled("#profile")                      # a note, never a block
+    hub.cookers.add("Oven")                                  # a saved oven: the folder is not new
+    page.reload()
+    page.wait_for_selector("#dataFolder:not([hidden])")
+    assert page.is_hidden("#dataNew") and not problems
+
+
+# ------------------------------------------------------------------ asking whether the door was opened (#590)
+
+_DIP = {"at": "2026-12-24T16:10:00-08:00", "from_f": 348.0, "to_f": 305.0}
+
+
+def _asked_about_the_door(browser, site, control=True):
+    page, st, sent = _doubtful(browser, site, "phone.html", 390, 844, control)
+    page.evaluate("n => tell(n)", {"type": "notice", "id": "c/n9", "level": "warn", "t": st["now"], "cook_id": st["cook_id"],
+                                   "cook_name": st["cook_name"], "door_dip": _DIP,
+                                   "text": "The oven air dropped from 348 to 305 F. Was the door opened?"})
+    page.locator(".banner-warn button", has_text="Dismiss").first.click()    # the probe warning, to leave the question up top
+    page.wait_for_selector(".banner-warn button:has-text('Yes, door opened')")
+    return page, sent
+
+
+def test_yes_logs_the_door_at_the_start_of_the_dip(browser, site):
+    page, sent = _asked_about_the_door(browser, site)
+    if shots := os.environ.get("BROWSER_SHOTS"):
+        page.screenshot(path=f"{shots}/door-question-390.png")
+    page.locator(".banner-warn button", has_text="Yes, door opened").click()
+    page.wait_for_function("!document.querySelector('.banner-warn')")
+    assert [(c[1]["cmd"], c[1]["t"]) for c in sent] == [("door", _DIP["at"])]
+    page.close()
+
+
+def test_no_sends_nothing_and_without_control_there_is_no_question_to_answer(browser, site):
+    page, sent = _asked_about_the_door(browser, site)
+    page.locator(".banner-warn button", has_text="No").click()
+    page.wait_for_function("!document.querySelector('.banner-warn')")
+    assert sent == []
+    page.close()
+    page, _, _ = _doubtful(browser, site, "phone.html", 390, 844, control=False)
+    page.evaluate("n => tell(n)", {"type": "notice", "id": "c/n9", "level": "warn", "t": _MOVED[0]["t"], "cook_id": "x", "cook_name": "x",
+                                   "door_dip": _DIP, "text": "The oven air dropped from 348 to 305 F. Was the door opened?"})
+    page.wait_for_function("document.querySelectorAll('.banner').length === 2")
+    assert not page.locator(".banner button", has_text="Yes, door opened").count()
+    page.close()

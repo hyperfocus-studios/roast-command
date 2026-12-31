@@ -39,6 +39,7 @@ NO_CLIMB_MIN = 6.0       # a lowered oven that has not heated by now is not goin
 SETTLE_BAND_F = 10.0
 # Falling this many times faster than a closed oven cools means a door is open (or the probe was taken out).
 DOOR_COOL_TAU_MIN = 12.0
+DOOR_NEAR_MIN = 1.5      # a logged door this close to a dip (minutes) is the dip's door
 PROBE_OUT_FRAC = 0.6     # air staying under this share of the set point after a pull: the probe left with the roast
 
 
@@ -196,7 +197,7 @@ def _add_seen_doors(run: Run) -> None:
     """End a stretch at each dip, so a door nobody logged does not pass for the thermostat."""
     logged = [c.m for c in run.commands]
     for a, b in door_dips(run.m, run.f):
-        if any(run.m[a] - 1.5 <= t <= run.m[b] + 1.5 for t in logged):
+        if any(run.m[a] - DOOR_NEAR_MIN <= t <= run.m[b] + DOOR_NEAR_MIN for t in logged):
             continue
         before = [c for c in run.commands if c.m <= run.m[a]]
         if before:

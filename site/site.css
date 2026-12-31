@@ -7,7 +7,7 @@
 html{scroll-behavior:smooth;scroll-padding-top:64px}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans);font-variant-numeric:tabular-nums;font-synthesis-weight:none}
-strong,b{font-weight:400;color:var(--rc-text-hi)}
+strong,b{font-weight:400;color:var(--accent)}   /* --rc-text-hi is the body color, or nearly, in Day and High contrast */
 a{color:var(--accent)}
 .skip{position:absolute;left:-999px;top:0;background:var(--accent);color:var(--rc-text-on-accent);padding:8px 12px;z-index:20}
 .skip:focus{left:8px;top:8px}
@@ -59,6 +59,7 @@ figcaption{color:var(--dim);font-size:.85rem;margin-top:6px}
 .code{position:relative}
 pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;overflow:auto;margin:0}
 pre code{background:none;padding:0}
+.code pre{padding-right:84px}   /* the end of a long command scrolls clear of the Copy button */
 .copy{position:absolute;right:8px;top:8px;font:inherit;font-size:.8rem;background:var(--bg);color:var(--accent);border:1px solid var(--accent);border-radius:4px;padding:3px 10px;cursor:pointer}
 table{border-collapse:collapse;width:100%;margin:.5em 0 1em}
 th,td{border:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top;font-size:.92rem}
