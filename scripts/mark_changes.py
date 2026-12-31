@@ -2,8 +2,9 @@
 
     python scripts/mark_changes.py before.png after.png marked.png
 
-Each change gets a numbered box, with the same number in both pictures. Content that only moved, because something
-above it grew or went away, is not marked. Narrow and tall pictures (a phone) go side by side, wide ones one above the other.
+Each change gets a numbered box, with the same number in both pictures, and a line on top says so.
+Content that only moved, because something above it grew or went away, is not marked.
+Narrow and tall pictures (a phone) go side by side, wide ones one above the other.
 
 Take both screenshots at the same width and scale, and from the same moment of the cook (a fixture, or the demo stopped
 at one time): a clock or a live reading that moved on is a change too. On the phone page, take the visible part, not the
@@ -42,6 +43,7 @@ GAP = 14                # changes closer than this many pixels share a box
 SIDE_BY_SIDE = 700      # widest picture, in pixels, that still reads well next to its pair
 TALL = 1.6              # and any picture this much taller than wide goes side by side: a phone at double scale
 MARK = (255, 0, 200)    # not a color the app uses
+LEGEND = "Pink numbered boxes mark what changed. The same number is the same change."
 
 
 class Box(NamedTuple):
@@ -724,7 +726,13 @@ def draw(before: np.ndarray, after: np.ndarray, changes: list[Change]):
         joined = Image.new("RGB", (width, one.height + two.height), (128, 128, 128))
         joined.paste(one, (0, 0))
         joined.paste(two, (0, one.height))
-    return joined
+    # One line on top says how to read it: whoever opens the picture may not have the PR text next to it
+    explained = Image.new("RGB", (joined.width, joined.height + bar), (32, 32, 32))
+    pen = ImageDraw.Draw(explained)
+    small = ImageFont.load_default(size=min(font.size, font.size * (joined.width - pad * 4) / pen.textlength(LEGEND, font)))
+    pen.text((pad * 2, bar / 2), LEGEND, fill="white", font=small, anchor="lm")
+    explained.paste(joined, (0, bar))
+    return explained
 
 
 def main(argv: list[str] | None = None) -> int:

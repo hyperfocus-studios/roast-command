@@ -399,4 +399,6 @@ def test_the_command_writes_one_picture(tmp_path, width, side_by_side):
     marked = Image.open(paths[2])
     assert (marked.width > width * 2) if side_by_side else (marked.width == width and marked.height > 800)
     assert mark_changes.MARK in {color for _, color in marked.getcolors(1 << 24)}
+    line = np.asarray(marked)[:28, :, 0] > 128         # the line that says what the boxes mean, whole and on top
+    assert line.any() and not line[:, -4:].any() and np.nonzero(line.any(axis=0))[0].max() > 350
     assert mark_changes.main([paths[0], paths[0], paths[2]]) == 1
