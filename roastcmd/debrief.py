@@ -33,7 +33,7 @@ from .models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading
 from .oven import door_recovery
 from .probe_names import typed_name
 from .session import HISTORY_EVERY, STALE_AFTER
-from .safecheck import RECENT, around_pull, safe_result
+from .safecheck import RECENT, around_pull, safe_result, silent_probes
 from .store import PlanChange, plan_at
 from .store import CookStore, _dt, event_from_dict, plan_from_dict, plan_to_dict, roast_from_dict, roast_to_dict
 from .words import clock
@@ -269,7 +269,12 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
                                "moved. No other thermometer reading was entered to check it.")
         elif highest:
             out["reached_safe"] = min(highest.values()) >= safe_f
-            if out["reached_safe"]:
+            if out["reached_safe"] and (gone := silent_probes(eng.readings, eng.meat_probe_ids(), pull, end, safe_f, eng.t_in)):
+                r = min(gone, key=lambda r: r.temp_f)   # not known: the probe may have ended colder than any other
+                out["reached_safe"] = None
+                out["safe_why"] = (f"{typed_name(r.probe_id)} last read {r.temp_f:.0f} F at {clock(r.t)} and then went silent. No "
+                                   f"hand check of {safe_f:.0f} F or more was entered after that to settle it.")
+            elif out["reached_safe"]:
                 out["safe_skipped_f"] = [c.temp_f for c in skipped]
             elif min(highest, key=highest.__getitem__) in held:   # name the spot that read low, so the page does not say "never read that high" of a 147 F peak
                 lowest = min(highest, key=highest.__getitem__)

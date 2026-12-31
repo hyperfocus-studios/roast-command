@@ -239,3 +239,19 @@ def test_nothing_is_announced_for_a_cold_start_or_after_the_roast_is_in(tmp_path
     s.phase_change(Phase.LOW_ROAST, at(0))
     _play(s, clock, air(200, 20), 0, 20)
     assert heard == [] and not any("Oven ready" in n for n in s.prediction.notes)
+
+
+def test_the_oven_ready_note_is_taken_down_when_the_roast_goes_in(tmp_path):   # #596
+    s, clock, heard = _session(tmp_path, HOT)
+    overs = []
+    s.listeners.append(lambda e: overs.append(e) if e["type"] == "notice_over" else None)
+    _play(s, clock, air(preheat, 40), 0, 40)
+    assert len(heard) == 1 and not overs
+    (nid,) = s.notice_about
+    s.phase_change(Phase.LOW_ROAST, at(41))
+    clock.t = at(41)
+    s.predict(log=False)
+    assert [o["id"] for o in overs] == [nid] and overs[0]["t"] is not None
+    assert not s.notice_about
+    s.predict(log=False)
+    assert len(overs) == 1   # said once

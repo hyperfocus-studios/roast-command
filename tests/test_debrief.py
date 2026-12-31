@@ -1051,3 +1051,28 @@ def test_the_log_shows_a_retaken_phase_and_not_an_undone_one(store):
         (at(210), "sear_preheat", "sear_preheat"), (at(230), "sear", "sear_preheat"), (at(232), "sear_preheat", "sear"),
         (at(240), "sear", "sear_preheat")]
     assert [(x["t"], x["setpoint_f"]) for x in log if x["kind"] == "setpoint"] == [(at(0), 250), (at(202), 550)]   # not the repeats
+
+
+def silent_temps(store, extra=()):
+    """Probe 2 stops at 112 F at minute 40; probe 1 reads 155 at the pull and peaks above 165 in the rest (#579)."""
+    return chicken_temps(store, [*[meat(m, 80 + m, "tp08s-2") for m in range(10, 41, 5)], *radio(60, 84, 155), *extra])
+
+
+def test_a_probe_that_went_silent_below_safe_leaves_reached_safe_unknown(store):
+    t = silent_temps(store)
+    assert t["reached_safe"] is None and "tp08s-2 last read 120 F" in t["safe_why"] and "went silent" in t["safe_why"]
+
+
+@pytest.mark.parametrize("extra,settled", [
+    ([typed(60, 170)], False),   # before the pull
+    ([typed(72, 150)], False),   # in the rest, but too low
+    ([typed(72, 166)], True)])   # after its last reading, in the rest, at the safe temperature
+def test_only_a_safe_hand_check_in_the_rest_settles_a_silent_probe(store, extra, settled):
+    t = silent_temps(store, extra)
+    assert (t["reached_safe"] is True) is settled
+    assert t["safe_why"] is None or not settled
+
+
+def test_a_silent_probe_that_was_last_safe_does_not_hold_the_cook_back(store):
+    t = chicken_temps(store, [*[meat(m, 166, "tp08s-2") for m in (10, 20)], *radio(60, 84, 155)])
+    assert t["reached_safe"] is True

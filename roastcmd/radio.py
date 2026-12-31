@@ -266,6 +266,7 @@ class RadioService:
         self.last_heard: datetime | None = None   # any line rtl_433 printed, usable or not (new id, probe unplugged)
         self.silent_since: datetime | None = None   # last_packet when the radio went silent; None = not silent
         self.receiver_error: str | None = None   # set while rtl_433 keeps ending at once without a word (#274); what it said
+        self.start_error: str | None = None      # why the radio did not start, as the cook reads it (#584); None once it runs
         self.receiver_kind = ""                  # "busy", "missing" or "other" (see ingest.rtl433.receiver_error_of)
         self._stop = threading.Event()
         self._starting = threading.Lock()  # one rtl_433 per dongle, however many callers start it
@@ -458,6 +459,15 @@ class RadioService:
         except RadioError:
             return {}
 
+    def bluetooth_probes(self) -> set[str]:
+        """The probes in the map that connect by Bluetooth, not by radio."""
+        from . import device_models
+        try:
+            return {a.probe_id for a in self.load_map().assignments
+                    if (m := device_models.by_model(a.model)) is not None and m.transport == "ble"}
+        except RadioError:
+            return set()
+
     def labels(self) -> dict[str, str]:
         try:
             return {a.probe_id: a.label for a in self.load_map().assignments if a.label}
@@ -476,7 +486,14 @@ class RadioService:
         with self._starting:
             if self.running and self.check():
                 return [(a.probe_id, a.role.value) for a in self.probe_map.assignments]
-            return self._start(on_reading, on_watch, watch_every_s)
+            try:
+                out = self._start(on_reading, on_watch, watch_every_s)
+            except RadioError as e:   # told on the Probes page and in the log, not only once as a notice at start-up
+                self.start_error = str(e)
+                logging.getLogger("roastcmd.radio").warning("radio did not start: %s", e)
+                raise
+            self.start_error = None
+            return out
 
     # A new transmitter id after a battery change is only followed when the person says so
     # (decided by mshark1 on #102): AutoRelinker proposes, the person answers.
