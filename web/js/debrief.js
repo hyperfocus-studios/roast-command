@@ -361,7 +361,6 @@ function crew(d) {
   list.forEach(row);
   $('crewForm').hidden = false;
   window.addEventListener('beforeunload', e => { if (unsaved) e.preventDefault(); });
-  edits.push(['crew', () => unsaved || $('crewSave').disabled]);   // disabled: being saved
   $('crewAdd').addEventListener('click', () => { if (rows.children.length < 12) row().focus(); say('Not saved'); });
   rows.addEventListener('input', () => say('Not saved'));
   $('crewForm').addEventListener('submit', async e => {
@@ -419,7 +418,7 @@ function exporter(d) {
     if (open.length) { say(`Not downloaded: save changes to ${open.join(' and ')} first`, true); return; }
     $('exportBtn').disabled = true; say('Preparing…');
     try {
-      const r = await fetch(`/api/cooks/${encodeURIComponent(d.id)}/export?names=${$('exportNoNames').checked ? 0 : 1}`, { headers: { 'X-Roast-Key': KEY } });
+      const r = await fetch(`/api/cooks/${encodeURIComponent(d.id)}/export?names=0`, { headers: { 'X-Roast-Key': KEY } });
       if (r.ok) {
         const url = URL.createObjectURL(await r.blob());
         const name = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '');

@@ -8603,8 +8603,7 @@ def test_a_transmitter_that_goes_quiet_while_the_dialog_is_open_cannot_be_saved(
     assert not problems, "\n".join(problems)
 
 
-@pytest.mark.parametrize("names", [True, False])
-def test_a_past_cook_downloads_as_a_zip_with_or_without_its_crew(browser, live, names):
+def test_a_past_cook_downloads_as_a_zip_without_its_crew(browser, live):
     import zipfile
 
     from roastcmd.models import CrewMember
@@ -8614,13 +8613,11 @@ def test_a_past_cook_downloads_as_a_zip_with_or_without_its_crew(browser, live, 
     hub.store.save_crew(cid, (CrewMember("Mike"),))
     page, problems = _live_page(browser)
     page.goto(f"{base}/debrief.html?cook={cid}&key={LIVE_KEY}")
-    if not names:
-        page.get_by_label("Leave out crew names").check()
     with page.expect_download() as got:
         page.get_by_role("button", name="Download cook").click()
     assert got.value.suggested_filename == f"cook-{cid}.zip" and LIVE_KEY not in got.value.url
     with zipfile.ZipFile(got.value.path()) as z:
-        assert json.loads(z.read("roast.json")).get("crew", []) == ([{"name": "Mike"}] if names else [])
+        assert "crew" not in json.loads(z.read("roast.json"))
         assert "rtl433_raw.jsonl" not in z.namelist()
     page.wait_for_function("document.getElementById('exportMsg').textContent === 'Download started'")
     assert page.locator("#exportBtn").is_enabled()
@@ -8629,29 +8626,26 @@ def test_a_past_cook_downloads_as_a_zip_with_or_without_its_crew(browser, live, 
 
 
 def test_an_export_waits_for_unsaved_changes(browser, live):
-    """A crew name taken off but not saved would still be in the zip."""
-    from roastcmd.models import CrewMember, Phase, PhaseEvent, Roast
+    """The zip holds only what is saved."""
+    from roastcmd.models import Phase, PhaseEvent, Roast
     from roastcmd.profiles import plan_for
     base, hub, _ = live
     t = datetime.now(timezone.utc) - timedelta(hours=4)
-    cid = hub.store.create(Roast(9, 9, 19, ribs=4, start_temp_f=38, crew=(CrewMember("Mike"),)), plan_for(), t, "rib")
+    cid = hub.store.create(Roast(9, 9, 19, ribs=4, start_temp_f=38), plan_for(), t, "rib")
     for hours, phase in enumerate((Phase.LOW_ROAST, Phase.REST, Phase.DONE)):
         hub.store.append_event(cid, PhaseEvent(t + timedelta(hours=hours), phase))
     page, problems = _live_page(browser)
     page.goto(f"{base}/debrief.html?cook={cid}&key={LIVE_KEY}")
     said = "document.getElementById('exportMsg').textContent === "
-    page.locator("#crewRows").get_by_role("button", name="Remove").click()
     page.locator("#notes").fill("oven ran hot")
     page.locator("#noteAddBtn").click()
     page.locator("#noteText").fill("fan on")
     asked: list[str] = []
     page.on("request", lambda r: asked.append(r.url) if "/export" in r.url else None)
     page.get_by_role("button", name="Download cook").click()
-    page.wait_for_function(said + "'Not downloaded: save changes to log and crew and notes first'")
+    page.wait_for_function(said + "'Not downloaded: save changes to log and notes first'")
     assert not asked
     page.locator("#noteCancel").click()
-    page.locator("#crewSave").click()
-    page.wait_for_function("document.getElementById('crewMsg').textContent === 'Saved'")
     page.locator("#saveBtn").click()
     page.wait_for_function("document.getElementById('saveMsg').textContent === 'Saved'")
     with page.expect_download():

@@ -333,7 +333,7 @@ python -m roastcmd.archive export COOK_ID [-o FILE] [--raw] [--no-names]     # w
 python -m roastcmd.archive import FILE
 ```
 
-On a page: open the cook under Past cooks and use "Export this cook" (only with the control key; there is no import button yet).
+On a page: open the cook under Past cooks and use "Export this cook" (only with the control key). It always leaves out the crew's names and the raw radio log. There is no import button yet.
 
 The server does the same with `GET /api/cooks/{id}/export` and `POST /api/cooks/import`, both with the
 control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
