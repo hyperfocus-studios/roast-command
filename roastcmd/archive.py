@@ -29,7 +29,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from . import timed_notes
+from . import identity, timed_notes
 from .limits import OPTIONAL, PLAN_LIMITS, SETPOINT_F, check_cook, check_number
 from .models import Status
 from .notices import LEVELS, MAX_TEXT, NOTICES_FILE, read_bytes
@@ -37,7 +37,7 @@ from .profiles import check_cut
 from .store import PLANS_FILE, CookStore, crew_from_list, crew_to_list, event_from_dict, parse_readings, plan_from_dict, reading_from_dict, roast_from_dict
 
 MB = 1024 * 1024
-MANIFEST = "export.json"     # in the zip only: which cook it was and when it was exported
+MANIFEST = "export.json"     # in the zip only: which cook it was, its guid and app versions (identity.py), and when and by which version it was exported
 IMPORTED = "imported.json"   # in an imported cook's folder only
 REQUIRED = ("roast.json", "plan.json")
 LOGS = ("readings.jsonl", "events.jsonl", "predictions.jsonl")
@@ -239,7 +239,13 @@ def export_cook(store: CookStore, cid: str, raw: bool = False, now: datetime | N
     for n in (TIMED_NOTES, PLANS):   # nothing in it: a version from before the file existed can still import the cook
         if not files.get(n):
             files.pop(n, None)
-    files[MANIFEST] = json.dumps({"cook_id": _portable_id(cid), "exported_at": now.isoformat()}, indent=2).encode()
+    try:
+        who = identity.ensure(d)
+    except OSError:   # a guid that cannot be saved would be another one next time
+        who = {}
+    # In the manifest, not a file of its own: a version from before guids refuses a zip with a file it does not know.
+    files[MANIFEST] = json.dumps({"cook_id": _portable_id(cid), "exported_at": now.isoformat(), "exported_by": identity.BUILD, **who},
+                                 indent=2).encode()
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for n, data in files.items():
@@ -434,6 +440,8 @@ def _check_contents(files: dict[str, bytes], now: datetime) -> tuple[str | None,
         if original is not None and not (isinstance(original, str) and COOK_ID.fullmatch(original)
                                          and not WINDOWS_DEVICE.fullmatch(original)):
             raise ValueError("cook_id is not a cook id")
+        if "guid" in objects[MANIFEST]:
+            identity.check(objects[MANIFEST])
         for name in (*LOGS, *LINE_LOGS, RAW):
             first = last = None
             log = text.get(name, "")
@@ -480,7 +488,9 @@ def import_cook(store: CookStore, data: bytes, now: datetime | None = None) -> I
     now = now or datetime.now().astimezone()
     files = _read_zip(data)
     original, began = _check_contents(files, now)
-    files.pop(MANIFEST, None)
+    manifest = _parse(files.pop(MANIFEST, b"{}").decode("utf-8"))
+    if "guid" in manifest:   # the same cook keeps its guid on every machine; one without gets its own when it is opened or exported
+        files[identity.IDENTITY_FILE] = json.dumps(identity.check(manifest), indent=2).encode()
     files["roast.json"] = _cleaned_crew(files["roast.json"])
     files[IMPORTED] = json.dumps({"original_id": original, "imported_at": now.isoformat()}, indent=2).encode()
     # list_cooks wants roast.json directly in a cook's folder, so it never sees this one.
@@ -488,7 +498,7 @@ def import_cook(store: CookStore, data: bytes, now: datetime | None = None) -> I
     try:
         cook = tmp / "cook"
         cook.mkdir(parents=True)
-        for name in (*REQUIRED, *LOGS, *LINE_LOGS, RAW, NOTES, IMPORTED):
+        for name in (*REQUIRED, *LOGS, *LINE_LOGS, RAW, NOTES, IMPORTED, identity.IDENTITY_FILE):
             if name in files or name in LOGS:
                 (cook / name).write_bytes(files.get(name, b""))
         return Imported(_move_into_place(store, cook, original or store.new_cook_id(began, "imported")), original)

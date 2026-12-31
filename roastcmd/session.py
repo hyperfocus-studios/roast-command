@@ -20,6 +20,7 @@ from dataclasses import fields, replace
 from datetime import datetime, timedelta
 from typing import Any
 
+from . import identity
 from .alerts import (BY_CLOCK, FIRST_READING, PULL_SOON, PULL_WARN_MIN, Kitchen, PullAlarm, ReadingRequests, active_alarm,
                      ended_steps, first_reading_request, moved_alerts, no_meat_reading, possible_steps, pull_alerts,
                      step_alerts)
@@ -87,6 +88,10 @@ class CookSession:
     def __init__(self, store: CookStore, cid: str, eng: CookEngine, clock=None):
         self.store, self.cid, self.eng = store, cid, eng
         self.clock = clock or RealClock()
+        try:
+            identity.note_run(store.path(cid), self.clock.now())
+        except OSError:   # a cook that cannot save this still runs
+            pass
         self.lock = threading.RLock()
         self.listeners: list[Listener] = []
         self.undo_stack: list[tuple[str, object]] = []
