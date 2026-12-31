@@ -1,5 +1,6 @@
 """The unit tests are dealt out into parts for CI, by file (tests/unit_shard.py)."""
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -25,6 +26,15 @@ def test_the_two_parts_add_up_to_every_test_and_no_file_is_split():
     assert sorted(parts[0] + parts[1]) == sorted(everything)
     files = [{t.split("::")[0] for t in part} for part in parts]
     assert not files[0] & files[1]
+
+
+def test_the_workflow_runs_every_part():
+    """A part missing from the list in tests.yml would leave its tests out while the required checks stay green."""
+    jobs = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8").split("  browser-part:")[0]
+    lists = re.findall(r"shard: \[(.*)\]", jobs)
+    assert len(lists) == 1      # Windows and Ubuntu share it
+    shards = lists[0].split(", ")
+    assert shards == [f"{i}/{len(shards)}" for i in range(1, len(shards) + 1)]
 
 
 def test_a_wrong_part_stops_the_run():

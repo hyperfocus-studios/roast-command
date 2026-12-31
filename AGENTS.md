@@ -32,7 +32,7 @@ The browser tests need
 Before you open a PR, run `--quick` and the test files for what you changed. CI runs the full suite, the browser
 tests and the backtest on every PR, drafts included, so open it as a draft and mark it ready when CI is green.
 The unit tests run there in two parts on each system: `tests/unit_shard.py` deals the test files out, and a new file needs
-no entry. To repeat one part, set `UNIT_SHARD=1/2` and run `python -m pytest`.
+no entry. To repeat one part, set `UNIT_SHARD=1/2` and run `python -m pytest --ignore=tests/browser`.
 Two cases need more: engine changes need the backtest on `master` and on your branch (CI only checks that the goal
 is met), and a new cook profile needs the runs in `docs/NEW_PROFILE.md`.
 
