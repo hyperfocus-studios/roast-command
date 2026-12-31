@@ -193,17 +193,27 @@ def test_assignment_log_skips_a_half_written_line(tmp_path):
 
 
 def test_readings_from_a_replayed_radio_session_are_routed(tmp_path):
-    """rtl_433 stand-in: waits until both cooks exist, then prints tests/fixtures/rtl433_session.jsonl."""
-    code = "import sys, time; time.sleep(1.0); sys.stdout.write(open(sys.argv[1], encoding='utf-8').read())"
+    """rtl_433 stand-in: waits for a file made once both cooks exist, then prints tests/fixtures/rtl433_session.jsonl."""
+    go = tmp_path / "go"
+    code = ("import os, sys, time\nwhile not os.path.exists(sys.argv[2]): time.sleep(0.05)\n"
+            "sys.stdout.write(open(sys.argv[1], encoding='utf-8').read())")
     probes = json.loads((FIX / "probes.json").read_text(encoding="utf-8"))
-    hub = radio_hub(tmp_path, probes, [sys.executable, "-c", code, str(FIX / "rtl433_session.jsonl")])
+    hub = radio_hub(tmp_path, probes, [sys.executable, "-c", code, str(FIX / "rtl433_session.jsonl"), str(go)])
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         a = start(c, RIB, probes=["tp08s-1", "tp07s-1"])
         b = start(c, LOIN, probes=["tp07s-1"], share=["tp07s-1"])
-        end = time.monotonic() + 15
-        while time.monotonic() < end and not (hub.radio_dir / "unassigned.jsonl").exists():
+        go.touch()   # only now does the stand-in print, so cook b never misses a reading
+        # wait for what the test checks (both cooks have their probes), not for a file and a fixed pause: a slow
+        # runner can write unassigned.jsonl well before the last reading is routed (#453)
+        end = time.monotonic() + 30
+        while True:
+            ra, rb = hub.store.load(a)[2], hub.store.load(b)[2]
+            done = ({r.probe_id for r in ra} >= {"tp08s-1", "tp07s-1"} and {r.probe_id for r in rb} >= {"tp07s-1"}
+                    and (hub.radio_dir / "unassigned.jsonl").exists())
+            if done or time.monotonic() > end:
+                break
             time.sleep(0.1)
-        time.sleep(0.3)
+        time.sleep(0.3)   # a moment for any later reading, so the equality checks below see the whole replay
         ra, rb = hub.store.load(a)[2], hub.store.load(b)[2]
         assert {r.probe_id for r in ra} == {"tp08s-1", "tp07s-1"} and {r.probe_id for r in rb} == {"tp07s-1"}
         assert [r.temp_f for r in ra if r.probe_id == "tp07s-1"] == [r.temp_f for r in rb]

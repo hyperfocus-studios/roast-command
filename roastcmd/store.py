@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+import threading
 import time
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime
@@ -203,13 +204,16 @@ def _slug(s: str) -> str:
 
 def _replace(tmp: Path, path: Path, tries: int = 10, wait_s: float = 0.02) -> None:
     """os.replace, trying again for a moment if Windows refuses because a reader (the debrief page, an export, a
-    backup or virus scanner) has `path` open. Other errors, and a reader that never lets go, raise as before."""
+    backup or virus scanner) has `path` open. Other errors, and a reader that never lets go, raise as before.
+    The window stays short because some callers save while holding the hub lock, which the tick also needs."""
     for attempt in range(tries):
         try:
             os.replace(tmp, path)
             return
-        except PermissionError:
-            if attempt == tries - 1:
+        except (PermissionError, FileNotFoundError) as e:
+            # Windows also answers "not found" for a moment while another handle is deleting or replacing `path`;
+            # only keep trying if our own temp file is still there, otherwise something else is wrong.
+            if attempt == tries - 1 or (isinstance(e, FileNotFoundError) and not tmp.exists()):
                 raise
             time.sleep(wait_s)
 
@@ -217,7 +221,9 @@ def _replace(tmp: Path, path: Path, tries: int = 10, wait_s: float = 0.02) -> No
 def _write_whole(path: Path, text: str) -> None:
     """Replace `path` with `text` so a crash or power outage leaves the old file or the new one, never half of it.
     plan.json is rewritten as the pull moves, and a cook whose file is cut short cannot be resumed."""
-    tmp = path.with_name(path.name + ".tmp")
+    # A name of its own, so two writers of one file (the live cook and a save from another thread) never share a temp
+    # file: the second replace would find it already moved and fail with "file not found".
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(text)
