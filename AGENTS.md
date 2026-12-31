@@ -68,6 +68,11 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 
 - Work on a branch and open a PR against `master`. Do not push to `master`.
 - Keep a PR to one change. If it depends on another open PR, say which one.
+- Merge `master` into an open PR only when there is a conflict, or when `master` has changed the same area since CI last
+  ran, so the old result may no longer hold (a shared contract such as `roastcmd/models.py` counts as the same area for
+  every PR that uses it). Being behind `master` is not a reason: GitHub does not require a PR to be up to date, and each
+  update runs all of CI again. If you have other commits to push, push them together with the update.
+- CI also runs on `master` after each merge. If two PRs that passed alone fail together there, fix that before merging more.
 - **Leftovers go in an issue, not in the PR.** An improvement you notice on the way, or a problem the PR did not cause,
   gets its own issue, so the PR does not need another review round. Fix it in the PR only if the PR caused it or it is
   a food-safety problem.
