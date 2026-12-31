@@ -27,3 +27,6 @@
 .cuts-list ul,.cuts-other ul{margin:0;padding:0 0 0 18px}
 .cuts-list li small{color:var(--rc-text-secondary)}
 @media (max-width:900px){.cuts{grid-template-columns:minmax(0,1fr)}}
+.cuts-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.cuts-tabs button[aria-pressed=true]{background:var(--rc-tint-info);border-color:var(--rc-accent);color:var(--rc-text-primary)}
+#chart[hidden],#noDrawing[hidden]{display:none}

@@ -27,21 +27,23 @@
 </header>
 <main>
   <h1 class="pageh">Cuts</h1>
-  <p class="rc-lede">Beef, by section. Hover, tap, or press Enter on a section to see its cuts and what the app can plan. Spike: beef only.</p>
+  <p class="rc-lede">Pick an animal, then hover, tap, or press Enter on a section to see its cuts and what the app can plan. Cuts with no profile say coming soon. Spike: only beef has a drawing.</p>
   <p id="msg" class="msg" role="status"></p>
+  <div id="animals" class="cuts-tabs" role="group" aria-label="Animal"></div>
   <div class="cuts">
     <div class="cuts-draw">
       <svg id="chart" viewBox="0 0 600 310" role="group" aria-label="Beef sections">
         <title>Beef sections</title>
         <g id="regions"></g>
       </svg>
+      <p id="noDrawing" class="cuts-card hint" hidden>Drawing coming soon. The list has its cuts.</p>
       <aside id="card" class="cuts-card" aria-live="polite" aria-label="Section details"></aside>
     </div>
     <nav id="list" class="cuts-list" aria-label="Cuts by section"></nav>
   </div>
   <section id="other" class="cuts-other" hidden>
-    <h2>Not on this chart</h2>
-    <p class="rc-lede">The app also plans these. They are not beef, so the spike does not draw them.</p>
+    <h2>Not on any chart yet</h2>
+    <p class="rc-lede">The app plans these, but no section holds them.</p>
     <ul id="otherList"></ul>
   </section>
 </main>

@@ -19,12 +19,31 @@ const BEEF = [
   { id: 'plate', name: 'Plate', pts: '205,160 316,160 312,215 200,215', cuts: [{ name: 'Skirt steak' }, { name: 'Short ribs' }] },
   { id: 'flank', name: 'Flank', pts: '316,160 450,160 446,210 312,215', cuts: [{ name: 'Flank steak' }] },
 ];
+const L = (id, name, ...cuts) => ({ id, name, cuts: cuts.map(c => typeof c === 'string' ? { name: c } : c) });
+// Animals with no drawing yet are lists only (names, no polygons). Names are the butcher's, not food facts.
+const ANIMALS = [
+  { id: 'beef', name: 'Beef', regions: BEEF },
+  { id: 'pork', name: 'Pork', regions: [L('pork-shoulder', 'Shoulder', 'Boston butt', 'Picnic shoulder'),
+    L('pork-loin', 'Loin', { name: 'Boneless loin roast', cut: 'pork_loin' }, 'Pork chops', 'Tenderloin'),
+    L('pork-rib', 'Rib', { name: 'Bone-in rib roast', cut: 'pork_rib_roast' }, 'Baby back ribs'),
+    L('pork-belly', 'Belly', 'Bacon', 'Spare ribs', 'Fresh belly'), L('pork-leg', 'Leg', 'Fresh ham', 'Ham hock')] },
+  { id: 'lamb', name: 'Lamb', regions: [L('lamb-shoulder', 'Shoulder', 'Shoulder roast', 'Shoulder chops'), L('lamb-rack', 'Rack', 'Rack of lamb', 'Rib chops'),
+    L('lamb-loin', 'Loin', 'Loin chops', 'Saddle'), L('lamb-leg', 'Leg', 'Leg of lamb', 'Butterflied leg'), L('lamb-shank', 'Shank', 'Lamb shank'), L('lamb-breast', 'Breast', 'Breast', 'Riblets')] },
+  { id: 'chicken', name: 'Chicken', regions: [L('chicken-whole', 'Whole bird', { name: 'Whole chicken', cut: 'chicken' }, 'Spatchcocked chicken'), L('chicken-parts', 'Parts', 'Breast', 'Thigh', 'Drumstick', 'Wings')] },
+  { id: 'turkey', name: 'Turkey', regions: [L('turkey-whole', 'Whole bird', 'Whole turkey', 'Spatchcocked turkey'), L('turkey-parts', 'Parts', 'Breast', 'Legs and thighs', 'Wings')] },
+  { id: 'duck', name: 'Duck and game birds', regions: [L('duck', 'Duck', 'Whole duck', 'Duck breast', 'Duck legs'), L('goose', 'Goose', 'Whole goose'), L('small-birds', 'Small birds', 'Cornish hen', 'Quail', 'Pheasant')] },
+  { id: 'rabbit', name: 'Rabbit', regions: [L('rabbit-whole', 'Whole', 'Whole rabbit'), L('rabbit-parts', 'Parts', 'Saddle', 'Hind legs', 'Forelegs')] },
+  { id: 'venison', name: 'Venison', regions: [L('venison-loin', 'Loin', 'Backstrap', 'Tenderloin'), L('venison-leg', 'Leg', 'Hind leg roast', 'Round steak'), L('venison-front', 'Front', 'Shoulder roast', 'Neck roast', 'Ribs')] },
+  { id: 'bison', name: 'Bison', regions: [L('bison-rib', 'Rib', 'Rib roast', 'Rib-eye steak'), L('bison-loin', 'Loin', 'Strip steak', 'Tenderloin', 'Sirloin'), L('bison-front', 'Front', 'Chuck roast', 'Brisket'), L('bison-round', 'Round', 'Top round roast')] },
+  { id: 'seafood', name: 'Seafood', regions: [L('fish', 'Fish', 'Salmon fillet', 'Whole fish', 'Tuna steak', 'Cod fillet'), L('shellfish', 'Shellfish', 'Shrimp', 'Lobster', 'Crab', 'Scallops')] },
+];
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const centre = r => r.at || r.pts.split(' ').map(p => p.split(',').map(Number)).reduce((a, [x, y], _, l) => [a[0] + x / l.length, a[1] + y / l.length], [0, 0]).map(Math.round);
 
-let profiles = [], times = {}, open = null, pinned = null;   // open: the section shown; pinned: opened by click, tap or key
+let profiles = [], times = {}, open = null, pinned = null, animal = ANIMALS[0];   // open: the section shown; pinned: opened by click, tap or key
 const byCut = c => profiles.filter(p => p.cut === c);
-const section = id => BEEF.find(r => r.id === id);
+const section = id => animal.regions.find(r => r.id === id);
+const allCuts = () => ANIMALS.flatMap(a => a.regions.flatMap(r => r.cuts.map(c => c.cut).filter(Boolean)));
 
 function profileHtml(p) {
   const t = times[p.id];
@@ -36,7 +55,7 @@ function profileHtml(p) {
 function cutHtml(c) {
   const ps = c.cut ? byCut(c.cut) : [];
   return `<li data-cut="${esc(c.name)}"><b>${esc(c.name)}</b>` +
-    (ps.length ? ps.map(profileHtml).join('') : '<div class="none">No profile in the app yet.</div>') + '</li>';
+    (ps.length ? ps.map(profileHtml).join('') : '<div class="none" title="Coming soon">Coming soon. No profile in the app yet.</div>') + '</li>';
 }
 function drawCard() {
   const r = open && section(open), el = $('card');
@@ -50,8 +69,8 @@ function close() { const had = pinned; open = pinned = null; drawCard(); if (had
 
 function drawChart() {
   $('regions').innerHTML =
-    '<path class="body" d="M130,92 Q92,96 52,138 Q36,160 52,176 Q92,174 130,160"/><circle cx="84" cy="130" r="3" fill="currentColor" class="body"/><path class="body" d="M568,110 Q588,120 590,160"/>' +
-    BEEF.map(r => { const [x, y] = centre(r); const has = r.cuts.some(c => c.cut && byCut(c.cut).length);
+    (animal.id === 'beef' ? '<path class="body" d="M130,92 Q92,96 52,138 Q36,160 52,176 Q92,174 130,160"/><circle cx="84" cy="130" r="3" fill="currentColor" class="body"/><path class="body" d="M568,110 Q588,120 590,160"/>' : '') +
+    animal.regions.filter(r => r.pts).map(r => { const [x, y] = centre(r); const has = r.cuts.some(c => c.cut && byCut(c.cut).length);
       return `<g class="reg${has ? ' has' : ''}" data-id="${r.id}" role="button" tabindex="0" aria-expanded="false" aria-label="${esc(r.name)}${has ? ', has profiles' : ''}">` +
         `<path d="M${r.pts.replace(/ /g, ' L')}Z"/><text x="${x}" y="${y + 6}">${esc(r.label || r.name)}</text></g>`; }).join('');
   for (const g of document.querySelectorAll('#chart .reg')) {
@@ -63,12 +82,12 @@ function drawChart() {
   }
 }
 function drawList() {
-  $('list').innerHTML = '<h2>Cuts by section</h2>' + BEEF.map(r => `<section data-id="${r.id}"><h3><button type="button" data-id="${r.id}">${esc(r.name)}</button></h3><ul>` +
+  $('list').innerHTML = '<h2>Cuts by section</h2>' + animal.regions.map(r => `<section data-id="${r.id}"><h3><button type="button" data-id="${r.id}">${esc(r.name)}</button></h3><ul>` +
     r.cuts.map(c => `<li data-cut="${esc(c.name)}">${esc(c.name)}${c.cut && byCut(c.cut).length ? ' <small>(has a profile)</small>' : ''}</li>`).join('') + '</ul></section>').join('');
   for (const b of document.querySelectorAll('#list button')) b.addEventListener('click', () => show(b.dataset.id, true));
 }
 function drawOther() {
-  const placed = new Set(BEEF.flatMap(r => r.cuts.map(c => c.cut).filter(Boolean)));
+  const placed = new Set(allCuts());
   const rest = [...new Map(profiles.filter(p => !placed.has(p.cut)).map(p => [p.cut, cap(p.cut_name)]))];
   $('otherList').innerHTML = rest.map(([c, n]) => `<li data-cut-id="${esc(c)}">${esc(n)}</li>`).join('');
   $('other').hidden = !rest.length;
@@ -77,20 +96,31 @@ function drawOther() {
 // The typical time to the pull is the planner's, for the profile's example size. The fixture holds one preview, so there it is left out.
 async function loadTimes() {
   if (FIXTURE) return;
-  const placed = new Set(BEEF.flatMap(r => r.cuts.map(c => c.cut).filter(Boolean)));
-  await Promise.allSettled(profiles.filter(p => placed.has(p.cut)).map(async p => {
+  await Promise.allSettled(profiles.map(async p => {
     const [weight_lb, length_in, girth_in] = p.example;
     times[p.id] = (await planPreview({ weight_lb, length_in, girth_in, profile: p.id })).prior_minutes.p50;
   }));
   drawCard();
 }
 
+function drawTabs() {
+  $('animals').innerHTML = ANIMALS.map(a => `<button type="button" data-animal="${a.id}" aria-pressed="${a === animal}">${esc(a.name)}</button>`).join('');
+  for (const b of document.querySelectorAll('#animals button')) b.addEventListener('click', () => {
+    animal = ANIMALS.find(a => a.id === b.dataset.animal); open = pinned = null;
+    drawTabs(); drawAll();
+  });
+}
+function drawAll() {
+  const drawn = animal.regions.some(r => r.pts);
+  $('chart').toggleAttribute('hidden', !drawn); $('noDrawing').hidden = drawn;
+  drawChart(); drawList(); drawCard();
+}
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && (open || pinned)) close(); });
 addEventListener('pointerdown', e => { if (pinned && !e.target.closest('#chart, #card, #list')) close(); });
 (async () => {
   try { profiles = (await getProfiles()).profiles; }
   catch (e) { console.warn(e); $('msg').textContent = 'Could not load the cook profiles. Check that the server is running, then reload this page.'; }
-  drawChart(); drawList(); drawOther(); drawCard();
+  drawTabs(); drawAll(); drawOther();
   document.body.dataset.ready = '1';
   loadTimes();
 })();

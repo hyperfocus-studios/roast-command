@@ -118,16 +118,35 @@ def test_a_cut_with_a_profile_shows_the_profiles_own_temperatures_and_one_withou
     assert [s[0] for s in shown] == [p["id"] for p in prime]
     for (_, text), p in zip(shown, prime):
         assert f"Pull at {p['pull_temp_f']:g}°F" in text and p["name"] in text
-    assert page.locator("#card [data-cut='Rib-eye steak'] .none").inner_text() == "No profile in the app yet."
+    assert page.locator("#card [data-cut='Rib-eye steak'] .none").inner_text() == "Coming soon. No profile in the app yet."
     assert page.locator("#card [data-profile] a").first.get_attribute("href").startswith("/setup.html?profile=prime-rib")
     page.close()
 
 
-def test_cuts_the_app_plans_that_are_not_beef_are_listed_below_the_chart(browser, site):
+def test_every_cut_the_app_plans_sits_in_some_animal_and_pork_shows_its_profiles(browser, site):
     page, _ = _open(browser, site)
-    other = page.eval_on_selector_all("#otherList li", "els => els.map(e => e.dataset.cutId)")
     catalog = json.loads((ROOT / "web/fixtures/profiles.json").read_text())["profiles"]
-    assert set(other) == {p["cut"] for p in catalog} - {"prime_rib", "top_loin", "tri_tip"}
+    assert page.is_hidden("#other")   # nothing is left off every chart
+    page.click("#animals button[data-animal='pork']")
+    assert page.is_hidden("#chart") and page.is_visible("#noDrawing")   # list only for now
+    page.click("#list button[data-id='pork-loin']")
+    loin = next(p for p in catalog if p["cut"] == "pork_loin")
+    text = page.inner_text("#card [data-profile]")
+    assert f"Pull at {loin['pull_temp_f']:g}°F" in text and f"Safe at {loin['safe_temp_f']:g}°F" in text
+    page.click("#animals button[data-animal='chicken']")
+    page.click("#list button[data-id='chicken-whole']")
+    assert page.locator("#card [data-profile]").count() >= 1
+    page.close()
+
+
+def test_the_list_only_animals_are_there_and_say_coming_soon(browser, site):
+    page, _ = _open(browser, site)
+    names = page.eval_on_selector_all("#animals button", "els => els.map(e => e.textContent)")
+    for want in ("Beef", "Pork", "Lamb", "Chicken", "Turkey", "Rabbit", "Venison", "Bison", "Seafood"):
+        assert want in names
+    page.click("#animals button[data-animal='seafood']")
+    page.click("#list button[data-id='fish']")
+    assert page.locator("#card .none").first.get_attribute("title") == "Coming soon"
     page.close()
 
 
