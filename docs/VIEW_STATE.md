@@ -544,8 +544,9 @@ Other endpoints:
 
 ## Past cooks
 
-The server computes these from the cook's folder each time (`roastcmd/debrief.py`), so nothing is
-saved and they work for any cook, finished or not. Times, units and errors (`{ok, message}`) are as
+The server computes these from the cook's folder (`roastcmd/debrief.py`), so nothing is
+saved and they work for any cook, finished or not. A debrief is computed each time; a line of the list is kept in memory
+until the cook's files change. Times, units and errors (`{ok, message}`) are as
 above. Reading needs no key. An id that is not in the cooks folder is a 404; a cook whose files are
 missing or can't be read is a 400 (and listed with a `problem`).
 
