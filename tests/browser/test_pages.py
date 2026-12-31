@@ -5002,8 +5002,15 @@ def test_the_setup_cut_quality_points_at_its_faq_answer_and_fits_a_phone(browser
 def test_the_cut_quality_faq_maps_grades_from_other_countries_to_a_choice(browser, site):
     page, problems = _open(browser, site, "faq.html", 390, 844)
     text = page.evaluate("document.getElementById('cut-quality').textContent")
-    for label in ("Canada:", "Australia:", "South Korea:", "Japan:", "UK and EU:", "5 stars", "1++"):
-        assert label in text, label
+    lines = {li.split(":")[0]: " ".join(li.split()) for li in page.evaluate(
+        "[...document.querySelectorAll('#cut-quality li')].map(li => li.textContent)")}
+    assert "A and AA are Budget or tough, AAA is Typical, Prime is Premium" in lines["Canada"]
+    assert "MSA graded or MSA 3 stars is Typical, 4 and 5 stars are Premium" in lines["Australia"]
+    assert "1++ and 1+ are Premium, 1 is Typical, 2 and 3 are Budget or tough" in lines["South Korea"]
+    assert "pork" in lines["South Korea"]
+    assert "ending in 4 or 5 is Premium" in lines["Japan"] and "Wagyu" in lines["Japan"]
+    assert "leave it on Not stated" in lines["UK and EU"]
+    assert "US beef with no grade" in text
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
     page.close()
     assert not problems, "\n".join(problems)
