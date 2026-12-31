@@ -48,8 +48,17 @@ def browser():
         b.close()
 
 
-def _open(browser, site, w=1440, h=900):
+# Every animation frame comes this much later, as on a busy runner. Frames still run in the order they were asked for.
+SLOW_FRAMES = """
+  window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), %d);
+  window.cancelAnimationFrame = id => clearTimeout(id);
+"""
+
+
+def _open(browser, site, w=1440, h=900, frame_delay_ms=0):
     page = browser.new_page(viewport={"width": w, "height": h}, timezone_id="America/Los_Angeles")
+    if frame_delay_ms:
+        page.add_init_script(SLOW_FRAMES % frame_delay_ms)
     errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(site + URL)
@@ -59,13 +68,42 @@ def _open(browser, site, w=1440, h=900):
     return page
 
 
+# The slider moves the replay clock on the next frame, and the page is redrawn on the one after. So the header clock
+# agreeing with the replay clock is not enough: just after a move both can still show the old place. The last frame is
+# for a header clock drawn by its own one-second timer, ahead of the rest of the page.
+# (A loop here, not page.wait_for_function: that does not wait for an async function's answer.)
+SETTLE = """async timeout => {
+  const { store } = await import('./js/state.js');
+  const { ampm, clock } = await import('./js/util.js');
+  const r = document.getElementById('scrub-r'), wall = document.getElementById('wall'), p = store.view.player;
+  const there = () => !r.disabled && p.pos === p.t0 + r.value * 60000 && wall.textContent === clock(p.pos);
+  const pause = ms => new Promise(done => setTimeout(done, ms));
+  const end = performance.now() + timeout;
+  while (performance.now() < end) {
+    if (there()) {
+      const drawn = await Promise.race([new Promise(done => requestAnimationFrame(() => done(true))), pause(end - performance.now())]);
+      if (drawn && there()) return null;
+    }
+    await pause(20);
+  }
+  return `the slider is at ${ampm(p.t0 + r.value * 60000)}, the replay clock at ${clock(p.pos)}, the header clock shows ${wall.textContent}`;
+}"""
+
+
+def _settle(page, timeout_ms=10000):
+    """Wait until the page shows the place the slider is at. It asks for no change: the page may be there already."""
+    behind = page.evaluate(SETTLE, timeout_ms)
+    assert behind is None, f"the page did not catch up with the slider in {timeout_ms / 1000:g} s: {behind}"
+
+
 def _go(page, minute):
     page.fill("#scrub-r", str(minute))
-    page.wait_for_timeout(250)
+    _settle(page)
 
 
 def _look(page):
     """What the page shows at this moment: the clock, the phase, what the charts hold and the banners up."""
+    _settle(page)
     return page.evaluate("""async () => {
       const { store } = await import('./js/state.js');
       const v = store.view;
@@ -89,8 +127,9 @@ def test_it_opens_populated_at_the_chosen_frame_without_the_no_cook_overlay(brow
     page.close()
 
 
-def test_a_place_in_the_cook_looks_the_same_reached_forward_or_backward(browser, site):
-    page = _open(browser, site)
+@pytest.mark.parametrize("frame_delay_ms", [0, 200])   # 200: the clock is redrawn 400 ms after the slider moves (#610)
+def test_a_place_in_the_cook_looks_the_same_reached_forward_or_backward(browser, site, frame_delay_ms):
+    page = _open(browser, site, frame_delay_ms=frame_delay_ms)
     start = _look(page)
     _go(page, 300)
     late = _look(page)
