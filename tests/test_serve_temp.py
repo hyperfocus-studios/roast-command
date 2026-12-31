@@ -465,3 +465,19 @@ def test_no_cue_while_the_not_safe_note_is_up():
 def test_no_cue_from_a_probe_that_may_have_moved():
     radio = [(m, "m0", 122.0 + m / 10) for m in range(1, 11)] + [(m, "m0", 150.0) for m in range(11, 21)]
     assert not at_serve(hand_checked(BEEF, beef_plan(), radio, [], 20))
+
+
+# ---------------------------------------------------------------- skip the sear (#583)
+
+def skip_sear(p) -> bool:
+    assert any("Skip the sear" in n for n in p.notes) == p.fitted_params["skip_sear"]
+    return p.fitted_params["skip_sear"]
+
+
+def test_skip_the_sear_once_the_center_is_at_the_serving_temperature():
+    assert not skip_sear(rested(PORK, pork_plan(), climb(149.5), 20, sear=True))
+    p = rested(PORK, pork_plan(), climb(150.2), 20, sear=True)
+    assert skip_sear(p) and not at_serve(p)                  # still not "carve now": that is for a cook with no sear
+    assert not skip_sear(rested(PORK, pork_plan(sear_min=0.0), climb(150.2), 20))
+    assert not skip_sear(rested(PORK, pork_plan(serve_temp_f=None), climb(150.2), 20, sear=True))
+    assert not skip_sear(rested(PORK, pork_plan(), climb(152) + climb(148, "m1"), 20, sear=True))   # the coolest decides
