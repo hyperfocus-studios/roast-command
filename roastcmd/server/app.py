@@ -1092,7 +1092,10 @@ class Hub:
         sp = args.get("setpoint_f")
         sp = None if sp is None else float(sp)
         if cmd == "pull" and args.get("prompt"):
-            return " ".join(s.pull_from_prompt(t))   # the question at the pull temp: Yes or Earlier (#586)
+            preheat = args.get("preheat")   # what the question on that screen said (#644)
+            if preheat is not None and not isinstance(preheat, bool):
+                raise ValueError("preheat must be true or false")
+            return " ".join(s.pull_from_prompt(t, preheat))   # the question at the pull temp: Yes or Earlier (#586)
         if cmd in PHASE_CMDS:
             return " ".join(s.phase_change(PHASE_CMDS[cmd], t, sp))
         if cmd == "setpoint":
