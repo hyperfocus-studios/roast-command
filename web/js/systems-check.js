@@ -29,7 +29,7 @@ function radioLine(heard, probes, chosen, more) {
   if (bleOnly) {
     // The bridge runs in place of rtl_433 (docs/BLE_BRIDGE.md), so when it is the bridge that keeps ending, the server's receiver
     // message is about it. While a probe is read the bridge works, and a missing USB receiver does not matter.
-    if (sm.receiver_message && !chosen.some(c => fresh(c.src, more))) return row('Radio', 'warn', `Check the Bluetooth bridge, then restart the server. It said: ${sm.receiver_error}`);
+    if (sm.receiver_message && !chosen.some(c => fresh(c.src, more))) return row('Radio', 'warn', `Check the Bluetooth bridge, then restart the server. The bridge said: ${sm.receiver_error}`);
     return row('Radio', 'off', 'Every selected probe uses Bluetooth.');
   }
   if (sm.receiver_message) return row('Radio', 'warn', sm.receiver_message);
@@ -37,7 +37,7 @@ function radioLine(heard, probes, chosen, more) {
   // control key the neighbors' ages are not sent, only how many were ever heard, so they never prove that the radio receives now.
   const radio = heard.devices.filter(d => !isBle(d)), newest = Math.min(...radio.map(d => d.seconds_since + more));
   if (sm.radio_silent || (radio.length && newest >= LINK.lostGapS)) return row('Radio', 'warn', RADIO_SILENT);
-  if (!radio.length) return heard.full || !sm.others ? row('Radio', 'warn', 'Switch on each transmitter. Nothing heard yet.') : row('Radio', 'ok', 'Running.');
+  if (!radio.length) return heard.full || !sm.others ? row('Radio', 'warn', 'Switch on each transmitter. Nothing heard yet.') : row('Radio', 'ok', 'Running. None of your radio transmitters heard yet.');
   return row('Radio', 'ok', 'Running and receiving.');
 }
 

@@ -8844,7 +8844,7 @@ def _quiet_before_a_cook(fx):   # the server says radio_silent only while a cook
     (lambda fx: fx.update(devices=[]), "Radio", "warn", "Nothing heard yet"),
     # without the control key: neighbors heard at some time do not prove that the radio receives now
     (lambda fx: (_quiet_before_a_cook(fx), fx.update(full=False), fx["summary"].update(others=3)), "Radio", "warn", "Check the USB receiver"),
-    (lambda fx: (fx.update(devices=[], full=False), fx["summary"].update(others=3)), "Radio", "ok", "Running."),
+    (lambda fx: (fx.update(devices=[], full=False), fx["summary"].update(others=3)), "Radio", "ok", "Running. None of your radio transmitters heard yet."),
     (_radio_off, "Radio and probes", "off", "without a radio"),
     (lambda fx: _unheard(fx, "Thermopro-TP12"), "Meat 1", "warn", "Check plug, distance, and batteries. No reading yet."),
     # unplugged: the transmitter is still heard, the probe's last number stays and goes old
@@ -8882,7 +8882,7 @@ def test_the_systems_check_does_not_ask_for_a_usb_receiver_when_every_probe_uses
 
 @pytest.mark.parametrize("over, says", [
     ({"running": False}, "Check the Bluetooth bridge, then restart the server."),
-    ({"error": "exit code 1"}, "It said: exit code 1"),                   # the bridge itself keeps ending
+    ({"error": "exit code 1"}, "The bridge said: exit code 1"),          # the bridge itself keeps ending
 ])
 def test_the_systems_check_names_the_bridge_when_only_bluetooth_is_used_and_it_is_down(browser, site, over, says):
     def change(fx):
