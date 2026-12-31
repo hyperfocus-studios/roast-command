@@ -200,7 +200,7 @@ def test_a_time_that_makes_no_sense_is_refused(oven, ago):
 
 def test_the_oven_must_be_cold_and_the_probe_heard(oven):
     tests = CookerTests(oven)
-    for last, sp, why in ((None, 350, "no signal"), (reading(-3, 70), 350, "no signal"), (reading(0, COLD_F + 1), 350, "cool below"),
+    for last, sp, why in ((None, 350, "no recent reading"), (reading(-3, 70), 350, "no recent reading"), (reading(0, COLD_F + 1), 350, "cool below"),
                           (reading(0, 70), 550, "set point"), (reading(0, 70), "350", "set point")):
         with pytest.raises(ValueError, match=why):
             tests.start("top-oven", last, sp, at(0))

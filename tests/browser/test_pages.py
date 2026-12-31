@@ -6712,6 +6712,8 @@ def test_an_empty_oven_test_says_what_is_wrong_and_goes_on(browser, site, state,
     page, problems = _cookers(browser, site, hash_=f"&test={state}")
     page.wait_for_selector("#testP")
     assert page.inner_text("#testSig").startswith(says) and page.is_enabled("#testDo")
+    page.click("#testCancel")                                            # never orders the oven off under a roast
+    assert ("Turn oven off, unless you are cooking in it." in page.inner_text("#testAskT")) == (state == "in_cook")
     assert not problems, problems
     page.close()
 
@@ -6723,7 +6725,7 @@ def test_skipping_the_cooling_never_says_the_oven_is_cool(browser, site):
     assert "Turn oven off now" in page.inner_text("#testT") and "cannot turn oven off" in page.inner_text("#testOff")
     assert page.is_hidden("#testWait") and page.inner_text("#testDo") == "Save run"
     page.click("#testCancel")
-    assert "Turn oven off." in page.inner_text("#testAskT")
+    assert "Turn oven off, unless you are cooking in it." in page.inner_text("#testAskT")
     assert not problems, problems
     page.close()
 

@@ -188,9 +188,9 @@ class CookerTests:
                 raise TestBusy("a test is already running")
             sp = _number(setpoint_f, *SETPOINT_F, f"set point must be from {SETPOINT_F[0]} to {SETPOINT_F[1]}°F")
             if last is None or now - last.t > FRESH:
-                raise ValueError("no signal from oven probe. Turn it on and wait for a reading")
+                raise ValueError("no recent reading from the oven probe. Check its plug, distance, and batteries, then try again")
             if last.temp_f > COLD_F:
-                raise ValueError(f"oven probe reads {last.temp_f:.0f}°F. Let oven cool below {COLD_F:.0f}°F first")
+                raise ValueError(f"the oven probe reads {last.temp_f:.0f}°F. Let the oven cool below {COLD_F:.0f}°F first")
             local = now.astimezone()
             base = f"{c.id}-{local:%Y-%m-%d-%H%M}"
             tid, i = base, 2

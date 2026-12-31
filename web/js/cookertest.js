@@ -11,8 +11,8 @@ const SKIP = { door: 'Skip the door', off: 'Skip cooling' };
 // What to do now, by the next step to mark
 const STAGE = {
   on: t => ['Turn oven on', `Set it to ${f0(t.setpoint_f)}°F, then tap "Oven is on".`],
-  preheated: t => ['Let oven preheat', `Keep the door closed. Tap when oven beeps, or when its air reaches ${f0(t.setpoint_f)}°F.`],
-  door: t => [`Hold at ${f0(t.setpoint_f)}°F`, `Keep the door closed for ${t.wait_min} min. Then stand back, open it fully and tap "Door is open".`],
+  preheated: t => ['Let oven preheat', `Keep the door closed. When oven beeps, or its air reaches ${f0(t.setpoint_f)}°F, tap "Oven is preheated".`],
+  door: t => [`Hold at ${f0(t.setpoint_f)}°F`, `Keep the door closed for ${t.wait_min} min. Then stand back, open it fully, and tap "Door is open".`],
   door_closed: () => ['Close the door', 'Leave it open for 30 seconds. Then close it and tap "Door is closed".'],
   off: t => ['Turn oven off', skipped(t, 'door') ? 'Turn it off, then tap "Oven is off".' : `Keep the door closed for ${t.wait_min} min. Then turn oven off and tap "Oven is off".`],
   save: t => (skipped(t, 'off') ? ['Save the run', 'Turn oven off now, unless you are cooking in it. Then save.']
@@ -22,7 +22,10 @@ const skipped = (t, step) => t.steps.some(s => s.step === step && s.skipped);
 const maybeOn = t => t.steps.some(s => s.step === 'on') && !t.steps.some(s => s.step === 'off' && !s.skipped);
 const OFF = 'This app cannot turn oven off.';
 // Said when a test ends: it may have been turned on before "Oven is on" was tapped
-const turnOff = t => (maybeOn(t) ? ` Turn oven off. ${OFF}` : t.next === 'on' ? ` If oven is on, turn it off. ${OFF}` : '');
+const turnOff = t => {
+  const unless = t.cook || skipped(t, 'off') ? ', unless you are cooking in it' : '';   // a roast may be in it by now
+  return maybeOn(t) ? ` Turn oven off${unless}. ${OFF}` : t.next === 'on' ? ` If oven is on, turn it off${unless}. ${OFF}` : '';
+};
 
 // `page`: { cooker(): the cooker on show or null, can(): may this page change things, busy(): close the page's other forms,
 //           reload(cooker id): load the runs again and show that cooker }
@@ -36,9 +39,9 @@ export function cookerTestPanel(page) {
   function signal() {
     const seen = T(test.last_seen), quiet = Math.floor((now() - seen) / MIN);
     if (off) return ['Server cannot be reached. Check that it is running. Retrying.', true];
-    if (test.cook) return [`${probeName()} is also in use by ${test.cook}. Cancel the test if that roast is in this oven.`, true];
+    if (test.cook) return [`${probeName()} is also in use by ${test.cook}. If that roast is in this oven, cancel the test.`, true];
     if (!test.recording) return skipped(test, 'off') ? ['Cooling is skipped. Recording has stopped.', false]
-      : test.next === 'save' ? ['Oven has cooled long enough. Save the run.', false] : ['This test is over 12 hours old. Cancel it, or skip the steps left and save.', true];
+      : test.next === 'save' ? ['Cooling is recorded. Save the run.', false] : ['This test is over 12 hours old. Cancel it, or skip the steps left and save.', true];
     if (!test.radio) return ['Radio is off, so no readings arrive. Restart the server with the radio on.', true];
     if (seen == null || quiet >= QUIET_MIN) return [`Check ${probeName()}: plug, distance, and batteries. No reading for ${quiet} min. The test goes on.`, true];
     return [`${probeName()}: ${f0(test.last_temp_f)}°F at ${ampm(seen)}`, false];
