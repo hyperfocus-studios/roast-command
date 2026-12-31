@@ -391,7 +391,7 @@ def test_a_tall_picture_goes_side_by_side_and_the_number_stays_in_view():
 
 @pytest.mark.parametrize("width, side_by_side", [(300, True), (1280, False)])
 def test_the_command_writes_one_picture(tmp_path, width, side_by_side):
-    Image = pytest.importorskip("PIL.Image")        # requirements-dev.txt, so not in CI
+    Image = pytest.importorskip("PIL.Image")        # requirements-dev.txt
     paths = [str(tmp_path / name) for name in ("before.png", "after.png", "marked.png")]
     Image.fromarray(_page((100, 20, _words(1)), width=width)).save(paths[0])
     Image.fromarray(_page((100, 20, _words(2)), width=width)).save(paths[1])
