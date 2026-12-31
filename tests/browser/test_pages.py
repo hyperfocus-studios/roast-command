@@ -1956,13 +1956,25 @@ def _close(screens):
         page.close()
 
 
+def _wait_alarm(page, js, what, arg=None):
+    """60 s: the dashboard draws in software in CI and can be 30 s late (#624). Shorter than the server's repeat of a pull
+    alarm (alerts.PULL_REPEAT_MIN), so a lost alarm still fails. Then the page's own banners and notices say which it was."""
+    try:
+        page.wait_for_function(js, arg=arg, timeout=60000)
+    except PWTimeout:
+        seen = page.evaluate("""import('/js/state.js').then(s => ({
+            banners: [...document.querySelectorAll('.banners')].map(b => b.innerText),
+            notices: s.store.view.notices.map(n => [n.level, n.cook_id, n.text]) }))""")
+        raise AssertionError(f"{what} within 60 s on {page.url.split('?')[0]}\nbanners: {seen['banners']}\nnotices: {seen['notices']}") from None
+
+
 def _rings(page, text):
-    page.wait_for_function("t => [...document.querySelectorAll('.banner-alarm')].some(b => b.textContent.includes(t))", arg=text, timeout=20000)
+    _wait_alarm(page, "t => [...document.querySelectorAll('.banner-alarm')].some(b => b.textContent.includes(t))", f"no alarm with {text!r}", text)
     assert page.evaluate(SOUNDING) is True
 
 
 def _quiet(page):
-    page.wait_for_function("!document.querySelector('.banner-alarm')", timeout=10000)
+    _wait_alarm(page, "!document.querySelector('.banner-alarm')", "an alarm did not go away")
     assert page.evaluate(SOUNDING) is False
 
 
