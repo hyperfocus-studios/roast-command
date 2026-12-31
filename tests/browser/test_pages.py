@@ -8612,7 +8612,6 @@ def test_a_past_cook_downloads_as_a_zip_with_or_without_its_crew(browser, live, 
     post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})
     cid = hub.store.list_cooks()[0]
     hub.store.save_crew(cid, (CrewMember("Mike"),))
-    post(f"/api/cooks/{cid}/command", {"cmd": "phase", "args": {"phase": "low_roast"}})
     page, problems = _live_page(browser)
     page.goto(f"{base}/debrief.html?cook={cid}&key={LIVE_KEY}")
     if not names:
@@ -8623,8 +8622,40 @@ def test_a_past_cook_downloads_as_a_zip_with_or_without_its_crew(browser, live, 
     with zipfile.ZipFile(got.value.path()) as z:
         assert json.loads(z.read("roast.json")).get("crew", []) == ([{"name": "Mike"}] if names else [])
         assert "rtl433_raw.jsonl" not in z.namelist()
-    page.wait_for_function("document.getElementById('exportMsg').textContent === 'Downloaded'")
+    page.wait_for_function("document.getElementById('exportMsg').textContent === 'Download started'")
     assert page.locator("#exportBtn").is_enabled()
+    page.close()
+    assert not problems, problems
+
+
+def test_an_export_waits_for_unsaved_changes(browser, live):
+    """A crew name taken off but not saved would still be in the zip."""
+    from roastcmd.models import CrewMember, Phase, PhaseEvent, Roast
+    from roastcmd.profiles import plan_for
+    base, hub, _ = live
+    t = datetime.now(timezone.utc) - timedelta(hours=4)
+    cid = hub.store.create(Roast(9, 9, 19, ribs=4, start_temp_f=38, crew=(CrewMember("Mike"),)), plan_for(), t, "rib")
+    for hours, phase in enumerate((Phase.LOW_ROAST, Phase.REST, Phase.DONE)):
+        hub.store.append_event(cid, PhaseEvent(t + timedelta(hours=hours), phase))
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/debrief.html?cook={cid}&key={LIVE_KEY}")
+    said = "document.getElementById('exportMsg').textContent === "
+    page.locator("#crewRows").get_by_role("button", name="Remove").click()
+    page.locator("#notes").fill("oven ran hot")
+    page.locator("#noteAddBtn").click()
+    page.locator("#noteText").fill("fan on")
+    asked: list[str] = []
+    page.on("request", lambda r: asked.append(r.url) if "/export" in r.url else None)
+    page.get_by_role("button", name="Download cook").click()
+    page.wait_for_function(said + "'Not downloaded: save changes to log and crew and notes first'")
+    assert not asked
+    page.locator("#noteCancel").click()
+    page.locator("#crewSave").click()
+    page.wait_for_function("document.getElementById('crewMsg').textContent === 'Saved'")
+    page.locator("#saveBtn").click()
+    page.wait_for_function("document.getElementById('saveMsg').textContent === 'Saved'")
+    with page.expect_download():
+        page.get_by_role("button", name="Download cook").click()
     page.close()
     assert not problems, problems
 

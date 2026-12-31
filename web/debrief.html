@@ -79,8 +79,8 @@
     <h2 class="rc-title" id="exportH">Export this cook</h2>
     <p class="notes">Download a zip of its readings, forecasts, alerts, and notes.</p>
     <form id="exportForm">
-      <label class="check"><input type="checkbox" id="exportNoNames"> Leave out crew names</label>
-      <p class="why">Names in notes and in the cook&rsquo;s name stay.</p>
+      <label class="check"><input type="checkbox" id="exportNoNames" aria-describedby="exportWhy"> Leave out crew names</label>
+      <p class="why" id="exportWhy">Names in notes and in the cook&rsquo;s name stay.</p>
       <div class="go"><button type="submit" id="exportBtn">Download cook</button><span id="exportMsg" role="status"></span></div>
     </form>
   </section>
