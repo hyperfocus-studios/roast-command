@@ -29,7 +29,7 @@ import numpy as np
 
 from . import planner
 from .fit import NFIX, PRIOR_SD_OVEN_AMB_C, PRIOR_SD_OVEN_C, Fitter, FitResult, Obs, bin_readings, structural_sd_min, t0_prior
-from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status)
+from .models import (CookPlan, Note, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status)
 from .oven import OvenSchedule, air_series, dial_note, nominal_air, oven_check, sear_oven_state
 from .probe_names import first_word, typed_name
 from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, serve_rise_share, two_spots
@@ -160,6 +160,7 @@ def start_reading_f(meat: list[Reading], t_in: datetime, now: datetime, entered_
 # A cut with a safe temperature also has to stay out of the oven for 3 min once it is there (USDA: 145 F, then a 3 min
 # rest) before the app says that it is at the serving temperature.
 SAFE_HOLD = timedelta(minutes=3)
+OVEN_START_WARNS = ("warm", "off_target")   # the states of `oven.oven_check` that ask for something
 SERVE_CLEAR_F = 1.0   # a probe that got to the serving temperature is there until it reads this much below it
 
 
@@ -168,13 +169,21 @@ def _check_as(m: ProbeMove) -> str:
     return "manual-meat-2" if m.probe_id == "manual-meat-1" else "manual-meat-1"
 
 
-def unsafe_pull_note(cut: str, pull_f: float) -> str | None:
+def unsafe_pull_note(cut: str, pull_f: float) -> Note | None:
     """The warning for a chosen pull temperature that may never reach the cut's safe minimum, or None."""
     safe, fixed = safe_temp_f(cut), fixed_carryover_f(cut)
     if safe is None or fixed is None or pull_f + fixed >= safe:
         return None
-    return (f"NOT SAFE: pulling at {pull_f:.0f} F may never reach {safe:.0f} F. "
-            f"Raise the pull temp to at least {safe - fixed:.0f} F.")
+    return Note(f"NOT SAFE: pulling at {pull_f:.0f} F may never reach {safe:.0f} F. "
+                f"Raise the pull temp to at least {safe - fixed:.0f} F.", "unsafe-plan", "warn", unsafe=True)
+
+
+def safety_of(cut: str, notes: list[Note], reached: bool = False) -> str | None:
+    """`Prediction.safety`. "Not yet" goes with an unsafe note, so that the two can't disagree."""
+    unsafe = any(n.unsafe for n in notes)   # for every cut, so that a note added as a plain string fails in any test
+    if safe_temp_f(cut) is None:
+        return None
+    return "not_yet" if unsafe else "reached" if reached else "unknown"
 
 
 def _came_back(after: list[Reading], m: ProbeMove, when: datetime) -> bool:
@@ -402,14 +411,15 @@ class CookEngine:
         # Too late for the planned put-in time: the range for a steered cook counts on going in by then.
         steered = tgt is not None and now + timedelta(minutes=planner.slow_side_minutes(q[1], q[2])) <= tgt
         lo, hi = planner.setup_range_minutes(roast, plan, plan.low_oven_f, q, steered, start_f)
-        notes = [f"Not in the oven yet. Uncalibrated estimate at {plan.low_oven_f:.0f} F "
-                 f"({planner.oven_start_text(plan)}): "
-                 f"{_hm(q[1])} (80% range {_hm(lo)}-{_hm(hi)}{' if you follow the oven advice' if steered else ''}) from start temp "
-                 f"{(start_f if start_f is not None else 38):.0f} F.",
-                 oven_check(plan, self.readings, now)[1]]
+        oven_state, oven_text = oven_check(plan, self.readings, now)
+        notes = [Note(f"Not in the oven yet. Uncalibrated estimate at {plan.low_oven_f:.0f} F "
+                      f"({planner.oven_start_text(plan)}): "
+                      f"{_hm(q[1])} (80% range {_hm(lo)}-{_hm(hi)}{' if you follow the oven advice' if steered else ''}) from start temp "
+                      f"{(start_f if start_f is not None else 38):.0f} F.", "setup-estimate"),
+                 Note(oven_text, "oven-start", "warn" if oven_state in OVEN_START_WARNS else "info")]
         if serve is not None:
-            notes.append(f"Pull at {plan.pull_temp_f:.0f} F to serve at {serve:.0f} F. "
-                         "The app updates this during the cook." + self._low_pull_text())
+            notes.append(Note(f"Pull at {plan.pull_temp_f:.0f} F to serve at {serve:.0f} F. "
+                              "The app updates this during the cook." + self._low_pull_text(), "serve-plan"))
         pull = now + timedelta(minutes=q[1])
         rec = None
         mvt = None
@@ -466,7 +476,8 @@ class CookEngine:
             dinner_ready_time=planner.dinner_ready_from_pull(plan, pull),
             minutes_vs_target=mvt, recommendation=rec, core_forecast=[],
             profile=[(d, float(start_f if start_f is not None else 38.0)) for d in np.linspace(0, 1, 11).round(2).tolist()],
-            fitted_params={"phase": Phase.SETUP.value, "geometry": self.geom.describe()}, notes=notes)
+            fitted_params={"phase": Phase.SETUP.value, "geometry": self.geom.describe()}, notes=notes,
+            safety=safety_of(roast.cut, notes))
 
     # --- phase: low roast ------------------------------------------------------
     def _without_slips(self, readings: list[Reading], now: datetime) -> list[Reading]:
@@ -610,7 +621,7 @@ class CookEngine:
         plan = self.plan
         fc = self._build(now)
         fit = fc.fit
-        notes: list[str] = []
+        notes: list[Note] = []
         t_in = self.t_in
         elapsed_min = (now - t_in).total_seconds() / 60.0
 
@@ -655,8 +666,8 @@ class CookEngine:
                 # the alarm still sounds for a probe that may have moved: a missed real one is bad too
                 in_doubt = self._pull_in_doubt(coolest.probe_id, now)
                 # numbers stay out: the page shows the reading and the pull temperature beside this
-                notes.append("CHECK NOW: pull temperature reached, but probe move suspected." if in_doubt else
-                             "PULL NOW: pull temperature reached.")
+                notes.append(Note("CHECK NOW: pull temperature reached, but probe move suspected.", "pull-doubt", "alarm") if in_doubt else
+                             Note("PULL NOW: pull temperature reached.", "pull-now", "alarm"))
         # past due by the model: a forecast can only say "now" from here on, so say that it is overdue (#195)
         s_pull = temp_at(map_fld, fc.rho_pull)
         i_now = int(min(len(map_fld) - 1, round(fc.now_step)))
@@ -666,7 +677,7 @@ class CookEngine:
             p10 = p50 = 0.0
             step = first_crossing(np.arange(i_now + 1.0), s_pull[:i_now + 1], f2c(plan.pull_temp_f))
             since = t_in + timedelta(seconds=step * DT)
-            notes.append("CHECK NOW: pull temperature reached, by estimate only.")
+            notes.append(Note("CHECK NOW: pull temperature reached, by estimate only.", "pull-estimate", "alarm"))
         notes.extend(self._silent_notes(silent, now, pull_now))
         if not pull_now and not check_now and latest and NOWCAST_W > 0:
             fitted = self._without_slips(meat_now, now)
@@ -674,7 +685,7 @@ class CookEngine:
             shift += self._near_shift(fitted, coolest, now, max(0.0, float(p50) + shift))
             p10, p50, p90 = (max(0.0, float(x) + shift) for x in (p10, p50, p90))
         if never.mean() > 0.5 and not pull_now:
-            notes.append("Check that oven is on and hot enough. Forecast never reaches pull temperature.")
+            notes.append(Note("Check that oven is on and hot enough. Forecast never reaches pull temperature.", "never-reaches-pull", "warn"))
 
         pull = now + timedelta(minutes=float(p50))
         lo = now + timedelta(minutes=float(p10))
@@ -760,41 +771,41 @@ class CookEngine:
                 text += f" The pull is never set below {plan.pull_temp_f:.0f} F, so it may be served hotter."
             if fixed is not None:
                 text += " Go by the probe."
-            notes.append(text + self._low_pull_text())
+            notes.append(Note(text + self._low_pull_text(), "serve-plan", "warn" if held else "info"))
             co = counted
         elif fixed is None:   # the peak: by the end of a long rest a small roast can be cooler than at the pull
-            notes.append(f"Expected rise in the rest: {co_peak:.0f} F.")
+            notes.append(Note(f"Expected rise in the rest: {co_peak:.0f} F.", "expected-rise"))
         else:
             co = fixed
-            notes.append(f"Expected rise in the rest: {co:.0f} F.")
+            notes.append(Note(f"Expected rise in the rest: {co:.0f} F.", "expected-rise"))
         safe = safe_temp_f(self.roast.cut)
         if serve is not None:  # its pull is below this check's limit by design: at least Cut.serve_min_pull_f
             if safe is not None and serve < safe:   # refused when entered (limits.check_serve_temp)
-                notes.append(f"NOT SAFE: serving at {serve:.0f} F. It must reach {safe:.0f} F.")
+                notes.append(Note(f"NOT SAFE: serving at {serve:.0f} F. It must reach {safe:.0f} F.", "unsafe-plan", "warn", unsafe=True))
         elif unsafe := unsafe_pull_note(self.roast.cut, plan.pull_temp_f):
             notes.append(unsafe)
 
         if self._pull_too_low(fc, map_p, map_fld, None if in_doubt else coolest):
-            notes.append("Check pull temperature or set a serving temperature. Roast rises less after a cooler oven.")
+            notes.append(Note("Check pull temperature or set a serving temperature. Roast rises less after a cooler oven.", "pull-too-low", "warn"))
 
         # probe sanity
         notes.extend(self._probe_notes(latest, fit))
         if not enough:
-            notes.append("Early forecast.")
+            notes.append(Note("Early forecast.", "early-forecast"))
         elif self._surely_late:
             misses = lo > tgt + timedelta(minutes=plan.buffer_min)
-            notes.append("Still learning how fast this roast heats, but even the early end of the estimate "
-                         + ("misses the dinner target." if misses else f"cuts into your {plan.buffer_min:.0f} min buffer."))
+            notes.append(Note("Still learning how fast this roast heats, but even the early end of the estimate "
+                              + ("misses the dinner target." if misses else f"cuts into your {plan.buffer_min:.0f} min buffer."), "surely-late"))
         elif not settled:
-            notes.append(f"Early forecast until coolest meat probe reads {settle_f:.0f} F.")
+            notes.append(Note(f"Early forecast until coolest meat probe reads {settle_f:.0f} F.", "early-forecast"))
         if fit.chi2_red > 6 and fit.n_points >= 4:
-            notes.append("Check meat probes and log any oven change. Readings do not match the forecast.")
+            notes.append(Note("Check meat probes and log any oven change. Readings do not match the forecast.", "readings-mismatch", "warn"))
         if self.base.h and np.exp(fit.theta[1]) > 2.2:
-            notes.append("Check oven and meat probe. Roast is heating faster than expected.")
+            notes.append(Note("Check oven and meat probe. Roast is heating faster than expected.", "heating-fast", "warn"))
         off = getattr(self, "_oven_offset", 0.0)
         dial, self._dial_note_on = dial_note(fc.sched, now, self._dial_note_on)   # from the probe alone, not oven_offset_f
         if dial and not (pull_now or check_now):   # nothing to say about the oven once the roast is due out
-            notes.append(dial)
+            notes.append(Note(dial, "oven-offset", "warn"))
 
         fp = {
             "phase": Phase.LOW_ROAST.value,
@@ -823,7 +834,7 @@ class CookEngine:
                           dinner_ready_time=planner.dinner_ready_from_pull(plan, pull),
                           minutes_vs_target=None if mvt is None else round(mvt, 1),
                           recommendation=rec, core_forecast=core, profile=profile,
-                          fitted_params=fp, notes=notes)
+                          fitted_params=fp, notes=notes, safety=safety_of(self.roast.cut, notes))
 
     def _nowcast_shift(self, meat_now: list[Reading], coolest: Reading, now: datetime, p50: float) -> float:
         """Near the end, blend in a local linear extrapolation of the coolest probe.
@@ -896,14 +907,14 @@ class CookEngine:
         fresh = {pid: r for pid, r in latest.items() if newest - r.t <= _max_age(r)}
         return fresh, [r for pid, r in latest.items() if pid not in fresh]
 
-    def _silent_notes(self, silent: list[Reading], now: datetime, pull_now: bool) -> list[str]:
+    def _silent_notes(self, silent: list[Reading], now: datetime, pull_now: bool) -> list[Note]:
         """Name the probes the pull no longer waits for. A typed-in reading is a single check and not
         expected to repeat, so it is only mentioned when it could have held back the pull."""
-        return [f"Check the meat at {self.probe_name(r.probe_id)} with a thermometer and enter reading. "
-                f"No reading for {(now - r.t).total_seconds() / 60:.0f} min."
+        return [Note(f"Check the meat at {self.probe_name(r.probe_id)} with a thermometer and enter reading. "
+                     f"No reading for {(now - r.t).total_seconds() / 60:.0f} min.", "silent-probe", "warn")
                 for r in silent if r.source != "manual" or (pull_now and r.temp_f < self.plan.pull_temp_f)]
 
-    def _probe_notes(self, latest: dict[str, Reading], fit: FitResult) -> list[str]:
+    def _probe_notes(self, latest: dict[str, Reading], fit: FitResult) -> list[Note]:
         notes = []
         if len(latest) >= 2:
             items = sorted(latest.values(), key=lambda r: r.temp_f)
@@ -911,10 +922,10 @@ class CookEngine:
             if abs((hot.t - cool.t).total_seconds()) <= 20 * 60 and hot.temp_f - cool.temp_f > DISAGREE_F:
                 cool_name, hot_name = self.probe_name(cool.probe_id), self.probe_name(hot.probe_id)
                 if two_spots(self.roast.cut):
-                    return [f"{first_word(cool_name, cool.probe_id)} is the slower spot ({cool.temp_f:.0f} F, {hot_name} "
-                            f"{hot.temp_f:.0f} F): the pull waits for it."]
-                notes.append(f"Check that {hot_name} is in center. It reads {hot.temp_f - cool.temp_f:.0f} F hotter than "
-                             f"{cool_name}.")
+                    return [Note(f"{first_word(cool_name, cool.probe_id)} is the slower spot ({cool.temp_f:.0f} F, {hot_name} "
+                                 f"{hot.temp_f:.0f} F): the pull waits for it.", "slower-spot")]
+                notes.append(Note(f"Check that {hot_name} is in center. It reads {hot.temp_f - cool.temp_f:.0f} F hotter than "
+                                  f"{cool_name}.", "probes-disagree", "warn"))
         return notes
 
     # --- phases after the low roast ---------------------------------------------
@@ -1002,7 +1013,7 @@ class CookEngine:
         if out is None or safe is None or not self.final_rest(now):
             return out
         pull = self.phase_start(Phase.REST)
-        unsafe = lambda t: self._safe_note(pull, t, safe).startswith("NOT SAFE")   # noqa: E731
+        unsafe = lambda t: self._safe_note(pull, t, safe).unsafe   # noqa: E731
         if unsafe(now):
             return now
         # The answer changes only at a hand check, a jump, or a probe's first reading at the safe temperature, or its first
@@ -1020,7 +1031,7 @@ class CookEngine:
             ready = t
         return ready
 
-    def _safe_note(self, pull: datetime, now: datetime, safe: float) -> str:
+    def _safe_note(self, pull: datetime, now: datetime, safe: float) -> Note:
         """Has the coolest meat probe reached the safe temperature? The same rule as the debrief (`safecheck`): a low
         hand check from just before the pull counts too, until the rest shows that spot is safe (#235).
 
@@ -1032,8 +1043,9 @@ class CookEngine:
         if done is not None and pull < done < now and pull_logged:
             note, reached = self._safe_note_to(pull, now, safe, done)
             if reached:
-                return note
-        return self._safe_note_to(pull, now, safe, None)[0]
+                return Note(note, "safe-temp-reached")
+        note, reached = self._safe_note_to(pull, now, safe, None)
+        return Note(note, "safe-temp-reached") if reached else Note(note, "not-safe-yet", "warn", unsafe=True)
 
     def _safe_note_to(self, pull: datetime, now: datetime, safe: float, end: datetime | None) -> tuple[str, bool]:
         """(the note, whether it says the safe temperature was reached), counting readings up to `end` (None: all)."""
@@ -1190,7 +1202,7 @@ class CookEngine:
         plan = self.plan
         logged_pull = self.phase_start(Phase.REST) or self.phase_start(Phase.SEAR_PREHEAT)
         pull = logged_pull or now
-        notes: list[str] = []
+        notes: list[Note] = []
         _, sear, ready = self.post_pull_times(pull, now)
         safe = safe_temp_f(self.roast.cut)
         # for a cut with a safe temperature a confirmed position is not enough: another thermometer has to agree
@@ -1201,39 +1213,39 @@ class CookEngine:
             # marked done with no pull logged: the pull is when it was marked, not now (now moves, and the note flipped
             # from "Reached" back to "NOT SAFE YET" when the last reading was 10 minutes old)
             notes.append(self._safe_note(logged_pull or self.phase_start(Phase.DONE) or now, now, safe))
-            safe_ok = not notes[-1].startswith("NOT SAFE")
+            safe_ok = not notes[-1].unsafe
         at_serve = phase == Phase.REST and self._at_serve_temp(now, trusted, safe_ok)
         if at_serve:
-            notes.append(f"At the serving temperature ({plan.serve_temp_f:.0f} F): carve now.")
+            notes.append(Note(f"At the serving temperature ({plan.serve_temp_f:.0f} F): carve now.", "carve-now"))
         if phase == Phase.REST and not planner.has_sear(plan):
             rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
             if not at_serve:   # "carve now" is said already
-                notes.append(f"Resting: {max(0, rest_left):.0f} min left, probe left in. Then carve and serve.")
+                notes.append(Note(f"Resting: {max(0, rest_left):.0f} min left, probe left in. Then carve and serve.", "resting"))
         elif self.final_rest(now):
             check = carve_check(self.roast.cut)
             if safe_ok and not any(check and check in n for n in notes):   # else the safe note says what to do
-                notes.append(f"Sear is done. {check}" if check else "Carve when you are ready. Sear is done.")
+                notes.append(Note(f"Sear is done. {check}" if check else "Carve when you are ready. Sear is done.", "sear-done"))
         elif phase == Phase.REST:
             if plan.rest_uncovered:
-                notes.append("Rest roast uncovered in a warm spot. Leave meat probe in until the sear.")
+                notes.append(Note("Rest roast uncovered in a warm spot. Leave meat probe in until the sear.", "rest-uncovered"))
             if note := self._rest_oven_note(now, pull):
-                notes.append(note)
+                notes.append(Note(note, "rest-oven"))
         elif phase == Phase.SEAR_PREHEAT:
             oven = self.sear_oven(now)[0]
             if oven != "hot" and not (oven == "unknown" and sear <= now):   # then the alarm says to check the oven and sear
                 ro = self.rest_oven(now)
                 # the rest is over and the oven reads low: the same words as the pages and the "oven-late" alarm
-                notes.append((self._rest_oven_note(now, pull) if ro and ro["rest_over"] and oven == "low" else None)
-                             or "Preheating for the sear.")
+                notes.append(Note((self._rest_oven_note(now, pull) if ro and ro["rest_over"] and oven == "low" else None)
+                                  or "Preheating for the sear.", "rest-oven"))
             elif oven == "hot" and sear > now:
-                notes.append(f"Sear at {clock(sear)}.")
+                notes.append(Note(f"Sear at {clock(sear)}.", "sear-at"))
         elif phase == Phase.SEAR:
             # no planned sear (an edited or imported plan): there is no time to run over
             over = 0.0 if sear is None else (now - sear).total_seconds() / 60 - plan.sear_min
-            notes.append(f"Searing: {max(1, int(over))} min over the planned time." if over > 0 else
-                         f"Searing: out at {clock(ready if sear is None else sear + timedelta(minutes=plan.sear_min))}.")
+            notes.append(Note(f"Searing: {max(1, int(over))} min over the planned time." if over > 0 else
+                              f"Searing: out at {clock(ready if sear is None else sear + timedelta(minutes=plan.sear_min))}.", "searing"))
         else:
-            notes.append("Done. Enjoy!")
+            notes.append(Note("Done. Enjoy!", "done"))
         mvt = None
         status = Status.ON_TRACK
         if plan.dinner_time:
@@ -1242,7 +1254,7 @@ class CookEngine:
             status = planner.classify(mvt, 0.0, True, plan.buffer_min)
         if meat:
             peak = max(r.temp_f for r in meat)
-            notes.append(f"Meat peak since pull: {peak:.0f} F.")
+            notes.append(Note(f"Meat peak since pull: {peak:.0f} F.", "peak-since-pull"))
         peak_f = None
         carry = self._carryover_peak(logged_pull, now) if logged_pull else None
         if carry:
@@ -1255,11 +1267,12 @@ class CookEngine:
                 when = f" at {clock(peak_t)}" if peak_t > now else ""
                 # "without", not "before": the peak time is often after the planned sear (#302)
                 ahead = planner.has_sear(plan) and phase in (Phase.REST, Phase.SEAR_PREHEAT)
-                notes.append(f"Expected peak{' without the sear' if ahead else ''}: {peak_f:.0f} F{when}.")
+                notes.append(Note(f"Expected peak{' without the sear' if ahead else ''}: {peak_f:.0f} F{when}.", "expected-peak"))
         return Prediction(computed_at=now, status=status, pull_time=pull, pull_time_lo=pull, pull_time_hi=pull,
                           dinner_ready_time=ready, minutes_vs_target=None if mvt is None else round(mvt, 1),
                           recommendation=None, fitted_params={"phase": phase.value, "peak_temp_f": peak_f,
-                                                              "at_serve_temp": at_serve}, notes=notes)
+                                                              "at_serve_temp": at_serve}, notes=notes,
+                          safety=safety_of(self.roast.cut, notes, reached=safe_ok))
 
 
 def _hm(minutes: float) -> str:

@@ -93,7 +93,7 @@ export function mountSimulations(el, { plan, off }) {
     try {
       await runSimulations({ roast: p.roast, plan: p.plan, n: COOKS }, x => {
         if (mine !== abort) return;
-        if (!head) { head = x; q('[data-notes]').textContent = x.notes.join(' '); q('[data-notes]').hidden = !x.notes.length; return; }
+        if (!head) { head = x; q('[data-notes]').textContent = x.notes.map(n => n.text).join(' '); q('[data-notes]').hidden = !x.notes.length; return; }
         if (x.earlier_min) { better = x; return; }
         if (x.trying) { trying = true; say('Trying an earlier start.'); running(x.done, head.n); return; }
         cooks.push(x);

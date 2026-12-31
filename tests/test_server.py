@@ -210,7 +210,7 @@ def test_cook_planned_from_a_serving_temperature(live):
     pv = c.get("/api/plan_preview", params={**q, "serve_temp_f": 150}).json()
     assert 135 <= pv["pull_temp_f"] <= 145
     low = c.get("/api/plan_preview", params={**q, "serve_temp_f": 145, "low_oven_f": 400}).json()
-    assert low["pull_temp_f"] == 135 and "don't carve until" in low["notes"][0] and "never set below 135" in low["notes"][0]
+    assert low["pull_temp_f"] == 135 and "don't carve until" in low["notes"][0]["text"] and "never set below 135" in low["notes"][0]["text"]
     assert c.get("/api/plan_preview", params={**q, "pull_temp_f": 142}).json()["pull_temp_f"] == 142
     pork["plan"]["serve_temp_f"] = 150
     assert c.post("/api/cook", json=pork, headers=h).json()["ok"]
@@ -394,8 +394,8 @@ def test_plan_preview_fixture_has_the_servers_fields(live):   # #273
         return _field_types(r.json())
     assert got(**dinner, serve_temp_f=145) == want
     # no field comes or goes with the request: `notes` can be empty, and without a dinner time `put_in_by` is null
-    no_notes = want - {(".notes[]", "text")}
-    assert len(no_notes) == len(want) - 1
+    no_notes = {(p, t) for p, t in want if not p.startswith(".notes[]")}
+    assert len(no_notes) < len(want)
     assert got(**dinner) == no_notes
     no_time = {(p, "null" if t == "time" else t) for p, t in want}
     assert no_time - want == {(".put_in_by", "null"), (".table[].put_in_by", "null")}
@@ -429,8 +429,9 @@ def test_plan_preview_has_the_engines_unsafe_pull_note(live, profile, pull_f, sa
     c, _ = live
     q = {"weight_lb": 4.5, "length_in": 8, "girth_in": 16, "profile": profile, "pull_temp_f": pull_f}
     notes = c.get("/api/plan_preview", params=q).json()["notes"]
-    assert notes == ([] if safe is None else [f"NOT SAFE: pulling at {pull_f} F may never reach {safe} F. "
-                                              f"Raise the pull temp to at least {safe - 5} F."])
+    assert notes == ([] if safe is None else [{
+        "code": "unsafe-plan", "level": "warn", "unsafe": True,
+        "text": f"NOT SAFE: pulling at {pull_f} F may never reach {safe} F. Raise the pull temp to at least {safe - 5} F."}])
 
 
 @pytest.mark.parametrize("profile, oven, warned", [
@@ -441,7 +442,7 @@ def test_plan_preview_warns_that_a_hot_oven_cooks_a_tapered_roast_unevenly(live,
     # #158: not at the profile's own oven, or it would be on every tri-tip
     c, _ = live
     q = {"weight_lb": 3, "length_in": 12, "girth_in": 13, "profile": profile, "low_oven_f": oven or "", "serve_temp_f": serve or ""}
-    notes = [n for n in c.get("/api/plan_preview", params=q).json()["notes"] if "thin end" in n]
+    notes = [n["text"] for n in c.get("/api/plan_preview", params=q).json()["notes"] if n["code"] == "uneven-oven"]
     assert notes == (["For a more even roast, set the oven to 250 F. The hotter the oven, the more done the thin end."]
                      if warned else [])
 

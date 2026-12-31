@@ -27,7 +27,6 @@ from . import helptext
 from .api import Api, ToolProblem
 from .api import app_text as _app_text
 
-SAFETY = ("NOT SAFE", "PULL NOW", "CHECK NOW")   # how the engine's notes start (docs/VIEW_STATE.md)
 MANUAL_OLD_MIN = 10.0      # a typed-in reading counts as recent this long (engine.MANUAL_STALE_AFTER)
 SILENT_MIN = 3.0           # and a radio reading this long (engine.STALE_AFTER)
 MAX_ALERTS = 15
@@ -224,10 +223,21 @@ def _probe(p: dict[str, Any], now: datetime | None, moved: set[str] | None) -> d
 
 
 def _split_notes(notes: Any) -> tuple[list[str], list[str]]:
-    """(safety notes word for word, the other notes)."""
-    texts = [n for n in _l(notes) if isinstance(n, str)]
-    safety = [n for n in texts if n.upper().startswith(SAFETY)]
-    return safety, [n for n in texts if n not in safety]
+    """(safety notes word for word, the other notes), by the notes' fields (docs/VIEW_STATE.md): a warning about food safety or
+    an alarm. A note without them, as an app older than this server sends, counts as a safety note: better one too many."""
+    safety: list[str] = []
+    other: list[str] = []
+    for n in _l(notes):
+        text = n if isinstance(n, str) else _d(n).get("text")
+        if isinstance(text, str):
+            plain = isinstance(n, dict) and n.get("unsafe") is False and n.get("level") in ("info", "warn")
+            (other if plain else safety).append(text)
+    return safety, other
+
+
+def _unsafe_notes(notes: Any) -> list[str]:
+    """The food-safety warnings among the notes, word for word."""
+    return [n["text"] for n in map(_d, _l(notes)) if n.get("unsafe") and isinstance(n.get("text"), str)]
 
 
 def _versus(minutes: Any) -> str | None:
@@ -717,7 +727,7 @@ def what_if(api: Api, cook_id: str | None = None, **changes: Any) -> dict[str, A
     was, new = _d(out.get("current")), _d(out.get("changed"))
     safety, safety_new = (_split_notes(_d(s.get("prediction")).get("notes"))[0] for s in (was, new))
     current, changed = (_what_if_side(s, st, out, now) for s in (was, new))
-    unsafe = [n for n in safety_new if n.upper().startswith("NOT SAFE")]
+    unsafe = _unsafe_notes(_d(new.get("prediction")).get("notes"))
     warning = ("The changed plan is NOT SAFE. Do not suggest it." if any(n not in safety for n in unsafe) else
                "NOT SAFE applies to both plans: this change does not fix it.") + " The app says: " + " ".join(unsafe) if unsafe else None
     moved = _moved(st)

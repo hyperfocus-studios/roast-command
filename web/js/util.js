@@ -54,16 +54,8 @@ export function profileAt(prof, d) {
 export const line = (pts, x, y) => pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join('');
 export const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
-// Note severity per docs/VIEW_STATE.md: "PULL NOW..." / "CHECK NOW..." = alarm; "NOT SAFE..." / "Check ..." / "Oven probe reads ..." / hot / cold = warn.
-// ("cold oven" / "cold start" are method words, not a temperature warning.)
-export function noteLevel(n) {
-  const s = String(n);
-  if (/^(PULL|CHECK) NOW/i.test(s)) return 'alarm';
-  if (/ is the slower spot \(.*: the pull waits for it\.$/.test(s)) return 'info';   // has probe labels in it, which can say "hot side"
-  if (/^Check |^Oven probe reads /.test(s)) return 'warn';   // a note that asks for something
-  if (/^NOT SAFE|off-center|\bhot(ter)?\b|\bcold(er)?\b(?!\s*(oven|start))/i.test(s)) return 'warn';
-  return 'info';
-}
+// The texts of the alarm notes. A note is { code, level, unsafe, text } (docs/VIEW_STATE.md): go by its fields, never its words.
+export const alarmNotes = notes => (notes || []).filter(n => n.level === 'alarm').map(n => n.text);
 
 // The pull is due and the roast is still in (VIEW_STATE pull_due), or null.
 export const pullDue = P => (P && P.fitted_params && P.fitted_params.pull_due) || null;
@@ -102,15 +94,15 @@ export function pastPull(d) {
   return d.doubt ? 'Check the probe' : '';
 }
 
-// Warn notes to show, at most `max`. "NOT SAFE" notes come first and are never dropped by the cap.
+// The texts of the warning notes to show, at most `max`. The unsafe ones come first and are never dropped by the cap.
 export function warnNotes(notes, max) {
-  const warn = (notes || []).filter(n => noteLevel(n) === 'warn'), unsafe = warn.filter(n => /^NOT SAFE/i.test(n));
-  return unsafe.concat(warn.filter(n => !unsafe.includes(n)).slice(0, Math.max(0, max - unsafe.length)));
+  const unsafe = (notes || []).filter(n => n.unsafe), warn = (notes || []).filter(n => n.level === 'warn' && !n.unsafe);
+  return unsafe.concat(warn.slice(0, Math.max(0, max - unsafe.length))).map(n => n.text);
 }
 
-// A cut with a safe minimum whose readings have not reached it (the server's "NOT SAFE" note, which goes by
-// readings only). An expected peak never replaces the safe temperature while this is true.
-export const notYetSafe = st => !!st.profile?.safe_temp_f && ((st.prediction || {}).notes || []).some(n => /^NOT SAFE/i.test(n));
+// A cut with a safe minimum whose readings have not reached it (`prediction.safety`, which goes by
+// readings only), or whose plan may never get there. An expected peak never replaces the safe temperature while this is true.
+export const notYetSafe = st => st.prediction?.safety === 'not_yet';
 
 // How the roast rests, for use after "rest" or "resting" (plans without the field rest uncovered).
 export const restStyle = plan => plan.rest_uncovered === false ? 'tented with foil' : 'uncovered';

@@ -185,8 +185,7 @@ def pull_alerts(p: Prediction, phase: Phase, fired: set[str], alarms: dict[str, 
         return []
     out: list[tuple[str, str, str | None]] = []
     due = p.fitted_params.get("pull_due")
-    # by the engine's flag: the note says CHECK NOW for a probe that may have moved
-    pull_now = bool(due and due.get("reading")) or any(n.startswith("PULL NOW") for n in p.notes)
+    pull_now = bool(due and due.get("reading"))   # also from a probe that may have moved
     kind = "pull-now" if pull_now else "check" if due else None
     if kind == "pull-now" and due and due["doubt"] and due["estimate_f"] < pull_f:
         real = alarms.get("pull-now")

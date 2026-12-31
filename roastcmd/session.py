@@ -600,11 +600,11 @@ class CookSession:
 
     def _probes_worth_watching(self, now: datetime) -> list[str]:
         """The radio probes a quiet spell is worth a warning for. After Done, only a meat probe while the roast
-        may still be rising and its note says NOT SAFE: that probe could clear it (#369)."""
+        may still be rising and is not shown to be at its safe temperature: that probe could clear it (#369)."""
         if self.eng.phase_at(now) != Phase.DONE:
             return list(self.radio_expected)
         p = self.prediction
-        if not (self.eng.rest_rising(now) and p and any(n.startswith("NOT SAFE") for n in p.notes)):
+        if not (self.eng.rest_rising(now) and p and p.safety == "not_yet"):
             return []
         return [pid for pid, role in self.radio_expected.items() if role == "meat"]
 

@@ -34,7 +34,7 @@ from ..cooker_runs import CookerRuns, cooks_with_cookers, set_cooker
 from ..cookers import CookerExists, CookerStore, NoCooker, cooker_to_dict, cookers_dir
 from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_crew, check_serve_temp, check_when
-from ..models import Cooker, CrewMember, CookPlan, Phase, Reading, Roast
+from ..models import Cooker, CrewMember, CookPlan, Note, Phase, Reading, Roast
 from ..probe_names import first_word
 from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, NameRefused, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
@@ -62,6 +62,8 @@ RECENT_S = 15 * 60.0              # how long a warning's banner stays on a page 
 
 
 def jsonable(v: Any) -> Any:
+    if isinstance(v, Note):
+        return v.to_dict()
     if isinstance(v, datetime):
         return v.isoformat()
     if isinstance(v, Enum):
@@ -1336,10 +1338,12 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
         pull, note = plan.pull_temp_f, unsafe_pull_note(roast.cut, plan.pull_temp_f)
     else:
         pull = round(_prior_pull(rk, pk, plan.low_oven_f), 1)
-        note = planner.low_pull_note(roast.cut, pull)
+        text = planner.low_pull_note(roast.cut, pull)
         if pull <= planner.min_pull_f(roast.cut):
-            note += f"{' ' if note else ''}The pull is never set below {pull:.0f} F, so it may be served hotter."
+            text += f"{' ' if text else ''}The pull is never set below {pull:.0f} F, so it may be served hotter."
+        note = text and Note(text, "serve-plan")
     uneven = planner.uneven_setup_note(roast.cut, plan.low_oven_f, p.low_oven_f)
+    uneven = uneven and Note(uneven, "uneven-oven")
     return jsonable({"prior_minutes": {k: main[k] for k in ("p10", "p50", "p90")},
                      "put_in_by": main["put_in_by"], "table": table, "pull_temp_f": pull, "notes": [n for n in (note, uneven) if n]})
 

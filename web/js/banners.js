@@ -236,7 +236,7 @@ export function initBanners(store, { mount, after, overlay } = {}) {
     const recent = !!doneEv && (T(st.now) ?? Date.now()) - T(doneEv.t) < RECENT_MS;   // a laptop that slept through "done" is not news when it wakes
     const justDone = !!prev && prev.cook === st.cook_id && prev.phase !== 'done' && st.phase === 'done' && recent;
     prev = { cook: st.cook_id, phase: st.phase };
-    const unsafeNote = ((st.prediction && st.prediction.notes) || []).find(n => /^NOT SAFE/i.test(n)) || '';
+    const unsafeNote = ((st.prediction && st.prediction.notes) || []).find(n => n.unsafe)?.text || '';
     const unsafeNow = !!unsafeNote;
     if (st.phase !== 'done') { forget(st.cook_id); closeResults(st.cook_id); }   // undone: the next "done" is news again, and the results no longer fit
     else if (unsafeNow) closeResults(st.cook_id);   // the cook is not safe: the warning replaces the results
