@@ -617,7 +617,8 @@ class CookSession:
     def check_readings(self, now: datetime | None = None, wait: bool = True) -> None:
         """Warn when the roast is in and no meat probe has been read for a few minutes, whatever the cause: no probe mapped,
         no transmitter or bridge running, a radio that is off (#584). The per-probe warning above needs a mapped probe.
-        One warning per spell: a new reading ends it."""
+        Not while the latest reading is a typed one, and not when a mapped meat probe is on a running radio (check_probes
+        warns about that one by name). One warning per spell: a new reading ends it."""
         if not self.lock.acquire(blocking=wait):   # wait=False: the server's tick must not stand behind a slow forecast
             return
         try:
@@ -626,7 +627,12 @@ class CookSession:
             if t_in is None or self.eng.phase_at(now) != Phase.LOW_ROAST:   # the probe is out after the pull
                 self.no_readings_up = False
                 return
-            seen = [r.t for r in self.eng.readings if r.role == ProbeRole.MEAT and t_in <= r.t <= now]
+            meat = [r for r in self.eng.readings if r.role == ProbeRole.MEAT and t_in <= r.t <= now]
+            if self.radio_started is not None and "meat" in self.radio_expected.values():
+                return   # check_probes names the silent probe; this one is for no probe mapped or no radio (#584)
+            if meat and max(meat, key=lambda r: r.t).source == "manual":
+                return   # a handheld thermometer: a typed reading is not a probe gone quiet
+            seen = [r.t for r in meat]
             since = max(seen, default=t_in)
             quiet = now - since
             if quiet < (STALE_AFTER if seen else NO_FIRST_READING):

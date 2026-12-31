@@ -75,7 +75,7 @@ and the rest stays word for word. If a shared line is false in some state, that 
 | The radio has stopped | Check that rtl_433 is installed, then restart the server. |
 | Something did not load | Could not load N. Check that the server is running, then reload this page. (If the server gave a reason, show that instead. If a reload would lose typed work, leave it out and say the work is kept.) |
 | One probe is silent | Check N: plug, distance, and batteries. No reading for N. |
-| One Bluetooth probe is silent | Check N: is it on and close, and is the TempPro app closed? No reading for N. |
+| One Bluetooth probe is silent | Check N: power, distance, and TempPro app closed. No reading for N. |
 | The roast is in and no meat probe is read | Check meat probe, then radio or Bluetooth bridge. No meat reading for N min. |
 | Reason: no recent reading, or none yet | No meat reading for N. (With none yet, count from when the roast went in.) |
 | Reason: a jump | Probe move suspected. |

@@ -42,9 +42,9 @@ def no_readings(minutes: float) -> str:
 
 
 def quiet_check(name: str, bluetooth: bool) -> str:
-    """The command for one silent probe. A Bluetooth probe has no plug and no batteries to check: it needs to be on and close,
+    """The command for one silent probe. A Bluetooth probe has no plug and no batteries to check: it needs power and distance,
     and only one program can hold it."""
-    return f"Check {name}: is it on and close, and is the TempPro app closed?" if bluetooth else f"Check {name}: plug, distance, and batteries."
+    return f"Check {name}: power, distance, and TempPro app closed." if bluetooth else f"Check {name}: plug, distance, and batteries."
 
 
 def skipped_readings(lines: list[int]) -> str:
