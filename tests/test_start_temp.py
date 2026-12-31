@@ -190,3 +190,30 @@ def test_a_slip_after_a_late_push_in_is_left_to_the_slip_rules():    # #538 with
     # without the late push-in, the fall out again is no reason to drop the meat that came before it
     plain = [r for r in without if r.t < T0 + timedelta(minutes=90)] + slip[len(mine):]
     assert drop_air_readings(plain, T0) == plain
+
+
+def test_a_probe_that_warms_from_room_air_and_is_pushed_in_late_is_still_dropped():    # Mike's review of #571
+    roast = Roast(weight_lb=8, length_in=9, girth_in=22, start_temp_f=38)
+    with_air, without = _air_then_meat(35, roast)
+    for tau in (1.0, 4.0, 15.0):
+        warm = [_r(m, 225.0 - 155.0 * math.exp(-m / tau)) for m in range(35)]
+        rs = warm + [r for r in with_air if r.t >= T0 + timedelta(minutes=35)]
+        kept = drop_air_readings(rs, T0)
+        assert min(r.t for r in kept) > T0 + timedelta(minutes=34), tau
+        got = _pull_min([r for r in rs if r.t <= T0 + timedelta(minutes=120)], 120)
+        want = _pull_min([r for r in without if r.t <= T0 + timedelta(minutes=120)], 120)
+        assert got == pytest.approx(want, abs=3.0), tau
+
+
+def test_a_low_newest_reading_does_not_drop_the_history():
+    meat = [_r(m, 60.0 + 0.5 * m) for m in range(100)]
+    low = meat + [_r(100, meat[-1].temp_f - 7.0)]
+    assert drop_air_readings(low, T0) == low
+
+
+def test_a_roast_that_rested_and_went_back_in_is_not_taken_for_air():
+    # in the meat, out to rest (reads lower than before), back in: the readings before the rest stay
+    up = [_r(m, 100.0 + 1.0 * m) for m in range(60)]
+    rest = [_r(60 + k, 159.0 - 0.6 * k) for k in range(40)]
+    rs = up + rest
+    assert drop_air_readings(rs, T0) == rs
