@@ -1,7 +1,7 @@
 // Cuts page (cuts.html, spike #576): pick a group, an animal, then a section to see its cuts and what the app can plan.
 // Nothing about food is typed here: temperatures, method and which cuts have a profile come from GET /api/profiles
 // (fixtures/profiles.json), the typical time from GET /api/plan_preview. What IS typed here is butcher names: the groups,
-// the animals, the sections and the names of the cuts in them. A cut with no profile says "Coming soon".
+// the animals, the sections and the names of the cuts in them. A cut with no profile says "No profile yet".
 //
 // REPLACING A DRAWING (for whoever draws the final art)
 // The drawings are in js/cuts-art.js, one block per drawing, and nothing else needs to change:
@@ -81,20 +81,20 @@ const byCut = c => profiles.filter(p => p.cut === c);
 const section = id => animal().regions.find(r => r.id === id);
 const allCuts = () => Object.values(ANIMALS).flatMap(a => a.regions.flatMap(r => r.cuts.map(c => c.cut).filter(Boolean)));
 
+const timeText = p => times[p.id] ? ` Estimated ${durHM(times[p.id])} to the pull, for a ${p.example[0]} lb roast.` : '';
 function profileHtml(p) {
-  const t = times[p.id];
   // The check before carving, in the shared words (COPY_STYLE rule 5): the page never says a cut is safe. A cut with no safe temperature in
   // the app gets the check without a number.
-  const check = p.safe_temp_f != null ? carveCheck(p.safe_spot, p.safe_temp_f, p.safe_two_spots ?? /breast and thigh/.test(p.safe_spot))
+  const check = p.safe_temp_f != null ? carveCheck(p.safe_spot, p.safe_temp_f, !!p.safe_two_spots)
     : `Before carving, check ${p.safe_spot} with a thermometer you trust.`;
   return `<div class="prof" data-profile="${esc(p.id)}"><span class="nm">${esc(p.name)}</span>` +
-    `<p>Pull at ${p.pull_temp_f}°F.${t ? ` Typically about ${durHM(t)} to the pull for a ${p.example[0]} lb roast.` : ''}</p><p class="check">${esc(check)}</p><p>${esc(p.description)}</p>` +
+    `<p>Pull at ${p.pull_temp_f}°F.<span class="est">${timeText(p)}</span></p><p class="check">${esc(check)}</p><p>${esc(p.description)}</p>` +
     `<a href="${esc(withKey('setup.html?profile=' + encodeURIComponent(p.id)))}">Plan this cut</a></div>`;
 }
 function cutHtml(c) {
   const ps = c.cut ? byCut(c.cut) : [];
   return `<li data-cut="${esc(c.name)}" data-cut-id="${esc(c.id)}">${pic(c)}<b>${esc(c.name)}</b>` +
-    (ps.length ? ps.map(profileHtml).join('') : '<div class="none" title="Coming soon">Coming soon. No profile in the app yet.</div>') + '</li>';
+    (ps.length ? ps.map(profileHtml).join('') : '<div class="none">No profile yet.</div>') + '</li>';
 }
 function drawCard() {
   const r = open && section(open), el = $('card');
@@ -163,7 +163,9 @@ function loadTimes() {
   Promise.allSettled(todo.map(async p => {
     const [weight_lb, length_in, girth_in] = p.example;
     times[p.id] = (await planPreview({ weight_lb, length_in, girth_in, profile: p.id })).prior_minutes.p50;
-  })).then(() => drawCard());
+  })).then(() => {   // fill the time in where it is: a redraw would drop the marked cut and the focus (#577 review)
+    for (const p of todo) document.querySelectorAll(`#card [data-profile="${p.id}"] .est`).forEach(e => { e.textContent = timeText(p); });
+  });
 }
 
 function drawTabs() {

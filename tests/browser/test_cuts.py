@@ -6,6 +6,7 @@ import http.server
 import json
 import os
 import threading
+import time
 from functools import partial
 from pathlib import Path
 
@@ -119,7 +120,7 @@ def test_a_cut_with_a_profile_shows_the_profiles_own_temperatures_and_one_withou
     assert [s[0] for s in shown] == [p["id"] for p in prime]
     for (_, text), p in zip(shown, prime):
         assert f"Pull at {p['pull_temp_f']:g}°F" in text and p["name"] in text
-    assert page.locator("#card [data-cut='Rib-eye steak'] .none").inner_text() == "Coming soon. No profile in the app yet."
+    assert page.locator("#card [data-cut='Rib-eye steak'] .none").inner_text() == "No profile yet."
     assert page.locator("#card [data-profile] a").first.get_attribute("href").startswith("/setup.html?profile=prime-rib")
     page.close()
 
@@ -243,7 +244,7 @@ def test_whole_animals_are_a_control_and_a_list_entry_with_a_card_and_no_facts(b
         page.keyboard.press("Enter")
         assert page.get_attribute("#card", "data-open") == sid
         card = page.inner_text("#card")
-        assert name in card and "Coming soon" in card and "°" not in card and page.locator("#card [data-profile]").count() == 0
+        assert name in card and "No profile yet" in card and "°" not in card and page.locator("#card [data-profile]").count() == 0
         page.wait_for_function("document.querySelectorAll('#card .pic svg').length === 1")
         page.keyboard.press("Escape")
     page.close()
@@ -477,13 +478,31 @@ def test_the_drawing_is_named_for_its_animal_and_the_page_asks_for_planner_times
     page.wait_for_timeout(500)
     assert asked == []
     page.click("#chart .reg[data-id='rib']")
-    page.wait_for_function("document.querySelector('#card').textContent.includes('Typically about 3h 20m to the pull')")
+    page.wait_for_function("document.querySelector('#card').textContent.includes('Estimated 3h 20m to the pull, for a')")
     rib = [p["id"] for p in json.loads(profiles)["profiles"] if p["cut"] == "prime_rib"]
     assert len(asked) == len(rib) and all(any(f"profile={i}" in u for u in asked) for i in rib)   # only that card's profiles, once each
     page.click("#chart .reg[data-id='rib']")   # closing and opening again asks for nothing more
     page.click("#chart .reg[data-id='rib']")
     page.wait_for_timeout(300)
     assert len(asked) == len(rib)
+    page.close()
+
+
+def test_the_planners_time_arriving_keeps_the_marked_cut_and_the_focus(browser, site):   # #577 third review
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route("**/api/plan_preview**", lambda r: (time.sleep(0.4), r.fulfill(status=200, content_type="application/json", body='{"prior_minutes":{"p50":200}}'))[1])
+    with open(ROOT / "web/fixtures/profiles.json") as f:
+        profiles = f.read()
+    page.route("**/api/profiles", lambda r: r.fulfill(status=200, content_type="application/json", body=profiles))
+    page.goto(site + "/cuts.html?3d=0")
+    page.wait_for_selector("body[data-ready='1']")
+    page.fill("#search", "tri-tip")
+    page.click("#found button")
+    page.wait_for_selector("#card [data-profile] a")
+    page.focus("#card [data-profile] a")
+    page.wait_for_function("document.querySelector('#card').textContent.includes('Estimated 3h 20m to the pull')")
+    assert page.locator("#card li[data-cut-id='beef-tri-tip-roast'].picked").count() == 1
+    assert page.evaluate("document.activeElement.textContent") == "Plan this cut"
     page.close()
 
 
@@ -579,7 +598,7 @@ def test_the_3d_lookup_points_at_real_cuts_and_real_3d_ids(browser, site):
         if (!ANIMALS[k]) bad.push(k);
       }
       // one list (#577): every piece of every model is a cut of the page, in the section the model puts it in
-      for (const [k, m] of Object.entries(ANIMALS_3D)) for (const c of m.cuts) {
+      for (const k of Object.keys(MODEL_3D)) for (const c of ANIMALS_3D[k].cuts) {   // the five the page names; the novelty models (#636) are not on it
         const page = (MODEL_3D[k] || {})[c.id], sec = ANIMALS[k].regions.find(r => r.id === c.in);
         if (!page || !sec || !sec.cuts.some(x => slug(x.name) === page)) bad.push(k + ':unlisted:' + c.id);
       }

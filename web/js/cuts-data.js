@@ -1,6 +1,6 @@
 // The butcher names for the Cuts page (cuts.html, spike #576): groups, animals, sections and the cuts in them.
 // Typed names only. No temperature, time, doneness or food-safety fact is here: those come from the app's profiles (see cuts.js).
-// A cut with `cut: '<id>'` (a cut id of roastcmd/profiles.py) shows the real profiles; every other cut says "Coming soon".
+// A cut with `cut: '<id>'` (a cut id of roastcmd/profiles.py) shows the real profiles; every other cut says "No profile yet".
 // An animal with `art` has a drawing in cuts-art.js keyed by its section ids; one without is a list (the variety meats).
 import { ANIMALS_3D } from '../roast3d/animals/index.js';
 const S = (id, name, ...cuts) => ({ id, name, cuts: cuts.map(c => typeof c === 'string' ? { name: c } : c) });
@@ -142,7 +142,10 @@ export const MODEL_3D = {
 // butcher names typed above (and the extra names with no piece, like Rib-eye steak) stay as they are. Nothing to maintain: a new piece
 // in roast3d/animals/ shows up on the page, and a test checks it has its picture file.
 const slugName = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-for (const [key, model] of Object.entries(ANIMALS_3D)) {
+// The page names its animals: a model added to roast3d/animals/ (the novelty ones, #636) never adds itself here.
+const MODELLED = ['beef', 'pork', 'lamb', 'chicken', 'turkey'];
+for (const key of MODELLED) {
+  const model = ANIMALS_3D[key];
   const map = MODEL_3D[key] ||= {};
   for (const piece of model.cuts) {
     if (map[piece.id]) continue;

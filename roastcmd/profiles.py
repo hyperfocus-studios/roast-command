@@ -323,5 +323,6 @@ def catalog() -> dict[str, Any]:
     """Everything the setup page needs to offer the profiles (GET /api/profiles)."""
     return {"default": DEFAULT_PROFILE.id,
             "profiles": [{**asdict(p), "cut_name": cut_name(p.cut),
-                          **{k: getattr(CUTS[p.cut], k) for k in _CUT_FIELDS}}
+                          **{k: getattr(CUTS[p.cut], k) for k in _CUT_FIELDS},
+                          "safe_two_spots": two_spots(p.cut)}
                          for p in PROFILES]}
