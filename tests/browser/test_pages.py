@@ -132,6 +132,7 @@ def _url(site, name):
 
 def _section(page, name):
     """Open a section of the Settings page from its list, the way a person does (the list is the page on a phone)."""
+    page.wait_for_selector(".set-nav", state="attached")   # settings.js adds the list and opens the section in one step (#554)
     if not page.locator(".set-nav").is_visible():   # a phone is inside a section: back to its list first
         page.locator(".set-panel:not([hidden]) .set-back").click()
     page.locator(f".set-nav a[href='#{name}']").click()
@@ -244,8 +245,11 @@ def test_past_cooks_opens_a_debrief(browser, site, w, h):
 
 def test_unfinished_cooks_open_too(browser, site):
     page, problems = _open(browser, site, "debrief.html", 1440, 900)
+    unfinished = [c["id"] for c in json.loads((ROOT / "web" / "fixtures" / "debrief.json").read_text(encoding="utf-8"))["cooks"] if not c["finished"]]
     links = page.eval_on_selector_all("#cooks a", "as => as.map(a => a.href)")
-    for url in links[1:]:
+    links = [u for u in links if any(i in u for i in unfinished)]
+    assert len(links) == len(unfinished) == 2
+    for url in links:
         page.goto(url)
         page.wait_for_selector("#debrief:not([hidden])")
         assert page.inner_text("#acc").strip() == "--" and page.inner_text("#accP").strip()
@@ -982,14 +986,21 @@ def test_the_countdown_reaches_zero_with_the_pull_alarm(browser, site, page_name
 
 
 @pytest.mark.parametrize("page_name,status,w", [("index.html", "#status", 1512), ("phone.html", "#st", 390)])
-def test_status_line_gives_only_the_dinner_time(browser, site, page_name, status, w):
+def test_status_line_gives_the_dinner_time_and_the_buffer_until_the_pull(browser, site, page_name, status, w):
     page, problems = _open(browser, site, page_name, w, 860)
-    page.wait_for_function("s => /^Dinner at \\d+:\\d\\d [AP]M$/.test(document.querySelector(s + ' span').textContent)", arg=status)
-    page.evaluate("""async () => {
+    page.wait_for_function("s => /^Dinner at \\d+:\\d\\d [AP]M · 20 min buffer$/.test(document.querySelector(s + ' span').textContent)", arg=status)
+    change = """async ([phase, buffer]) => {
       const s = await import('/js/state.js');
-      s.store.view.state.phase = 'done';
+      s.store.view.state.phase = phase;
+      s.store.view.state.plan.buffer_min = buffer;
       s.localNotice('info', 'poke');
-    }""")
+    }"""
+    for phase, buffer in (("low_roast", 0), ("rest", 20)):   # no buffer in the plan, or the pull is over
+        page.evaluate(change, ["low_roast", 45])
+        page.wait_for_function("s => / · 45 min buffer$/.test(document.querySelector(s + ' span').textContent)", arg=status)
+        page.evaluate(change, [phase, buffer])
+        page.wait_for_function("s => /^Dinner at \\d+:\\d\\d [AP]M$/.test(document.querySelector(s + ' span').textContent)", arg=status)
+    page.evaluate(change, ["done", 20])
     page.wait_for_function("s => /^Served \\d+:\\d\\d [AP]M$/.test(document.querySelector(s + ' span').textContent)", arg=status)
     assert not problems, problems
     page.close()
@@ -1695,7 +1706,7 @@ def test_the_pull_takes_its_warnings_down_and_no_other(browser, live):   # #244
     page.close()
 
 
-@pytest.mark.parametrize("silenced", ["", "button", "relink"])
+@pytest.mark.parametrize("silenced", [False, True])
 def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live, silenced):
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
@@ -1715,10 +1726,8 @@ def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live,
     banner("Heat oven to")
     mark("sear", 50)
     banner("Sear time is up")
-    if silenced == "button":
+    if silenced:
         page.locator(".banner-alarm button", has_text="SILENCE").click()
-    elif silenced == "relink":
-        page.evaluate("import('/js/alerts.js').then(a => a.silence())")   # as an answered relink question does (commands.js)
     mark("undo")
     banner("Heat oven to")                    # one banner per cook: this one takes its place
     mark("sear", 51)                                      # corrected to earlier: the sear time is still up
@@ -1728,7 +1737,7 @@ def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live,
         assert page.locator(".banner-alarm").count() == 0
     else:
         banner("Sear time is up")
-    assert page.evaluate(SOUNDING) is not bool(silenced)
+    assert page.evaluate(SOUNDING) is not silenced
     assert "Sear time is up" in page.inner_text("#alarm") and "Heat oven to" not in page.inner_text("#alarm")
     mark("done")
     page.wait_for_function("!document.querySelector('.banner-alarm') && !document.querySelector('#alarm').textContent", timeout=20000)
@@ -1836,6 +1845,47 @@ def test_a_quiet_probe_warning_goes_from_an_open_page_when_the_probe_is_back(bro
     page.locator(".banner-warn", has_text="plug, distance, and batteries").wait_for(timeout=10000)
     s.ingest_reading(Reading(t=s.now(), probe_id="rib-1", role=ProbeRole.MEAT, temp_f=60, source="rtl_433"))
     page.locator(".banner-warn", has_text="plug, distance, and batteries").wait_for(state="detached", timeout=10000)
+    assert not problems, problems
+    page.close()
+
+
+def test_a_quiet_probe_warning_that_ends_leaves_another_warning_with_the_same_id(browser, live):   # #560
+    import itertools
+    from roastcmd.models import ProbeRole, Reading
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
+    s = hub.find(a)
+    s.notice("Check the drip pan", "warn")   # n1
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/?cook={a}")
+    page.locator(".banner-warn", has_text="Check the drip pan").wait_for(timeout=10000)
+    s._ids = itertools.count(1)   # a server restart: the next warning is n1 again
+    s.expect_probes({"rib-1": "meat"}, {}, s.now() - timedelta(minutes=30))
+    s.check_probes()
+    page.locator(".banner-warn", has_text="plug, distance, and batteries").wait_for(timeout=10000)
+    s.ingest_reading(Reading(t=s.now(), probe_id="rib-1", role=ProbeRole.MEAT, temp_f=60, source="rtl_433"))
+    page.locator(".banner-warn", has_text="plug, distance, and batteries").wait_for(state="detached", timeout=10000)
+    assert page.locator(".banner-warn", has_text="Check the drip pan").count() == 1
+    assert not problems, problems
+    page.close()
+
+
+def test_a_page_that_was_away_loses_the_quiet_probe_warning_when_it_reconnects(browser, live):   # #560
+    from roastcmd.models import ProbeRole, Reading
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
+    s = hub.find(a)
+    s.expect_probes({"rib-1": "meat"}, {}, s.now() - timedelta(minutes=30))
+    s.check_probes()
+    page, problems = _live_page(browser)
+    page.add_init_script("const W = WebSocket; window.WebSocket = class extends W { constructor(...a) { super(...a); window.__ws = this; } }")
+    page.goto(f"{base}/?cook={a}")
+    page.locator(".banner-warn", has_text="plug, distance, and batteries").wait_for(timeout=10000)
+    page.evaluate("window.__ws.onmessage = null")         # the phone slept: the page hears nothing
+    s.ingest_reading(Reading(t=s.now(), probe_id="rib-1", role=ProbeRole.MEAT, temp_f=60, source="rtl_433"))
+    page.wait_for_timeout(1500)
+    page.evaluate("window.__ws.close()")                  # it reconnects
+    page.locator(".banner-warn", has_text="plug, distance, and batteries").wait_for(state="detached", timeout=15000)
     assert not problems, problems
     page.close()
 
@@ -2045,6 +2095,109 @@ def test_a_view_only_screen_hears_a_silence_and_sends_none(browser, live):   # #
             _quiet(two)
     assert not sent
     _close(control + view)
+
+
+def _ask_relink(hub, new="4000", old="3508", pid="air-a", model="Thermopro-TP11"):
+    """The radio asks about a new transmitter, as it does after a battery change."""
+    from collections import deque
+
+    from roastcmd.ingest.rtl433 import RelinkProposal
+    detail = {"probe_ids": [pid], "last_f": {pid: 240.0}, "new_f": {pid: 241.0}}
+    rl = hub.radio.relinker
+    with rl.lock:
+        rl.proposals[(model, new)] = RelinkProposal(model, old, new, detail, deque())
+        rl.on_propose(model, old, new, detail)
+
+
+def _answer(page, label, new="4000"):
+    page.locator(f"#alarm .relink-btn[data-new='{new}'], #relinkQ .relink-btn[data-new='{new}']", has_text=label).click()
+
+
+@pytest.mark.parametrize("label, first", [("Accept", ""), ("Not mine", "phone.html"), ("Accept", "cooks.html")])
+def test_an_answered_relink_question_stops_only_its_own_alarms(browser, live, label, first):   # #507
+    """A shared probe: each cook has its own notice of the question. One answer ends both, on every screen."""
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
+    b = post("/api/cook", {**LOIN, "probes": ["loin-1", "air-a"], "share": ["air-a"]})["cook_id"]
+    screens = _two_screens(browser, base, a, names=(first if first != "cooks.html" else "",)) + _two_screens(browser, base, b, names=("phone.html",))
+    one, two = screens[0][0], screens[1][0]
+    asker = one
+    if first == "cooks.html":   # the overview has the buttons too, and no alarms of its own
+        asker, problems = _live_page(browser)
+        asker.goto(f"{base}/cooks.html?key={LIVE_KEY}")
+        screens.append((asker, problems))
+    _overdue(post, a)
+    for page in (one, two):
+        _rings(page, CHECK)
+    _ask_relink(hub)                                       # takes that alarm's place on the first cook's banner
+    for page in (one, two):
+        page.wait_for_function("[...document.querySelectorAll('.banner-alarm')].filter(b => b.textContent.includes('transmitter 4000')).length === 2", timeout=20000)
+    _answer(asker, label)
+    for page in (one, two):
+        _rings(page, CHECK)                                # nobody answered this one: back, with its sound
+        page.wait_for_function("document.querySelectorAll('.banner-alarm').length === 1", timeout=10000)
+        assert "transmitter 4000" not in page.inner_text(".banners")
+    _press_silence(two)
+    for page in (one, two):
+        _quiet(page)
+    _ask_relink(hub, new="4001", old="4000" if label == "Accept" else "3508")   # a later question rings
+    for page in (one, two):
+        _rings(page, "transmitter 4001")
+    _answer(asker, label, new="4001")
+    for page in (one, two):
+        _quiet(page)
+        page.wait_for_timeout(1000)
+        assert page.locator(".banner-alarm").count() == 0  # the pull alarm was silenced: it stays quiet
+    _close(screens)
+
+
+def test_a_relink_answer_leaves_another_open_question_and_a_refused_one_stops_nothing(browser, live):   # #507
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
+    screens = _two_screens(browser, base, a)
+    (one, _), (two, _) = screens
+    _ask_relink(hub, new="3001")
+    for page, _ in screens:
+        _rings(page, "transmitter 3001")
+    _ask_relink(hub, new="3002")
+    for page, _ in screens:
+        _rings(page, "transmitter 3002")
+    _answer(one, "Not mine", new="3001")
+    one.wait_for_function("!document.querySelector(\".relink-btn[data-new='3001']\")", timeout=10000)
+    for page, _ in screens:
+        page.wait_for_timeout(1000)
+        _rings(page, "transmitter 3002")
+    hub.radio.relinker.proposals.clear()                   # its old id came back: the answer is refused
+    with one.expect_response("**/api/radio/relink") as r:
+        _answer(one, "Accept", new="3002")
+    assert r.value.status == 404
+    for page, _ in screens:
+        page.wait_for_timeout(1000)
+        _rings(page, "transmitter 3002")
+    _close(screens)
+
+
+def test_a_page_that_was_away_hears_of_the_relink_answer_when_it_reconnects(browser, live):   # #507
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
+    screens = _two_screens(browser, base, a)
+    (one, _), (two, _) = screens
+    _sear_overdue(post, a)
+    for page, _ in screens:
+        _rings(page, "Sear time is up")
+    _ask_relink(hub)
+    for page, _ in screens:
+        _rings(page, "transmitter 4000")
+    two.evaluate("window.__ws.onmessage = null")
+    _ask_relink(hub)                                       # asked again: only the first screen has the newer notice
+    one.wait_for_timeout(1000)
+    _answer(one, "Accept")
+    _rings(one, "Sear time is up")
+    _rings(two, "transmitter 4000")
+    two.evaluate("window.__ws.close()")                    # it reconnects
+    _rings(two, "Sear time is up")
+    assert "transmitter 4000" not in two.inner_text(".banners")
+    _close(screens)
 
 
 def test_the_overview_says_that_a_pull_is_due(browser, live):   # #195
@@ -3738,6 +3891,28 @@ def test_record_page_shows_totals_by_cut_and_month_and_personal_records(browser,
     assert not problems, "\n".join(problems)
 
 
+def test_every_record_link_opens_its_cook_in_the_fixture(browser, site):   # #385
+    page, problems = _open(browser, site, "record.html", 1280, 900)
+    hrefs = page.eval_on_selector_all("#bests li a", "els => els.map(a => a.href)")
+    assert len(hrefs) == 4
+    for href in hrefs:
+        page.goto(href)
+        page.wait_for_function("document.body.innerText.includes('Cook this again') || document.body.innerText.includes('Could not load')", timeout=10000)
+        text = page.inner_text("body")
+        assert "Could not load" not in text, href
+    page.close()
+
+
+def test_the_second_cook_in_fixture_mode_does_not_replay_the_first(browser, site):   # #385
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{site}/index.html?fixture=1&play=1&cook=2026-12-24_1455_loin")
+    page.wait_for_selector("text=No active cook", timeout=10000)
+    assert page.evaluate("document.querySelector('#count')?.textContent") in (None, "-:--:--", "")
+    page.goto(f"{site}/index.html?fixture=1&play=1&cook=2026-12-24_1340_xmas")
+    page.wait_for_function("document.querySelector('#count') && document.querySelector('#count').textContent !== '-:--:--'", timeout=10000)
+    page.close()
+
+
 @pytest.mark.parametrize("width", [390, 1280])
 def test_by_cut_rows_do_not_overlap(browser, site, width):
     page, problems = _open(browser, site, "record.html", width, 900)
@@ -3807,7 +3982,8 @@ LOG_KINDS = {"Alerts": {"alert"}, "Phases": {"phase"}, "Readings": {"reading", "
 def _debrief_with_log(browser, site, w, h, change=None):
     """The first cook of the fixture, its log changed by `change(log)`."""
     fx = json.loads((ROOT / "web" / "fixtures" / "debrief.json").read_text(encoding="utf-8"))
-    cid, deb = next(iter(fx["debriefs"].items()))
+    cid = "20261126-1410-simulated-roast"      # the one cook of the fixture with a full log
+    deb = fx["debriefs"][cid]
     if change:
         deb["log"] = change(deb["log"])
     page = browser.new_page(viewport={"width": w, "height": h}, timezone_id="America/Los_Angeles")
@@ -3838,6 +4014,32 @@ def test_the_debrief_log_is_in_order_and_filters_by_keyboard(browser, site):   #
         assert page.inner_text("#logCount") == f"{n} of {len(entries)} entries"               # announced (role=status)
     page.click("#logFilter button:text-is('All')")
     assert rows.count() == len(entries)
+    page.close()
+
+
+def test_the_debrief_says_what_changed_in_the_plan(browser, site):   # #132
+    page, _ = _debrief_with_log(browser, site, 1280, 900)
+    log = page.inner_text("#log")
+    assert "Dinner time changed from 6:15 PM to 6:45 PM" in log and "Planned rest changed from 30 min to 40 min" in log
+    assert "Dinner target 6:45 PM, changed from 6:15 PM at 4:00 PM" in page.inner_text("#times")
+    assert "Plan 40 min of rest, changed from 30 min at 4:01 PM" in page.inner_text("#phases")
+    assert "Pull temperature" not in page.inner_text("#times")
+    page.close()
+
+    def more(log):
+        def x(t, field, old, new):
+            return {"t": f"2026-11-26T{t}:00-08:00", "kind": "plan", "field": field, "old": old, "new": new}
+        return [*log, x("16:30", "pull_temp_f", 121.6, 118.0), x("16:31", "serve_temp_f", 130, None), x("16:32", "serve_temp_f", None, 131),
+                x("16:33", "low_oven_f", 225.2, 224.9), x("16:34", "dinner_time", "2026-11-26T23:00:00-08:00", "2026-11-27T01:00:00-08:00"),
+                x("23:30", "rest_min", 40, 20)]            # long after the cook: in the log, not beside the rest
+    page, _ = _debrief_with_log(browser, site, 390, 844, more)
+    log = page.inner_text("#log")
+    for said in ("Pull temperature changed from 122°F to 118°F", "Serving temperature removed, was 130°F", "Serving temperature set to 131°F",
+                 "Planned oven temperature changed from 225.2°F to 224.9°F", "from Thu, Nov 26, 2026, 11:00 PM to Fri, Nov 27, 2026, 1:00 AM",
+                 "Planned rest changed from 40 min to 20 min"):
+        assert said in log, said
+    assert "Changed from 122°F at 4:30 PM" in page.inner_text("#times") and "Plan 40 min of rest, changed from 30 min" in page.inner_text("#phases")
+    assert page.evaluate("document.documentElement.scrollWidth") <= 391
     page.close()
 
 
@@ -4208,6 +4410,32 @@ def test_setup_does_not_start_with_an_invalid_pull(browser, live_one_oven):
     page.wait_for_function("document.querySelector('#planPanel').textContent.includes('Pull at122°F')")
     page.wait_for_timeout(300)                         # the profiles, for the doneness words, load after it opens
     assert "Doneness" not in page.inner_text("#planPanel")
+    assert not problems, problems
+    page.close()
+
+
+def test_setup_says_a_hot_oven_cooks_a_tapered_roast_unevenly(browser, live_one_oven):
+    # #158: under the pull or the serving temperature, whichever is on the page. It never holds up Start.
+    base, _, _ = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("!document.querySelector('#startBtn').disabled")
+    page.select_option("#profile", "tri-tip")
+    page.wait_for_function("document.querySelector('#ans').textContent.includes('at 250°F')")
+    assert page.inner_text("#pullWarn") == ""              # the profile's own oven
+    page.fill("#oven", "280")
+    page.wait_for_function("document.querySelector('#pullWarn').textContent.includes('thin end')")
+    assert "set the oven to 250 F" in page.inner_text("#pullWarn") and page.is_enabled("#startBtn")
+    page.click('#by button[data-v="serve"]')
+    page.fill("#serveIn", "130")
+    page.wait_for_function("document.querySelector('#serveWarn').textContent.includes('thin end')")
+    page.fill("#oven", "250")
+    page.wait_for_function("document.querySelector('#serveWarn').textContent === ''")
+    page.fill("#oven", "280")
+    page.select_option("#profile", "prime-rib-preheated")  # an even roast
+    page.fill("#oven", "250")
+    page.wait_for_function("document.querySelector('#ans').textContent.includes('at 250°F')")
+    assert page.inner_text("#pullWarn") == ""
     assert not problems, problems
     page.close()
 
@@ -4857,7 +5085,7 @@ def test_probes_page_says_each_transmitters_health_in_words_and_keeps_neighbors_
     assert page.locator("#ours .tx").count() == len(ours)
     assert page.locator("#ours .tx.h-weak .st").inner_text().strip().endswith("weak")   # a word, not only a color
     assert "weaker than its best" in page.inner_text("#ours .tx.h-weak .hint")
-    assert page.locator("#others li").count() == len(fx["devices"]) - len(ours)       # the neighbors are not in our list
+    assert page.locator("#others > li").count() == len(fx["devices"]) - len(ours)       # the neighbors are not in our list
     assert "our transmitters" in page.inner_text("#oursH").lower() and "Meat 1" in page.inner_text("#ours")
     assert "Prime rib" in page.inner_text("#ours")                                    # the cook that holds the probe
     assert "not reported" in page.inner_text("#ours").lower()                         # no battery level is invented
@@ -5734,6 +5962,22 @@ def test_a_link_between_pages_keeps_the_part_of_the_page_it_names(browser, site)
     assert got == ["/settings.html?fixture=1#sound", "/faq.html?fixture=1", "/debrief.html?cook=a&fixture=1#x"]
     page.close()
     assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("address,w", [("settings.html", 1280), ("settings.html", 390), ("settings.html#sound", 390)])
+def test_opening_a_section_waits_for_a_settings_page_that_draws_late(browser, site, address, w):   # #554
+    """`_section` itself: on a slow machine it can be called before settings.js has drawn the list."""
+    source = (ROOT / "web/js/settings.js").read_text(encoding="utf-8")
+    page = browser.new_page(viewport={"width": w, "height": 900})
+    page.route("**/js/settings.js*", lambda r: r.fulfill(body="await new Promise(go => { window.__draw = go; });\n" + source, content_type="text/javascript"))
+    page.goto(_url(site, address))
+    page.wait_for_function("!!window.__draw")
+    assert page.locator(".set-nav").count() == 0        # nothing is drawn yet
+    page.evaluate("void setTimeout(window.__draw, 500)")
+    page.set_default_timeout(10000)
+    _section(page, "alerts")
+    assert _visible_panels(page, ["alerts"]) == ["alerts"]
+    page.close()
 
 
 def test_splitting_settings_into_sections_keeps_every_key_it_saved_before(browser, site):   # #511
@@ -7715,10 +7959,10 @@ def test_home_open_on_phone_hides_when_the_browser_window_is_full_screen(browser
 def test_the_key_in_the_address_fragment_is_saved_and_removed_and_the_query_key_still_works(browser, site):
     for tail in ("#key=frag-key", "&key=query-key"):
         page = browser.new_page()
-        page.goto(f"{site}/phone.html?fixture=1&cook=x{tail}")
+        page.goto(f"{site}/phone.html?fixture=1&cook=2026-12-24_1340_xmas{tail}")
         _ready(page, settle=False)
         assert page.evaluate("sessionStorage.getItem('roastKey')") == tail.split("=")[1]
-        assert page.evaluate("location.hash + location.search") == "?fixture=1&cook=x"
+        assert page.evaluate("location.hash + location.search") == "?fixture=1&cook=2026-12-24_1340_xmas"
         page.close()
     page = browser.new_page()   # another fragment, such as a page anchor, is left alone
     page.goto(f"{site}/phone.html?fixture=1#top")
@@ -7770,14 +8014,14 @@ def test_a_page_says_when_the_cook_in_its_address_is_not_found(browser, site, pa
 
 def test_a_control_link_opened_in_a_tab_already_on_the_phone_page_takes_effect(browser, site):
     page = browser.new_page()
-    page.goto(f"{site}/phone.html?fixture=1&cook=x")
+    page.goto(f"{site}/phone.html?fixture=1&cook=2026-12-24_1340_xmas")
     _ready(page, settle=False)
     assert page.evaluate("sessionStorage.getItem('roastKey')") is None
     with page.expect_navigation():   # only the fragment changes, as when a scanned code opens in the same tab
         page.evaluate("location.hash = '#key=frag-key'")
     _ready(page, settle=False)
     assert page.evaluate("sessionStorage.getItem('roastKey')") == "frag-key"
-    assert page.evaluate("location.hash + location.search") == "?fixture=1&cook=x"   # the key is out of the address bar
+    assert page.evaluate("location.hash + location.search") == "?fixture=1&cook=2026-12-24_1340_xmas"   # the key is out of the address bar
     page.close()
 
 
@@ -7856,7 +8100,7 @@ def _results_fixture(browser, site, mutate=None, w=1280, h=900, settings=None, r
                 mutate(d)
         route.fulfill(json=j)
     page.route("**/fixtures/debrief.json", serve)
-    page.goto(f"{site}/done.html?fixture=1")
+    page.goto(f"{site}/done.html?fixture=1&cook=20261126-1410-simulated-roast")   # the first finished cook in the fixture is now a real-looking one
     _ready(page, settle=False)
     return page, problems
 
@@ -7864,7 +8108,7 @@ def _results_fixture(browser, site, mutate=None, w=1280, h=900, settings=None, r
 def test_results_page_shows_the_result_the_stats_and_the_accomplishments(browser, site):
     page, problems = _results_fixture(browser, site)
     text = page.text_content("#doneRoot")
-    for want in ("Cook complete", "Served at 6:01 PM, 13 min before the 6:15 PM dinner target", "Target 118°F", "133°F", "3,044", "117 min",
+    for want in ("Cook complete", "Served at 6:01 PM, 43 min before the 6:45 PM dinner target", "Target 118°F", "133°F", "3,044", "117 min",
                  "Low roast", "Steady Month", "Pork Rib Roast Campaign Medal", "2 more counted cooks to Roast Officer"):
         assert want in text, want
     assert page.locator("h1#doneT").evaluate("e => document.activeElement === e")   # a screen reader starts at the title
@@ -7877,7 +8121,7 @@ def test_results_page_shows_the_result_the_stats_and_the_accomplishments(browser
 def test_results_say_what_is_missing_and_never_call_a_miss_a_loss(browser, site):
     def bare(d):
         d["pull"].update(t=None, reached=None, why="No pull was logged.")
-        d["dinner"].update(t="2026-11-26T18:55:00-08:00", late_min=40.0)
+        d["dinner"].update(t="2026-11-26T19:25:00-08:00", late_min=40.0)
         d["accuracy"].update(error_min=31.0, in_window=False)
         d["oven"].update(longest_hold=None, hold_why="No set point had settled oven readings.")
         d["temps"]["probes"] = []
@@ -7886,7 +8130,7 @@ def test_results_say_what_is_missing_and_never_call_a_miss_a_loss(browser, site)
     page, _ = _results_fixture(browser, site, bare)
     text = page.text_content("#doneRoot")
     assert "No pull was logged." in text and "No set point had settled oven readings." in text and "No probe readings after the pull." in text
-    assert "40 min after the 6:15 PM dinner target" in text and "outside the 80% window" in text
+    assert "40 min after the 6:45 PM dinner target" in text and "outside the 80% window" in text
     assert not LOSS_WORDS.search(text), LOSS_WORDS.search(text).group(0)
     page.context.close()
 
@@ -8274,3 +8518,143 @@ def test_the_serving_temp_row_hides_once_the_roast_is_out(browser, site, phase, 
     page.wait_for_timeout(400)
     assert page.locator("#svRow").is_visible() == shown
     page.close()
+
+
+# --- naming a heard probe on the Probes page (#114) ---
+
+NAME_201 = "#others [data-jack*='201']"
+
+
+def _name_dialog(page):
+    page.click(NAME_201)
+    page.wait_for_selector("#npDlg[open]")
+
+
+@pytest.fixture
+def live_no_probes(tmp_path):
+    """A server whose probe list is still empty."""
+    yield from _serve(tmp_path, {"version": 1, "probes": []})
+
+
+def _hear_201(hub, temp_1_c=21.0, temp_2_c=4.0, dev=201):
+    from datetime import datetime
+    hub.radio._heard(json.dumps({"model": "Thermopro-TP12", "id": dev, "temperature_1_C": temp_1_c, "temperature_2_C": temp_2_c}),
+                     datetime.now().astimezone(), None)
+
+
+@pytest.mark.parametrize("w, h", [(1280, 900), (390, 844)])
+def test_a_new_setup_names_its_first_probe_on_the_probes_page(browser, live_no_probes, w, h):
+    base, hub, _ = live_no_probes
+    page = browser.new_page(viewport={"width": w, "height": h})
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.goto(f"{base}/probes.html?key={LIVE_KEY}")
+    page.wait_for_selector("#setup:not([hidden])")
+    assert "Switch on a transmitter" in page.inner_text("#setup") and page.locator("#ours").is_hidden()
+    _hear_201(hub)
+    page.wait_for_selector(NAME_201, timeout=8000)
+    assert "name its probes" in page.inner_text("#setup")
+    page.locator(NAME_201).first.focus()
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#npDlg[open]")
+    facts = page.inner_text("#npDlg .facts")
+    assert "Thermopro-TP12" in facts and "201" in facts and "69.8°F" in facts
+    assert page.evaluate("document.activeElement.id") == "npName" and page.locator("#npKind").is_hidden()
+    page.keyboard.type("<b>Center</b>")
+    assert page.is_disabled("#npSave")                       # not confirmed yet
+    page.keyboard.press("Enter")
+    assert hub.radio.roles() == {}
+    page.check("#npMine")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth && document.querySelector('#npDlg').scrollWidth <= document.querySelector('#npDlg').clientWidth")
+    page.click("#npSave")
+    page.wait_for_selector("#npDlg:not([open])", state="attached")
+    page.wait_for_selector("#ours .tx")
+    assert "<b>Center</b> now reads probe 1 of id 201." in page.inner_text("#msg")
+    assert "<b>Center</b>" in page.inner_text("#ours") and page.locator("#setup").is_hidden()
+    assert hub.radio.labels() == {"tp08s-1": "<b>Center</b>"}
+    assert page.locator("#ours [data-jack]").count() == 1    # probe 2 of the same transmitter is next
+    page.wait_for_function("document.activeElement.id === 'msg'")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_an_existing_name_moves_only_when_no_cook_holds_it(browser, live):
+    base, hub, post = live
+    post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})
+    _hear_201(hub)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/probes.html?key={LIVE_KEY}")
+    page.wait_for_selector(NAME_201)
+    _name_dialog(page)
+    page.check("#npMine")
+    page.fill("#npName", "Center")
+    assert "new batteries" in page.inner_text("#npWhy") and page.is_disabled("#npSave")   # rib-1's own was never heard
+    _hear_201(hub, dev=56)                                   # it is on the air too, so 201 is another one
+    page.wait_for_function("!document.querySelector('#npWhy').textContent", timeout=8000)
+    page.check("#npOld")
+    assert page.evaluate("document.querySelector('#npPick option[value=rib-1]').disabled")
+    page.select_option("#npPick", "loin-1")
+    assert "stops reading probe 1 of id 57" in page.inner_text("#npEffect")
+    page.check("#npMine")
+    page.click("#npSave")
+    page.wait_for_function("document.querySelector('#msg').textContent.includes('now reads probe 1 of id 201')")
+    assert {a.probe_id: a.id for a in hub.radio.probe_map.assignments}["loin-1"] == "201"
+    page.close()
+
+
+def test_the_name_dialog_shows_the_servers_refusal_and_stays_open(browser, live):
+    base, hub, _ = live
+    _hear_201(hub)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/probes.html?key={LIVE_KEY}")
+    page.wait_for_selector(NAME_201)
+    _name_dialog(page)
+    page.fill("#npName", "LOIN-1")
+    page.check("#npMine")
+    page.click("#npSave")
+    page.wait_for_function("document.querySelector('#npErr').textContent.includes('already used')")
+    assert page.locator("#npDlg[open]").count() == 1 and page.is_enabled("#npSave")
+    page.close()
+
+
+def test_naming_is_only_for_the_control_link(browser, live_no_probes):
+    base, hub, _ = live_no_probes
+    _hear_201(hub)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/probes.html")
+    page.wait_for_selector("#setup:not([hidden])")
+    assert "control link" in page.inner_text("#setup") and page.locator("[data-jack]").count() == 0
+    page.close()
+
+
+def test_the_name_button_keeps_the_focus_through_a_refresh_and_after_cancel(browser, site):
+    first, second = _heard_fixture(), _heard_fixture()
+    second["devices"][2]["unnamed"][0]["temp_f"] = 75.0
+    page, problems, refresh = _probes_page_with_answers(browser, site, [first, second, first])
+    page.focus(NAME_201)
+    refresh()
+    assert "75.0" in page.inner_text("#others")
+    assert "201" in page.evaluate("document.activeElement.dataset.jack")
+    _name_dialog(page)
+    refresh()                                                # the button behind the dialog is replaced
+    assert "68.4°F" in page.inner_text("#npNow")
+    page.keyboard.press("Escape")
+    page.wait_for_function("(document.activeElement.dataset.jack || '').includes('201')")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_transmitter_that_goes_quiet_while_the_dialog_is_open_cannot_be_saved(browser, site):
+    first, second = _heard_fixture(), _heard_fixture()
+    second["devices"][2].update(seconds_since=200.0, status="lost")
+    page, problems, refresh = _probes_page_with_answers(browser, site, [first, second])
+    _name_dialog(page)
+    page.fill("#npName", "Center")
+    page.check("#npMine")
+    assert page.is_enabled("#npSave")
+    refresh()
+    assert page.is_disabled("#npSave") and "gone quiet" in page.inner_text("#npWhy")
+    page.keyboard.press("Escape")
+    assert page.locator("[data-jack]").count() == 0          # lost ones and unplugged probes offer no button
+    page.close()
+    assert not problems, "\n".join(problems)

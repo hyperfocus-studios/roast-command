@@ -193,17 +193,27 @@ def test_assignment_log_skips_a_half_written_line(tmp_path):
 
 
 def test_readings_from_a_replayed_radio_session_are_routed(tmp_path):
-    """rtl_433 stand-in: waits until both cooks exist, then prints tests/fixtures/rtl433_session.jsonl."""
-    code = "import sys, time; time.sleep(1.0); sys.stdout.write(open(sys.argv[1], encoding='utf-8').read())"
+    """rtl_433 stand-in: waits for a file made once both cooks exist, then prints tests/fixtures/rtl433_session.jsonl."""
+    go = tmp_path / "go"
+    code = ("import os, sys, time\nwhile not os.path.exists(sys.argv[2]): time.sleep(0.05)\n"
+            "sys.stdout.write(open(sys.argv[1], encoding='utf-8').read())")
     probes = json.loads((FIX / "probes.json").read_text(encoding="utf-8"))
-    hub = radio_hub(tmp_path, probes, [sys.executable, "-c", code, str(FIX / "rtl433_session.jsonl")])
+    hub = radio_hub(tmp_path, probes, [sys.executable, "-c", code, str(FIX / "rtl433_session.jsonl"), str(go)])
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         a = start(c, RIB, probes=["tp08s-1", "tp07s-1"])
         b = start(c, LOIN, probes=["tp07s-1"], share=["tp07s-1"])
-        end = time.monotonic() + 15
-        while time.monotonic() < end and not (hub.radio_dir / "unassigned.jsonl").exists():
+        go.touch()   # only now does the stand-in print, so cook b never misses a reading
+        # wait for what the test checks (both cooks have their probes), not for a file and a fixed pause: a slow
+        # runner can write unassigned.jsonl well before the last reading is routed (#453)
+        end = time.monotonic() + 30
+        while True:
+            ra, rb = hub.store.load(a)[2], hub.store.load(b)[2]
+            done = ({r.probe_id for r in ra} >= {"tp08s-1", "tp07s-1"} and {r.probe_id for r in rb} >= {"tp07s-1"}
+                    and (hub.radio_dir / "unassigned.jsonl").exists())
+            if done or time.monotonic() > end:
+                break
             time.sleep(0.1)
-        time.sleep(0.3)
+        time.sleep(0.3)   # a moment for any later reading, so the equality checks below see the whole replay
         ra, rb = hub.store.load(a)[2], hub.store.load(b)[2]
         assert {r.probe_id for r in ra} == {"tp08s-1", "tp07s-1"} and {r.probe_id for r in rb} == {"tp07s-1"}
         assert [r.temp_f for r in ra if r.probe_id == "tp07s-1"] == [r.temp_f for r in rb]
@@ -552,6 +562,16 @@ def _feed_hub(hub, lines):
         hub._on_radio_reading(r)
 
 
+def _alarms_end(ws, notices):
+    """One answer ends the alarms of these notices, each by its own id and time, and no other (#507)."""
+    got = []
+    while len(got) < len(notices):
+        m = ws.receive_json()
+        if m["type"] == "silenced":
+            got.append(m)
+    assert got == [{"type": "silenced", "cook_id": n["cook_id"], "id": n["id"], "t": n["t"], "answered": True} for n in notices]
+
+
 def test_a_shared_air_probe_s_new_transmitter_is_asked_about_once_per_cook(two_ovens):
     """The hub's radio raises the question, each cook holding the probe gets it once, nothing from
     the new id reaches a cook before Accept, and Accept through the hub releases the held readings."""
@@ -584,6 +604,7 @@ def test_a_shared_air_probe_s_new_transmitter_is_asked_about_once_per_cook(two_o
             asked += [m] if m.get("relink") else []
             told |= {m["cook_id"]} if "now reads oven A" in m["text"] else set()
         assert sorted(m["cook_id"] for m in asked) == sorted([a, b])   # once per cook
+        _alarms_end(ws, asked)
     later = base + timedelta(seconds=960)
     _feed_hub(hub, [_tp11(later, 4000, 116.0)])   # held readings come out before the next packet
     for cid in (a, b):
@@ -602,6 +623,38 @@ def test_a_question_about_probes_no_cook_holds_is_the_overview_s(two_ovens):
                           relink={"model": "Thermopro-TP11", "old_id": "3509", "new_id": "77"})
         m = wait_notice(ws, lambda m: bool(m.get("relink")))
     assert m["cook_id"] is None and m["cook_name"] is None
+
+
+def test_a_relink_answer_ends_every_notice_of_its_question_and_no_other(two_ovens):   # #507
+    from collections import deque
+
+    from roastcmd.ingest.rtl433 import RelinkProposal
+    c, hub = two_ovens
+    a = start(c, RIB, probes=["rib-1"])
+    rl = hub.radio.relinker
+    q1, q2 = ({"model": "Thermopro-TP11", "old_id": old, "new_id": new} for old, new in (("3508", "77"), ("3509", "78")))
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()
+        for q, pid in ((q1, "air-a"), (q2, "air-b"), (q1, "air-a")):   # the first is asked again
+            rl.proposals[(q["model"], q["new_id"])] = RelinkProposal(**q, detail={"probe_ids": [pid]}, held=deque())
+            rl.on_propose(*q.values(), {"probe_ids": [pid]})
+        n1, n2, again = (wait_notice(ws, lambda m: bool(m.get("relink"))) for _ in range(3))
+        assert c.post("/api/radio/relink", json={**q1, "old_id": "1", "accept": True}, headers=H).status_code == 404
+        assert not hub._answered                                      # refused: nothing stops
+        assert c.post("/api/radio/relink", json={**q1, "accept": False}, headers=H).status_code == 200
+        _alarms_end(ws, [n1, again])
+        rl.proposals[(q1["model"], "77")] = RelinkProposal(**q1, detail={"probe_ids": ["air-a"]}, held=deque())
+        rl.on_propose(*q1.values(), {"probe_ids": ["air-a"]})
+        later = wait_notice(ws, lambda m: bool(m.get("relink")))
+        assert c.post("/api/radio/relink", json={**q2, "accept": True}, headers=H).status_code == 200
+        _alarms_end(ws, [n2])
+    assert later["id"] not in {m["id"] for m in hub._answered}        # the same question asked anew still rings
+    hub.silence({"id": "x1", "t": "2026-12-30T12:00:00+00:00"}, a)
+    for i in range(25):                                               # many answers push no press of SILENCE out
+        hub._send_silence({"cook_id": a, "id": f"q{i}", "t": n1["t"], "answered": True})
+    with c.websocket_connect(f"/ws?cook={a}") as ws:                  # a page that was away
+        assert [ws.receive_json()["type"], ws.receive_json()["id"]] == ["snapshot", "x1"]
+        assert [ws.receive_json()["id"] for _ in range(20)] == [f"q{i}" for i in range(5, 25)]
 
 
 def _relinker_radio(probes, ask_s=1200.0):

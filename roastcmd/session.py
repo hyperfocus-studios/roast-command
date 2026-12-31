@@ -87,6 +87,7 @@ class CookSession:
         self.listeners: list[Listener] = []
         self.undo_stack: list[tuple[str, object]] = []
         self._ids = itertools.count(1)
+        self.notice_at: dict[str, str] = {}   # notice id -> its `t`, for those in notice_about
         self.notice_about: dict[str, tuple[str, str]] = {}   # notice id -> what it depends on, see notice()
         # probe health, from every reading (radio, manual, sim)
         self.probe_last: dict[str, Reading] = {}
@@ -140,16 +141,19 @@ class CookSession:
         """`about`: what the notice depends on when no message says that it is over: ("quiet", probe id), ("lost", probe
         id) for a probe this cook no longer holds, ("phase", phase), or ("once", "") for something that happened and is
         done with. The server reads it from `notice_about` to leave out one that no longer holds (#470)."""
-        nid = f"n{next(self._ids)}"
+        nid, t = f"n{next(self._ids)}", self.now()
         if about:
             self.notice_about[nid] = about
-        self.emit({"type": "notice", "id": nid, "level": level, "text": text, "t": self.now(), **extra})
+            self.notice_at[nid] = t
+        self.emit({"type": "notice", "id": nid, "level": level, "text": text, "t": t, **extra})
 
     def end_notices(self, kind: str, what: str) -> None:
         """The notices that depend on (kind, what) no longer hold: tell the pages, so they take them down."""
-        for nid in [n for n, a in self.notice_about.items() if a == (kind, what)]:
-            del self.notice_about[nid]
-            self.emit({"type": "notice_over", "id": nid})
+        for nid, a in list(self.notice_about.items()):   # a copy: the server loop may drop entries meanwhile
+            if a == (kind, what):
+                self.notice_about.pop(nid, None)
+                # `t` too: ids start again at n1 after a restart, so a page may hold another notice with this id
+                self.emit({"type": "notice_over", "id": nid, "t": self.notice_at.pop(nid, None)})
 
     def changed(self, reason: str) -> None:
         self.emit({"type": "state", "reason": reason})
@@ -276,7 +280,7 @@ class CookSession:
             if due and due["doubt"]:
                 self._confirmed_in_alarm = True
             self.add_event(self.eng.phase_at(now), now, None, note=confirm_note(probe_id))
-        text = f"Correct probe position confirmed: {name} at {clock(now)}."
+        text = f"Correct probe position confirmed: {name} at {clock(now)}. Recalculating forecast for this position."
         self.notice(text, confirmed_probe=probe_id)
         return text
 
@@ -312,6 +316,18 @@ class CookSession:
                 self.store.append_plan_changes(self.cid, lines)
         except Exception:
             pass
+
+    def use_plan(self, values: dict[str, Any], t: datetime) -> None:
+        """Replay only: the plan fields the recorded cook changed at `t`, all at once (server.demo.replay_timeline)."""
+        with self.lock:
+            cleared = "serve_temp_f" in values and values["serve_temp_f"] is None
+            if self.eng.plan.serve_temp_f is not None and "serve_temp_f" not in values:
+                values = {k: v for k, v in values.items() if k != "pull_temp_f"}   # this engine works the pull out itself
+            for name, v in values.items():
+                setattr(self.eng.plan, name, v)
+            if "pull_temp_f" in values or cleared:
+                self.eng.pull_typed_at = t
+            self._save_plan()
 
     def set_dinner(self, dt: datetime) -> str:
         with self.lock:

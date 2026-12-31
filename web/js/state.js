@@ -118,14 +118,15 @@ function handle(msg) {
     case 'cooks': sentAway = true; break;   // the socket closes next; see ws.onclose
     case 'alarm_over': endAlerts(n => alertKey(n) === alertKey(msg)); break;
     case 'notice_over':   // a warning that no longer holds, for example a probe that is back
-      if (view.notices.some(n => n.id === msg.id)) view.notices = view.notices.filter(n => n.id !== msg.id);
-      view.over.add('notice|' + msg.id); emit('over'); break;
+      // by id and t: ids start again after a server restart, so an older warning may have the same id
+      view.notices = view.notices.filter(n => !(n.id === msg.id && n.t === msg.t));
+      view.over.add('notice|' + msg.id + '|' + msg.t); emit('over'); break;
     case 'silenced': view.silenced = msg; emit('silenced'); break;   // the notice stays: the alarm was heard, not answered
     case 'notice':
       // age_s: a warning from before this page connected (#470). After a reconnect the page may have it already
       if (msg.age_s != null && view.notices.some(n => n.id === msg.id && n.t === msg.t)) break;
       view.over.delete(alertKey(msg));   // the same alert again
-      view.over.delete('notice|' + msg.id);
+      view.over.delete('notice|' + msg.id + '|' + msg.t);
       // a pull alarm that repeats replaces the one before it: its reading is out of date
       view.notices = view.notices.filter(n => n.id !== msg.id && !(msg.pull_alarm && n.pull_alarm && n.cook_id === msg.cook_id));
       view.notices.push({ ...msg, rx: Date.now() - (msg.age_s || 0) * 1000, other: isOther(msg) });
@@ -223,8 +224,16 @@ export function watchCooks(everyMs = 30000) {
 
 // ---------------------------------------------------------------- fixtures
 async function fixture() {
+  const st = await (await fetch('fixtures/state.json')).json();
+  if (COOK && st.cook_id && COOK !== st.cook_id) {
+    // The fixtures hold one cook's timeline. Another cook (the overview's second one) gets its page with no cook
+    // running, not the first cook's replay under its name (#385).
+    const first = ((await (await fetch('fixtures/cook_timeline.json')).json()).messages || [])[0];
+    setConn('fixture');
+    if (first) handle(JSON.parse(JSON.stringify(first.msg)));
+    return;
+  }
   if (!PLAY) {
-    const st = await (await fetch('fixtures/state.json')).json();
     setConn('fixture');
     handle({ type: 'snapshot', state: st });
     return;

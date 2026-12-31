@@ -5,8 +5,9 @@ import json
 import math
 import os
 import re
+import threading
 import time
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -69,6 +70,62 @@ def plan_from_dict(d: dict[str, Any]) -> CookPlan:
     d["dinner_time"] = _dt(d.get("dinner_time"))
     d["cookers"] = tuple((Phase(phase), cooker_id) for phase, cooker_id in (d.get("cookers") or {}).items())
     return CookPlan(**d)
+
+
+@dataclass(frozen=True)
+class PlanChange:
+    """One line of plans.jsonl (CONTRACT.md), its values as a CookPlan holds them."""
+    t: datetime
+    field: str
+    old: Any
+    new: Any
+    by: str      # "cook", or "app" for a pull temperature worked out from a serving temperature
+
+
+_PLAN_DEFAULTS = {f.name: f.default for f in fields(CookPlan)}
+_PLAN_OPTIONAL = ("dinner_time", "profile", "serve_temp_f")
+
+
+def _plan_value(name: str, v: Any) -> Any:
+    """A value from plans.jsonl as CookPlan holds it. Raises on one that this field can't have."""
+    if v is None and name in _PLAN_OPTIONAL:
+        return None
+    if name == "dinner_time":
+        t = datetime.fromisoformat(v)
+        return t if t.tzinfo else t.astimezone()   # the engine takes no time without a zone
+    if name == "cookers":
+        return tuple((Phase(phase), str(cooker_id)) for phase, cooker_id in (v or {}).items())
+    kind = str if name == "profile" else bool if isinstance(_PLAN_DEFAULTS[name], bool) else (int, float)
+    if not isinstance(v, kind) or (isinstance(v, bool) and kind is not bool):
+        raise ValueError(f"{name} can't be {v!r}")
+    if kind != (int, float):
+        return v
+    if not math.isfinite(v):
+        raise ValueError(f"{name} is not a finite number")
+    return float(v)
+
+
+def _plan_change(d: dict[str, Any]) -> PlanChange:
+    name, t = d["field"], datetime.fromisoformat(d["t"])
+    if name not in _PLAN_DEFAULTS or t.tzinfo is None:
+        raise ValueError("not a field of this version's plan, or a time without a zone")
+    return PlanChange(t, name, _plan_value(name, d["old"]), _plan_value(name, d["new"]), str(d.get("by", "cook")))
+
+
+def plan_at(plan: CookPlan, changes: list[PlanChange], t: datetime) -> CookPlan:
+    """The plan in force at `t`, as a copy. `plan` is the saved plan and `changes` its history, oldest first
+    (CookStore.plan_changes). Each field has the `old` of its first change after `t`, or what the saved plan says if
+    there is none. A change made at `t` itself counts."""
+    values: dict[str, Any] = {}
+    for c in changes:
+        if c.t > t:
+            values.setdefault(c.field, c.old)
+    if values.get("serve_temp_f", 0) is None and "pull_temp_f" not in values:
+        # A serving temperature was set later on, and the saved pull can have moved up to session.PULL_LOG_F with no line.
+        past = [c.new for c in changes if c.field == "pull_temp_f" and c.t <= t]
+        if past:
+            values["pull_temp_f"] = past[-1]
+    return replace(plan, **values)
 
 
 def signal_to_dict(s: Signal) -> dict[str, Any]:
@@ -147,13 +204,16 @@ def _slug(s: str) -> str:
 
 def _replace(tmp: Path, path: Path, tries: int = 10, wait_s: float = 0.02) -> None:
     """os.replace, trying again for a moment if Windows refuses because a reader (the debrief page, an export, a
-    backup or virus scanner) has `path` open. Other errors, and a reader that never lets go, raise as before."""
+    backup or virus scanner) has `path` open. Other errors, and a reader that never lets go, raise as before.
+    The window stays short because some callers save while holding the hub lock, which the tick also needs."""
     for attempt in range(tries):
         try:
             os.replace(tmp, path)
             return
-        except PermissionError:
-            if attempt == tries - 1:
+        except (PermissionError, FileNotFoundError) as e:
+            # Windows also answers "not found" for a moment while another handle is deleting or replacing `path`;
+            # only keep trying if our own temp file is still there, otherwise something else is wrong.
+            if attempt == tries - 1 or (isinstance(e, FileNotFoundError) and not tmp.exists()):
                 raise
             time.sleep(wait_s)
 
@@ -161,7 +221,9 @@ def _replace(tmp: Path, path: Path, tries: int = 10, wait_s: float = 0.02) -> No
 def _write_whole(path: Path, text: str) -> None:
     """Replace `path` with `text` so a crash or power outage leaves the old file or the new one, never half of it.
     plan.json is rewritten as the pull moves, and a cook whose file is cut short cannot be resumed."""
-    tmp = path.with_name(path.name + ".tmp")
+    # A name of its own, so two writers of one file (the live cook and a save from another thread) never share a temp
+    # file: the second replace would find it already moved and fail with "file not found".
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(text)
@@ -234,6 +296,20 @@ class CookStore:
             except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
                 continue
         return None
+
+    def plan_changes(self, cid: str) -> list[PlanChange]:
+        """What changed in the plan, oldest first; empty for a cook without the file. A damaged line is skipped."""
+        try:
+            lines = (self.path(cid) / PLANS_FILE).read_bytes().split(b"\n")
+        except OSError:
+            return []
+        out = []
+        for line in lines:
+            try:
+                out.append(_plan_change(json.loads(line)))
+            except (ValueError, KeyError, TypeError, AttributeError, OverflowError, OSError, RecursionError):
+                continue
+        return sorted(out, key=lambda c: c.t)   # stable: changes in the same moment stay in the order they were made
 
     def append_plan_changes(self, cid: str, changes: list[dict[str, Any]]) -> None:
         """Add lines to plans.jsonl. A last line cut short by a crash does not take the next one with it."""

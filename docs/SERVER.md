@@ -97,6 +97,18 @@ probe (unchanged); the server says which cook holds each probe:
   simulated `fading` scenario goes to -34 dB, well past what can be received, so it makes the hint look more useful than it is.
   Each of our devices carries `probes`: `{probe_id, probe, label, role, cook_ids, temp_f, read_at}` for
   the probes mapped to it, with the cooks that hold them. Other devices carry `[]`. The Probes page and the Home card read this.
+  Each row also has `unnamed`: `[{probe, temp_f, read_at}]`, the probes of a supported model that are in no entry of the
+  probe map, for the control key only (`[]` without it). `temp_f` is null for an unplugged probe.
+* `POST /api/radio/name` gives one of those probes a new name, or moves an existing name to it (#114; the body and the codes are in
+  `docs/VIEW_STATE.md`). The change is saved in the probe map and used from the next packet, without a restart. It is refused, with
+  nothing changed, when the transmitter has been silent for 180 s, the probe is unplugged or already named, the name is taken,
+  or an active cook holds the name that would move: the pull alarm relies on that probe, so a running cook changes transmitter only
+  through the battery question. For the same reason no probe of a new id can be named while a running cook's transmitter of that model
+  has not been heard since the new id appeared: a named transmitter is never asked about. A done cook holds nothing back. It is also refused while a battery question is open about that transmitter or name (answer it
+  first), and when the map file was changed since the radio started. Undoing an accepted battery question is not built.
+* **An empty probe map is a new setup, not an error.** Without `--probes`, a missing `data/probes.json` counts as empty too. The radio
+  starts, a notice says to name the probes on the Probes page, and the file is written when the first one is named. A path given with
+  `--probes` that does not exist, a damaged file, and a file with no `probes` list still stop the radio with a message that names the file.
 * `GET /api/about` gives `{version, source}`: this copy's version and the address of its source code (`SOURCE_URL` in
   `roastcmd/__init__.py`, which a fork changes to its own; a release image opens its own tag, from the `ROAST_SOURCE_TAG` environment variable that the release build sets). Settings shows it as "Source and license". Fixture: `web/fixtures/about.json`.
 * `GET /api/radio/models` lists the supported probe models (`roastcmd/device_models.py`): `[{transport, model, name, band,
@@ -310,7 +322,8 @@ loin) with the radio readings routed by probe assignment. The simulated cook als
 cooks predict every `--every` minutes on every run, and the check exits 1 if either cook's
 predictions differ between alone and side by side. It checks both directions: the recorded cook
 must not pick up the other cook's readings, and the simulated cook, standing in for a live one,
-must not pick up the recorded cook's. It reads the cook and writes only to a temp folder.
+must not pick up the recorded cook's. A plan changed during the recorded cook (`plans.jsonl`) starts as it was and changes when it did,
+as in `--replay`. It reads the cook and writes only to a temp folder.
 `tests/test_two_cook_demo.py` does the same with a simulated cook.
 
 ## Copying a cook to another machine
@@ -419,6 +432,37 @@ netsh advfirewall firewall add rule name="Roast Command" dir=in action=allow pro
 
 Make sure the home Wi-Fi is set to a *Private* network in Windows. To test locally only, use
 `--host 127.0.0.1`, which needs no firewall rule.
+
+## Add to the home screen (#55)
+
+`web/manifest.webmanifest` gives the pages a name, icons and a start page, so a phone or computer can add Roast Command to
+its home screen or app list. An installed app opens Home (`/cooks.html`) with no address bar. Its icon points at the address
+it was added from: if the computer's address changes, add it again. There is no service worker and no offline mode, so with
+the server stopped the app shows the browser's own error page.
+
+**Opened from its icon, the app is view only.** The control key is kept for one browser tab or app window (`sessionStorage`),
+and the manifest never holds a key. An iPhone copies only cookies into a new home-screen app, and the key is not a cookie
+([WebKit](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/)). To control the cook, open the control link: the
+window it opens in has control until it closes. That is usually the browser. On Android with HTTPS, Chrome can open the link in
+the installed app instead ([web.dev](https://web.dev/articles/webapks)); that window then has control.
+
+What works on plain `http://<lan-ip>:8433`, the usual address at home, and what needs HTTPS or `localhost`:
+
+| Where | Plain http on the home network | HTTPS (`localhost` counts as HTTPS) | Source |
+|---|---|---|---|
+| iPhone, iPad, iOS 26 or later | Opens as an app: Safari has no requirements for this | Same | [WebKit](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/) |
+| iPhone, iPad, before iOS 26 | Opens as an app because the manifest asks for it. WebKit's text does not mention http | Same | Same page |
+| Chrome on Android | No install as an app. Chrome's menu can still add a shortcut; whether it opens without the address bar is not known | Installs as an app | [web.dev](https://web.dev/articles/install-criteria), [MDN](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable) |
+| Firefox on Android | A shortcut that opens in the browser | Same | MDN, same page |
+| Chrome on a computer | Chrome says it cannot be installed as an app (`not-from-secure-origin`) | Chrome reports nothing missing. HTTPS itself was not tried | Measured 2026-12-30: Chrome 159, Windows, `localhost` and the LAN address |
+| Safari on a Mac (macOS Sonoma or later) | File > Add to Dock works for any site; MDN does not mention http | Same | MDN, same page |
+
+Only the "Measured" row was tried (Chrome's own check; the app was not installed); the others are what the browser makers and MDN say, and no real phone has been tested yet.
+An iPhone uses `apple-touch-icon.png` or the manifest's icons; both show the same drawing. The pages have none of Apple's
+older `apple-mobile-web-app-*` tags, because the manifest's `display` does the same job.
+
+The browser asks for the manifest without cookies, and the server answers without a key. A proxy in front that asks for
+a login can refuse that request; the pages then work but do not install.
 
 ## Behavior notes
 

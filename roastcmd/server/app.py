@@ -6,6 +6,7 @@ import json
 import logging
 import shutil
 import math
+import mimetypes
 import re
 import os
 import secrets
@@ -35,7 +36,7 @@ from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_crew, check_serve_temp, check_when
 from ..models import Cooker, CrewMember, CookPlan, Phase, Reading, Roast
 from ..probe_names import first_word
-from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
+from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, NameRefused, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict, roast_to_dict
 from ..words import skipped_readings
@@ -177,6 +178,11 @@ class Slot:
         self.attention: dict[str, Any] | None = None  # newest alarm or warning: {"level", "id", "t"}, for the overview
 
 
+def _question(ids: dict[str, Any]) -> tuple[str, ...]:
+    """Which battery-change question: from a notice's `relink`, or from the answer."""
+    return tuple(str(ids[k]) for k in ("model", "old_id", "new_id"))
+
+
 def cook_name(s: CookSession) -> str:
     """A short name for notices and the overview: the profile's name, else the cut's, else the id."""
     info = profiles.display_info(s.eng.roast, s.eng.plan)
@@ -212,13 +218,16 @@ class Hub:
         if radio:
             self.radio = RadioService(radio["exe"], radio["probes"], radio.get("gain"), folder=self.radio_dir,
                                       notice=self._radio_notice, args=radio.get("args"),
-                                      max_restarts=radio.get("max_restarts"))
+                                      max_restarts=radio.get("max_restarts"), new_ok=radio.get("new_ok", False))
             self.assignments = ProbeAssignments(self.radio_dir / ASSIGNMENTS)
         self.slots: dict[str, Slot] = {}  # cook id -> Slot, in the order they were started
         self.driver = None  # demo / replay driver (has .stop())
         self._mx = threading.RLock()
         self._notices: list[dict] = []
         self._silences: deque[dict] = deque(maxlen=20)   # the newest `silenced` messages, for a page that was away
+        self._overs: deque[dict] = deque(maxlen=20)   # the newest `notice_over` messages, for a page that was away
+        self._answered: deque[dict] = deque(maxlen=20)   # the same for answered questions: apart, so they push no SILENCE out
+        self._asked: dict[tuple[str, ...], deque[dict]] = {}   # battery-change question -> its newest notices, for its answer
         self._recent: list[tuple[float, dict]] = []   # notices sent in the last RECENT_S, with when: see send_recent
         self._notice_writer = notices_mod.NoticeWriter(store)   # saves alerts off the server loop
         self._roster_changed = True  # cooks added or closed: settle the sockets in the push loop
@@ -399,6 +408,8 @@ class Hub:
                 self._notices.append({"type": "notice", "id": f"h{time.monotonic_ns()}", "level": level,
                                       "text": text, "t": self.now(), "cook_id": None, "cook_name": None,
                                       **extra})
+            if relink:   # one notice per cook just told, or the hub's own; it is asked again every 20 min
+                self._asked.setdefault(_question(relink), deque(maxlen=10)).extend(self._notices[-(len(to) or 1):])
             for sl in self.slots.values():
                 sl.dirty = True  # radio.running or the open questions may have changed
             self._empty_state = 0.0  # and the no-cook State too
@@ -572,7 +583,7 @@ class Hub:
             elif ev["type"] == "alarm_over":
                 self._notices.append({**ev, "cook_id": sl.cid})
             elif ev["type"] == "notice_over":
-                self._notices.append({"type": "notice_over", "id": f"{sl.cid}/{ev['id']}", "cook_id": sl.cid})
+                self._notices.append({"type": "notice_over", "id": f"{sl.cid}/{ev['id']}", "t": ev["t"], "cook_id": sl.cid})
             else:
                 sl.dirty = True
                 if ev.get("reason") in ("event", "plan", "undo"):
@@ -599,6 +610,8 @@ class Hub:
             return d
         for d in rows:
             d["probes"] = []
+            # the probes on it without a name, for a page that may give them one
+            d["unnamed"] = r.unnamed(d["model"], d["device_id"]) if full else []
         for d in (*ours, *missing):
             with_probes(d)
         # worst first: a mapped transmitter never heard, then lost, weak, connected; among equals one with a hint
@@ -620,6 +633,31 @@ class Hub:
                 "unheard": missing,
                 "others": len(rows) - len(ours)}
 
+    def name_probe(self, body: dict) -> tuple[str, str]:
+        """Name a probe of a heard transmitter (#114): {model, device_id, probe, confirm: true} with either a new `name` and
+        `role`, or `probe_id` to give it an existing name. Returns (probe_id, message). ValueError for a bad body,
+        LookupError when the radio is off, NameRefused when it does not fit what is there now."""
+        model, dev, n = body.get("model"), body.get("device_id"), body.get("probe")
+        pid, name, role = body.get("probe_id"), body.get("name"), body.get("role")
+        if body.get("confirm") is not True:
+            raise ValueError("Confirm that this transmitter is yours.")
+        if not isinstance(model, str) or not isinstance(dev, str) or type(n) is not int:
+            raise ValueError("model (text), device_id (text) and probe (number) are required")
+        if not all(v is None or isinstance(v, str) for v in (pid, name, role)):
+            raise ValueError("probe_id, name and role must be text")
+        if self.radio is None:
+            raise LookupError("The radio is off.")
+
+        def held() -> dict[str, str]:   # called with _mx held; a done cook holds nothing back
+            return {p: self.slots[cid].name for cid in self._active_others() for p in self.assignments.probes_of(cid)}
+        pid, msg = self.radio.name_probe(model, dev, n, probe_id=pid, name=name or "", role=role, held=held, guard=self._mx)
+        with self._mx:
+            self.radio_last.pop(pid, None)   # read by the transmitter that had the name before
+            for sl in self.slots.values():
+                sl.dirty = True
+            self._empty_state = 0.0
+        return pid, msg
+
     def answer_relink(self, body: dict) -> str:
         """Answer the radio's question after a battery change: {model, old_id, new_id, accept}.
         ValueError for a bad body; LookupError when the radio is off or the question is not open."""
@@ -631,8 +669,12 @@ class Hub:
         if self.radio is None:
             raise LookupError("the radio is off")
         try:  # not under _mx: the relinker calls back into the hub while holding its own lock
-            return self.radio.answer_relink(body["accept"], str(ids["model"]), str(ids["old_id"]),
-                                            str(ids["new_id"]))
+            msg = self.radio.answer_relink(body["accept"], str(ids["model"]), str(ids["old_id"]),
+                                           str(ids["new_id"]))
+            with self._mx:   # its alarms stop on every screen (#507); a refused answer raised above
+                for n in self._asked.pop(_question(ids), ()):
+                    self._send_silence({"cook_id": n["cook_id"], "id": n["id"], "t": n["t"], "answered": True})
+            return msg
         finally:
             with self._mx:
                 for sl in self.slots.values():
@@ -805,8 +847,15 @@ class Hub:
     def tell_silences(self, c: Client) -> None:
         """A page that reconnects may still ring for an alarm that was silenced while it was away."""
         with self._mx:
-            silences = list(self._silences)
+            silences = [*self._silences, *self._answered]
         for m in silences:
+            c.q.put_nowait(dumps(m))
+
+    def tell_overs(self, c: Client) -> None:
+        """A page that reconnects may still show a warning that ended while it was away. A page that never had it ignores this."""
+        with self._mx:
+            overs = list(self._overs)
+        for m in overs:
             c.q.put_nowait(dumps(m))
 
     def _keep_recent(self, n: dict) -> None:
@@ -820,7 +869,7 @@ class Hub:
             if n["type"] == "notice":
                 self._recent.append((now, n))
             elif n["type"] == "notice_over":
-                self._recent = [(at, x) for at, x in self._recent if x["id"] != n["id"]]
+                self._recent = [(at, x) for at, x in self._recent if (x["id"], x["t"]) != (n["id"], n["t"])]
             else:
                 key = "pull_alarm" if "pull_alarm" in n else "step_alert"
                 self._recent = [(at, x) for at, x in self._recent
@@ -950,6 +999,8 @@ class Hub:
         for n in notices:
             m = dumps(n)
             self.broadcast({False: m, True: m}, everyone=True)
+            if n["type"] == "notice_over":
+                self._overs.append(n)
             if n["type"] != "silenced":   # that ends no alert, and may name none
                 self._keep_recent(n)
             if n["type"] == "notice":   # not `alarm_over` or `silenced`: they are about an alert, not one themselves
@@ -1004,11 +1055,15 @@ class Hub:
         if not all(isinstance(v, str) and len(v) <= 200 for v in which.values()):
             raise ValueError("id, t and pull_alarm must be short text")
         with self._mx:
-            m = {"type": "silenced", "cook_id": cook_id, **which}
-            self._silences.append(m)
-            self._notices.append(m)   # in line with the notices, so that it cannot overtake its own alarm
+            self._send_silence({"cook_id": cook_id, **which})
         s = self.find(cook_id) if cook_id and "pull_alarm" in which else None   # last: a forecast may hold the cook's lock
         return s.silence_alarm(which["pull_alarm"]) if s else "alarm silenced"
+
+    def _send_silence(self, about: dict) -> None:
+        """Tell every screen, and the pages that connect later. The caller holds `_mx`."""
+        m = {"type": "silenced", **about}
+        (self._answered if about.get("answered") else self._silences).append(m)
+        self._notices.append(m)   # in line with the notices, so that it cannot overtake its own alarm
 
     def command(self, cmd: str, args: dict, t: datetime | None, cook_id: str | None = None) -> str:
         cid = self.resolve(cook_id)
@@ -1298,8 +1353,9 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
         note = planner.low_pull_note(roast.cut, pull)
         if pull <= planner.min_pull_f(roast.cut):
             note += f"{' ' if note else ''}The pull is never set below {pull:.0f} F, so it may be served hotter."
+    uneven = planner.uneven_setup_note(roast.cut, plan.low_oven_f, p.low_oven_f)
     return jsonable({"prior_minutes": {k: main[k] for k in ("p10", "p50", "p90")},
-                     "put_in_by": main["put_in_by"], "table": table, "pull_temp_f": pull, "notes": [note] if note else []})
+                     "put_in_by": main["put_in_by"], "table": table, "pull_temp_f": pull, "notes": [n for n in (note, uneven) if n]})
 
 
 def what_if_changes(q: dict[str, str], now: datetime) -> what_if.Changes:
@@ -1503,6 +1559,20 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     async def get_about():
         return j({"version": __version__, "source": source_link()})
 
+    @app.post("/api/radio/name")
+    async def post_name(request: Request):
+        if not has_key(key_of(request)):
+            return j({"ok": False, "message": "control key required"}, 403)
+        try:
+            pid, msg = await asyncio.to_thread(hub.name_probe, await body_of(request))
+        except NameRefused as e:
+            return j({"ok": False, "message": str(e)}, 409)
+        except LookupError as e:
+            return j({"ok": False, "message": str(e.args[0]) if e.args else "The radio is off."}, 404)
+        except ValueError as e:
+            return j({"ok": False, "message": str(e)}, 400)
+        return j({"ok": True, "message": msg, "probe_id": pid})
+
     @app.post("/api/radio/relink")
     async def post_relink(request: Request):
         if not has_key(key_of(request)):
@@ -1628,6 +1698,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         hub.clients[ws] = c
         hub.catch_up(c)
         hub.tell_silences(c)
+        hub.tell_overs(c)
         hub.send_recent(c, st, since)
         hub._roster_changed = True  # a cook may have started or closed since the snapshot
 
@@ -1659,6 +1730,8 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
     add_archive_routes(app, hub, lambda request: has_key(key_of(request)), j)
     simulations = app.state.simulations = add_simulation_routes(app, hub, lambda request: has_key(key_of(request)), j, plan_from_body)
 
+    # On Windows Python takes file types from the registry, where another program can have changed or removed this one.
+    mimetypes.add_type("application/manifest+json", ".webmanifest")
     assets_dir.mkdir(exist_ok=True)
     app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
     app.mount("/", StaticFiles(directory=web_dir, html=True, check_dir=False), name="web")

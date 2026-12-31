@@ -809,9 +809,9 @@ def test_the_dinner_time_follows_a_sear_taken_back_and_remarked():
 
 # ---------------------------------------------------------------- a sear that runs over, and the final rest (#387, #361)
 def seared(rest_at=None, sear=8, cut="tri_tip", dinner=60, pull=0, preheat=5):
-    """Pulled 0, preheat 5, sear 30, oven at 500 F, dinner at 60, and a rest marked at `rest_at`."""
+    """Pulled 0, preheat 5, sear 30, oven at 500 F, dinner at 60 with no buffer, and a rest marked at `rest_at`."""
     eng = cook(rest=30, sear=sear, cut=cut, pull=pull)
-    eng.plan.dinner_time = at(dinner)
+    eng.plan.dinner_time, eng.plan.buffer_min = at(dinner), 0
     if preheat is not None:
         mark(eng, Phase.SEAR_PREHEAT, preheat, 500)
     for m in range(10, 100):
