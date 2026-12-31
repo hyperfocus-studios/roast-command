@@ -577,7 +577,7 @@ class Hub:
                 if ev.get("pull_reached") or any(r.source == "manual" for r in ev["readings"]):
                     sl.predict_now = True
             elif ev["type"] == "notice":
-                extra = {k: ev[k] for k in ("pull_alarm", "step_alert", "moved_probe", "moved_at", "confirmed_probe", "door_dip") if k in ev}
+                extra = {k: ev[k] for k in ("pull_alarm", "step_alert", "moved_probe", "moved_at", "confirmed_probe", "door_dip", "pull_next") if k in ev}
                 self._flag(sl, ev["level"], f"{sl.cid}/{ev['id']}", ev["t"])
                 self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
                                       "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name, **extra})
@@ -1062,10 +1062,17 @@ class Hub:
             raise ValueError("name the alarm: its notice's id and t, or its pull_alarm")
         if not all(isinstance(v, str) and len(v) <= 200 for v in which.values()):
             raise ValueError("id, t and pull_alarm must be short text")
+        snooze = args.get("snooze_min")   # Not yet at the pull question: quiet for this long, on every screen, then it asks again
+        if snooze is not None:
+            if "pull_alarm" not in which or isinstance(snooze, bool) or not isinstance(snooze, (int, float)) or not 0 < snooze <= 60:
+                raise ValueError("snooze_min is minutes from 0 to 60, for a pull alarm")
+            which["snooze"] = True
         with self._mx:
             self._send_silence({"cook_id": cook_id, **which})
         s = self.find(cook_id) if cook_id and "pull_alarm" in which else None   # last: a forecast may hold the cook's lock
-        return s.silence_alarm(which["pull_alarm"]) if s else "alarm silenced"
+        if s is None:
+            return "alarm silenced"
+        return s.silence_alarm(which["pull_alarm"]) if snooze is None else s.silence_alarm(which["pull_alarm"], float(snooze))
 
     def _send_silence(self, about: dict) -> None:
         """Tell every screen, and the pages that connect later. The caller holds `_mx`."""
@@ -1085,6 +1092,8 @@ class Hub:
         check_when(t, now)
         sp = args.get("setpoint_f")
         sp = None if sp is None else float(sp)
+        if cmd == "pull" and args.get("prompt"):
+            return " ".join(s.pull_from_prompt(t))   # the question at the pull temp: Yes or Earlier (#586)
         if cmd in PHASE_CMDS:
             return " ".join(s.phase_change(PHASE_CMDS[cmd], t, sp))
         if cmd == "setpoint":
