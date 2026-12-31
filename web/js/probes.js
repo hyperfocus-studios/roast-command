@@ -183,7 +183,7 @@ function render() {
   swap($('oursSum'), sum !== null || !ours.length ? (sum ? [h('span', { class: 'sumw' }, sum)] : []) : counts(sm));
   const box = $('ours');
   if (!heard.radio) swap(box, [h('p', { class: 'rc-empty' }, 'No radio is running, so there is nothing to show here. Readings can still be typed in during a cook. Start the server with ', h('code', {}, '--radio'), ' to hear the probes.')]);
-  else if (stopped) swap(box, [h('p', { class: 'rc-empty', role: 'status' }, RADIO_STOPPED)]);
+  else if (stopped) swap(box, [h('p', { class: 'rc-empty', role: 'status' }, sm.start_error ? `The radio did not start: ${sm.start_error}` : RADIO_STOPPED)]);
   else if (!ours.length) swap(box, [h('p', { class: 'rc-empty' }, 'The radio is running but none of our transmitters has been heard yet. Check that the probes are on, and that their batteries are in.')]);
   else swap(box, [...(sm.receiver_message ? [h('p', { class: 'rc-empty', role: 'status' }, `${sm.receiver_message} rtl_433 said: ${sm.receiver_error}`)] : []), ...(silent && !sm.receiver_message ? [h('p', { class: 'rc-empty', role: 'status' }, RADIO_SILENT)] : []), ...ours.map(tx)]);
   // Neighbors' ids come only with the control key; without it the page says how many there are
