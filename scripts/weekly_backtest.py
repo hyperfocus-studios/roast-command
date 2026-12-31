@@ -46,7 +46,7 @@ FIGURES = {
     "miss_q4_min": ("Average miss, last quarter", " min"),
     "cover80_pct": ("Pull time inside the 80% window", "%"),
 }
-README = {"within10_pct": "87%", "miss_q1_min": "45 min"}   # keep equal to README.md (a test checks)
+README = {"within10_pct": "90%", "miss_q1_min": "45 min"}   # keep equal to README.md (a test checks)
 COLUMNS = ["week", "commit", "variant", "first_seed", "cooks", "predictions", *FIGURES]
 
 

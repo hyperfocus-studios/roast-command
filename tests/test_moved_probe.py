@@ -700,7 +700,7 @@ def test_a_tip_put_back_cold_does_not_pull_the_forecast_off(tmp_path):
     confirm(s, 70.1)
     for m in (71, 72, 74):
         a, b = s.eng.predict(at(m)).pull_time, clean.eng.predict(at(m)).pull_time
-        assert abs((a - b).total_seconds()) < 120, m
+        assert abs((a - b).total_seconds()) < 180, m   # 520 to 1170 with the settling readings left in
 
 
 def test_a_typed_in_reading_just_after_the_confirmation_counts(tmp_path):

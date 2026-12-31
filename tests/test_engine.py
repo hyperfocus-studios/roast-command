@@ -95,6 +95,26 @@ def test_fit_moves_a_parameter_that_starts_near_zero():
     assert np.exp(fit.theta[1]) > 1.15
 
 
+def test_a_probe_a_little_ahead_of_the_model_early_does_not_shrink_the_roast(monkeypatch):
+    # On every logged roast the center ran 1 to 1.5 F ahead of the model 15-30 min in, then came back to it. Taken for
+    # a smaller roast, that made the forecast swing early.
+    import roastcmd.fit as F
+    base = default_params(ROAST)
+    air = np.full(240, f2c(200.0))
+    t_s = np.arange(0, 40, 5) * 60.0
+    truth = temp_at(simulate(base, f2c(40.0), air), 0.0)
+    ahead = 1.3 * 5 / 9 * np.exp(-((t_s / 60 - 25) / 12) ** 2)
+    obs = F.Obs(["m1"], [t_s], [np.interp(t_s, np.arange(241) * 60.0, truth) + ahead])
+
+    def off():
+        fit = F.Fitter(base).fit(obs, air, f2c(40.0), 1.5 * 5 / 9)
+        return abs(fit.theta[0]), np.sqrt(fit.cov[0, 0])
+    size, sd = off()
+    monkeypatch.setattr(F, "MODEL_SD_C", 1e-6)     # each bin as fresh evidence, as before
+    size_before, sd_before = off()
+    assert size < 0.7 * size_before and sd > sd_before
+
+
 @pytest.mark.scenario(166)
 def test_engine_converges_and_is_fast():
     import time
