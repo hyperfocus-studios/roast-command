@@ -27,7 +27,7 @@ from .fit import PRIOR_SD_LOG_H, PRIOR_SD_LOG_R, structural_sd_min
 from .physics import with_fit
 from .oven import OvenSchedule, nominal_air
 from .limits import PULL_TEMP_F
-from .profiles import fixed_carryover_f, safe_temp_f, serve_min_pull_f, serve_rise_share, timing_checked
+from .profiles import CUTS, fixed_carryover_f, safe_temp_f, serve_min_pull_f, serve_rise_share, timing_checked
 
 GRAY_BAND_THRESHOLD_F = 145.0
 MIN_CHANGE_F = 10.0
@@ -64,6 +64,25 @@ def rest_minutes(plan: CookPlan) -> float:
     """How long the roast really rests. The oven preheats for the sear during the rest, so the longer one counts."""
     return max(plan.rest_min, plan.sear_preheat_min) if has_sear(plan) else plan.rest_min
 
+
+# How long after the pull a rest may be stretched to wait for dinner before the sear (CookEngine.rest_end, #398), for every cut.
+# A longer planned rest wins. A food-safety choice: do not raise it toward 2 hours, and never show it as a safe time. No source
+# covers a rest between oven and sear, so none of these settles it:
+# - USDA: no more than 2 hours between 40 and 140 F, 1 hour if the air is above 90 F. The sear, the final rest and the meal use
+#   the other 30 min. It does not say when the clock starts.
+#   https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/food-safety-basics/danger-zone-40f-140f
+# - FSIS Stabilization Guideline (2021), Table 1, for processors cooling fully cooked meat and poultry, pork included: 130 to
+#   80 F in 1.5 hours at most. Beef pulled below 130 F is not fully cooked in its terms, and for meat held hot it is stricter.
+#   https://ncagr.gov/meat-poultry-inspection/Appendix-B12-2021/download
+# - A reverse-sear recipe (Lynne Curry, Fine Cooking) rests a beef roast under foil for up to 2 hours before the sear. Beef only.
+#   https://www.ajc.com/lifestyles/food--cooking/reverse-sear-your-prime-rib-with-this-genius-trick/VnI3cdpBFVjdoVhFuUaFKI/
+# A shorter limit would not get the roast eaten sooner: it would wait after the sear instead, until the same dinner time.
+MAX_STRETCHED_REST_MIN = 90.0
+
+# A stretched rest that leaves the center this far (F) below where it was at the pull is one to warn about: the roast will be cool at
+# dinner (CookEngine.rest_oven, `cool`). It is about how the roast eats, not about food safety. By the model, small roasts pass it (tri-tip, a
+# 4 lb pork loin) and large ones do not.
+COOL_BELOW_PULL_F = 10.0
 
 # Minutes a seared roast stands before it is carved: its center goes on rising for that long at least.
 STAND_MIN = 10
@@ -234,6 +253,33 @@ def low_pull_note(cut: str, pull_f: float) -> str:
         return ""
     return (f"That pull is under {safe - fixed:.0f} F, so don't carve until the coolest probe has read {safe:.0f} F "
             "after the pull.")
+
+
+# ---------------------------------------------------------------- a tapered cut in a hotter oven (#158)
+# The thin end of a tapered cut (Cut.taper) is ahead of the thick part when the probe there reaches the pull, and more so
+# the hotter the oven. Simulated with profile_check's solver as a 1.9 in and a 1.2 in piece of tri-tip, the gap grew at
+# every step from 220 to 300 F. No logged cook has measured a thin end, so no text gives a number of degrees.
+
+def _tapered(cut: str) -> bool:
+    c = CUTS.get(cut)
+    return c is not None and c.taper > 1
+
+
+def uneven_setup_note(cut: str, oven_f: float, usual_oven_f: float) -> str:
+    """For setup: a tapered cut in an oven hotter than its profile's own ("" otherwise). There is no measured limit to
+    warn from, and a warning at the profile's own oven would be on every cook."""
+    if not _tapered(cut) or oven_f <= usual_oven_f:
+        return ""
+    return (f"For a more even roast, set the oven to {usual_oven_f:.0f} F. "
+            "The hotter the oven, the more done the thin end.")
+
+
+def with_uneven_note(rec: Recommendation, from_f: float, cut: str) -> Recommendation:
+    """The advice, with what a hotter oven costs a tapered cut added to its trade-off. `from_f`: the oven it would replace."""
+    if not _tapered(cut) or rec.oven_setpoint_f <= from_f:
+        return rec
+    note = "Thin end will be more done."       # short: the cook page shows two lines
+    return replace(rec, gray_band_note=f"{rec.gray_band_note} {note}".strip())
 
 
 def serve_rises_f(params, fld_c: np.ndarray, rho: float, plan: CookPlan) -> tuple[np.ndarray, np.ndarray]:
@@ -458,6 +504,17 @@ def rest_rise_f(params, field_at_pull_c: np.ndarray, rho: float, rest_min: float
     steps = int(max(rest_min, 1) + REST_CURVE_EXTRA_MIN)
     fld = simulate(p, field_at_pull_c, np.full(steps, f2c(room_f)), evap=True)
     s = c2f(temp_at(fld, rho))
+    return s - s[0]
+
+
+def wait_change_f(params, field_at_pull_c: np.ndarray, rho: float, plan: CookPlan) -> np.ndarray:
+    """Model change (F) at radial position rho in a rest stretched for a later dinner, one value a minute from the pull to
+    MAX_STRETCHED_REST_MIN: as the plan rests the roast until the planned rest is over, then under foil, as the cook is told."""
+    planned = min(max(0, round(plan.rest_min)), round(MAX_STRETCHED_REST_MIN))
+    room = f2c(REST_ROOM_F)
+    first = simulate(_rest_params(params, plan.rest_uncovered), field_at_pull_c, np.full(planned, room))
+    then = simulate(_rest_params(params, False), first[-1], np.full(round(MAX_STRETCHED_REST_MIN) - planned, room))
+    s = c2f(temp_at(np.vstack([first, then[1:]]), rho))
     return s - s[0]
 
 

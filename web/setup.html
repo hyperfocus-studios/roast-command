@@ -5,6 +5,7 @@
 <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="icons/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roast Command setup</title>
 <script src="js/theme-boot.js"></script>
@@ -72,7 +73,7 @@
     <details>
       <summary>Advanced: starting temperature, rest, <span data-sear>sear, </span>buffer</summary>
       <div class="f" style="margin-top:12px">
-        <label>Starting core temp<div class="in"><input id="start" type="number" inputmode="decimal" step="1" min="30" max="80" value="38"><span>°F</span></div><span class="hint">Probe it before it goes in</span></label>
+        <label>Starting core temp<div class="in"><input id="start" type="number" inputmode="decimal" step="1" min="30" max="80" value="38"><span>°F</span></div><span class="hint" id="startHint">Probe it before it goes in</span></label>
         <label><span id="restLabel">Rest</span><div class="in"><input id="rest" type="number" step="5" min="0"><span>min</span></div></label>
         <div class="fld"><span id="uncoveredL">Rest style</span><div class="rc-choice" id="uncovered" aria-labelledby="uncoveredL" aria-describedby="uncoveredHint"><button type="button" data-v="1">Uncovered</button><button type="button" data-v="0">Tented</button></div><span class="hint" id="uncoveredHint">Tented: loosely covered with foil</span></div>
         <label data-sear>Sear oven<div class="in"><input id="searF" type="number" step="25" min="0"><span>°F</span></div></label>

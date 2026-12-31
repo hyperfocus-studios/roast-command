@@ -16,45 +16,83 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pytest:
-    name: pytest (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  # The unit tests, on each system in two parts at the same time: tests/unit_shard.py deals the test files out. Windows is
+  # where the live cook runs; Linux is the cheap second opinion. Two jobs with the same steps, not one with the systems in
+  # its matrix, because a job that needs a matrix sees only one result for all of it.
+  pytest-windows:
+    name: unit tests (Windows, ${{ matrix.shard }})
+    runs-on: windows-latest
     timeout-minutes: 15
-    strategy:
+    strategy: &unit-parts
       fail-fast: false
       matrix:
-        # Windows is where the live cook runs; Linux is the cheap second opinion.
-        os: [windows-latest, ubuntu-latest]
-    steps:
+        shard: [1/2, 2/2]
+    steps: &unit-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
           cache: pip
-      # requirements-mcp.txt is optional for the app; without it the MCP session tests are skipped (docs/MCP.md)
-      - run: python -m pip install -r requirements.txt -r requirements-mcp.txt
+      # requirements-mcp.txt is optional for the app; without it the MCP session tests are skipped (docs/MCP.md).
+      # requirements-dev.txt is optional too: it has Pillow, and without it the tests of scripts/mark_changes.py
+      # that draw a picture are skipped
+      - run: python -m pip install -r requirements.txt -r requirements-mcp.txt -r requirements-dev.txt
       # Four workers, one per CPU of the runner (pytest-xdist). A test that runs for over 400 s prints where
       # it is and fails, and the other tests go on: a Windows run once hung, and nothing said which test it was.
       # Not less: building the made-up history in test_demo_history.py has taken 189 s here, and the other workers wait
       # up to 300 s for it (tests/build_once.py). The 15 slowest tests are listed at the end of the log.
       - run: python -m pytest -q -n 4 --dist worksteal --durations=15 -o faulthandler_timeout=400 -o faulthandler_exit_on_timeout=true
+        env:
+          UNIT_SHARD: ${{ matrix.shard }}
       # Tests show the code runs; the backtest shows the predictions are still accurate. It
       # replays 40 simulated cooks (about 20 s) and fails if the goal line is not met. The full
-      # table goes on the run's summary page.
+      # table goes on the run's summary page. Once per system, in part 1 (tests/unit_shard.py gives that part fewer tests).
       - name: Backtest
+        if: strategy.job-index == 0
         shell: bash
         run: |
           python -m roastcmd.backtest | tee backtest.txt
           {
-            echo "### Backtest (${{ matrix.os }})"
+            echo "### Backtest (${{ runner.os }})"
             echo '```'
             cat backtest.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           grep -q -- '-> MET' backtest.txt
 
-  # The dashboard pages in a real browser, in fixture mode (#68). Linux only: the Python job above
-  # already covers Windows, and this one only checks that the pages load and render. Split into four parts
+  pytest-ubuntu:
+    name: unit tests (Ubuntu, ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy: *unit-parts
+    steps: *unit-steps
+
+  # One result for each system. The branch rules and release.yml look for checks with these names, so keep them.
+  # They always run and fail unless every part passed: GitHub counts a skipped check as passed.
+  pytest:
+    name: pytest (${{ matrix.os }})
+    needs: [pytest-windows, pytest-ubuntu]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            parts: pytest-windows
+          - os: ubuntu-latest
+            parts: pytest-ubuntu
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs[matrix.parts].result }}
+        run: |
+          echo "unit tests: $RESULT"
+          test "$RESULT" = success
+
+  # The dashboard pages in a real browser, in fixture mode (#68). Linux only: the unit tests above
+  # already cover Windows, and this one only checks that the pages load and render. Split into four parts
   # (tests/browser/conftest.py), because one test at a time took over 20 minutes. Two workers each, not four: the
   # runner draws the 3D in software, and with four browsers at once tests timed out waiting for a page.
   browser-part:

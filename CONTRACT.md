@@ -22,7 +22,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `roastcmd/ingest/` | ingest agent | `rtl_433` reader → `Reading` objects |
 | `assets/` | blender agent | 3D models, their build scripts and the spec (`ROAST_MODEL.md`) |
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
-| `roastcmd/cookers.py`, `roastcmd/cooker_runs.py`, `roastcmd/cooker_profile.py`, `roastcmd/session.py`, `roastcmd/alerts.py`, `roastcmd/radio.py`, `roastcmd/heard.py`, `roastcmd/device_models.py`, `roastcmd/radio_survey.py`, `roastcmd/ble_survey.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session, alert rules and radio (CLI + server), supported probe models, cook export and import, local web server, demo mode |
+| `roastcmd/cookers.py`, `roastcmd/cooker_runs.py`, `roastcmd/cooker_profile.py`, `roastcmd/session.py`, `roastcmd/alerts.py`, `roastcmd/radio.py`, `roastcmd/heard.py`, `roastcmd/device_models.py`, `roastcmd/radio_survey.py`, `roastcmd/ble_survey.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/identity.py`, `roastcmd/server/` | server agent | Shared cook session, alert rules and radio (CLI + server), supported probe models, cook export and import, local web server, demo mode |
 | `roastcmd/debrief.py`, `roastcmd/timed_notes.py`, `roastcmd/server/debrief_routes.py` | server agent | Past cooks: list, debrief computed from a saved cook, notes with and without a time |
 | `roastcmd/notices.py`, `roastcmd/server/notices_routes.py` | server agent | Kept alerts: `notices.jsonl` per cook, `app-notices.jsonl`, `GET /api/notices` (`docs/VIEW_STATE.md` "Alerts") |
 | `roastcmd/awards.py`, `roastcmd/server/awards_routes.py` | server agent | Rank and trophies (`GET /api/awards`), computed from finished cooks; rules in `docs/VIEW_STATE.md` "Awards" |
@@ -33,7 +33,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `web/roast3d/`, `web/vendor/three/` | 3D agent | three.js roast viewer, animation, vendored three.js |
 | `web/vendor/qrcode-generator/` | dashboard agent | vendored QR code library for "Open on phone" (`js/phone-link.js`) |
 | `scenarios/` | scenario agent | Cooking stories, and simulated cooks made from them. Only `run_app.py` may import `roastcmd`. To write a story, follow [WRITING.md](scenarios/WRITING.md); to test the app with one, [PROCESS.md](scenarios/PROCESS.md) |
-| `scripts/` | lead | `check.py`: what CI runs, plus the rules in `AGENTS.md`. `rules_comment.py`: puts what it finds in a comment on the pull request. `post_roast.py` and `real_cooks.py`: the report on a finished cook (`docs/POST_ROAST.md`). `build_tokens.py`: writes `web/css/tokens.css` from `web/tokens/tokens.json`. `hooks/`: the opt-in git hooks. Plain Python, so it runs on Windows and macOS |
+| `scripts/` | lead | `check.py`: what CI runs, plus the rules in `AGENTS.md`. `rules_comment.py`: puts what it finds in a comment on the pull request. `post_roast.py` and `real_cooks.py`: the report on a finished cook (`docs/POST_ROAST.md`). `build_tokens.py`: writes `web/css/tokens.css` from `web/tokens/tokens.json`. `mark_changes.py`: outlines what changed between two screenshots, for a PR. `weekly_backtest.py`: the weekly accuracy report (`.github/workflows/weekly-backtest.yml`). `pr_ready.py`: run before asking for a review; reports what reviews keep finding by hand (`#532`). `hooks/`: the opt-in git hooks. Plain Python, so it runs on Windows and macOS |
 | `tests/` | each agent, `tests/test_<area>.py` | pytest; the page tests are in `tests/browser/` |
 
 ## Key interfaces
@@ -98,6 +98,10 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   every line there as a mark in the cook, and undo rewrites that file. The plan at a moment: for each field, the `old` of its first line after that
   moment, or `plan.json` if there is none. A cook without the file never changed its plan or is from before it was kept.
   `store.plan_at` works that out, and the replay and the debrief read the history only through it and `CookStore.plan_changes`, which skips damaged lines.
+  `identity.json` (`identity.py`) holds `{guid, runs: [{t, version, commit?, tag?}]}`: a GUID that never changes, also through export and import,
+  and each app version that opened the cook (a line only when it differs from the last). `CookSession` writes it. Use the GUID, not the cook id,
+  to refer to a cook outside its own machine. A cook from before gets one when it is next opened or exported.
+  A damaged run is skipped; a file without a usable GUID is kept as `identity.json.bad`.
   `unlocks.json` in the cooks folder itself holds the looks the Record has unlocked (#258). A live server writes it the first time the
   Record or Settings is read after a look is earned, not at the moment the cook ends. A demo or replay server never reads or writes it.
   An unreadable file is kept as `unlocks.json.bad` and entries this version does not know are kept.

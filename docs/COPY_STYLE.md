@@ -67,6 +67,8 @@ and the rest stays word for word. If a shared line is false in some state, that 
 | Start the sear | Take meat probe out, put roast in oven, and mark the sear. |
 | Start the sear, oven not confirmed | When oven is at N, take meat probe out, put roast in oven, and mark the sear. |
 | The rest, until it is over | Leave meat probe in. |
+| The rest runs past the planned one to wait for dinner | Tent roast with foil until the sear. It cools while it waits for dinner. (Already tented: "Keep roast tented with foil until the sear.") |
+| The same wait leaves the roast cool at dinner | To serve roast warmer, move dinner earlier. It will be cool by N. (With it, the foil line above stops after "until the sear.") |
 | Check before carving (food safety) | Before carving, check the thickest part with a thermometer you trust. It must read N or higher. |
 | The same, for chicken | Before carving, check the thickest breast and thigh with a thermometer you trust. Both must read N or higher. |
 | It may not reach that temperature (food safety; only after a line that names the temperature) | If the temperature stops rising before that, put the roast back in the oven. |
@@ -75,6 +77,8 @@ and the rest stays word for word. If a shared line is false in some state, that 
 | The radio has stopped | Check that rtl_433 is installed, then restart the server. |
 | Something did not load | Could not load N. Check that the server is running, then reload this page. (If the server gave a reason, show that instead. If a reload would lose typed work, leave it out and say the work is kept.) |
 | One probe is silent | Check N: plug, distance, and batteries. No reading for N. |
+| One Bluetooth probe is silent | Check N: power, distance, and TempPro app closed. No reading for N. |
+| The roast is in and no meat probe is read | Check meat probe, then radio or Bluetooth bridge. No meat reading for N min. |
 | Reason: no recent reading, or none yet | No meat reading for N. (With none yet, count from when the roast went in.) |
 | Reason: a jump | Probe move suspected. |
 
