@@ -401,4 +401,16 @@ def test_the_command_writes_one_picture(tmp_path, width, side_by_side):
     assert mark_changes.MARK in {color for _, color in marked.getcolors(1 << 24)}
     line = np.asarray(marked)[:28, :, 0] > 128         # the line that says what the boxes mean, whole and on top
     assert line.any() and not line[:, -4:].any() and np.nonzero(line.any(axis=0))[0].max() > 350
-    assert mark_changes.main([paths[0], paths[0], paths[2]]) == 1
+
+
+@pytest.mark.parametrize("step, message", [(0, "The pictures are the same. Nothing written."),
+                                           (3, "No color differs by more than 12 of 255 levels. Nothing written.")])
+def test_nothing_to_mark_is_a_success_with_a_message(tmp_path, capsys, step, message):
+    Image = pytest.importorskip("PIL.Image")
+    before, after, out = (tmp_path / name for name in ("before.png", "after.png", "marked.png"))
+    page = _page((100, 20, _words(1)))
+    Image.fromarray(page).save(before)
+    Image.fromarray(np.where(page > 128, page - step, page).astype(np.uint8)).save(after)
+    assert mark_changes.main([str(before), str(after), str(out)]) == 0
+    assert capsys.readouterr().out.strip() == message
+    assert not out.exists()

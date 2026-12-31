@@ -8,7 +8,11 @@ Narrow and tall pictures (a phone) go side by side, wide ones one above the othe
 
 Take both screenshots at the same width and scale, and from the same moment of the cook (a fixture, or the demo stopped
 at one time): a clock or a live reading that moved on is a change too. On the phone page, take the visible part, not the
-full page: its menu bar ends up in the middle of a full-page picture and covers other content in each. Needs Pillow (requirements-dev.txt).
+full page: its menu bar ends up in the middle of a full-page picture and covers other content in each.
+
+Using this script is optional, and so is Pillow, which it needs: python -m pip install -r requirements-dev.txt.
+Exit code: 0 when it wrote the picture, or when there is nothing to mark (it says so and writes no picture); 2 for a
+problem, such as a missing file.
 """
 from __future__ import annotations
 
@@ -736,7 +740,11 @@ def draw(before: np.ndarray, after: np.ndarray, changes: list[Change]):
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Outline what changed between two screenshots, in one picture for the PR.")
+    parser = argparse.ArgumentParser(description="Outline what changed between two screenshots, in one picture for the PR. "
+                                     "A numbered box is where the two differ.",
+                                     epilog="With nothing to mark, it says so, writes no picture and exits 0. "
+                                     "A problem, such as a missing file, exits 2. Needs Pillow, which is "
+                                     "optional: python -m pip install -r requirements-dev.txt")
     parser.add_argument("before")
     parser.add_argument("after")
     parser.add_argument("out", help="the picture to write, such as marked.png")
@@ -772,7 +780,7 @@ def main(argv: list[str] | None = None) -> int:
     if not changes:
         print("The pictures are the same. Nothing written." if np.array_equal(before, after) else
               f"No color differs by more than {TOLERANCE} of 255 levels. Nothing written.")
-        return 1
+        return 0
     draw(before, after, changes).save(args.out)
     for number, change in enumerate(changes, 1):
         box = change.before if change.after.empty else change.after
