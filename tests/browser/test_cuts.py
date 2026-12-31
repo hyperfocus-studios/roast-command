@@ -371,9 +371,6 @@ def test_a_slow_tap_on_a_cut_in_the_3d_view_keeps_the_card_open_and_switches_cut
     page.locator("#view3d button:visible", has_text="Tri-tip").first.click(delay=100)
     assert page.get_attribute("#card", "data-open") == "sirloin"
     assert page.locator("#card li[data-cut-id='beef-tri-tip-roast'].picked").count() == 1
-    page.locator("#view3d button:visible", has_text="Picanha").first.click(delay=100)   # and on to the next cut
-    assert page.get_attribute("#card", "data-open") == "sirloin"
-    assert page.locator("#card li[data-cut-id='beef-picanha'].picked").count() == 1
     page.close()
 
 

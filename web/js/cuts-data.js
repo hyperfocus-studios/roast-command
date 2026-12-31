@@ -10,12 +10,12 @@ const BEEF = mk('', [
   ['chuck', 'Chuck', 'Chuck roast', 'Chuck eye roast', 'Flat iron steak', '7-bone chuck roast', 'Shoulder tender', 'Denver steak', 'Shoulder clod roast'],
   ['rib', 'Rib', { name: 'Prime rib roast', cut: 'prime_rib' }, 'Rib-eye steak', 'Back ribs', 'Tomahawk steak', 'Rib cap'],
   ['short-loin', 'Short loin', { name: 'Top loin roast', cut: 'top_loin' }, 'Strip steak', 'T-bone steak', 'Porterhouse steak', 'Tenderloin roast', 'Filet mignon'],
-  ['sirloin', 'Sirloin', 'Top sirloin steak', { name: 'Tri-tip roast', cut: 'tri_tip' }, 'Picanha', 'Sirloin tip roast'],
-  ['round', 'Round', 'Top round roast', 'Bottom round roast', 'Eye of round roast', 'Rump roast', 'Knuckle'],
+  ['sirloin', 'Sirloin', 'Top sirloin steak', { name: 'Tri-tip roast', cut: 'tri_tip' }, 'Picanha', 'Bavette'],
+  ['round', 'Round', 'Top round roast', 'Bottom round roast', 'Eye of round roast', 'Rump roast', 'Sirloin tip (knuckle)'],
   ['brisket', 'Brisket', 'Brisket', 'Brisket flat', 'Brisket point'],
   ['shank', 'Shank', 'Fore shank', 'Cross-cut shank'],
   ['plate', 'Plate', 'Skirt steak', 'Short ribs', 'Hanger steak'],
-  ['flank', 'Flank', 'Flank steak', 'Bavette'],
+  ['flank', 'Flank', 'Flank steak'],
 ]);
 BEEF[2].label = 'Loin';
 const VEAL = mk('veal', [
@@ -125,7 +125,7 @@ export const MODEL_3D = {
     'shoulder-clod': 'shoulder-clod-roast', 'prime-rib': 'prime-rib-roast', 'back-ribs': 'back-ribs', 'top-loin': 'top-loin-roast',
     tenderloin: 'tenderloin-roast', 'top-sirloin': 'top-sirloin-steak', picanha: 'picanha', 'tri-tip': 'tri-tip-roast', bavette: 'bavette',
     'rump-roast': 'rump-roast', 'brisket-point': 'brisket-point', 'brisket-flat': 'brisket-flat', 'short-ribs': 'short-ribs',
-    'skirt-steak': 'skirt-steak', 'hanger-steak': 'hanger-steak', 'flank-steak': 'flank-steak', 'sirloin-tip': 'sirloin-tip-roast',
+    'skirt-steak': 'skirt-steak', 'hanger-steak': 'hanger-steak', 'flank-steak': 'flank-steak', 'sirloin-tip': 'sirloin-tip-knuckle',
     'bottom-round': 'bottom-round-roast', 'eye-of-round': 'eye-of-round-roast', 'top-round': 'top-round-roast', 'fore-shank': 'fore-shank',
   },
   pork: {
