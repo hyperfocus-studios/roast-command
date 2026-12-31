@@ -8,6 +8,7 @@ from starlette.websockets import WebSocketDisconnect
 from roastcmd.server import __main__ as server_main
 from roastcmd.server.app import Hub, create_app
 from roastcmd.server.guard import host_allowed, origin_ok, parse_allowed
+from roastcmd.server.launch import bind_names
 from roastcmd.store import CookStore
 
 KEY = "k3y"
@@ -147,3 +148,29 @@ def test_allowed_hosts_from_flag_and_environment(monkeypatch, tmp_path):
         for h in ("flag.example.com", "b.example.com", "env.example.com", "x.ts.net"):
             assert client.get("/api/state", headers={"Host": h}).status_code == 200, h
         assert client.get("/api/state", headers={"Host": "evil.example.com"}).status_code == 421
+
+
+@pytest.mark.parametrize("host, want", [
+    ("roast.example.com", ["roast.example.com"]), ("Roast.Example.com.", ["roast.example.com"]), ("0.0.0.0", []), ("::", []), ("", []),
+    ("192.168.1.23", []), ("::1", []), ("fe80::1%eth0", []), ("*", []), ("*.example.com", []), ("a.example.com,b.example.com", [])])
+def test_only_a_plain_name_is_taken_from_the_host_option(host, want):
+    assert bind_names(host) == want
+
+
+@pytest.mark.parametrize("host, status", [("roast.example.com", 200), ("0.0.0.0", 421), ("::", 421), ("192.168.1.23", 421)])
+def test_the_host_option_name_is_answered_and_no_other(monkeypatch, tmp_path, capsys, host, status):
+    seen = {}
+    monkeypatch.setattr("roastcmd.server.__main__.serve", lambda app, *a: seen.update(app=app))
+    monkeypatch.setattr(server_main, "port_in_use", lambda port: False)
+    monkeypatch.delenv("ROAST_ALLOWED_HOSTS", raising=False)
+    monkeypatch.delenv("ROAST_PUBLIC_URL", raising=False)
+    server_main.main(["--demo", "--data", str(tmp_path), "--host", host])
+    if status == 200:
+        assert "view:    http://roast.example.com:8433/" in capsys.readouterr().out
+    with TestClient(seen["app"]) as client:
+        assert client.get("/api/state", headers={"Host": "roast.example.com:8433"}).status_code == status
+        for h in ("evil.example.com", "x.roast.example.com", "example.com", "roast.example.com.evil.io"):
+            assert client.get("/api/state", headers={"Host": h}).status_code == 421, h
+        assert client.get("/api/state", headers={"Host": "192.168.1.23:8433"}).status_code == 200
+        r = client.post("/api/command", json={}, headers={"Host": "roast.example.com", "Origin": "http://evil.example.com"})
+        assert r.status_code == (403 if status == 200 else 421)

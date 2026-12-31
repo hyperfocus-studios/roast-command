@@ -16,7 +16,7 @@ from ..ingest.rtl433 import setup_logging
 from ..store import CookStore
 from .app import Hub, create_app
 from .guard import allowed_from_env, parse_allowed
-from .launch import base_url, in_container, keep_awake, open_when_ready, port_in_use, serve, unfinished_cooks
+from .launch import base_url, bind_names, in_container, keep_awake, open_when_ready, port_in_use, serve, unfinished_cooks
 from .sim_rtl433 import SCENARIOS as SIM_SCENARIOS
 from .sim_rtl433 import main as sim_main
 
@@ -163,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
             except (ValueError, FileNotFoundError) as e:
                 print(f"  ! resume: {e}")
                 return 1
-    app = create_app(hub, allow_hosts=parse_allowed(*a.allow_host) + allowed_from_env())
+    app = create_app(hub, allow_hosts=bind_names(a.host) + parse_allowed(*a.allow_host) + allowed_from_env())
     container = in_container()
     base = base_url(a.host, a.port, lan_ip() if a.host in ("0.0.0.0", "::") and not container else "", container,
                     os.environ.get("ROAST_PUBLIC_URL", ""))

@@ -15,7 +15,7 @@ Install once: `pip install -r requirements.txt` (FastAPI + uvicorn).
 | Demo with a year of simulated past cooks (below) | `python -m roastcmd.server --demo --history` |
 | Replay a recorded cook | `python -m roastcmd.server --replay COOK_ID [--speed 60]` |
 
-Other options: `--host` (default `0.0.0.0`, all interfaces), `--port` (8433), `--exe` (rtl_433
+Other options: `--host` (default `0.0.0.0`, all interfaces; a name given here is also answered to), `--port` (8433), `--exe` (rtl_433
 path), `--probes` (`data/probes.json`), `--data` (cooks directory; replay reads from it, demo
 writes to a temp dir unless given), `--gain`, `--radio-args` and `--radio-sim`/`--sim-speed` (a stand-in or simulated
 radio, see below), `--seed` and `--loop`, `--ask-resume` (offer to resume the unfinished cooks from the last 24 h),
@@ -405,7 +405,7 @@ The server is plain HTTP for a home network, with two checks against a web page 
 
 * **Host.** A request is answered only if its `Host` is an IP address, `localhost`, a name with no dots
   (`brianserver`, a Docker service name), a name ending in `.local`, `.lan`, `.home`, `.home.arpa` or
-  `.internal`, or a name you list. Anything else gets a 421 with this text (the name is the one that was asked for):
+  `.internal`, the name given to `--host`, or a name you list. Anything else gets a 421 with this text (the name is the one that was asked for):
   `Roast Command does not answer to the name 'roast.example.com'. Open it by its IP address or local name, or, if this
   is your own address (a reverse proxy, a domain), start the server with --allow-host roast.example.com (or set
   ROAST_ALLOWED_HOSTS=roast.example.com).` This stops DNS rebinding, where
