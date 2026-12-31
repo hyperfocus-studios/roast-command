@@ -8837,3 +8837,91 @@ def test_a_failed_export_says_why_and_view_only_has_no_export(browser, live):
     assert page.locator("#exportBtn").is_enabled()
     page.close()
     assert not problems, problems
+
+
+
+
+# ---------------------------------------------------------------- dinner too soon for any oven (#587)
+def _clock_in(page, minutes: int) -> str:
+    """HH:MM for `minutes` from now by the page's own clock (the fixture's, not the computer's): what the dinner box reads."""
+    return page.evaluate("async m => { const { store } = await import('/js/state.js'); const d = new Date(store.view.now() + m * 60000); "
+                         "return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }", minutes)
+
+
+def _hhmm(said: str, after: str) -> str:
+    """The clock time (as the dinner box wants it) that follows `after` in a warning, e.g. '10:40 AM'."""
+    m = re.search(re.escape(after) + r"(\d+):(\d\d) (AM|PM)", said)
+    assert m, said
+    h = int(m[1]) % 12 + (12 if m[3] == "PM" else 0)
+    return f"{h:02d}:{m[2]}"
+
+
+def _plus(hhmm: str, minutes: int) -> str:
+    t = (int(hhmm[:2]) * 60 + int(hhmm[3:]) + minutes) % 1440
+    return f"{t // 60:02d}:{t % 60:02d}"
+
+
+def _dinner_page(browser, site, zone, at):
+    """Setup in fixture mode with the computer's clock and time zone set to `zone` and `at` (UTC ISO): the line must go by
+    the page's own clock, whatever the computer says."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900}, timezone_id=zone)
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.clock.install(time=at)
+    page.goto(_url(site, "setup.html"))
+    _ready(page)
+    return page, problems
+
+
+@pytest.mark.parametrize("zone,at", [("UTC", "2026-12-31T00:15:00Z"), ("UTC", "2026-12-31T09:15:00Z"), ("Asia/Kolkata", "2026-12-31T19:15:00Z"), ("America/Los_Angeles", "2026-12-31T23:15:00Z")])
+def test_setup_says_when_dinner_is_too_soon_for_every_oven(browser, site, zone, at):
+    page, problems = _dinner_page(browser, site, zone, at)
+    assert page.is_hidden("#dinnerWarn")
+    page.click('#cold [data-v="0"]')
+    page.fill("#dinner", _clock_in(page, 20))
+    page.wait_for_function("!document.querySelector('#dinnerWarn').hidden")
+    said = page.inner_text("#dinnerWarn")
+    assert "too soon at any set point" in said and "oven setting" not in said, said
+    assert re.search(r"Earliest dinner that works: \d+:\d\d [AP]M at \d+°F\.$", said), said
+    # the time it names is on the box's 5 min step and works: typing it clears the line
+    best = _hhmm(said, "Earliest dinner that works: ")
+    assert int(best[3:]) % 5 == 0
+    page.fill("#dinner", best)
+    page.wait_for_function("document.querySelector('#dinnerWarn').hidden")
+    page.fill("#dinner", _clock_in(page, 600))   # hours away: some oven makes it
+    page.wait_for_function("document.querySelector('#dinnerWarn').hidden")
+    page.fill("#dinner", "")
+    assert page.is_hidden("#dinnerWarn")
+    page.close()
+    assert not problems, problems
+
+
+def test_setup_dinner_line_goes_quiet_while_the_new_plan_is_on_its_way(browser, site):
+    page, problems = _dinner_page(browser, site, "UTC", "2026-12-31T04:15:00Z")
+    page.fill("#dinner", _clock_in(page, 20))
+    page.wait_for_function("!document.querySelector('#dinnerWarn').hidden")
+    page.fill("#dinner", _clock_in(page, 600))
+    # at once, before the plan for the new time arrives: the old plan's numbers must not be read against it
+    assert page.evaluate("document.querySelector('#dinnerWarn').hidden && document.querySelector('#dinnerWarn').textContent === ''")
+    page.wait_for_timeout(900)
+    assert page.is_hidden("#dinnerWarn")
+    page.close()
+    assert not problems, problems
+
+
+def test_setup_dinner_line_says_a_cold_oven_is_the_only_problem_as_a_condition(browser, site):
+    page, problems = _dinner_page(browser, site, "UTC", "2026-12-31T04:15:00Z")
+    page.click('#cold [data-v="0"]')   # preheated: the 30 min before the roast goes in count
+    page.fill("#dinner", _clock_in(page, 20))
+    page.wait_for_function("!document.querySelector('#dinnerWarn').hidden")
+    best = _hhmm(page.inner_text("#dinnerWarn"), "Earliest dinner that works: ")
+    # 20 min earlier than the earliest: the roast could still go in, but the 30 min of preheat before it does not fit
+    page.fill("#dinner", _plus(best, -20))
+    page.wait_for_function("document.querySelector('#dinnerWarn').textContent.startsWith('If the oven is not hot yet')")
+    said = page.inner_text("#dinnerWarn")
+    assert re.fullmatch(r"If the oven is not hot yet, earliest dinner is \d+:\d\d [AP]M at \d+°F\.", said), said
+    assert "too soon" not in said
+    page.click('#cold [data-v="1"]')   # a cold-start cook has no preheat to fit
+    page.wait_for_function("document.querySelector('#dinnerWarn').hidden")
+    page.close()
+    assert not problems, problems
