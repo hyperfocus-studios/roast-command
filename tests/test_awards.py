@@ -434,6 +434,16 @@ def test_two_probes_where_the_colder_one_never_got_safe_is_not_counted(store):
     assert not f["counted"] and "every probe" in f["why_not"]
 
 
+def test_a_safe_cook_that_fails_only_the_rest_check_names_the_rest(store, monkeypatch):
+    real = awards.debrief.debrief
+    monkeypatch.setattr(awards.debrief, "debrief", lambda st, cid: {**real(st, cid), "temps": {**real(st, cid)["temps"], "reached_safe": True}})
+    cid = save_cook(store, profile="roast-chicken", cut="chicken", pull_m=120, rest_m=30, dropped=("tp08s-2",),
+                    probes=(("tp08s-1", 160.0, 168.0), ("tp08s-2", 120.0, 127.0)))
+    f = _f(store, cid)
+    assert f["reached_safe"] is True and f["rest_safe_all"] is False
+    assert f["why_not"] == "Not every probe read the safe temperature in the rest. This cook earns nothing."
+
+
 def test_a_probe_that_dropped_out_cold_is_not_ignored_because_the_other_was_fine(store, monkeypatch):
     """The debrief's own check can come out True when the cold probe's readings were set aside as untrusted (#211 review),
     so the rule looks at every probe itself."""
