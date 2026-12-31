@@ -1409,8 +1409,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
             hub.driver.start()
         yield
         task.cancel()
-        await asyncio.to_thread(simulations.stop)
-        await asyncio.to_thread(hub.shutdown)
+        try:
+            await asyncio.to_thread(simulations.stop)
+        finally:
+            await asyncio.to_thread(hub.shutdown)   # it ends the radio process (#620)
 
     app = FastAPI(title="Roast Command", lifespan=lifespan)
     app.state.hub = hub
