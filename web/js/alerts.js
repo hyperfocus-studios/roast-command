@@ -15,7 +15,7 @@ import { prefs } from './prefs.js';
 import { showBanner, removeBanner } from './banners.js';
 import { play, stopAll } from './soundsets.js';
 import { noticeText, pullAlarmKey, alertKey, store as live, FIXTURE } from './state.js';
-import { silenceAlarm } from './commands.js';
+import { silenceAlarm, command } from './commands.js';
 
 const PREF = 'rc-sound';
 const ALARM_EVERY_MS = 6000;
@@ -139,12 +139,29 @@ function setWant(v) {
   if (!v) stopAll(ctx);   // the key mutes sound only; the alarm banner stays until SILENCE or its 3 minutes (#131)
 }
 
+const EARLIER_MIN = [2, 5, 10];
+// Yes, Earlier (the pull was a few minutes ago: the same backdating as the phase buttons) and Not yet.
+function pullPrompt(id, n, notYet) {
+  const pull = back => { silence(id); hush(n); if (!FIXTURE) command('pull', { with_preheat: n.pull_next.preheat_f != null }, back ? Date.now() - back * 60000 : null, n.cook_id || undefined); };
+  return [
+    { label: 'Yes', run: () => pull(0) },
+    { label: 'Earlier', run: () => showBanner({ id, level: 'alarm', text: 'Pulled how long ago?', facts: [n.pull_next.ask],
+      actions: [...EARLIER_MIN.map(m => ({ label: m + ' min', run: () => pull(m) })), { label: 'Back', run: () => startAlarm(n, true) }] }) },
+    { label: 'Not yet', run: notYet },
+  ];
+}
+
 function startAlarm(n, quiet = false) {
   if (hushed.has(nid(n))) return;   // silenced on another screen while this page was away
   if (n.pull_alarm && readSilenced().includes(pullAlarmKey(n))) return;
   const id = 'alarm' + (n.cook_id ? '-' + n.cook_id : '');
   alarmIds.set(id, n);
-  showBanner({ id, level: 'alarm', text: noticeText(n), actions: [{ label: 'SILENCE', run: () => { silence(id); hush(n); if (canControl() && !FIXTURE) silenceAlarm(n); } }] });   // another cook's alarm starts with its name
+  const notYet = () => { silence(id); hush(n); if (canControl() && !FIXTURE) silenceAlarm(n); };
+  // The probe is at the pull temp: ask, and name what Yes starts (#586). Nothing starts before the tap, and only a screen
+  // with the control key can answer; the others show the question and SILENCE.
+  const ask = n.pull_next && canControl() ? pullPrompt(id, n, notYet) : null;
+  showBanner({ id, level: 'alarm', text: noticeText(n), facts: n.pull_next ? [n.pull_next.ask] : undefined,
+    actions: ask || [{ label: 'SILENCE', run: notYet }] });   // another cook's alarm starts with its name
   if (quiet) return;   // put back by a seek: the banner only, the sound is for an alarm that just came
   alarmUntil = Date.now() + ALARM_FOR_MS;
   if (prefs.vibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);

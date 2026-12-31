@@ -549,3 +549,15 @@ def test_a_failing_step_check_is_said_once_and_leaves_the_other_cook(live, monke
     time.sleep(0.6)      # several ticks
     assert len([t for t in got if "rest and sear alerts are not working" in t]) == 1
     assert cmd(c, b, "in").json()["ok"] and poll(lambda: c.get(f"/api/cooks/{b}/state").json()["prediction"])
+
+
+def test_pull_command_with_preheat_marks_both_at_one_time(live):   # #586
+    c, hub = live
+    a = start(c, RIB)
+    assert cmd(c, a, "in").json()["ok"]
+    assert cmd(c, a, "pull", {"with_preheat": True}).json()["ok"]
+    ev = c.get(f"/api/cooks/{a}/state").json()["events"]
+    assert [e["phase"] for e in ev[-2:]] == ["rest", "sear_preheat"] and ev[-1]["t"] == ev[-2]["t"]
+    b = start(c, RIB)
+    assert cmd(c, b, "in").json()["ok"] and cmd(c, b, "pull").json()["ok"]   # a plain pull still marks only the pull
+    assert c.get(f"/api/cooks/{b}/state").json()["phase"] == "rest"

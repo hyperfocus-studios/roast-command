@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from roastcmd.planner import has_sear
 from roastcmd.profiles import plan_for
 from roastcmd.engine import CookEngine
 from roastcmd.models import Phase, Prediction, ProbeRole, Reading, Roast, Status
@@ -819,3 +820,48 @@ def test_replies_use_12_hour_times_and_plain_phase_names(tmp_path, profile, roas
         "removed reading Meat 1 (manual) 60 F at 1:30 PM", "removed event: door opened at 1:25 PM",
         "removed event: oven set to 225 F at 1:20 PM", f"removed event: {roast} at 1:12 PM"]
     assert s.phase_change(Phase.DONE, at(95)) == ["ok: served at 1:35 PM"]
+
+
+def _pull_alarm_cook(cook, plan):
+    from roastcmd.models import PhaseEvent
+    store, cid, clock = cook
+    eng = CookEngine(ROAST, plan)
+    s = CookSession(store, cid, eng, clock=clock)
+    eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    got = []
+    s.listeners.append(lambda ev: got.append(ev) if ev["type"] == "notice" else None)
+    for m in range(0, 5):
+        s.ingest_reading(Reading(at(10 + m), "tp08s-1", ProbeRole.MEAT, 117.0 + m, "rtl_433"))
+    s.predict(at(15))
+    return s, [e for e in got if e["level"] == "alarm"]
+
+
+def test_the_pull_alarm_asks_and_names_the_rest_and_the_preheat(cook):   # #586
+    s, alarms = _pull_alarm_cook(cook, plan_for(None))
+    plan = s.eng.plan
+    assert len(alarms) == 1 and alarms[0]["text"] == PULL_FIRST
+    assert alarms[0]["pull_next"] == {"ask": f"Pull roast? Rest {plan.rest_min:.0f} min and preheat oven to {plan.sear_oven_f:.0f} F.",
+                                      "rest_min": plan.rest_min, "preheat_f": plan.sear_oven_f}
+    assert s.eng.events[-1].phase == Phase.LOW_ROAST   # nothing starts before the tap
+
+
+def test_the_pull_prompt_for_a_cook_with_no_sear_names_only_the_rest(cook):   # #586
+    from dataclasses import replace
+    s, alarms = _pull_alarm_cook(cook, replace(plan_for(None), sear_min=0))
+    assert not has_sear(s.eng.plan)
+    assert alarms[0]["pull_next"]["preheat_f"] is None and "preheat" not in alarms[0]["pull_next"]["ask"]
+
+
+def test_yes_writes_the_pull_and_the_preheat_at_one_time(cook):   # #586
+    s, _ = _pull_alarm_cook(cook, plan_for(None))
+    s.pull_and_preheat(at(16))
+    assert [(e.phase, e.t) for e in s.eng.events[-2:]] == [(Phase.REST, at(16)), (Phase.SEAR_PREHEAT, at(16))]
+    pre, sear, _ = s.eng.post_pull_times(at(16), at(16))
+    assert pre == at(16) and sear == max(at(16) + timedelta(minutes=s.eng.plan.rest_min), at(16) + timedelta(minutes=s.eng.plan.sear_preheat_min))
+
+
+def test_yes_with_no_sear_starts_only_the_rest(cook):   # #586
+    from dataclasses import replace
+    s, _ = _pull_alarm_cook(cook, replace(plan_for(None), sear_min=0))
+    s.pull_and_preheat(at(16))
+    assert s.eng.events[-1].phase == Phase.REST and Phase.SEAR_PREHEAT not in [e.phase for e in s.eng.events]

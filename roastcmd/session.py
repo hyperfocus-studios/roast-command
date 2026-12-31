@@ -32,7 +32,7 @@ from .probe_names import first_word, name_probes
 from .radio import RadioError  # noqa: F401  (was defined here; the radio itself is in radio.py)
 from .spikes import ProbeMove, SpikeFilter, confirm_note, confirmed_probe
 from .store import CookStore, _dt, plan_to_dict, signal_to_dict
-from .words import carve_check, clock, phase_name
+from .words import carve_check, clock, phase_name, pull_ask
 
 PROBES = {
     "m": ("manual-meat-1", ProbeRole.MEAT), "m1": ("manual-meat-1", ProbeRole.MEAT),
@@ -209,6 +209,21 @@ class CookSession:
             self.undo_stack.append(("event", e))
         self.changed("event")
         return e
+
+    def pull_next(self) -> dict[str, Any]:
+        """What one Yes at the pull starts (#586): the rest, and the sear preheat when the plan has a sear."""
+        plan = self.eng.plan
+        pre = plan.sear_oven_f if has_sear(plan) else None
+        return {"ask": pull_ask(plan.rest_min, pre), "rest_min": plan.rest_min, "preheat_f": pre}
+
+    def pull_and_preheat(self, t: datetime) -> list[str]:
+        """Yes at the pull prompt: mark the pull and, with a sear, the preheat at the same time, so the rest and the
+        oven's climb run side by side (`CookEngine.post_pull_times` takes the later of the two for the sear)."""
+        with self.lock:
+            out = self.phase_change(Phase.REST, t)
+            if has_sear(self.eng.plan):
+                out += self.phase_change(Phase.SEAR_PREHEAT, t)
+            return out
 
     def phase_change(self, phase: Phase, t: datetime, sp: float | None = None) -> list[str]:
         if sp is not None:
@@ -425,6 +440,8 @@ class CookSession:
                 ready = oven_ready_notice(*oven_check(self.eng.plan, self.eng.readings, now), self.alerts_fired)
                 if ready:
                     due.append(("warn", ready))
+            real = self.pull_alarms.get("pull-now")   # the probe is at the pull temp: ask, and say what comes next (#586)
+            asking = real.id if real is not None and real.gone is None else None
             over = ringing if active_alarm(self.pull_alarms) != ringing else None
             if any(alarm is None for *_, alarm in pull_due):
                 self.steps_up |= {PULL_SOON}
@@ -432,7 +449,10 @@ class CookSession:
         if over is not None:   # answered, or replaced by another: the pages take it down
             self.emit({"type": "alarm_over", "pull_alarm": over})
         for level, text, alarm in pull_due:
-            self.notice(text, level, **({"pull_alarm": alarm} if alarm else {"step_alert": PULL_SOON}))
+            extra = {"pull_alarm": alarm} if alarm else {"step_alert": PULL_SOON}
+            if alarm and alarm == asking:
+                extra["pull_next"] = self.pull_next()
+            self.notice(text, level, **extra)
         if ask:
             if asked_before:   # the new request replaces the old one
                 self.emit({"type": "alarm_over", "step_alert": FIRST_READING})

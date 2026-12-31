@@ -141,6 +141,11 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     `alarm` and `info` notices are not sent again; a pull alarm repeats by itself. A notice of any level sent while a page
     is still connecting reaches that page as a new one, without `age_s`. The list is in memory: a server restart or closing
     the cook empties it.
+    The first alarm for a probe at the pull temp (not "pull-doubt", not "check") also has `"pull_next": {"ask": str,
+    "rest_min": number, "preheat_f": number|null}` (#586): the question and what Yes starts, the rest and, for a cook with a sear,
+    the preheat to `preheat_f`. A page with the control key shows Yes, Earlier and Not yet; Yes sends the `pull` command with
+    `"with_preheat": true` when `preheat_f` is set, which marks the pull and the preheat at the same time. Nothing starts
+    before that. Other screens show the question and SILENCE. A repeat of the alarm has it again.
     A pull alarm also has `"pull_alarm": str`. A missed one is raised again, as a new notice with a new `id`
     but the same `pull_alarm`: every 5 min with the reading now, or every 10 min when there is no recent
     reading (radio over 3 min old, typed in over 10 min for the first request). That goes on until the

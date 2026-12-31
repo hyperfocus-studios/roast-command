@@ -573,7 +573,7 @@ class Hub:
                 if ev.get("pull_reached") or any(r.source == "manual" for r in ev["readings"]):
                     sl.predict_now = True
             elif ev["type"] == "notice":
-                extra = {k: ev[k] for k in ("pull_alarm", "step_alert", "moved_probe", "moved_at", "confirmed_probe") if k in ev}
+                extra = {k: ev[k] for k in ("pull_alarm", "step_alert", "moved_probe", "moved_at", "confirmed_probe", "pull_next") if k in ev}
                 self._flag(sl, ev["level"], f"{sl.cid}/{ev['id']}", ev["t"])
                 self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
                                       "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name, **extra})
@@ -1063,6 +1063,8 @@ class Hub:
         check_when(t, now)
         sp = args.get("setpoint_f")
         sp = None if sp is None else float(sp)
+        if cmd == "pull" and args.get("with_preheat"):
+            return " ".join(s.pull_and_preheat(t))   # the pull prompt's Yes (#586)
         if cmd in PHASE_CMDS:
             return " ".join(s.phase_change(PHASE_CMDS[cmd], t, sp))
         if cmd == "setpoint":

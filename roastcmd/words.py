@@ -50,6 +50,12 @@ def preheat(target_f: float) -> str:
     return f"Heat oven to {target_f:.0f} F for the sear and mark the preheat."
 
 
+def pull_ask(rest_min: float, preheat_f: float | None) -> str:
+    """The question at the pull temp (#586): what Yes starts. `preheat_f` is None for a cook with no sear."""
+    steps = f"rest {rest_min:.0f} min" + (f" and preheat oven to {preheat_f:.0f} F" if preheat_f is not None else "")
+    return f"Pull roast? {steps[0].upper()}{steps[1:]}."
+
+
 def sear_when(target: str) -> str:
     return after(f"When oven is at {target}", SEAR)
 

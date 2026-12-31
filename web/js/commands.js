@@ -28,13 +28,13 @@ async function post(path, body) {
 }
 
 // t: optional Date/ms/iso to backdate the command
-export function command(cmd, args = {}, t = null) {
+export function command(cmd, args = {}, t = null, cookId = COOK) {   // cookId: another cook's (an alarm raised for it)
   let iso = null;
   if (t != null) {  // local time with offset, matching the server's aware datetimes
     const d = new Date(t), o = -d.getTimezoneOffset(), p = n => String(Math.floor(Math.abs(n))).padStart(2, '0');
     iso = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${o >= 0 ? '+' : '-'}${p(o / 60)}:${p(o % 60)}`;
   }
-  const path = COOK ? `/api/cooks/${encodeURIComponent(COOK)}/command` : '/api/command';
+  const path = cookId ? `/api/cooks/${encodeURIComponent(cookId)}/command` : '/api/command';
   return post(path, { cmd, args, t: iso }).then(r => {
     // 409: several cooks are active and this page named none; 404: this cook is no longer active
     if (r.status === 409 || (COOK && r.status === 404)) toOverview();
