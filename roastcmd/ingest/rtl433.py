@@ -388,7 +388,9 @@ class ProbeMap:
     def from_dict(cls, d: dict[str, Any]) -> ProbeMap:
         if not isinstance(d, dict):
             raise ValueError(f"expected a JSON object with a \"probes\" list, got {type(d).__name__}")
-        probes = d.get("probes", [])
+        if "probes" not in d:   # some other JSON file: not the same as a list with nothing in it yet
+            raise ValueError('it has no "probes" list')
+        probes = d["probes"]
         if not isinstance(probes, list) or not all(isinstance(p, dict) for p in probes):
             raise ValueError('"probes" must be a list of objects')
         return cls(ProbeAssignment.from_dict(p) for p in probes)
@@ -408,11 +410,10 @@ class ProbeMap:
         return pm
 
     def save(self, path: str | Path) -> None:
+        from ..store import _write_whole   # retries while something has the file open (Windows)
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(json.dumps(self.to_dict(), indent=2) + "\n", encoding="utf-8")
-        tmp.replace(path)
+        _write_whole(path, json.dumps(self.to_dict(), indent=2) + "\n")
 
     def merged_with(self, newer: ProbeMap) -> ProbeMap:
         """Entries from ``newer`` replace older ones with the same probe_id or same key."""
@@ -710,6 +711,17 @@ class AutoRelinker:
             self.candidates.pop((pr.model, pr.new_id), None)
             log.warning("%s id=%s is not ours (per the user); ignoring it", pr.model, pr.new_id)
             return len(pr.held)
+
+    def named_by_hand(self, model: str, dev_id: str, probe_id: str) -> None:
+        """The person gave `probe_id` to this transmitter on the Probes page: forget what pointed elsewhere, so an old id
+        that comes back does not take the probe with it."""
+        with self.lock:
+            key = (model, dev_id)
+            self.ignored.discard(key)
+            self.candidates.pop(key, None)
+            self.first_seen.pop(key, None)
+            self.last_temp.pop(probe_id, None)
+            self.aliases = {k: left for k, v in self.aliases.items() if k != key and (left := v - {probe_id})}
 
     def take_released(self) -> list[Reading]:
         """Readings released by ``accept``, oldest first, once."""
@@ -1263,8 +1275,8 @@ class Rtl433Source:
             self.on_unmapped(msg)
         if msg.device_key not in self._warned_unmapped:
             self._warned_unmapped.add(msg.device_key)
-            log.warning("heard unmapped %s id=%s (%s). New batteries change the id: "
-                        "re-run `python -m roastcmd.ingest.rtl433 discover` if this is yours.",
+            log.warning("heard unmapped %s id=%s (%s). New batteries change the id. If this is yours, name it on "
+                        "the Probes page or re-run `python -m roastcmd.ingest.rtl433 discover`.",
                         msg.model, msg.id, _fmt_temps(msg))
 
     def run(self, callback: Callable[[Reading], None]) -> None:
@@ -1491,8 +1503,8 @@ def _make_source(ns: argparse.Namespace, pm: ProbeMap) -> Rtl433Source:
 def _listen(ns: argparse.Namespace) -> int:
     pm = ProbeMap.load(ns.map)
     if not len(pm):
-        print(f"{ns.map} has no probes; run discover first.", file=sys.stderr)
-        return 1
+        print(f"{ns.map} has no probes yet, so no readings are printed. Name your probes on the Probes page, or run "
+              "discover.", file=sys.stderr)
     src = _make_source(ns, pm)
     try:
         for r in src:

@@ -38,7 +38,7 @@ from typing import Any
 from . import archive, debrief, profiles, timed_notes
 from .models import Phase, ProbeRole
 from .safecheck import RECENT
-from .store import CookStore, _write_whole
+from .store import PLANS_FILE, CookStore, _write_whole
 
 RULES_VERSION = 10
 MIN_PULL_MIN = 30.0        # roast in to pull: shorter is a test click, not a cook
@@ -776,13 +776,21 @@ def _facts(store: CookStore, cid: str, allow_sim: bool) -> dict:
         reached, rest = d["pull"].get("reached"), d["rest"].get("minutes")
         prof = next((p for p in profiles.PROFILES if p.id == d["plan"].get("profile")), None)
         f["wireless"] = _bluetooth_heard(folder, start, pull)
-        f["custom_pull"] = prof is not None and not _pull_temp_allowed(d["plan"], prof)
+        allowed = _pull_temp_allowed(_pull_plan(store, cid, d), prof)
+        f["custom_pull"] = prof is not None and not allowed
         f["full_method"] = bool(
             reached is not None and pull is not None and reached <= pull
             and (pull - reached).total_seconds() / 60.0 <= LATE_PULL_MIN
             and rest is not None and rest >= _rest_needed(d, prof) - REST_SLACK_MIN
-            and _pull_temp_allowed(d["plan"], prof))
+            and allowed)
     return f
+
+
+def _pull_plan(store: CookStore, cid: str, d: dict) -> dict:
+    """The pull temperature the debrief judged the pull by, and the serving temperature in force then (#132): one typed
+    after the pull neither earns nor loses the full method."""
+    plan = debrief.plan_at_pull(store.load_plan(cid), store.plan_changes(cid), d["pull"]["t"])
+    return {"pull_temp_f": d["pull"]["temp_target_f"], "serve_temp_f": plan.serve_temp_f}
 
 
 def _rest_needed(d: dict, prof) -> float:
@@ -810,7 +818,7 @@ def _stamp(folder) -> tuple[Any, ...]:
     """What the facts are built from: every file that can change them, by modification time and size."""
     key: list[Any] = []
     for name in ("roast.json", "plan.json", "events.jsonl", "predictions.jsonl", "readings.jsonl", "notes.txt",
-                 timed_notes.TIMED_NOTES_FILE, archive.IMPORTED):
+                 timed_notes.TIMED_NOTES_FILE, archive.IMPORTED, PLANS_FILE):
         try:
             st = (folder / name).stat()
             key.append((st.st_mtime_ns, st.st_size))
