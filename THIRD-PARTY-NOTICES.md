@@ -42,8 +42,9 @@ Optional or for development. None of these is in the container image:
 | pillow | MIT-CMU | marking changes in screenshots (`requirements-dev.txt`) |
 
 bleak uses the Bluetooth of the operating system through the winrt packages on Windows, pyobjc on macOS and dbus-fast on Linux, all
-MIT. mcp also installs mcp-types, jsonschema, PyJWT and others (MIT); cffi (MIT-0); httpx2 and sse-starlette (BSD-3-Clause);
-cryptography (Apache-2.0 or BSD-3-Clause); python-multipart (Apache-2.0); and, on Windows, pywin32 (PSF).
+MIT. mcp also installs mcp-types, jsonschema and PyJWT (MIT); cffi (MIT-0); httpx2 (BSD-3-Clause and MIT); sse-starlette (BSD-3-Clause);
+cryptography (Apache-2.0 or BSD-3-Clause); python-multipart (Apache-2.0); on Windows, pywin32 (PSF);
+and others under MIT or BSD-3-Clause.
 
 The full list for the image is the output of `pip list` inside it, and the license of each package is in its
 `*.dist-info` folder under `site-packages`.
