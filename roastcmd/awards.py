@@ -345,7 +345,9 @@ CUTS = (("prime_rib", "Prime Rib", False), ("chicken", "Whole Chicken", True), (
 
 
 # The day each cut was added to CUTS, for cuts added after Full Muster existed (#542). A cut missing here was there from the start.
-# Add a line here when you add a cut: a cook who finished before that day is judged without it, so an earned Full Muster stays.
+# Add a line here when you add a cut: use the day AFTER the planned release, never an earlier day (a trophy earned on or after
+# this date but before the cook has the new version is taken back on update). If the release slips, move the date.
+# A cook who finished before that day is judged without the cut, so an earned Full Muster stays.
 CUT_ADDED: dict[str, date] = {}
 
 

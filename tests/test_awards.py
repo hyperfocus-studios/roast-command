@@ -1247,7 +1247,8 @@ def test_every_cut_the_app_plans_has_a_campaign_medal_so_full_muster_stays_in_st
     """A new cut must be added to awards.CUTS on purpose. Full Muster needs every cut in CUTS, so adding one makes it need one more cook:
     it must also be given a date in CUT_ADDED, so an earned Full Muster is not lost (#542)."""
     assert {c for c, _, _ in awards.CUTS} == set(awards.profiles.CUTS)
-    assert set(awards.CUT_ADDED) <= {c for c, _, _ in awards.CUTS}
+    first = {"prime_rib", "chicken", "top_loin", "pork_rib_roast", "pork_loin", "tri_tip"}  # there when Full Muster was added
+    assert {c for c, _, _ in awards.CUTS} - first == set(awards.CUT_ADDED)
 
 
 def test_adding_a_cut_keeps_an_earned_full_muster(monkeypatch):
