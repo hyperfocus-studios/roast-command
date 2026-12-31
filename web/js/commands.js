@@ -61,6 +61,8 @@ export async function getCookerCooks() {
   return r.json();
 }
 export const setCookerCooks = (id, cooks) => post(`/api/cookers/${encodeURIComponent(id)}/cooks`, { cooks });
+// One step of the empty-oven test: {do: start | mark | skip | undo | cancel | save, test, step?, ...}. The answer has the test as it is now.
+export const cookerTest = (id, body) => post(`/api/cookers/${encodeURIComponent(id)}/test`, body);
 // Why a cooker was not saved or deleted, for the line under its form
 export const cookerError = r => (r.status === 403 ? 'this page has no control key.' : r.status ? `${r.message}.` : r.ok ? 'this is a sample page.' : 'the server cannot be reached. Try again when it is running.');
 export const startCook = body => post('/api/cook', body);

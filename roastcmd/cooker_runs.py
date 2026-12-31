@@ -230,6 +230,29 @@ def read_profile(path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]
     return runs, forecast
 
 
+class DamagedProfile(ValueError):
+    """A profile.json is there but cannot be read, so nothing is written over it."""
+
+
+def add_run(path: Path, run: dict[str, Any]) -> None:
+    """Add a run to a profile.json, or make the file. Everything else in it is kept, also what this version does not know.
+    A run that is already in it is left as it is, so saving twice adds one."""
+    _check(run, RUN, "run")
+    d: dict[str, Any] = {}
+    try:
+        runs, _ = read_profile(path)
+        if any(r["id"] == run["id"] for r in runs):
+            return
+        d = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        pass
+    except (ValueError, RecursionError) as e:
+        log.warning("%s cannot be read, so no run was added: %s", path, e)
+        raise DamagedProfile("profile.json of this cooker is damaged, so the run was not added. Repair or move that file, then save again") from e
+    d["runs"] = [*d.get("runs", []), run]
+    _write_whole(path, json.dumps(d))
+
+
 def status(runs: list[dict[str, Any]], forecast: list[dict[str, Any]]) -> dict[str, Any]:
     """Ready only when the profile's forecasts beat the app's own on runs it had not learned from."""
     ready = len({t["run"] for t in forecast}) >= READY_RUNS and (

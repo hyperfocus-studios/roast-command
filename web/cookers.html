@@ -48,7 +48,39 @@
   </form>
   <div id="page" hidden>
     <div id="panel">
-      <div class="ck-title"><h1 class="pageh" id="name"></h1><button type="button" id="editBtn" aria-expanded="false" aria-controls="form" hidden>Edit</button><button type="button" id="cooksBtn" aria-expanded="false" aria-controls="cooksF" hidden>Choose past cooks</button></div>
+      <div class="ck-title"><h1 class="pageh" id="name"></h1><button type="button" id="editBtn" aria-expanded="false" aria-controls="form" hidden>Edit</button><button type="button" id="cooksBtn" aria-expanded="false" aria-controls="cooksF" hidden>Choose past cooks</button><button type="button" id="testBtn" aria-expanded="false" aria-controls="testF" hidden>Test empty oven</button></div>
+      <p class="ck-msg" id="testSaid" role="status"></p>
+      <p class="ck-msg" id="testElse" hidden></p>
+      <form class="ck-p ck-form" id="testF" aria-labelledby="testFH" hidden>
+        <h2 id="testFH">Test empty oven</h2>
+        <p class="ck-sub">You heat the oven from cold, hold it, open the door, then let it cool. Allow 2 hours, and stay near the oven.</p>
+        <p class="ck-sub">Put the oven probe in the middle of the rack, with nothing else in the oven. Keep the oven off until the test starts.</p>
+        <div class="ck-fields">
+          <label>Oven probe<select id="testProbe"></select></label>
+          <label>Set point (°F)<input id="testSp" type="number" inputmode="numeric" min="200" max="500" step="5" value="350" required></label>
+          <span class="ck-acts"><button type="submit" id="testGo">Start test</button><button type="button" id="testX">Close</button></span>
+        </div>
+        <p class="ck-msg" id="testWhy" role="status"></p>
+      </form>
+      <section class="ck-p ck-test" id="testP" aria-label="Empty-oven test" hidden>
+        <div>
+          <p class="ck-sub">Empty-oven test</p>
+          <h2 id="testH" aria-live="polite"></h2>
+          <p id="testT"></p>
+          <div class="ck-wait" id="testWait"><progress id="testBar" aria-labelledby="testLeft"></progress><span id="testLeft"></span></div>
+          <p class="ck-msg" id="testOff"></p>
+          <div id="testActs">
+            <div class="ck-acts"><label id="testAgoL">When<select id="testAgo"></select></label><button type="button" class="ck-do" id="testDo"></button><button type="button" id="testSkip"></button></div>
+            <div class="ck-acts"><button type="button" id="testUndo"></button><button type="button" id="testCancel">Cancel test</button></div>
+          </div>
+          <div id="testAsk" role="group" aria-labelledby="testAskT" hidden><p id="testAskT"></p><span class="ck-acts"><button type="button" id="testKeep">Keep testing</button><button type="button" class="danger" id="testSure">Cancel test</button></span></div>
+        </div>
+        <div>
+          <p id="testSig"></p>
+          <div><svg id="testAir" role="img" viewBox="0 0 600 120" preserveAspectRatio="none"></svg><p class="ck-sub" id="testKey"></p></div>
+          <ol class="ck-steps" id="testSteps"></ol>
+        </div>
+      </section>
       <p class="ck-msg" id="cooksSaid" role="status"></p>
       <form class="ck-p ck-form" id="cooksF" aria-labelledby="cooksH" hidden>
         <h2 id="cooksH" tabindex="-1"></h2>
@@ -59,7 +91,7 @@
       </form>
       <p class="ck-lede" id="lede"></p>
       <span class="ck-state" id="state"></span>
-      <p id="noRuns" hidden>No runs yet. Choose this cooker when you set up a cook, and put a radio probe in its air. The run appears here once the cook is closed. For a cook you already finished, tap "Choose past cooks".</p>
+      <p id="noRuns" hidden>No runs yet. Choose this cooker when you set up a cook, and put a radio probe in its air. The run appears here once the cook is closed. For a cook you already finished, tap "Choose past cooks".<span id="noRunsT" hidden> Or tap "Test empty oven" to measure it without a roast.</span></p>
       <div id="body">
         <div id="sel" hidden><span id="selT"></span><button type="button" id="selC">Show charts</button><button type="button" id="selX">Clear</button></div>
 

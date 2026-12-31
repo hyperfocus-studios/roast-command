@@ -6930,6 +6930,171 @@ def test_an_open_cook_cannot_be_chosen_and_a_refusal_keeps_the_ticks(browser, li
     page.close()
 
 
+TEST_STEPS = [   # ?test=<step>: title, the main button, the wait, Skip, and whether the app warns that the oven is hot
+    ("on", "Set oven to 350°F", "Oven is on", None, None, False),
+    ("preheated", "Let oven preheat", "Oven is preheated", None, None, True),
+    ("door", "Hold at 350°F", "Door is open", "13 of 45 min", "Skip the door", True),
+    ("door_closed", "Close the door", "Door is closed", None, None, True),
+    ("off", "Turn oven off", "Oven is off", "8 of 15 min", "Skip cooling", True),
+    ("save", "Let oven cool", "Save run", "16 of 30 min", None, False),
+]
+
+
+@pytest.mark.parametrize("w,h", [(1280, 900), (390, 844), (320, 700)])
+@pytest.mark.parametrize("step,title,do,wait,skip,hot", TEST_STEPS)
+def test_each_step_of_an_empty_oven_test(browser, site, step, title, do, wait, skip, hot, w, h):
+    page, problems = _cookers(browser, site, w=w, h=h, hash_=f"&test={step}")
+    page.wait_for_selector("#testP")
+    assert page.text_content("#testH") == title and page.inner_text("#testDo") == do
+    assert (page.inner_text("#testLeft") if page.is_visible("#testWait") else None) == wait
+    assert (page.inner_text("#testSkip") if page.is_visible("#testSkip") else None) == skip
+    assert ("cannot turn oven off" in page.inner_text("#testOff")) == hot
+    assert page.is_visible("#testUndo") == (step != "on") and page.is_hidden("#testBtn")
+    assert page.inner_text("#testSig").startswith("Oven air: ") and page.locator("#testSteps li").count() == 5
+    assert not _bad_numbers(page)
+    assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    page.click("#testCancel")                                            # asks first, and Keep testing changes nothing
+    assert page.is_hidden("#testDo")
+    ask = page.inner_text("#testAskT")                                   # before "Oven is on" is tapped, it may be on already
+    assert ("Turn oven off." in ask, "If oven is on, turn it off." in ask) == (hot, step == "on")
+    page.click("#testKeep")
+    assert page.is_visible("#testDo") and page.evaluate("document.activeElement.id") == "testCancel"
+    page.click("#t-upper-oven")                                          # the other cookers say where it runs
+    assert page.is_hidden("#testP") and page.inner_text("#testElse") == "An empty-oven test is running in Kitchen oven."
+    page.click("#testElse a")
+    page.wait_for_selector("#testP")
+    assert not problems, problems
+    page.close()
+
+
+@pytest.mark.parametrize("state,says", [
+    ("quiet", "Check Oven air: plug, distance, and batteries. No reading for 4 min."), ("radio_off", "Radio is off"), ("in_cook", "Oven air is also in use by Prime rib.")])
+def test_an_empty_oven_test_says_what_is_wrong_and_goes_on(browser, site, state, says):
+    page, problems = _cookers(browser, site, hash_=f"&test={state}")
+    page.wait_for_selector("#testP")
+    assert page.inner_text("#testSig").startswith(says) and page.is_enabled("#testDo")
+    page.click("#testCancel")                                            # never orders the oven off under a roast
+    assert ("Turn oven off, unless you are cooking in it." in page.inner_text("#testAskT")) == (state == "in_cook")
+    assert not problems, problems
+    page.close()
+
+
+def test_skipping_the_cooling_never_says_the_oven_is_cool(browser, site):
+    page, problems = _cookers(browser, site, hash_="&test=skipped")
+    page.wait_for_selector("#testP")
+    assert page.inner_text("#testSig") == "Cooling is skipped. Recording has stopped."
+    assert "Turn oven off now" in page.inner_text("#testT") and "cannot turn oven off" in page.inner_text("#testOff")
+    assert page.is_hidden("#testWait") and page.inner_text("#testDo") == "Save run"
+    page.click("#testCancel")
+    assert "Turn oven off, unless you are cooking in it." in page.inner_text("#testAskT")
+    assert not problems, problems
+    page.close()
+
+
+def test_the_end_of_the_cooling_never_says_the_oven_is_cool(browser, site):
+    fx = json.loads((ROOT / "web" / "fixtures" / "cooker_test.json").read_text(encoding="utf-8"))
+    fx["save"]["now"] = "2026-11-28T11:20:00-08:00"                      # 61 min after "Oven is off"
+    fx["save"]["test"]["recording"] = False
+    page = browser.new_page()
+    page.route("**/fixtures/cooker_test.json", lambda r: r.fulfill(json=fx))
+    page.goto(f"{site}/cookers.html?fixture=1&test=save")
+    page.wait_for_selector("#testP")
+    assert page.inner_text("#testSig") == "Cooling time is over. Save the run."
+    assert page.inner_text("#testLeft") == "30 min done" and "Check that oven is off." in page.inner_text("#testT")
+    page.close()
+
+
+def test_the_start_form_says_when_the_probes_did_not_load(browser, site):
+    page, _ = _cookers(browser, site)                                    # the failed request is a console error on purpose
+    page.route("**/fixtures/overview.json", lambda r: r.abort())
+    page.click("#testBtn")
+    page.wait_for_function("document.querySelector('#testWhy').textContent !== ''")
+    assert page.inner_text("#testWhy") == "Could not load probes. Check that the server is running, then reload this page."
+    page.close()
+
+
+def test_only_ovens_offer_the_empty_oven_test(browser, site):
+    page, problems = _cookers(browser, site)
+    page.click("#testBtn")
+    assert page.evaluate("document.activeElement.id") == "testSp" and page.input_value("#testSp") == "350"
+    page.click("#cooksBtn")                                              # one form at a time
+    assert page.is_hidden("#testF")
+    page.click("#testBtn")
+    assert page.is_hidden("#cooksF")
+    page.keyboard.press("Escape")
+    assert page.is_hidden("#testF") and page.evaluate("document.activeElement.id") == "testBtn"
+    page.click("#t-smoker")
+    assert page.is_hidden("#testBtn")
+    assert not problems, problems
+    page.close()
+
+
+def test_an_empty_oven_test_from_start_to_saved_run(browser, live_one_oven):
+    from datetime import datetime, timedelta, timezone
+
+    from roastcmd.models import ProbeRole, Reading
+    base, hub, post = live_one_oven
+    hub.cookers.add("Top")
+    pid = next(k for k, v in hub.radio.roles().items() if v == "ambient")
+    now = datetime.now(timezone.utc)
+
+    def hear(minutes_ago, temp):
+        hub._on_radio_reading(Reading(now - timedelta(minutes=minutes_ago), pid, ProbeRole.AMBIENT, temp, "rtl_433"))
+
+    page, problems = _live_page(browser, 390, 844)
+    page.goto(f"{base}/cookers.html?key={LIVE_KEY}")
+    page.click("#testBtn")
+    page.wait_for_selector("#testProbe option", state="attached")
+    page.click("#testGo")                                                # nothing heard yet: refused, and says why
+    page.wait_for_function("document.querySelector('#testSaid').textContent.startsWith('Not started: ')")
+    assert page.is_visible("#testF")
+    hear(0, 70.0)
+    page.click("#testGo")
+    page.wait_for_selector("#testP")
+    assert page.text_content("#testH") == "Set oven to 350°F" and page.is_hidden("#testAgoL")
+    page.click("#testDo")
+    page.wait_for_function("document.querySelector('#testH').textContent === 'Let oven preheat'")
+    page.click("#testUndo")                                              # a wrong tap has a way back
+    page.wait_for_function("document.querySelector('#testH').textContent === 'Set oven to 350°F'")
+    page.click("#testCancel")
+    page.click("#testSure")
+    page.wait_for_selector("#testBtn")
+    assert page.inner_text("#testSaid").startswith("Test canceled") and page.evaluate("document.activeElement.id") == "testBtn"
+
+    # one started two hours ago, on another screen, with every step but the last marked
+    tests = hub.cooker_tests
+
+    def ago(m):
+        return now - timedelta(minutes=m)
+    tests.start("top-oven", Reading(ago(120), pid, ProbeRole.AMBIENT, 70.0, "rtl_433"), 350, ago(120))
+    tid = tests._test.id
+    marks = {119: "on", 104: "preheated", 50: "door", 49: "door_closed"}
+    for m in range(119, 0, -1):
+        if m in marks:
+            tests.mark("top-oven", tid, marks[m], ago(m))
+        up = min(350.0, 70 + 20 * max(0, 119 - m))
+        hear(m, up - (90 if m in (49, 48) else 40 if m in (47, 46) else 0) + m % 3)
+    page.reload()
+    page.wait_for_selector("#testP")
+    assert page.text_content("#testH") == "Turn oven off" and page.inner_text("#testLeft") == "15 min done"
+    page.select_option("#testAgo", "10")                                 # marked late
+    page.click("#testDo")
+    page.wait_for_function("document.querySelector('#testDo').textContent === 'Save run'")
+    other, more = _live_page(browser)                                    # a second screen without the key: it shows, and offers nothing
+    other.goto(f"{base}/cookers.html")
+    other.wait_for_selector("#testP")
+    assert other.is_hidden("#testDo") and other.is_hidden("#testCancel")
+    page.click("#testDo")
+    page.wait_for_selector("#body")
+    assert page.inner_text("#testSaid").startswith("Run saved: Empty oven, ") and page.is_hidden("#testP")
+    assert "Empty oven" in page.inner_text("#body")
+    other.wait_for_selector("#testP", state="hidden", timeout=10000)
+    assert hub.store.list_cooks() == []
+    assert not problems + more, problems + more
+    other.close()
+    page.close()
+
+
 def test_the_phone_reaches_cookers_from_home(browser, site):
     page, problems = _open(browser, site, "cooks.html", 360, 800)
     assert not page.locator("nav.rail a[data-section=cookers]").is_visible()

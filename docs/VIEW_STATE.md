@@ -19,7 +19,7 @@ Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones ca
 | `/notifications.html` | Kept alerts of every cook and of the app (`GET /api/notices`). With `?cook=<id>`, just that cook's. An alert of a running cook (from the overview) links to its live screen, any other to its debrief. Its fixture is `web/fixtures/notices.json`. |
 | `/record.html` | Rank and trophies (`GET /api/awards`). Its fixture is `web/fixtures/awards.json`. |
 | `/probes.html` | Every device the radio hears and the supported models (`GET /api/radio/heard`, `GET /api/radio/models`, both in `docs/SERVER.md`). With the control key it names a heard probe (`POST /api/radio/name`, below). Its fixtures are `web/fixtures/heard.json` and `web/fixtures/models.json`. |
-| `/cookers.html` | What each saved cooker's runs show (`GET /api/cookers/profiles`, in `docs/SERVER.md` "Cooker profiles"). `#<cooker id>` opens that one; without it, the cooker with the most runs. Its fixture is `web/fixtures/cookers.json`. |
+| `/cookers.html` | What each saved cooker's runs show (`GET /api/cookers/profiles`, in `docs/SERVER.md` "Cooker profiles"). `#<cooker id>` opens that one; without it, the cooker with the most runs. Its fixture is `web/fixtures/cookers.json`. A running empty-oven test is `GET /api/cookers/test`; its fixture is `web/fixtures/cooker_test.json`, one state for each step, shown with `?fixture=1&test=<state>`. |
 | `/settings.html` | Every setting of this browser. It reads `GET /api/awards` for the looks the Record unlocks. |
 | `/faq.html` | Questions and answers (static text, no data). `faq.html#<id>` opens that question. It is not on the phone bar; the setup page links to it (in a new tab) and Home has a link at the foot. |
 | `/cooks.html` | Overview of every cook (`GET /api/overview`): cards with links to each cook's pages, cooks that can be resumed, which cook holds each probe, close a cook, move or share a probe. It polls the overview and has no WebSocket, so it shows no notices and plays no alarm sound: alarms sound on each cook's dashboard and phone pages. It does show the radio's open battery-change questions (`radio.relink`) with **Accept** / **Not mine**. |
@@ -488,6 +488,9 @@ Other endpoints:
     state then has the name and kind of the cooker they were moved to. So a move, here or with a delete, changes the cooker
     shown for past and active cooks, in the header for example. This is display only: `plan.json` and the predictions
     stay the same, and taking the data out again brings the old name and kind back.
+  * `GET /api/cookers/test` (no key) returns the empty-oven test that is running, `{now, test}`, `test` null when there is none.
+    `POST /api/cookers/{id}/test` starts it, marks its steps, and saves or cancels it. Both are in `docs/SERVER.md`
+    "Empty-oven test". The test is not a cook: it is in no other endpoint and no alert.
 * `plan.cookers` of `POST /api/cook`, e.g. `{"low_roast": "top-oven", "sear": "top-oven"}`, records which one a cook
   uses; an id that is not saved is a 400. No estimate depends on it yet.
 * `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook alongside any active cooks (a cook
