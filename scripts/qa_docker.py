@@ -195,7 +195,7 @@ def run(image_arg: str) -> None:
             if pull.returncode:
                 if docker("image", "inspect", image).returncode:
                     raise SystemExit(f"cannot pull {image} and there is no local copy: {why(pull)}")
-                print(f"  note  cannot pull {image}; testing the copy on this machine")
+                print(f"  note  cannot pull {image}; testing the copy on this machine. {why(pull)}")
         else:
             print("building the image from this checkout")
             built = f"roast-smoke:{os.getpid()}"

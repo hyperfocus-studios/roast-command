@@ -44,10 +44,12 @@ if args[0] == "compose":
     if "up" in args:
         add("containers", service)
         add("volumes", volume)
+        add("networks", after("-p") + "_default")
     elif "ps" in args:
         print(service)
     elif "down" in args:
         drop("containers", service)
+        drop("networks", after("-p") + "_default")
         if "-v" in args:
             drop("volumes", volume)
 elif args[0] == "run" and "--name" in args:
@@ -67,6 +69,8 @@ elif args[0] == "ps":
     names("containers")
 elif args[:2] == ["volume", "ls"]:
     names("volumes")
+elif args[:2] == ["network", "ls"]:
+    names("networks")
 elif args[:2] == ["image", "ls"]:
     names("images")
 elif args[0] == "inspect":
@@ -80,7 +84,7 @@ elif args[0] == "logs":
 class Fake:
     def __init__(self, folder: Path) -> None:
         self.state = folder / "state"
-        for kind in ("containers", "volumes", "images"):
+        for kind in ("containers", "volumes", "networks", "images"):
             (self.state / kind).mkdir(parents=True)
         self.script = folder / "docker.py"
         self.script.write_text(FAKE_DOCKER, encoding="utf-8")
@@ -164,6 +168,21 @@ def test_a_failed_build_says_why(fake, monkeypatch, capsys):
     assert "fake reason for: build" in capsys.readouterr().out
 
 
+def test_a_failed_pull_says_why_and_tests_the_local_copy(fake, monkeypatch, capsys):
+    monkeypatch.setenv("FAKE_DOCKER_FAIL", "pull")
+    qa_docker.main(["some/image"])
+    out = capsys.readouterr().out
+    assert "testing the copy on this machine. fake reason for: pull some/image" in out
+    assert fake.calls("run") and not fake.calls("build") and not fake.calls("rmi")
+
+
+def test_a_failed_pull_with_no_local_copy_stops_and_says_why(fake, monkeypatch, capsys):
+    monkeypatch.setenv("FAKE_DOCKER_FAIL", "pull\nimage inspect")
+    assert qa_docker.main(["some/image"]) == 1
+    assert "no local copy: fake reason for: pull some/image" in capsys.readouterr().out
+    assert not fake.calls("run", "-d")
+
+
 def test_a_failed_compose_up_says_why(fake, monkeypatch, capsys):
     monkeypatch.setenv("FAKE_DOCKER_FAIL", " up -d")
     assert qa_docker.main([]) == 1
@@ -193,8 +212,9 @@ def test_failed_cleanup_lists_what_is_left(fake, monkeypatch, capsys):
     qa_docker.main([])
     out = capsys.readouterr().out
     p = qa_docker.P
+    assert "docker compose down failed: fake reason for: compose" in out
     left = out[out.index("left behind"):]
-    for what in (f"container {p}-c-roast-1", f"volume {p}-data", f"volume {p}-compose-data",
+    for what in (f"container {p}-c-roast-1", f"volume {p}-data", f"volume {p}-compose-data", f"network {p}-c_default",
                  f"image {qa_docker.P.replace('smoke-', 'smoke:')}", "fake reason for: volume rm"):
         assert what in left
     assert f"{p}9" not in out
