@@ -8796,7 +8796,7 @@ def _quiet_before_a_cook(fx):   # the server says radio_silent only while a cook
     (lambda fx: _tx(fx, "Thermopro-TP11").update(snr_db=7.0), "Oven air", "warn", "Weak signal"),
     # one quiet spell of 90 s to 3 min is not a fault
     (lambda fx: _tx(fx, "Thermopro-TP11").update(status="weak", seconds_since=120.0), "Oven air", "ok", "read 2 min ago"),
-    (lambda fx: (_unheard(fx, "Thermopro-TP12"), fx["unheard"][0].update(transport="ble")), "Meat 1", "warn", "Close the TempPro app"),
+    (lambda fx: (_unheard(fx, "Thermopro-TP12"), fx["unheard"][0].update(transport="ble")), "Meat 1", "warn", "Check power, distance, and TempPro app closed. No reading yet."),
 ])
 def test_the_systems_check_says_what_needs_attention_and_never_blocks_start(browser, site, change, item, state, says):
     page, problems = _setup_heard(browser, site, change)
