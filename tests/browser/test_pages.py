@@ -4230,6 +4230,32 @@ def test_setup_does_not_start_with_an_invalid_pull(browser, live_one_oven):
     page.close()
 
 
+def test_setup_says_a_hot_oven_cooks_a_tapered_roast_unevenly(browser, live_one_oven):
+    # #158: under the pull or the serving temperature, whichever is on the page. It never holds up Start.
+    base, _, _ = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("!document.querySelector('#startBtn').disabled")
+    page.select_option("#profile", "tri-tip")
+    page.wait_for_function("document.querySelector('#ans').textContent.includes('at 250°F')")
+    assert page.inner_text("#pullWarn") == ""              # the profile's own oven
+    page.fill("#oven", "280")
+    page.wait_for_function("document.querySelector('#pullWarn').textContent.includes('thin end')")
+    assert "set the oven to 250 F" in page.inner_text("#pullWarn") and page.is_enabled("#startBtn")
+    page.click('#by button[data-v="serve"]')
+    page.fill("#serveIn", "130")
+    page.wait_for_function("document.querySelector('#serveWarn').textContent.includes('thin end')")
+    page.fill("#oven", "250")
+    page.wait_for_function("document.querySelector('#serveWarn').textContent === ''")
+    page.fill("#oven", "280")
+    page.select_option("#profile", "prime-rib-preheated")  # an even roast
+    page.fill("#oven", "250")
+    page.wait_for_function("document.querySelector('#ans').textContent.includes('at 250°F')")
+    assert page.inner_text("#pullWarn") == ""
+    assert not problems, problems
+    page.close()
+
+
 @pytest.mark.parametrize("profile, unsafe, ok, safe", [
     ("roast-chicken", 155, 162, 165), ("pork-rib-roast", 135, 142, 145), ("pork-loin", 139, 142, 145)])
 def test_setup_custom_pull_shows_the_engines_not_safe_warning(browser, live_one_oven, profile, unsafe, ok, safe):
