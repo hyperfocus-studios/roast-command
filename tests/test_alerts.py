@@ -1068,15 +1068,20 @@ def test_a_preheat_marked_early_gives_no_alarm_before_the_later_sear():
         assert [m for m, *_ in steps(eng, range(80))] == ([70] if temps else [65])
 
 
-def test_the_safe_temperature_notes_do_not_wait_for_dinner():
-    for core in (138.0, 146.0):
+@pytest.mark.parametrize("marked", [None, 5, 50])
+@pytest.mark.parametrize("core, start", [(138.0, "NOT SAFE YET"), (146.0, "Reached")])
+def test_the_safe_temperature_notes_do_not_wait_for_dinner(core, start, marked):   # planned rest over at 30, sear at 65
+    for m in (20, 29, 31, 45, 55, 64):
         notes = []
         for dinner in (None, 75):
             eng = waiting(dinner, cut="pork_loin")
-            for m in range(1, 30):
-                eng.add_reading(Reading(at(m), "m", ProbeRole.MEAT, core, "rtl_433"))
-            notes.append([n for n in eng.predict(at(29)).notes if "SAFE" in n or n.startswith("Reached")])
-        assert notes[0] == notes[1] != []
+            if marked is not None and marked <= m:
+                mark(eng, Phase.SEAR_PREHEAT, marked)
+            for k in range(1, m + 1):
+                eng.add_reading(Reading(at(k), "m", ProbeRole.MEAT, core, "rtl_433"))
+            notes.append([n for n in eng.predict(at(m)).notes if "SAFE" in n or n.startswith("Reached")])
+            assert dinner is None or eng.rest_oven(at(m))["tent"] is (m >= 30)
+        assert notes[0] == notes[1] and len(notes[1]) == 1 and notes[1][0].startswith(start), m
 
 
 def test_a_cook_with_no_sear_does_not_wait_for_dinner():

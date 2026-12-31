@@ -722,18 +722,29 @@ def test_before_the_pull_the_status_goes_by_the_dinner_time_alone(cook):   # #26
     assert _cook_at(120, None, **cook)[2].minutes_vs_target is None
 
 
-@pytest.mark.parametrize("buffer,late,status", [(20, 0, Status.ON_TRACK), (45, 0, Status.ON_TRACK), (45, 15, Status.ON_TRACK),
-                                                (20, -25, Status.AHEAD)])   # late: min late for the plan
-def test_the_status_does_not_jump_at_the_pull(buffer, late, status):   # #262
-    eng, now, p = _cook_at(170, buffer - late, buffer=buffer)
-    assert p.status == status and p.minutes_vs_target == pytest.approx(buffer - late, abs=0.1)
-    assert p.recommendation.action.startswith("Keep")
+# late: min late for the plan. `waits`: how much of the time to spare a rest before a sear takes up, by waiting for dinner (#398).
+@pytest.mark.parametrize("sear_min,buffer,late,before,after,waits", [
+    (8, 20, 0, Status.ON_TRACK, Status.ON_TRACK, 20), (8, 45, 0, Status.ON_TRACK, Status.ON_TRACK, 45),
+    (8, 45, 15, Status.ON_TRACK, Status.ON_TRACK, 30),
+    (8, 20, -25, Status.AHEAD, Status.ON_TRACK, 45),     # the rest takes up all of it, so dinner is ready on time
+    (8, 20, -100, Status.AHEAD, Status.AHEAD, 60),       # stopped by the 90 min limit: dinner is still far too early
+    (8, 20, 50, Status.BEHIND, Status.BEHIND, 0),        # late for dinner: nothing to wait for
+    (0, 20, 0, Status.ON_TRACK, Status.ON_TRACK, 0), (0, 45, 15, Status.ON_TRACK, Status.ON_TRACK, 0),   # no sear: no waiting
+    (0, 20, -25, Status.AHEAD, Status.AHEAD, 0)])
+def test_the_status_does_not_jump_at_the_pull(sear_min, buffer, late, before, after, waits):   # #262
+    """The minutes are of dinner itself. Marking the pull moves them only by what the rest waits, and never makes a cook late."""
+    early = buffer - late
+    eng, now, p = _cook_at(170, early, buffer=buffer, sear_min=sear_min)
+    assert eng.plan.rest_min == 30 and eng.plan.sear_preheat_min <= 30     # so the 90 min limit leaves 60 min to wait
+    assert p.status == before and p.minutes_vs_target == pytest.approx(early, abs=0.1)
+    assert p.recommendation.action.startswith("Keep") or before == Status.BEHIND
     eng.add_reading(Reading(p.pull_time, "m1", ProbeRole.MEAT, 118.0, "manual"))
     due = eng.predict(p.pull_time)
-    assert (due.status, due.minutes_vs_target) == (Status.ON_TRACK, None)    # the pull is due: no minutes until it is logged
+    # the pull is due: no minutes until it is logged, unless dinner is late
+    assert (due.status, due.minutes_vs_target) == (Status.ON_TRACK, None) or before == Status.BEHIND
     eng.add_event(PhaseEvent(p.pull_time, Phase.REST))
     q = eng.predict(p.pull_time)
-    assert q.status == status and q.minutes_vs_target == pytest.approx(buffer - late, abs=0.1)
+    assert q.status == after and q.minutes_vs_target == pytest.approx(early - waits, abs=0.1)
 
 
 @pytest.mark.parametrize("pull_due,care", [(False, "Don't pull early."), (True, "The pull is about due, so go by the thermometer.")])

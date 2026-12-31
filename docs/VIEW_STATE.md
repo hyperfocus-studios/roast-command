@@ -292,8 +292,8 @@ Notes for page builders:
   sear_min` after the pull. An oven probe that reads sear temperature after the pull removes the preheat: the sear can
   start when the rest ends, or now if it has. Once the pull is logged, a rest before a sear waits for a later dinner: it is
   stretched until the sear ends at `plan.dinner_time`, at most to 90 min after the pull (`MAX_STRETCHED_REST_MIN` in `planner.py`)
-  or to `rest_min` if that is longer, and the preheat moves with it (`CookEngine.rest_end`, #398). Past that limit the
-  status goes on saying `ahead`. Before the pull the forecast counts the planned rest. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
+  or to `rest_min` if that is longer, and the preheat moves with it (`CookEngine.rest_end`, #398). If that limit still leaves
+  dinner early by more than the buffer and the on-track band, `status` is `ahead`. Before the pull the forecast counts the planned rest. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
   `schedule` has no `sear_preheat` / `sear` rows, and those commands are refused. Use `hasSear(plan)`. `schedule` and `prediction.dinner_ready_time` use the same calculation.
 * While the roast is in the sear, dinner is never ready before now: a sear that runs over its time moves
   `dinner_ready_time` and `schedule`'s `done` with the clock, and `status` with them (#387). The planned end of the sear is the
@@ -415,9 +415,12 @@ Notes for page builders:
   If only a probe that may have moved says that the pull is due, it is `insufficient_data`: pages say "Check the probe".
 * `prediction.minutes_vs_target`: + is ahead, - is behind, null without a dinner time. In every phase it is the dinner time
   minus `dinner_ready_time`, and `status` and the text of `recommendation` follow it. `plan.buffer_min` is not in it (#243,
-  #262), so a cook with a 20 min buffer that goes exactly to plan reads 20 before and after the pull (and null while the pull
-  is due, see `status` above). `ahead` is more than `plan.buffer_min` plus the on-track band before dinner, `behind` is more than
-  the band after it, and anything between is `on_track`, so that cook is `on_track` in every phase.
+  #262), so a cook with a 20 min buffer that goes exactly to plan reads 20 before the pull (and null while the pull is due, see
+  `status` above). After the pull it reads 0 with a sear, because the rest waits for dinner and uses up the buffer (#398, at most
+  90 min after the pull), and still 20 with no sear. A cook that is early by more than its buffer goes from `ahead` to
+  `on_track` at the pull in the same way, when the rest can take up enough of it. A cook that is late for dinner does not
+  change at the pull. `ahead` is more than `plan.buffer_min` plus the on-track band before dinner, `behind` is more than
+  the band after it, and anything between is `on_track`, so a cook that goes to plan is `on_track` in every phase.
   Until the pull the pages show the buffer beside the dinner time, and it still guides the oven: `recommendation` aims to
   have dinner ready that much early, so it can say to raise the oven while `status` is `on_track`; its reason names the
   buffer when dinner itself is not late. `status` is never `ahead` while the forecast is late for that plan.
