@@ -1681,6 +1681,7 @@ def test_done_takes_the_sear_alarm_down_and_leaves_the_other_cooks(browser, live
 
 
 def test_the_pull_takes_its_warnings_down_and_no_other(browser, live):   # #244
+    from roastcmd.models import ProbeRole, Reading
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
     b = post("/api/cook", {**LOIN, "probes": []})["cook_id"]
@@ -1691,6 +1692,7 @@ def test_the_pull_takes_its_warnings_down_and_no_other(browser, live):   # #244
         t = (datetime.now().astimezone() - timedelta(minutes=30)).isoformat()
         assert post(f"/api/cooks/{cook}/command", {"cmd": "in", "args": {"setpoint_f": 250}, "t": t})["ok"]
         s = hub.find(cook)
+        s.ingest_reading(Reading(datetime.now().astimezone(), "tp08s-1", ProbeRole.MEAT, 50.0, "rtl_433"))   # so "no meat reading" (#584) stays out of the count
         s.steps_up |= {"pull-soon"}                       # as predict() raises them
         for left in ((15, 5) if cook == a else (15,)):
             s.notice(f"About {left} min to the pull", "warn", step_alert="pull-soon")
@@ -5286,6 +5288,15 @@ def test_the_probe_pages_leave_out_the_switch_off_advice_while_the_receiver_has_
     page.close()
     page, _ = _heard_variant(browser, site, "cooks.html", chg)
     assert "could not be opened" in page.inner_text("#pcMore") and "off and on" not in page.inner_text("#pcMore")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_probes_page_says_why_the_radio_did_not_start(browser, site):
+    """#584: a missing probe map used to leave only "restart the server" with no reason."""
+    reason = "can't load probe map data/probes.json: there is no such file."
+    page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx.update(running=False) or fx["summary"].update(start_error=reason))
+    assert f"The radio did not start: {reason}" in page.inner_text("#ours")
     page.close()
     assert not problems, "\n".join(problems)
 
