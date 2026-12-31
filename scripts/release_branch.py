@@ -155,15 +155,20 @@ def picked_from(message: str) -> list[str]:
 
 def checklist(version: str, hotfix: bool = False, why: str = "") -> str:
     branch = branch_for(version)
+    major, minor, patch = parse_version(version)
     kind = "Hotfix" if hotfix else "Release"
     fix_line = ("Fix it on `master` first (normal pull request), then copy it with `git cherry-pick -x <commit>` in a "
                 "pull request into `%s`." % branch)
     chosen = f"\nHow {version} was chosen:\n\n" + "\n".join(f"- {line}" for line in why.splitlines() if line) + "\n" if why else ""
+    # Only a new minor version changes the image tag in compose.yaml. A candidate cannot show a wrong one, because the
+    # release workflow rewrites the file attached to a candidate to the exact tag.
+    compose_line = (f"- [ ] `compose.yaml` on `{branch}` names the image `:{major}.{minor}`. If not, fix it like any other "
+                    "fix, before the candidate.\n" if patch == 0 else "")
     return f"""{kind} {version} on `{branch}`. Full steps: CONTRIBUTING.md, "Release candidates and release branches".
 {chosen}
 - [ ] CI is green on the tip of `{branch}` (the start workflow ran it; check the Actions tab).
 - [ ] {fix_line} {'The fix goes in before the rc.' if hotfix else 'Only fixes go on the branch now.'}
-- [ ] Tag the candidate: `git fetch origin && git tag -a v{version}-rc.1 -m "v{version}-rc.1" origin/{branch} && git push origin v{version}-rc.1`
+{compose_line}- [ ] Tag the candidate: `git fetch origin && git tag -a v{version}-rc.1 -m "v{version}-rc.1" origin/{branch} && git push origin v{version}-rc.1`
 - [ ] The Release workflow passed and published a pre-release and the image `{version}-rc.1`.
 - [ ] Docker check list passed on a machine that is not the development machine (CONTRIBUTING.md).
 - [ ] Release notes written (draft them from the generated list).

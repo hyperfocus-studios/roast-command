@@ -234,6 +234,10 @@ export function linkStatus(st, p, nowMs, series) {
   if (age >= LINK.weakGapS || (snr != null && snr < LINK.weakSnrDb)) return { state: 'weak', text: 'weak', age };
   return { state: 'ok', text: 'connected', age };
 }
+// A probe's own age: when the device was last heard, minus how long before that this probe was read. A probe unplugged
+// from a working transmitter keeps its last number but stops being read.
+// Without a timestamp for the probe, the device's own age is the best that is known (never "no age", which would look fresh).
+export const probeBase = (d, p) => p.read_at && d.last_heard ? Math.max(0, d.seconds_since + (Date.parse(d.last_heard) - Date.parse(p.read_at)) / 1000) : d.seconds_since;
 export const ageText = a => { if (a == null) return 'no data'; a = Math.max(0, a); return a < 120 ? a + 's ago' : Math.round(a / 60) + ' min ago'; };
 // Short cook label from the cook id ("2026-12-24_1340_xmas" / "20261213-1230-demo").
 export function cookLabel(id) {
