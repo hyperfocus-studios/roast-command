@@ -1,7 +1,9 @@
 """The oven probe note (#509): how far the probe reads from the set point. The forecast already allows for it."""
 from __future__ import annotations
 
+import math
 import re
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
@@ -202,3 +204,39 @@ def test_engine_no_note_beside_check_now_when_the_meat_probe_is_silent():
     assert any(c for _, c, _ in shown), shown
     assert any(d for _, c, d in shown if not c), shown   # the note does come on while the roast is not due
     assert not any(c and d for _, c, d in shown), shown
+
+
+def test_note_waits_until_the_forecast_allows_for_the_offset():
+    # #541: after a big set point drop the probe reads 15 F hot once settled, but the forecast's offset still counts the
+    # settling readings. The note must not say "Forecast allows for it" until the two agree within 5 F.
+    s = OvenSchedule(T0, [(T0, 300.0), (T0 + mins(60), 200.0)])
+    amb, temp = [], 315.0
+    for m in range(125):
+        if m >= 60:
+            temp = 215.0 + (temp - 215.0) * math.exp(-1 / 8.0)
+        amb.append((T0 + mins(m), temp + 3 * math.sin(m)))
+    s.ambient = amb
+
+    def at(m):
+        now = T0 + mins(m)
+        s2 = replace(s, ambient=[a for a in amb if a[0] <= now])
+        return dial_note(s2, now, False)
+
+    assert at(110) == (None, False)
+    assert at(122)[0] == "Oven probe reads 15 F hot. Forecast allows for it."
+
+
+def test_note_stays_on_while_the_forecast_gap_is_between_5_and_10_f():
+    # The same cook as above at minute 111: the forecast's offset is about 6.5 F from the note's. That is too far to
+    # come on (5 F) but not far enough to go off (10 F), so a shown note does not flicker.
+    s = OvenSchedule(T0, [(T0, 300.0), (T0 + mins(60), 200.0)])
+    amb, temp = [], 315.0
+    for m in range(125):
+        if m >= 60:
+            temp = 215.0 + (temp - 215.0) * math.exp(-1 / 8.0)
+        amb.append((T0 + mins(m), temp + 3 * math.sin(m)))
+    now = T0 + mins(111)
+    s2 = replace(s, ambient=[a for a in amb if a[0] <= now])
+    assert dial_note(s2, now, False) == (None, False)
+    text, on = dial_note(s2, now, True)
+    assert on and text.startswith("Oven probe reads 15 F hot")
