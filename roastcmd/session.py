@@ -441,9 +441,9 @@ class CookSession:
                 moved = moved_alerts(self.eng.probe_moves(now)[1], self.alerts_fired, self.probe_name)
             dips = []
             if self.eng.phase_at(now) == Phase.LOW_ROAST and self.eng.t_in is not None:
-                doors = [e.t for e in self.eng.events if _note_kind(e) == "door"]
+                doors = [e.t for e in self.eng.events if _note_kind(e) == "door"] + [self.eng.t_in]   # putting the roast in opens the door too
                 dips = door_questions(self.eng.readings, doors, self.eng.schedule(self.eng.t_in).setpoint_at(now), now,
-                                      self.door_asked)
+                                      self.door_asked, since=self.eng.t_in)
             if self.eng.phase_at(now) != Phase.SETUP:
                 self.end_notices("phase", Phase.SETUP.value)   # the oven-ready note: the roast is in, the pages take it down (#596)
             else:

@@ -354,7 +354,7 @@ Notes for page builders:
   itself. A probe that had already reached the safe temperature after the pull keeps that. A slip in small steps is
   found too, and the readings from where the rise began do not count (`ProbeMove.began`, #239).
 * A fall in the oven air probe during the low roast, too fast for a closed oven (`cooker_profile.door_dips`, the test that finds
-  unlogged doors after a cook) with no logged `door` within 1.5 min of it, once the air has turned back up by 3 F (#590): a `warn`
+  unlogged doors after a cook) with no logged `door` within 1.5 min of it (the time the roast went in counts as one, and a dip that began before it is not asked about), once the air has turned back up by 3 F (#590): a `warn`
   notice, "The oven air dropped from 348 to 305 F. Was the door opened?", with `door_dip: {"at": iso, "from_f": number, "to_f": number}`,
   `at` being when the fall began. Once per fall, and not for a fall to under 60% of the set point (the probe left the oven). With the control
   key the banner has **Yes, door opened**, which sends `door` with `t` = `door_dip.at`, and **No**. Nothing else changes: the door is

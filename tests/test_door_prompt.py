@@ -104,3 +104,42 @@ def test_a_dip_before_the_roast_is_in_is_not_asked_about(cook):
         s.eng.add_reading(r)
     s.predict(at(13))
     assert not [n for n in said if "Was the door opened?" in n["text"]]
+
+
+def test_the_same_dip_is_not_asked_again_as_the_window_slides_past_its_start():
+    asked, rs, n = set(), air(door_at(10), 45), 0
+    for m in range(13 * 2, 45 * 2 + 1):          # every 30 s, for 30 min after the question and more
+        n += len(door_questions(rs, [], SP, at(m / 2), asked))
+    assert n == 1
+
+
+def put_in_at(cook, m):
+    s, said = cook
+    s.eng.events.clear()
+    s.add_event(Phase.LOW_ROAST, at(m), SP)
+    return s, said
+
+
+def test_putting_the_roast_into_a_hot_oven_is_not_asked_about(cook):
+    s, said = put_in_at(cook, 10.0)
+    for r in air(door_at(10.4), 14):             # the oven falls just after the roast goes in
+        s.eng.add_reading(r)
+    s.predict(at(13.6))
+    assert not [n for n in said if "Was the door opened?" in n["text"]]
+    assert not doors(s)
+
+
+def test_a_dip_that_began_before_the_roast_went_in_is_not_asked_about(cook):
+    s, said = put_in_at(cook, 10.3)
+    for r in air(door_at(10), 14):
+        s.eng.add_reading(r)
+    s.predict(at(13.6))
+    assert not [n for n in said if "Was the door opened?" in n["text"]]
+
+
+def test_a_dip_well_after_the_roast_went_in_is_still_asked_about(cook):
+    s, said = put_in_at(cook, 2.0)
+    for r in air(door_at(10), 14):
+        s.eng.add_reading(r)
+    s.predict(at(13.6))
+    assert len([n for n in said if "Was the door opened?" in n["text"]]) == 1

@@ -17,9 +17,10 @@ WINDOW_MIN = 20.0   # an older dip is not asked about: the cook cannot say what 
 
 
 def door_questions(readings: list[Reading], doors: list[datetime], setpoint_f: float, now: datetime,
-                   asked: set[str]) -> list[dict]:
+                   asked: set[str], since: datetime | None = None) -> list[dict]:
     """The dips in the oven air to ask about, each once (`asked` is added to): {"at", "from_f", "to_f", "text"}.
-    `at` is when the dip began, which is where a confirmed door goes."""
+    `at` is when the dip began, which is where a confirmed door goes.
+    A dip that began before `since` (the roast going in) is not asked about; the caller also counts that time as a logged door."""
     start = now - timedelta(minutes=WINDOW_MIN)
     out = []
     for pid in dict.fromkeys(r.probe_id for r in readings if r.role == ProbeRole.AMBIENT):
@@ -30,7 +31,9 @@ def door_questions(readings: list[Reading], doors: list[datetime], setpoint_f: f
         f = np.array([r.temp_f for r in rs])
         for a, b in door_dips(m, f):
             t_a, t_b = rs[a].t, rs[b].t
-            key = f"door-{pid}-{t_a.isoformat()}"
+            key = f"door-{pid}-{t_b.isoformat()}"   # the bottom stays put while the window slides; the start does not
+            if since is not None and t_a < since:
+                continue
             if key in asked or b >= len(rs) - 1 or f[-1] < f[b] + CYCLE_PROMINENCE_F:
                 continue   # asked already, or the air has not started to come back
             if f[b] < PROBE_OUT_FRAC * setpoint_f:
