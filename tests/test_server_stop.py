@@ -35,7 +35,14 @@ def running(tmp_path, monkeypatch):
     calls = []
     hub_shutdown, stop_simulations = hub.shutdown, app.state.simulations.stop
     monkeypatch.setattr(hub, "shutdown", lambda: (calls.append("hub"), hub_shutdown()))
-    monkeypatch.setattr(app.state.simulations, "stop", lambda: (calls.append("simulations"), stop_simulations()))
+    on_stop = []        # run once, when the stop has begun
+
+    def simulations_stop():
+        calls.append("simulations")
+        while on_stop:
+            on_stop.pop()()
+        stop_simulations()
+    monkeypatch.setattr(app.state.simulations, "stop", simulations_stop)
 
     @app.get("/slow")
     async def slow():
@@ -76,7 +83,7 @@ def running(tmp_path, monkeypatch):
         th.join(20)
         assert not th.is_alive(), "the server did not stop"
         return ended
-    yield SimpleNamespace(srv=srv, port=port, calls=calls, proc=proc, page=page, stop=stop)
+    yield SimpleNamespace(srv=srv, port=port, calls=calls, on_stop=on_stop, app=app, proc=proc, page=page, stop=stop)
     srv.should_exit = srv.force_exit = True
     th.join(20)
     pages.close()
@@ -107,16 +114,16 @@ def test_a_connection_that_is_already_closing_does_not_keep_the_radio_running(ru
     """uvicorn's own error, as in #620: the WebSocket has begun to close, and its `shutdown` closes it again."""
     ws, conn = running.page()
     others = [running.page()[0] for _ in range(3)]
-    conn.conn.send_close(1000)
+    running.on_stop.append(lambda: conn.conn.send_close(1000))     # not earlier: the hub's next message would end it
     assert running.stop() == []
     assert running.calls.count("hub") == 1 and running.proc.poll() is not None
     assert all(_closed(w) and w.protocol.close_code == 1012 for w in others) and _closed(ws)
     assert "could not be closed normally" in caplog.text and "InvalidState" in caplog.text
 
 
-def test_open_responses_are_still_waited_for_when_a_connection_fails(running):
+def test_open_responses_are_still_waited_for_when_a_connection_fails(running, caplog):
     _, conn = running.page()
-    conn.conn.send_close(1000)
+    running.on_stop.append(lambda: conn.conn.send_close(1000))     # not earlier: the hub's next message would end it
     got = []
 
     def ask():
@@ -130,7 +137,7 @@ def test_open_responses_are_still_waited_for_when_a_connection_fails(running):
     _until(lambda: running.calls, "the request did not arrive")
     assert running.stop() == []
     th.join(20)
-    assert b"200 OK" in b"".join(got)
+    assert b"200 OK" in b"".join(got) and "could not be closed normally" in caplog.text
     assert running.calls == ["slow began", "simulations", "slow ended", "simulations", "hub"]
 
 
@@ -147,3 +154,11 @@ def test_another_error_in_the_stop_is_raised_after_the_radio_ended(running, monk
     monkeypatch.setattr(running.srv, "_wait_tasks_to_complete", broken)
     assert [str(e) for e in running.stop()] == ["broken wait"]
     assert running.calls.count("hub") == 1 and running.proc.poll() is not None
+
+
+def test_simulations_that_cannot_be_stopped_do_not_keep_the_radio_running(running, monkeypatch):
+    def broken():
+        raise RuntimeError("broken simulations")
+    monkeypatch.setattr(running.app.state.simulations, "stop", broken)      # both times: before the wait and in the app's shutdown
+    assert [str(e) for e in running.stop()] == ["broken simulations"]
+    assert running.calls == ["hub"] and running.proc.poll() is not None
