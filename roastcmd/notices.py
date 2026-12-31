@@ -173,12 +173,15 @@ class NoticeWriter:
         self._thread.join(timeout)
 
 
-# Two radio notices held the path of the probe list until #627, and files kept from then still do. No key is needed to read
-# the alerts, so the path is left out as they are read: (how the old text starts, what is shown in its place).
+# These radio notices held a path (the probe list's, or another file's in a system error) until #627, and files kept from
+# then still do. No key is needed to read the alerts, so the path is left out as they are read: (how the old text starts,
+# what is shown in its place).
 _OLD_PATHS = (
     ("No probes are set up yet. Name them on the Probes page. The probe list is ",
      "No probes are set up yet. Name them on the Probes page."),
     ("radio: can't load probe map ", "radio: the probe list is missing or can't be read."),
+    ("radio: [Errno ", "radio: it did not start."),
+    ("radio: [WinError ", "radio: it did not start."),
 )
 
 

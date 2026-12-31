@@ -182,8 +182,11 @@ def test_a_path_kept_by_an_older_version_is_not_shown(api):
     path = r"C:\Users\someone\data\probes.json"
     notices.record(hub.store, note(1, "warn", f"No probes are set up yet. Name them on the Probes page. The probe list is {path}."))
     notices.record(hub.store, note(2, "alarm", f"radio: can't load probe map {path}: there is no such file. Check the path."))
-    assert {n["text"] for n in c.get("/api/notices").json()["app"]} == {
-        "No probes are set up yet. Name them on the Probes page.", "radio: the probe list is missing or can't be read."}
+    for i, code in enumerate(("Errno 13", "WinError 5"), 3):
+        notices.record(hub.store, note(i, "alarm", f"radio: [{code}] Permission denied: {path!r}"))
+    kept = c.get("/api/notices").json()["app"]
+    assert len(kept) == 4 and {n["text"] for n in kept} == {
+        "No probes are set up yet. Name them on the Probes page.", "radio: it did not start.", "radio: the probe list is missing or can't be read."}
 
 
 def test_the_server_keeps_each_notice_when_it_sends_it(api):

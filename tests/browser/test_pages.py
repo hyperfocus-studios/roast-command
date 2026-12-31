@@ -5337,7 +5337,7 @@ def test_the_probe_pages_leave_out_the_switch_off_advice_while_the_receiver_has_
 
 def test_the_probes_page_says_why_the_radio_did_not_start(browser, site):
     """#584: a missing probe map used to leave only "restart the server" with no reason."""
-    reason = "the probe list is missing. Check its path in the server log, then restart the server."
+    reason = "the probe list is missing. Correct the --probes path or create the list (the server log says how), then restart the server."
     page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx.update(running=False) or fx["summary"].update(start_error=reason))
     assert f"The radio did not start: {reason}" in page.inner_text("#ours")
     page.close()

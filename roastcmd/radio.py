@@ -288,7 +288,7 @@ class RadioService:
         except FileNotFoundError as e:
             raise RadioError(f"can't load probe map {self.probes_path}: there is no such file. Check the path, or create it with: "
                              "python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe",
-                             shown="the probe list is missing. Check its path in the server log, then restart the server.") from e
+                             shown="the probe list is missing. Correct the --probes path or create the list (the server log says how), then restart the server.") from e
         except (OSError, ValueError, KeyError, TypeError, OverflowError) as e:
             why = (e.strerror or "the file can't be opened") if isinstance(e, OSError) else e   # an OSError's own text has the path
             raise RadioError(f"can't load probe map {self.probes_path}: {e}\n"
