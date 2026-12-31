@@ -2040,3 +2040,35 @@ def test_radio_readings_do_not_change_the_simulated_cook():
     assert (a.truth_pull, a.roast, a.plan) == (b.truth_pull, b.roast, b.plan)
     amb = [r.t for r in b.readings if r.role == ProbeRole.AMBIENT]
     assert max(y - x for x, y in zip(amb, amb[1:])) <= timedelta(seconds=13)
+
+
+def _silent_chicken_cook():
+    """Probe 2 stops at 112 F; probe 1 is at 150 at the pull and 168 in the rest (#579)."""
+    eng = _chicken()
+    pull = T0 + timedelta(minutes=80)
+    for m in range(10, 61, 5):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "tp08s-2", ProbeRole.MEAT, 60 + m, "rtl_433"))
+    for m in range(70, 91, 2):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "tp08s-1", ProbeRole.MEAT, 140 + (m - 70) * 1.4, "rtl_433"))
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+    return eng, pull
+
+
+def test_a_probe_that_went_silent_below_safe_keeps_the_cook_not_safe_until_a_check_after_it(monkeypatch):
+    eng, pull = _silent_chicken_cook()
+
+    def note(m):
+        return next(n for n in eng.predict(pull + timedelta(minutes=m)).notes if "165" in n)
+    n = note(8)
+    assert n.startswith("NOT SAFE YET: ") and "tp08s-2 last read 120 F" in n and "went silent" in n and "Reached" not in n
+    # a check from before the pull, or one that read low, settles nothing
+    eng.add_reading(Reading(pull - timedelta(minutes=3), "manual-meat-1", ProbeRole.MEAT, 170, "manual"))
+    assert note(8).startswith("NOT SAFE YET: tp08s-2 last read")
+    eng.add_reading(Reading(pull + timedelta(minutes=9), "manual-meat-1", ProbeRole.MEAT, 168, "manual"))
+    assert note(10) == "Reached 165 F at all 2 meat probes."
+
+
+def test_a_silent_probe_is_not_held_against_a_cook_that_had_a_safe_check_before_the_probe_stopped():
+    eng, pull = _silent_chicken_cook()
+    eng.readings = [replace(r, temp_f=166.0) if r.probe_id == "tp08s-2" else r for r in eng.readings]   # its last reading was safe
+    assert not any(n.startswith("NOT SAFE") for n in eng.predict(pull + timedelta(minutes=8)).notes)
