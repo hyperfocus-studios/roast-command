@@ -10,7 +10,7 @@ from collections.abc import Iterable, Mapping
 
 # Test time of the slow files on Ubuntu in CI, in seconds added up over all workers. This only keeps the parts even: a
 # file that is not here counts as OTHER_S, and an old number costs balance, never a test. Each part prints fresh
-# numbers at the end of its log.
+# numbers at the end of its log; CI machines differ two to three times in speed, so look at a few runs.
 SECONDS = {
     "scenarios/tests/test_simulate.py": 156,
     "tests/test_engine.py": 89,
