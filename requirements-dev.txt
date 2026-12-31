@@ -2,4 +2,4 @@
 # Exact versions, like the others, so a result does not move because of a tooling update.
 # coverage: python scripts/check.py --coverage. pillow: python scripts/mark_changes.py (screenshots for a PR).
 coverage==7.18.0
-pillow==12.0.0
+pillow==13.0.0
