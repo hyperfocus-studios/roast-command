@@ -231,15 +231,16 @@ def moved_probes(readings: Iterable[Reading], confirmed: Iterable[tuple[datetime
 def _move(seen: list[Reading], r: Reading) -> ProbeMove | None:
     old = [x for x in seen if r.t - x.t <= SAME_SPOT_FOR] or seen[-1:]
     for x in reversed([x for x in old if r.t - x.t <= MOVED_WINDOW] or old[-1:]):
+        gap = max((r.t - x.t).total_seconds() / 60.0, 0.0)
+        by_hand = r.source == "manual"
+        limit = max(MOVED_F[True], MEAT_F_PER_MIN * gap) if by_hand else MOVED_F[False] + MEAT_F_PER_MIN * gap
+        if not r.temp_f - x.temp_f > limit:
+            continue   # first, because it is quick and nearly every reading stops here (#614)
         # a probe taken out and put back jumps too, but only up to where it was. That is the warmest reading up to
         # where the rise began, not up to now: the readings partway through a slip must not count as "where it was".
         if r.temp_f <= max(y.temp_f for y in old if y.t <= x.t) + SAME_SPOT_F:
             continue
-        gap = max((r.t - x.t).total_seconds() / 60.0, 0.0)
-        by_hand = r.source == "manual"
-        limit = max(MOVED_F[True], MEAT_F_PER_MIN * gap) if by_hand else MOVED_F[False] + MEAT_F_PER_MIN * gap
-        if r.temp_f - x.temp_f > limit:
-            return ProbeMove(r.probe_id, r.t, x.temp_f, r.temp_f, gap, _began(old, x))
+        return ProbeMove(r.probe_id, r.t, x.temp_f, r.temp_f, gap, _began(old, x))
     return None
 
 
