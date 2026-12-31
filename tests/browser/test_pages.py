@@ -21,6 +21,7 @@ import os
 import re
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
@@ -2013,6 +2014,8 @@ def test_silence_stops_a_pull_alarm_that_is_ringing_on_another_screen(browser, l
     for page, _ in screens:
         page.wait_for_function("document.querySelector('#alarm').textContent.includes('Is the roast still in?')", timeout=10000)
         assert page.locator(".banner-alarm").count() == 0
+    with s.lock:   # a new alarm, known to the server too: its next State takes down one that it does not know
+        s.pull_alarms["check"] = replace(alarm, id="another", silenced=False)
     s.notice("Pull roast now", "alarm", pull_alarm="another")
     for page, _ in screens:
         _rings(page, "Pull roast now")
