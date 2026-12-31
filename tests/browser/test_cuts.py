@@ -431,6 +431,11 @@ def test_the_3d_lookup_points_at_real_cuts_and_real_3d_ids(browser, site):
         for (const [a, b] of Object.entries(map)) { if (!ids.has(a)) bad.push(k + ':3d:' + a); if (!names.has(b)) bad.push(k + ':page:' + b); }
         if (!ANIMALS[k]) bad.push(k);
       }
+      // one list (#577): every piece of every model is a cut of the page, in the section the model puts it in
+      for (const [k, m] of Object.entries(ANIMALS_3D)) for (const c of m.cuts) {
+        const page = (MODEL_3D[k] || {})[c.id], sec = ANIMALS[k].regions.find(r => r.id === c.in);
+        if (!page || !sec || !sec.cuts.some(x => slug(x.name) === page)) bad.push(k + ':unlisted:' + c.id);
+      }
       return bad;
     }""")
     assert bad == []

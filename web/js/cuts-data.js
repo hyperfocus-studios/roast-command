@@ -2,6 +2,7 @@
 // Typed names only. No temperature, time, doneness or food-safety fact is here: those come from the app's profiles (see cuts.js).
 // A cut with `cut: '<id>'` (a cut id of roastcmd/profiles.py) shows the real profiles; every other cut says "Coming soon".
 // An animal with `art` has a drawing in cuts-art.js keyed by its section ids; one without is a list (the variety meats).
+import { ANIMALS_3D } from '../roast3d/animals/index.js';
 const S = (id, name, ...cuts) => ({ id, name, cuts: cuts.map(c => typeof c === 'string' ? { name: c } : c) });
 // Sections of one drawing: rows of [suffix, name, ...cuts]; the id is <prefix>-<suffix> (no prefix for beef).
 const mk = (prefix, rows) => rows.map(([suf, name, ...cuts]) => S(prefix ? `${prefix}-${suf}` : suf, name, ...cuts));
@@ -136,3 +137,18 @@ export const MODEL_3D = {
   chicken: { drumette: 'drumettes', drumstick: 'drumsticks' },
   turkey: { breast: 'turkey-breast', thigh: 'turkey-thighs', drumstick: 'turkey-drumsticks' },
 };
+// One list for an animal with a model (#577 review): every piece of the model is a cut of the page, so pressing a piece always finds its
+// card entry. A piece the table above has no cut for gets one here, with the model's own name, in the section the model puts it in. The
+// butcher names typed above (and the extra names with no piece, like Rib-eye steak) stay as they are. Nothing to maintain: a new piece
+// in roast3d/animals/ shows up on the page, and a test checks it has its picture file.
+const slugName = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+for (const [key, model] of Object.entries(ANIMALS_3D)) {
+  const map = MODEL_3D[key] ||= {};
+  for (const piece of model.cuts) {
+    if (map[piece.id]) continue;
+    const sec = ANIMALS[key].regions.find(r => r.id === piece.in);
+    if (!sec) continue;   // a piece in a section the page has no card for: a test reports it
+    sec.cuts.push({ name: piece.name });
+    map[piece.id] = slugName(piece.name);
+  }
+}
