@@ -130,10 +130,14 @@ export async function getProfiles() {
 }
 
 // Past cooks, newest first (docs/VIEW_STATE.md "Past cooks"). waitMs: give up after this long (0: never).
+// The data folder in use (`data_folder` in the same reply): {path, cooks, cookers, container, new}, or null (a fixture from before #591).
+export let dataFolder = null;
 export async function getPastCooks(waitMs = 0) {
   const r = await fetch(FIXTURE ? 'fixtures/debrief.json' : '/api/cooks', { headers: KEY ? { 'X-Roast-Key': KEY } : {}, ...(waitMs ? { signal: AbortSignal.timeout(waitMs) } : {}) });
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  return (await r.json()).cooks;
+  const body = await r.json();
+  dataFolder = body.data_folder || null;
+  return body.cooks;
 }
 
 export async function planPreview(params) {

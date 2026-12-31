@@ -918,3 +918,17 @@ def test_about_follows_the_build_tag(live, monkeypatch):
     assert c.get("/api/about").json()["source"] == f"{SOURCE_URL}/tree/v0.3.0-rc.1"
     monkeypatch.delenv("ROAST_SOURCE_TAG")
     assert c.get("/api/about").json()["source"] == SOURCE_URL
+
+
+def test_past_cooks_say_which_folder_is_in_use_and_whether_it_is_new(tmp_path, monkeypatch):
+    """#591: GET /api/cooks names the data folder; a live server whose folder has no cooks and no cookers calls it new."""
+    monkeypatch.setattr("roastcmd.server.launch.in_container", lambda: False)
+    hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key=KEY)
+    c = TestClient(create_app(hub))
+    d = c.get("/api/cooks").json()["data_folder"]
+    assert d == {"path": str((tmp_path / "cooks").resolve()), "cooks": 0, "cookers": 0, "container": False, "new": True}
+    hub.cookers.add("Oven")
+    d = c.get("/api/cooks").json()["data_folder"]
+    assert d["cookers"] == 1 and d["new"] is False
+    demo = TestClient(create_app(Hub(CookStore(tmp_path / "other"), mode="demo", key=KEY)))
+    assert demo.get("/api/cooks").json()["data_folder"]["new"] is False

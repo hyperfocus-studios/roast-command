@@ -22,6 +22,16 @@ log = logging.getLogger(__name__)
 BODY_MAX = 64 * 1024  # bytes: room for the longest note, whatever characters it uses
 
 
+def data_folder(hub: Any, cook_count: int) -> dict[str, Any]:
+    """Which folder the cooks are read from, and whether it looks new (#591): no cooks and no saved cookers.
+
+    `new` is only for a live server: a demo or replay uses a temp folder, which is always empty."""
+    from .launch import in_container
+    cookers = len(hub.cookers.list())
+    return {"path": str(hub.store.root.resolve()), "cooks": cook_count, "cookers": cookers,
+            "container": in_container(), "new": hub.mode == "live" and cook_count == 0 and cookers == 0}
+
+
 def add_debrief_routes(app: FastAPI, hub: Any, can_control: Callable[[Request], bool],
                        reply: Callable[..., Response]) -> None:
     """`hub` is the app's Hub, `can_control` checks a request's control key, `reply(obj, status)` is JSON."""
@@ -82,7 +92,8 @@ def add_debrief_routes(app: FastAPI, hub: Any, can_control: Callable[[Request], 
     @app.get("/api/cooks")
     async def get_cooks():
         try:
-            return reply({"cooks": await asyncio.to_thread(debrief.list_cooks, hub.store)})
+            cooks = await asyncio.to_thread(debrief.list_cooks, hub.store)
+            return reply({"cooks": cooks, "data_folder": await asyncio.to_thread(data_folder, hub, len(cooks))})
         except OSError as e:
             return reply({"ok": False, "message": f"the cooks folder could not be read: {e.strerror}"}, 500)
 

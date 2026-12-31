@@ -167,8 +167,11 @@ def main(argv: list[str] | None = None) -> int:
     container = in_container()
     base = base_url(a.host, a.port, lan_ip() if a.host in ("0.0.0.0", "::") and not container else "", container,
                     os.environ.get("ROAST_PUBLIC_URL", ""))
+    print(f"Data folder: {store.root.resolve()}"
+          + ("  (new: no cooks or saved ovens in it yet)" if hub.mode == "live" and not store.list_cooks()
+             and not hub.cookers.list() else ""))
     print(f"Roast Command server ({hub.mode}{f', {a.speed:g}x' if hub.mode != 'live' else ''})"
-          f"  cooks in {store.root}")
+          f"  cooks in {store.root.resolve()}")
     print(f"  view:    {base}")
     print(f"  control: {base}?key={hub.key}")
     for cid in hub.cook_ids():
