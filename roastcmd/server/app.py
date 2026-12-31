@@ -225,6 +225,7 @@ class Hub:
         self._mx = threading.RLock()
         self._notices: list[dict] = []
         self._silences: deque[dict] = deque(maxlen=20)   # the newest `silenced` messages, for a page that was away
+        self._overs: deque[dict] = deque(maxlen=20)   # the newest `notice_over` messages, for a page that was away
         self._answered: deque[dict] = deque(maxlen=20)   # the same for answered questions: apart, so they push no SILENCE out
         self._asked: dict[tuple[str, ...], deque[dict]] = {}   # battery-change question -> its newest notices, for its answer
         self._recent: list[tuple[float, dict]] = []   # notices sent in the last RECENT_S, with when: see send_recent
@@ -359,6 +360,7 @@ class Hub:
             self._flag(sl, level, nid, now)
             if about:
                 sl.session.notice_about[nid.partition("/")[2]] = about
+                sl.session.notice_at[nid.partition("/")[2]] = now   # notice_over names the notice by id and t
             self._notices.append({"type": "notice", "id": nid, "level": level,
                                   "text": text, "t": now, "cook_id": sl.cid, "cook_name": sl.name,
                                   **extra})
@@ -388,6 +390,7 @@ class Hub:
         try:
             self.radio.start(self._on_radio_reading, on_watch=self._check_probes)
         except (RadioError, OSError) as e:
+            logging.getLogger("roastcmd.server").warning("radio is off: %s", e)
             self.notice(f"radio: {e}", "alarm")
             return
         for cid in self.cook_ids():
@@ -453,7 +456,7 @@ class Hub:
         roles = self.radio.roles()
         held = {p: roles[p] for p in roles if p in set(self.assignments.probes_of(cid))}
         s.expect_probes(held, self.radio.labels(), self.now() if self.radio.running else None,
-                        self.assignments.released(cid))
+                        self.assignments.released(cid), ble=self.radio.bluetooth_probes())
 
     def _probe_names(self) -> dict[str, dict[str, str]]:
         """What each active cook calls the probes it shows: read it before a probe moves, and never under the hub lock
@@ -581,6 +584,8 @@ class Hub:
                     sl.dirty = sl.predict_now = True   # the pages' text and the rest note change with the alarm, not up to 30 s later
             elif ev["type"] == "alarm_over":
                 self._notices.append({**ev, "cook_id": sl.cid})
+            elif ev["type"] == "notice_over":
+                self._notices.append({"type": "notice_over", "id": f"{sl.cid}/{ev['id']}", "t": ev["t"], "cook_id": sl.cid})
             else:
                 sl.dirty = True
                 if ev.get("reason") in ("event", "plan", "undo"):
@@ -622,6 +627,7 @@ class Hub:
                 "summary": {"ours": len(cands), "others": len(rows) - len(ours),
                             **{k: sum(1 for d in cands if d["status"] == k) for k in rank},
                             "radio_silent": bool(r and r.silent_since),
+                            "start_error": getattr(r, "start_error", None),   # why the radio is not running: the probe map (#584)
                             "receiver_error": getattr(r, "receiver_error", None),   # the USB receiver can't be used (#274)
                             # what is wrong with it, in the words of the notice (#312); null while receiver_error is
                             "receiver_message": (RECEIVER_WORDS.get(getattr(r, "receiver_kind", ""), RECEIVER_WORDS["other"])[0]
@@ -848,6 +854,13 @@ class Hub:
         for m in silences:
             c.q.put_nowait(dumps(m))
 
+    def tell_overs(self, c: Client) -> None:
+        """A page that reconnects may still show a warning that ended while it was away. A page that never had it ignores this."""
+        with self._mx:
+            overs = list(self._overs)
+        for m in overs:
+            c.q.put_nowait(dumps(m))
+
     def _keep_recent(self, n: dict) -> None:
         """Remember a notice that was just sent, for pages that connect later. The end of an alert forgets it."""
         now = time.monotonic()
@@ -855,9 +868,12 @@ class Hub:
             for at, x in self._recent:
                 if now - at >= RECENT_S and x["cook_id"] in self.slots:   # too old to be sent again: forget what it depends on
                     self.slots[x["cook_id"]].session.notice_about.pop(x["id"].partition("/")[2], None)
+                    self.slots[x["cook_id"]].session.notice_at.pop(x["id"].partition("/")[2], None)
             self._recent = [(at, x) for at, x in self._recent if now - at < RECENT_S]
             if n["type"] == "notice":
                 self._recent.append((now, n))
+            elif n["type"] == "notice_over":
+                self._recent = [(at, x) for at, x in self._recent if (x["id"], x["t"]) != (n["id"], n["t"])]
             else:
                 key = "pull_alarm" if "pull_alarm" in n else "step_alert"
                 self._recent = [(at, x) for at, x in self._recent
@@ -877,6 +893,8 @@ class Hub:
             return n["cook_id"] not in self.assignments.holders(what)
         if kind == "once":
             return False
+        if kind == "noreading":
+            return bool(s and s.no_readings_up)
         return kind != "phase" or st["phase"] == what
 
     def send_recent(self, c: Client, st: dict[str, Any], since: float) -> None:
@@ -987,6 +1005,8 @@ class Hub:
         for n in notices:
             m = dumps(n)
             self.broadcast({False: m, True: m}, everyone=True)
+            if n["type"] == "notice_over":
+                self._overs.append(n)
             if n["type"] != "silenced":   # that ends no alert, and may name none
                 self._keep_recent(n)
             if n["type"] == "notice":   # not `alarm_over` or `silenced`: they are about an alert, not one themselves
@@ -1015,6 +1035,7 @@ class Hub:
         """The alerts after the pull, on every tick: they must not wait for the next forecast or reading."""
         try:
             sl.session.check_steps(wait=False)
+            sl.session.check_readings(wait=False)
         except Exception as e:  # one cook's trouble must not stop the others; say so once, not on every tick
             if not sl.steps_failed:
                 sl.steps_failed = True
@@ -1684,6 +1705,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         hub.clients[ws] = c
         hub.catch_up(c)
         hub.tell_silences(c)
+        hub.tell_overs(c)
         hub.send_recent(c, st, since)
         hub._roster_changed = True  # a cook may have started or closed since the snapshot
 
