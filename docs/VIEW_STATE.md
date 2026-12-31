@@ -289,6 +289,8 @@ Notes for page builders:
   below the serving temperature until that spot is checked again, and for a cut with a safe temperature until every
   probe has stayed at it for 3 min. Other hand checks over 10 min old don't count. Once there, a probe may read up to 1 F lower
   (never below the safe temperature), so the cue does not flicker.
+* `prediction.fitted_params.skip_sear` (after the pull) is the same test for a cook that still has a sear to come, before the sear
+  starts: true means skip it, the center is already at the serving temperature. A note says so too. Show nothing extra for it.
 * `plan.cookers` maps a phase to a cooker id. It is left out when the cook names no cookers.
   Show the name from `cookers`, and go by its `kind` (`oven`, `smoker` or `grill`), not by words in the id. An id is
   missing from `cookers` when this server has no record of it, e.g. for a cook from another computer: show the id then.

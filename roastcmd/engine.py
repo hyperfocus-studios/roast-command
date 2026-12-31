@@ -1234,9 +1234,10 @@ class CookEngine:
             before = e.phase
         return out
 
-    def _at_serve_temp(self, now: datetime, trusted: list[Reading], safe_ok: bool) -> bool:
+    def _at_serve_temp(self, now: datetime, trusted: list[Reading], safe_ok: bool, planned_sear: bool = False) -> bool:
         """In the rest of a cook with no sear, by readings since the roast last came out: is every meat probe at the
-        serving temperature now? With a sear the serving temperature is the one after it, so there is nothing to say yet.
+        serving temperature now? With a sear the serving temperature is the one after it, so there is nothing to say yet,
+        unless `planned_sear`: then the same test asks whether the sear is no longer needed (#583).
 
         A probe that got there still counts until it reads SERVE_CLEAR_F below, so that a wobble does not flip the
         answer, but never below the cut's safe temperature. For a cut with one, every probe must also have stayed at it
@@ -1244,7 +1245,7 @@ class CookEngine:
         that a hand check in this rest found too cold, until it is checked again. Other old hand checks don't count.
         """
         serve, safe, out = planner.serve_target_f(self.plan, self.roast.cut), safe_temp_f(self.roast.cut), self._last_out(now)
-        if serve is None or out is None or not safe_ok or planner.has_sear(self.plan):
+        if serve is None or out is None or not safe_ok or planner.has_sear(self.plan) != planned_sear:
             return False
         stays = max(serve - SERVE_CLEAR_F, safe or 0.0)
         rest: dict[str, list[Reading]] = {pid: [] for pid in self.meat_probe_ids()}
@@ -1290,6 +1291,10 @@ class CookEngine:
         at_serve = phase == Phase.REST and self._at_serve_temp(now, trusted, safe_ok)
         if at_serve:
             notes.append(f"At the serving temperature ({plan.serve_temp_f:.0f} F): carve now.")
+        skip_sear = (phase in (Phase.REST, Phase.SEAR_PREHEAT) and planner.has_sear(plan) and not self.final_rest(now)
+                     and self._at_serve_temp(now, trusted, safe_ok, planned_sear=True))
+        if skip_sear:   # the sear would take it past the serving temperature (#583)
+            notes.append("Skip the sear. Center is already at serving temperature.")
         if phase == Phase.REST and not planner.has_sear(plan):
             rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
             if not at_serve:   # "carve now" is said already
@@ -1352,7 +1357,7 @@ class CookEngine:
         return Prediction(computed_at=now, status=status, pull_time=pull, pull_time_lo=pull, pull_time_hi=pull,
                           dinner_ready_time=ready, minutes_vs_target=None if mvt is None else round(mvt, 1),
                           recommendation=None, fitted_params={"phase": phase.value, "peak_temp_f": peak_f,
-                                                              "at_serve_temp": at_serve}, notes=notes)
+                                                              "at_serve_temp": at_serve, "skip_sear": skip_sear}, notes=notes)
 
 
 def _hm(minutes: float) -> str:
