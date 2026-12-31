@@ -186,16 +186,21 @@ def test_against_prs_leaves_out_conflicts_that_come_from_master(tmp_path, monkey
     _commit(origin, "c.txt", "pr2\n")
     _git(origin, "checkout", "-q", "master")
     _commit(origin, "a.txt", "master\n")
+    _git(origin, "checkout", "-q", "-b", "pr3", "master")      # has master's a.txt, so this branch clashes with it there
+    _commit(origin, "b.txt", "pr3\n")
+    _git(origin, "checkout", "-q", "master")
+    _git(origin, "update-ref", "refs/pull/3/head", "pr3")
     _git(origin, "update-ref", "refs/pull/1/head", "pr1")
     _git(origin, "update-ref", "refs/pull/2/head", "pr2")
     repo = tmp_path / "r"
     _git(tmp_path, "clone", "-q", str(origin), "r")
     _git(repo, "checkout", "-q", "-b", "mine", "origin/master~1")
-    _commit(repo, "a.txt", "mine\n")    # clashes with master, and so looks like a clash with pr1 (in a.txt)
+    _commit(repo, "a.txt", "mine\n")    # clashes with master: looks like a clash with pr1 and pr3 (in a.txt)
     _commit(repo, "c.txt", "mine\n")    # the one real clash: with pr2
     monkeypatch.setattr(pr_ready.check, "ROOT", repo)
     if pr_ready.merge_tree("HEAD", "origin/master") is None:
         pytest.skip("git is older than 2.38 (no merge-tree --write-tree)")
-    prs = [{"number": 1, "title": "one"}, {"number": 2, "title": "two"}]
+    prs = [{"number": 1, "title": "one"}, {"number": 2, "title": "two"},
+           {"number": 3, "title": "three"}]
     notes = [f.text for f in pr_ready.against_prs("origin/master", prs, set())]
     assert len(notes) == 1 and "#2" in notes[0] and "c.txt" in notes[0] and "a.txt" not in notes[0]
