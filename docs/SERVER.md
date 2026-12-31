@@ -418,8 +418,11 @@ The server is plain HTTP for a home network, with two checks against a web page 
   so pages load, but if a proxy sends `Host: roast`, commands and live updates get a 403: pass the public name through.
 * **Origin.** A WebSocket, or a POST, PUT, PATCH or DELETE, that carries an `Origin` header is refused (403) unless
   that origin is the request's own `Host`. Requests with no `Origin` (curl, scripts) are not affected. If a proxy
-  rewrites `Host`, pass it through unchanged. The refusal is a 403 with "Roast Command: this request came from another
-  site, so it was refused." (for a WebSocket, the browser never sees a close code: the handshake fails with a 403, also when the host name is wrong).
+  rewrites `Host`, pass it through unchanged. The refusal is a 403 with the JSON
+  `{"ok": false, "message": "Roast Command: this request came from another site, so it was refused."}` (for a WebSocket, the browser never sees a close code: the handshake fails with a 403, also when the host name is wrong).
+
+The server's window shows one warning for each refused name or origin (the first 100 since it started), because a refused
+page can only say that it is reconnecting.
 
 Every response carries `Referrer-Policy: same-origin` (the key in a control URL is not sent on to other sites) and
 `X-Content-Type-Options: nosniff`. A JSON request body over 256 KB is refused with 413 (cook notes: 64 KB; a cook

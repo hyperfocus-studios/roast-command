@@ -3,20 +3,27 @@
 * Host: DNS rebinding makes a hostile page reach this server under its own name, so only IP addresses, plain
   local names and names the owner lists are served.
 * Origin: a browser sends it on a WebSocket and on a cross-site POST; it must name this server.
+* A refusal is logged once per name or origin: the page itself can only say that it is reconnecting.
 * Two response headers, and a cap on request bodies (`read_json`).
 """
 from __future__ import annotations
 
 import ipaddress
 import json
+import logging
 import os
 from urllib.parse import urlsplit
 
+log = logging.getLogger(__name__)
+
 LOCAL_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal")
+REFUSED_MAX = 100     # different refused names and origins that are logged, so a stranger cannot fill the log or memory
 BODY_MAX = 256 * 1024  # bytes. The biggest real body (a cook with several probes) is a few KB.
 # same-origin: nothing goes to another site, so the key in a control URL stays here. Not no-referrer: with it Firefox and
 # WebKit send "Origin: null" on a same-origin POST made with mode "same-origin", which `origin_ok` refuses.
 HEADERS = ((b"referrer-policy", b"same-origin"), (b"x-content-type-options", b"nosniff"))
+
+FOREIGN_ORIGIN = "Roast Command: this request came from another site, so it was refused."
 
 
 def hostname_of(host: str) -> str:
@@ -78,6 +85,17 @@ class Guard:
     def __init__(self, app, allow_hosts: list[str] | tuple[str, ...] = ()):
         self.app = app
         self.allow = list(allow_hosts)
+        self.refused: set[tuple[str, str]] = set()
+
+    def _log_refusal(self, what: str, value: str, why: str) -> None:
+        """One warning per refused name or origin. `value` comes from outside: cut short, and %r keeps it on one line."""
+        value = value[:200]
+        if (what, value) in self.refused or len(self.refused) >= REFUSED_MAX:
+            return
+        self.refused.add((what, value))
+        log.warning("refused a request %s %r: %s", what, value, why)
+        if len(self.refused) == REFUSED_MAX:
+            log.warning("%d different names and origins were refused; more are not logged until the server restarts", REFUSED_MAX)
 
     async def __call__(self, scope, receive, send):
         kind = scope["type"]
@@ -85,19 +103,24 @@ class Guard:
             return await self.app(scope, receive, send)
         h = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
         host = h.get("host")
-        status, text = 0, ""
+        status, body, media = 0, b"", b""
         if not host_allowed(host, self.allow):
-            status, text = 421, rejection_text(host or "")
+            status, body, media = 421, rejection_text(host or "").encode(), b"text/plain; charset=utf-8"
+            self._log_refusal("for the name", hostname_of(host or ""),
+                              "if this is your own address, start the server with --allow-host and that name")
         elif (kind == "websocket" or scope["method"] in ("POST", "PUT", "PATCH", "DELETE")) \
                 and not origin_ok(h.get("origin"), host):
-            status, text = 403, "Roast Command: this request came from another site, so it was refused.\n"
+            status, media = 403, b"application/json"
+            body = json.dumps({"ok": False, "message": FOREIGN_ORIGIN}).encode()
+            self._log_refusal("from the origin", (h.get("origin") or "").lower(),
+                              "it is not the address the server was asked for. A page on another site was refused, or a proxy "
+                              "changes the Host header (docs/SERVER.md, \"What the server refuses\")")
         if status:
             if kind == "websocket":
                 await receive()  # the connect message
                 return await send({"type": "websocket.close", "code": 1008})
-            body = text.encode()
             await send({"type": "http.response.start", "status": status, "headers": [
-                (b"content-type", b"text/plain; charset=utf-8"), (b"content-length", str(len(body)).encode()), *HEADERS]})
+                (b"content-type", media), (b"content-length", str(len(body)).encode()), *HEADERS]})
             return await send({"type": "http.response.body", "body": body})
 
         async def send_with_headers(msg):
