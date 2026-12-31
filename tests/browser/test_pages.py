@@ -8709,3 +8709,75 @@ def test_a_transmitter_that_goes_quiet_while_the_dialog_is_open_cannot_be_saved(
     assert page.locator("[data-jack]").count() == 0          # lost ones and unplugged probes offer no button
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def test_a_past_cook_downloads_as_a_zip_without_its_crew(browser, live):
+    import zipfile
+
+    from roastcmd.models import CrewMember
+    base, hub, post = live
+    post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})
+    cid = hub.store.list_cooks()[0]
+    hub.store.save_crew(cid, (CrewMember("Mike"),))
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/debrief.html?cook={cid}&key={LIVE_KEY}")
+    with page.expect_download() as got:
+        page.get_by_role("button", name="Download cook").click()
+    assert got.value.suggested_filename == f"cook-{cid}.zip" and LIVE_KEY not in got.value.url
+    with zipfile.ZipFile(got.value.path()) as z:
+        assert "crew" not in json.loads(z.read("roast.json"))
+        assert "rtl433_raw.jsonl" not in z.namelist()
+    page.wait_for_function("document.getElementById('exportMsg').textContent === 'Download started'")
+    assert page.locator("#exportBtn").is_enabled()
+    page.close()
+    assert not problems, problems
+
+
+def test_an_export_waits_for_unsaved_changes(browser, live):
+    """The zip holds only what is saved."""
+    from roastcmd.models import Phase, PhaseEvent, Roast
+    from roastcmd.profiles import plan_for
+    base, hub, _ = live
+    t = datetime.now(timezone.utc) - timedelta(hours=4)
+    cid = hub.store.create(Roast(9, 9, 19, ribs=4, start_temp_f=38), plan_for(), t, "rib")
+    for hours, phase in enumerate((Phase.LOW_ROAST, Phase.REST, Phase.DONE)):
+        hub.store.append_event(cid, PhaseEvent(t + timedelta(hours=hours), phase))
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/debrief.html?cook={cid}&key={LIVE_KEY}")
+    said = "document.getElementById('exportMsg').textContent === "
+    page.locator("#notes").fill("oven ran hot")
+    page.locator("#noteAddBtn").click()
+    page.locator("#noteText").fill("fan on")
+    asked: list[str] = []
+    page.on("request", lambda r: asked.append(r.url) if "/export" in r.url else None)
+    page.get_by_role("button", name="Download cook").click()
+    page.wait_for_function(said + "'Not downloaded: save changes to log and notes first'")
+    assert not asked
+    page.locator("#noteCancel").click()
+    page.locator("#saveBtn").click()
+    page.wait_for_function("document.getElementById('saveMsg').textContent === 'Saved'")
+    with page.expect_download():
+        page.get_by_role("button", name="Download cook").click()
+    page.close()
+    assert not problems, problems
+
+
+def test_a_failed_export_says_why_and_view_only_has_no_export(browser, live):
+    base, hub, post = live
+    post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})
+    cid = hub.store.list_cooks()[0]
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/debrief.html?cook={cid}")
+    page.wait_for_selector("#debrief:not([hidden])")
+    assert page.locator("#exportBox").is_hidden()
+    page.goto(f"{base}/debrief.html?cook={cid}&key={LIVE_KEY}")
+    page.route("**/export?*", lambda r: r.fulfill(status=413, json={"ok": False, "message": "this cook is too big to export"}))
+    page.get_by_role("button", name="Download cook").click()
+    page.wait_for_function("document.getElementById('exportMsg').textContent === 'Not downloaded: this cook is too big to export'")
+    page.unroute("**/export?*")
+    page.route("**/export?*", lambda r: r.abort())
+    page.get_by_role("button", name="Download cook").click()
+    page.wait_for_function("document.getElementById('exportMsg').textContent === 'Not downloaded: server unreachable'")
+    assert page.locator("#exportBtn").is_enabled()
+    page.close()
+    assert not problems, problems
