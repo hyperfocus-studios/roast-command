@@ -1,9 +1,10 @@
 """A probe that slips toward the outside must not make the meat look done or safe (#194)."""
+import random
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from roastcmd import debrief as db
+from roastcmd import debrief as db, spikes
 from roastcmd.engine import CookEngine
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
 from roastcmd.profiles import plan_for
@@ -795,3 +796,85 @@ def test_the_rest_forecast_leaves_the_slip_out(tmp_path):
     before = off()
     confirm(s, 70.5)
     assert off() < before / 2
+
+
+# ------------------------------------------------------------------ the quick search gives the slow rule's answer (#614)
+
+COOKS = 150
+
+
+def slow_move(seen, r):
+    """The rule of `spikes._move` written out plainly: for each reading, search for the warmest one up to it."""
+    old = [x for x in seen if r.t - x.t <= spikes.SAME_SPOT_FOR] or seen[-1:]
+    for x in reversed([x for x in old if r.t - x.t <= spikes.MOVED_WINDOW] or old[-1:]):
+        where_it_was = max(y.temp_f for y in old if y.t <= x.t)
+        if r.temp_f <= where_it_was + spikes.SAME_SPOT_F:
+            continue
+        gap = max((r.t - x.t).total_seconds() / 60.0, 0.0)
+        if r.source == "manual":
+            limit = max(spikes.MOVED_F[True], spikes.MEAT_F_PER_MIN * gap)
+        else:
+            limit = spikes.MOVED_F[False] + spikes.MEAT_F_PER_MIN * gap
+        if r.temp_f - x.temp_f > limit:
+            return spikes.ProbeMove(r.probe_id, r.t, x.temp_f, r.temp_f, gap, spikes._began(old, x))
+    return None
+
+
+def random_cook(rng):
+    """(readings, confirmations): several lines that warm up, slip at once or slowly, come out and go back, with hand
+    checks, equal times, gaps and sometimes a few readings out of order."""
+    rs, confirmed = [], []
+    end = rng.uniform(20, 90)
+    for pid in ["tp08s-1", "tp08s-2", "manual-meat-1", "manual-meat-2"][rng.randrange(3):]:
+        by_hand = pid.startswith("manual")
+        every = rng.choice([3, 8, 20] if by_hand else [.2, .2, .5, 1, 4])
+        m, level, off, drift = rng.uniform(0, 5), rng.uniform(40, 130), 0.0, 0.0
+        while m < end:
+            if rng.random() < .04:      # a jump, out of the meat, a slow slip, or back where it was
+                off, drift = rng.choice([(rng.uniform(4, 40), 0.0), (-rng.uniform(5, 50), 0.0),
+                                         (off, rng.uniform(.3, 6)), (0.0, 0.0)])
+            off += drift
+            drift = 0.0 if off > 30 else drift
+            rs.append(rd(m, round(level + m * .4 + off + rng.uniform(-.5, .5), 1), pid, "manual" if by_hand else "rtl_433"))
+            if rng.random() < .03:
+                confirmed.append((rs[-1].t + timedelta(minutes=rng.choice([0, .1, 1])), pid))
+            m += rng.choice([0, every, every, every, every, 1.5 * every, 40 if rng.random() < .03 else every])
+    rs.sort(key=lambda r: r.t)
+    if rng.random() < .3:
+        for _ in range(5):
+            i, j = rng.randrange(len(rs)), rng.randrange(len(rs))
+            rs[i], rs[j] = rs[j], rs[i]
+    return rs, sorted(confirmed)
+
+
+def test_the_quick_search_finds_the_same_moves_as_the_slow_rule(monkeypatch):
+    rng = random.Random(614)
+    quick_move, found, confirmed_slips = spikes._move, 0, 0
+
+    def answer(move, rs, confirmed):
+        monkeypatch.setattr(spikes, "_move", move)
+        slips = []
+        return *moved_probes(rs, confirmed, slips), slips
+
+    for n in range(COOKS):
+        rs, confirmed = random_cook(rng)
+        for c in (confirmed, []):
+            want = answer(slow_move, rs, c)
+            assert answer(quick_move, rs, c) == want, f"cook {n}"
+            found += len(want[1])
+            confirmed_slips += len(want[2])
+    assert found > COOKS / 2 and confirmed_slips > COOKS / 4        # the cooks do hold what this is about
+
+
+@pytest.mark.parametrize("rs", [
+    [rd(0, 125), rd(1, 140), rd(1, 120), rd(1.2, 143)],         # equal times: the 140 counts for the 120 too
+    [rd(0, 125), rd(1, 120), rd(1, 140), rd(1.2, 143)],
+    [rd(0, 125), rd(2, 140), rd(1, 120), rd(2.2, 143)],         # out of order: a later 140 does not count for the 120
+    [rd(0, 140), rd(45, 100), rd(90, 148)],                     # nothing recent: only the last reading is compared with
+    [rd(0, 60), rd(31, 160)],                                   # too fast even for a gap that long
+    [typed(0, 140), typed(1, 100), typed(12, 143), typed(13, 170)],
+    [rd(0, float("nan")), rd(1, 100), rd(1.2, 130)],            # a value that is not a number changes nothing
+])
+def test_the_quick_search_with_ties_order_and_gaps(rs):
+    for i in range(1, len(rs)):
+        assert spikes._move(rs[:i], rs[i]) == slow_move(rs[:i], rs[i])

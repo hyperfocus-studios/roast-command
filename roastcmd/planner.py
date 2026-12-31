@@ -65,6 +65,25 @@ def rest_minutes(plan: CookPlan) -> float:
     return max(plan.rest_min, plan.sear_preheat_min) if has_sear(plan) else plan.rest_min
 
 
+# How long after the pull a rest may be stretched to wait for dinner before the sear (CookEngine.rest_end, #398), for every cut.
+# A longer planned rest wins. A food-safety choice: do not raise it toward 2 hours, and never show it as a safe time. No source
+# covers a rest between oven and sear, so none of these settles it:
+# - USDA: no more than 2 hours between 40 and 140 F, 1 hour if the air is above 90 F. The sear, the final rest and the meal use
+#   the other 30 min. It does not say when the clock starts.
+#   https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/food-safety-basics/danger-zone-40f-140f
+# - FSIS Stabilization Guideline (2021), Table 1, for processors cooling fully cooked meat and poultry, pork included: 130 to
+#   80 F in 1.5 hours at most. Beef pulled below 130 F is not fully cooked in its terms, and for meat held hot it is stricter.
+#   https://ncagr.gov/meat-poultry-inspection/Appendix-B12-2021/download
+# - A reverse-sear recipe (Lynne Curry, Fine Cooking) rests a beef roast under foil for up to 2 hours before the sear. Beef only.
+#   https://www.ajc.com/lifestyles/food--cooking/reverse-sear-your-prime-rib-with-this-genius-trick/VnI3cdpBFVjdoVhFuUaFKI/
+# A shorter limit would not get the roast eaten sooner: it would wait after the sear instead, until the same dinner time.
+MAX_STRETCHED_REST_MIN = 90.0
+
+# A stretched rest that leaves the center this far (F) below where it was at the pull is one to warn about: the roast will be cool at
+# dinner (CookEngine.rest_oven, `cool`). It is about how the roast eats, not about food safety. By the model, small roasts pass it (tri-tip, a
+# 4 lb pork loin) and large ones do not.
+COOL_BELOW_PULL_F = 10.0
+
 # Minutes a seared roast stands before it is carved: its center goes on rising for that long at least.
 STAND_MIN = 10
 
@@ -485,6 +504,17 @@ def rest_rise_f(params, field_at_pull_c: np.ndarray, rho: float, rest_min: float
     steps = int(max(rest_min, 1) + REST_CURVE_EXTRA_MIN)
     fld = simulate(p, field_at_pull_c, np.full(steps, f2c(room_f)), evap=True)
     s = c2f(temp_at(fld, rho))
+    return s - s[0]
+
+
+def wait_change_f(params, field_at_pull_c: np.ndarray, rho: float, plan: CookPlan) -> np.ndarray:
+    """Model change (F) at radial position rho in a rest stretched for a later dinner, one value a minute from the pull to
+    MAX_STRETCHED_REST_MIN: as the plan rests the roast until the planned rest is over, then under foil, as the cook is told."""
+    planned = min(max(0, round(plan.rest_min)), round(MAX_STRETCHED_REST_MIN))
+    room = f2c(REST_ROOM_F)
+    first = simulate(_rest_params(params, plan.rest_uncovered), field_at_pull_c, np.full(planned, room))
+    then = simulate(_rest_params(params, False), first[-1], np.full(round(MAX_STRETCHED_REST_MIN) - planned, room))
+    s = c2f(temp_at(np.vstack([first, then[1:]]), rho))
     return s - s[0]
 
 

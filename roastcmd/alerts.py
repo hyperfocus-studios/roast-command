@@ -263,7 +263,7 @@ def step_dues(eng: CookEngine) -> dict[str, datetime]:
     pull = eng.phase_start(Phase.REST) or pre
     if pull is None:
         return due
-    rest_end = pull + timedelta(minutes=plan.rest_min)
+    rest_end = eng.rest_end(pull)   # later than planned when it waits for dinner (#398)
     first = pull + timedelta(minutes=PREHEAT_GRACE_MIN)
     due["rest-over"] = due["sear-in"] = rest_end   # with no oven reading it waits for "heated"
     due["preheat-missed"] = max(rest_end, first)

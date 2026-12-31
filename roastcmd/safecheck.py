@@ -10,6 +10,9 @@ the rest, and so was every other check on its line in those 10 minutes. One that
 spot, and a later check that was in line does not undo that. A probe that jumped before it got there may be in another
 spot than it was at the check, even if a hand check agreed with it since.
 
+A radio probe that was used and then went silent below the safe temperature, with no reading at the pull or in the rest,
+is not confirmed (#579): see `silent_probes`.
+
 A probe position the cook confirmed (#455) does not count as a check: both callers pass `CookEngine.unchecked_moves`.
 """
 from __future__ import annotations
@@ -76,6 +79,34 @@ def safe_result(readings: Iterable[Reading], meat_ids: Iterable[str], trusted: l
     # safe_peaks still counts one that disagreed with a probe that may have moved
     highest, doubt = safe_peaks([r for r in trusted if id(r) in counted], moves, safe_f, held)
     return highest, doubt, skipped
+
+
+def silent_probes(readings: Iterable[Reading], meat_ids: Iterable[str], pull: datetime, end: datetime | None,
+                  safe_f: float, t_in: datetime | None) -> list[Reading]:
+    """The last reading of each radio meat probe that went silent below `safe_f` before the pull (#579).
+
+    A probe with no reading in the 10 minutes before the pull or in the rest says nothing about where it ended, and
+    the others must not decide alone. A typed-in check in the rest settles it only if it read `safe_f` or more and was
+    taken after the probe's last reading: it is the check the note asks for, at the spot `safe_spot` names. One from
+    before that, or before the pull, does not. A probe whose readings all fall before roast in was never in the meat.
+    Typed-in lines are not radio probes: they are judged by `safe_result`."""
+    readings = list(readings)
+    silent = []
+    for pid in meat_ids:
+        rs = [r for r in readings if r.probe_id == pid]
+        if not rs or any(r.source == "manual" for r in rs):
+            continue
+        before, rest, at_pull = around_pull(rs, pull, end)
+        if rest or at_pull is not None or not before:
+            continue
+        last = before[-1]
+        if last.temp_f >= safe_f or (t_in is not None and last.t < t_in):
+            continue
+        settled = any(r.source == "manual" and pull < r.t and (end is None or r.t < end)
+                      and r.t > last.t and r.temp_f >= safe_f for r in readings)
+        if not settled:
+            silent.append(last)
+    return silent
 
 
 def in_line(check: Reading, readings: list[Reading]) -> bool:

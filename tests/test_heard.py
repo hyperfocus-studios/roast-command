@@ -6,6 +6,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from roastcmd import device_models, heard
@@ -142,7 +143,7 @@ def test_without_a_radio_the_list_is_empty_and_says_so(tmp_path):
         assert c.get("/api/radio/heard").json() == {
             "radio": False, "running": False, "full": False, "others": 0, "devices": [],
             "summary": {"ours": 0, "others": 0, "lost": 0, "weak": 0, "connected": 0, "not_heard": 0,
-                        "radio_silent": False, "receiver_error": None, "receiver_message": None, "worst": None},
+                        "radio_silent": False, "start_error": None, "receiver_error": None, "receiver_message": None, "worst": None},
             "unheard": []}
 
 
@@ -322,3 +323,17 @@ def test_a_bluetooth_sighting_without_signal_or_battery_says_so_with_nulls():
     reg.observe(Sighting("ble", "TP930", "1", T0, band="2.4 GHz"))
     d, = reg.snapshot(T0)
     assert (d["rssi_db"], d["rssi_age_s"], d["battery_pct"], d["signal_scale"], d["battery_reported"]) == (None, None, None, None, True)
+
+
+def test_a_radio_that_could_not_start_says_why_in_the_summary(tmp_path):
+    """#584: a probe map that is missing used to leave "the radio is not running" with no reason."""
+    from roastcmd.radio import RadioError, RadioService
+    r = RadioService("rtl_433", str(tmp_path / "probes.json"))
+    with pytest.raises(RadioError):
+        r.start(lambda _r: None)
+    assert "no such file" in r.start_error and "probes.json" in r.start_error
+    hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key="k")
+    hub.radio = r
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        j = c.get("/api/radio/heard", headers=KEY).json()
+    assert j["running"] is False and j["summary"]["start_error"] == r.start_error
