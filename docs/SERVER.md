@@ -135,6 +135,9 @@ an alert down on every page and stops its sound (`alerts.ended_steps`, `alarm_ov
 Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast,
 its notes and the pages' text in the rest and the preheat (State `rest_oven`) use too. With no oven probe reading, the
 "check the oven" step and the alarm to start the sear both wait for the end of the rest and the planned preheat.
+When the rest ends is also decided in one place, `CookEngine.rest_end`: with a sear, a rest waits for a later dinner, at most until
+90 min after the pull (`docs/VIEW_STATE.md`, #398). "The rest" in the table is that one. When the dinner time moves the end of the
+rest past an alert that is up, the alert is taken down and sounds again at its new time.
 
 | Alert | Level | When |
 |---|---|---|
@@ -333,12 +336,17 @@ python -m roastcmd.archive export COOK_ID [-o FILE] [--raw] [--no-names]     # w
 python -m roastcmd.archive import FILE
 ```
 
+On a page: open the cook under Past cooks and use "Export this cook" (only with the control key). It always leaves out the crew's names and the raw radio log. There is no import button yet.
+
 The server does the same with `GET /api/cooks/{id}/export` and `POST /api/cooks/import`, both with the
 control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
 
 * The raw radio log is left out unless you ask for it (`--raw`, `?raw=1`), because it holds every nearby
   thermometer heard during the cook, not only yours, with their ids, so look before you share it. It comes from `data/radio/`, cut to the cook's time span (from 5 min before its first
   reading or event to 5 min after its last), or from the cook's folder for a cook from before. Nothing needs it unless the cook has no radio readings in `readings.jsonl`.
+* `export.json` in the zip holds the cook's GUID, the app versions that opened it (`runs`) and the version that made the zip (`exported_by`).
+  An import keeps the GUID, so copies of one cook can be matched even when the import gave it another id. A version from before GUIDs still
+  imports the zip. An older cook gets its GUID when it is next opened or exported, and the versions that opened it before that are not known.
 * The names of the people on the cook (`roast.crew`, #221) are included by default. Leave them out with `--no-names` or `?names=0`. What
   stays: names in the notes (`notes.txt`, timed notes, event notes) and in the cook's name, which is in the cook id and the zip's file name.
   An import keeps the names it can read and drops the rest, never refusing the cook for them.
@@ -473,7 +481,7 @@ a login can refuse that request; the pages then work but do not install.
 * Readings go out in batches, at most once a second. `state` goes out on every change and at
   least every 60 s.
 * `schedule` is derived: rest starts at the (predicted) pull. The oven heats to sear
-  temperature during the rest, so the sear starts at max(pull + rest, pull + sear preheat), and
+  temperature during the rest, so the sear starts at max(end of the rest, pull + sear preheat), and
   done is the sear start + sear minutes, or now if the sear has run over. On the final rest after the sear, done is when
   that rest was marked, or now while the cut is "NOT SAFE YET" (then the reading that cleared it). An oven probe that reads sear temperature after the pull removes the preheat:
   the sear then starts at the end of the rest, or now if that has passed. Phases that have already happened carry their actual

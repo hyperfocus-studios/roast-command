@@ -198,10 +198,11 @@ export function dinnerLine(st, dinner) {
   const buffer = ['setup', 'low_roast'].includes(st.phase) ? Math.round((st.plan || {}).buffer_min || 0) : 0;
   return `Dinner at ${ampm(dinner)}` + (buffer ? ` · ${buffer} min buffer` : '');
 }
-// Rest end = pull + rest_min (the sear preheat may overlap the rest).
+// Rest end: the server's answer, which waits for a later dinner (CookEngine.rest_end), else pull + rest_min (the sear
+// preheat may overlap the rest).
 export function restEnd(st, pt) {
   const r = pt.t.rest; if (r == null) return null;
-  const e = r + ((st.plan || {}).rest_min ?? 30) * MIN;
+  const e = T(st.rest_oven?.rest_end) ?? r + ((st.plan || {}).rest_min ?? 30) * MIN;
   return pt.t.sear != null ? Math.min(e, pt.t.sear) : e;
 }
 // Meat probes are pulled before the sear: silence then is expected, not a fault.
