@@ -8601,3 +8601,50 @@ def test_a_transmitter_that_goes_quiet_while_the_dialog_is_open_cannot_be_saved(
     assert page.locator("[data-jack]").count() == 0          # lost ones and unplugged probes offer no button
     page.close()
     assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("names", [True, False])
+def test_a_past_cook_downloads_as_a_zip_with_or_without_its_crew(browser, live, names):
+    import zipfile
+
+    from roastcmd.models import CrewMember
+    base, hub, post = live
+    post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})
+    cid = hub.store.list_cooks()[0]
+    hub.store.save_crew(cid, (CrewMember("Mike"),))
+    post(f"/api/cooks/{cid}/command", {"cmd": "phase", "args": {"phase": "low_roast"}})
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/debrief.html?cook={cid}&key={LIVE_KEY}")
+    if not names:
+        page.get_by_label("Leave out crew names").check()
+    with page.expect_download() as got:
+        page.get_by_role("button", name="Download cook").click()
+    assert got.value.suggested_filename == f"cook-{cid}.zip" and LIVE_KEY not in got.value.url
+    with zipfile.ZipFile(got.value.path()) as z:
+        assert json.loads(z.read("roast.json")).get("crew", []) == ([{"name": "Mike"}] if names else [])
+        assert "rtl433_raw.jsonl" not in z.namelist()
+    page.wait_for_function("document.getElementById('exportMsg').textContent === 'Downloaded'")
+    assert page.locator("#exportBtn").is_enabled()
+    page.close()
+    assert not problems, problems
+
+
+def test_a_failed_export_says_why_and_view_only_has_no_export(browser, live):
+    base, hub, post = live
+    post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})
+    cid = hub.store.list_cooks()[0]
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/debrief.html?cook={cid}")
+    page.wait_for_selector("#debrief:not([hidden])")
+    assert page.locator("#exportBox").is_hidden()
+    page.goto(f"{base}/debrief.html?cook={cid}&key={LIVE_KEY}")
+    page.route("**/export?*", lambda r: r.fulfill(status=413, json={"ok": False, "message": "this cook is too big to export"}))
+    page.get_by_role("button", name="Download cook").click()
+    page.wait_for_function("document.getElementById('exportMsg').textContent === 'Not downloaded: this cook is too big to export'")
+    page.unroute("**/export?*")
+    page.route("**/export?*", lambda r: r.abort())
+    page.get_by_role("button", name="Download cook").click()
+    page.wait_for_function("document.getElementById('exportMsg').textContent === 'Not downloaded: server unreachable'")
+    assert page.locator("#exportBtn").is_enabled()
+    page.close()
+    assert not problems, problems

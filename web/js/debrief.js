@@ -143,6 +143,7 @@ function renderDebrief(d) {
 
   crew(d);
   notes(d);
+  exporter(d);
   status('');
   $('debrief').hidden = false;
 }
@@ -399,6 +400,32 @@ function notes(d) {
       if (r.ok && j.ok) { saved = j.notes; say(dirty() ? 'Not saved' : 'Saved'); } else say(`Not saved: ${j.message || `the server answered ${r.status}`}`, true);
     } catch (err) { say('Not saved: server unreachable', true); }
     $('saveBtn').disabled = false;
+  });
+}
+
+// The zip is fetched, not linked to: a link would put the control key in the address and the browser's history.
+function exporter(d) {
+  if (!d.can_control) return;   // the server gives the zip only to a page with the control key
+  const msg = $('exportMsg'), say = (text, err) => { msg.textContent = text; msg.className = err ? 'err' : ''; };
+  $('exportBox').hidden = false;
+  $('exportForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (FIXTURE) { say('Fixture mode: not downloaded'); return; }
+    $('exportBtn').disabled = true; say('Preparing…');
+    try {
+      const r = await fetch(`/api/cooks/${encodeURIComponent(d.id)}/export?names=${$('exportNoNames').checked ? 0 : 1}`, { headers: { 'X-Roast-Key': KEY } });
+      if (r.ok) {
+        const url = URL.createObjectURL(await r.blob());
+        const name = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '');
+        h('a', { href: url, download: name ? name[1] : 'cook.zip' }).click();
+        setTimeout(() => URL.revokeObjectURL(url), 60e3);   // some browsers read it after the click
+        say('Downloaded');
+      } else {
+        const j = await r.json().catch(() => null);
+        say(`Not downloaded: ${(j && j.message) || `the server answered ${r.status}`}`, true);
+      }
+    } catch (err) { say('Not downloaded: server unreachable', true); }
+    $('exportBtn').disabled = false;
   });
 }
 

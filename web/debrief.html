@@ -75,6 +75,15 @@
       <div class="go"><button type="submit" id="saveBtn">Save notes</button><span id="saveMsg" role="status"></span></div>
     </form>
   </section>
+  <section class="p" id="exportBox" aria-labelledby="exportH" hidden>
+    <h2 class="rc-title" id="exportH">Export this cook</h2>
+    <p class="notes">Download a zip of its readings, forecasts, alerts, and notes.</p>
+    <form id="exportForm">
+      <label class="check"><input type="checkbox" id="exportNoNames"> Leave out crew names</label>
+      <p class="why">Names in notes and in the cook&rsquo;s name stay.</p>
+      <div class="go"><button type="submit" id="exportBtn">Download cook</button><span id="exportMsg" role="status"></span></div>
+    </form>
+  </section>
   <section class="p logp" aria-labelledby="logH">
     <h2 class="rc-title" id="logH">Log</h2>
     <div class="seg" id="logFilter" role="group" aria-label="Show in the log"><button type="button" data-f="all" aria-pressed="true">All</button><button type="button" data-f="alerts" aria-pressed="false">Alerts</button><button type="button" data-f="phases" aria-pressed="false">Phases</button><button type="button" data-f="readings" aria-pressed="false">Readings</button><button type="button" data-f="oven" aria-pressed="false">Oven</button><button type="button" data-f="notes" aria-pressed="false">Notes</button></div>
