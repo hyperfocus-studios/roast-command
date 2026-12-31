@@ -6,6 +6,7 @@ import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin,
 import { prefs, save } from './prefs.js';
 import { mountSimulations } from './simulations.js';
 import { choice } from './choice.js';
+import { mountSystemsCheck } from './systems-check.js';
 
 // Example measurements, replaced by the chosen cut's until the cook enters their own. The method fields (METHOD) are filled in from the chosen cook profile.
 const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38, quality: 'unstated' };   // quality: what the cook says about the cut; saved with the roast, never sent to the planner
@@ -501,6 +502,8 @@ const cookerPlan = () => (cookers?.some(c => c.id === cooker) ? { cookers: { low
 // than one oven air probe nothing starts checked, so a first cook can't take the other oven's probes by
 // default. Start then waits until a probe is checked or "no radio probes" is chosen.
 let ov = null, noProbes = false, pickerSig = '';
+// The systems check (#603): the radio and each probe selected here. It only warns; gate() decides when Start works.
+const systems = mountSystemsCheck(() => ({ mode: ov?.mode, probes: ov ? ov.probes || [] : null, on: id => !!pick[id]?.on, none: noProbes }), () => loadOverview());
 // probe_id -> {on, how: 'share' | 'move', touched: the user set it, heldAt: who held it then}
 const pick = {};
 const ovens = () => (ov?.probes || []).filter(p => p.role === 'ambient').length;
@@ -531,7 +534,7 @@ async function loadOverview() {
 function renderPicker() {
   const ps = ov?.probes || [], others = running();
   $('probeSec').hidden = !ps.length;
-  if (!ps.length) return;
+  if (!ps.length) { systems.render(); return; }
   $('probeSub').textContent = others.length
     ? `${others.map(c => c.name || c.cook_id).join(' and ')} ${others.length > 1 ? 'are' : 'is'} running. Select the probes in this roast and its oven. A probe in another cook moves here when you select it; an oven air probe can be shared when both roasts are in the same oven.`
     : ovens() > 1 ? 'The probe map has probes for more than one oven. Select this roast\'s meat probes and its oven\'s air probe; leave the others free for the next cook.'
@@ -574,6 +577,7 @@ function syncPicker() {
   }
   if ($('pk-none')) $('pk-none').checked = noProbes;
   $('probeNeed').hidden = probesChosen();
+  systems.render();
   startFromProbe();
 }
 // The starting temperature follows the coldest selected meat probe that is reporting (seen in the last two minutes, by the
@@ -697,5 +701,5 @@ store.subscribe((v, why) => {
 });
 // With several cooks the bare socket is closed; this page stays (it lists them through the overview).
 store.start({ onCooks: () => loadOverview() });
-render(null); loadProfiles(); loadCookers(); loadPast(); loadOverview();
-if (!FIXTURE) setInterval(loadOverview, 10000);
+render(null); loadProfiles(); loadCookers(); loadPast(); loadOverview(); systems.load();
+if (!FIXTURE) setInterval(() => { loadOverview(); systems.load(); }, 10000);
