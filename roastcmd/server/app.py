@@ -360,6 +360,7 @@ class Hub:
             self._flag(sl, level, nid, now)
             if about:
                 sl.session.notice_about[nid.partition("/")[2]] = about
+                sl.session.notice_at[nid.partition("/")[2]] = now   # notice_over names the notice by id and t
             self._notices.append({"type": "notice", "id": nid, "level": level,
                                   "text": text, "t": now, "cook_id": sl.cid, "cook_name": sl.name,
                                   **extra})
@@ -867,6 +868,7 @@ class Hub:
             for at, x in self._recent:
                 if now - at >= RECENT_S and x["cook_id"] in self.slots:   # too old to be sent again: forget what it depends on
                     self.slots[x["cook_id"]].session.notice_about.pop(x["id"].partition("/")[2], None)
+                    self.slots[x["cook_id"]].session.notice_at.pop(x["id"].partition("/")[2], None)
             self._recent = [(at, x) for at, x in self._recent if now - at < RECENT_S]
             if n["type"] == "notice":
                 self._recent.append((now, n))
