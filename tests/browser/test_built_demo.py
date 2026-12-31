@@ -65,19 +65,28 @@ def _top(page, selector):
     return page.evaluate("s => Math.round(document.querySelector(s).getBoundingClientRect().top)", selector)
 
 
+def _wait_for_bar(page):
+    """Until the scrub bar has its stylesheet and the page has made room for it. scrub.js measures the bar once before
+    scrub.css is applied (0px) and again after, so a value alone does not mean the layout is final."""
+    page.wait_for_selector("#scrub-r:not([disabled])")
+    page.wait_for_function("""() => {
+      const bar = document.querySelector('.scrub'), clear = document.documentElement.style.getPropertyValue('--scrub-clear');
+      return getComputedStyle(bar).position === 'fixed' && parseInt(clear) > 0
+        && Math.abs(parseFloat(clear) - (innerHeight - bar.getBoundingClientRect().top)) <= 1;
+    }""")
+
+
 @pytest.mark.parametrize("w, h", [(1920, 1080), (1440, 900)])
 def test_the_dashboard_fits_a_large_window_under_the_strip(open_page, w, h):
     page = open_page("demo/index.html?fixture=1&play=1", w, h)
-    page.wait_for_selector("#scrub-r:not([disabled])")
-    page.wait_for_function("document.documentElement.style.getPropertyValue('--scrub-clear') !== ''")
+    _wait_for_bar(page)
     assert page.evaluate("document.documentElement.scrollHeight - innerHeight") == 0
 
 
 @pytest.mark.parametrize("w, h", [(1440, 900), (1366, 768), (1280, 720), (1024, 600), (820, 1100), (390, 844)])
 def test_the_log_still_scrolls_clear_of_the_scrub_bar(open_page, w, h):
     page = open_page("demo/index.html?fixture=1&play=1", w, h)
-    page.wait_for_selector("#scrub-r:not([disabled])")
-    page.wait_for_function("document.documentElement.style.getPropertyValue('--scrub-clear') !== ''")
+    _wait_for_bar(page)
     page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
     log, bar = page.evaluate("['.log', '.scrub'].map((s, i) => document.querySelector(s).getBoundingClientRect()[i ? 'top' : 'bottom'])")
     assert log <= bar

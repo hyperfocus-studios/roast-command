@@ -155,8 +155,8 @@ end without an error. Then start the server again (`docker compose start`).
 
 **A restore can lose cooks.** It overwrites every file that has the same name in the backup, so a cook you went on with
 after the backup loses what was added since. Do the steps in order, in the folder that holds `compose.yaml` and
-`roast-data.tgz`. On a new machine, run `docker compose up -d` once first. If you use a `./data` folder, write
-`-v "$PWD/data":/data` in place of `-v roast-data:/data` in every command below.
+`roast-data.tgz`. On a new machine, run `docker compose up -d` once first (with `--build` in a checkout). If you use a
+`./data` folder, write `-v "$PWD/data":/data` in place of `-v roast-data:/data` in every command below.
 
 1. Stop the server, and keep it stopped until the last step. A running server can write to the files while you replace them.
 
