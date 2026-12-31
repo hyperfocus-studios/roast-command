@@ -90,9 +90,10 @@ def live(tmp_path):
 
 def everything(api, cid):
     """Every tool, for a cook and without one."""
+    dinner = (datetime.now().astimezone() + timedelta(hours=3)).replace(microsecond=0).isoformat()   # a fixed 18:00 has passed by evening
     return [tools.list_cooks(api), tools.get_cook(api, cid), tools.get_history(api, cid), tools.get_debrief(api, cid),
-            tools.what_if(api, cid, oven_f=275, dinner_time="18:00", rest_min=20, rest_uncovered=True),
-            tools.plan_cook(api, "pork-loin", 4.2, 10, 12.5, "18:00"), tools.list_profiles(api),
+            tools.what_if(api, cid, oven_f=275, dinner_time=dinner, rest_min=20, rest_uncovered=True),
+            tools.plan_cook(api, "pork-loin", 4.2, 10, 12.5, dinner), tools.list_profiles(api),
             tools.list_profiles(api, "pork-loin"), tools.search_help("where does the probe go")]
 
 
@@ -297,13 +298,14 @@ def test_a_past_cook_says_if_it_was_simulated_or_imported(live, source, marker, 
 
 
 def test_a_what_if_puts_both_plans_side_by_side(live):
-    cid = live.cook(dinner_time=(live.now + timedelta(hours=4)).isoformat())
+    cid = live.cook(dinner_time=(live.now + timedelta(hours=4)).isoformat(), buffer_min=20)
     live.roast(cid)
     out = tools.what_if(live.api, oven_f=300, rest_min=40, rest_uncovered=True)
     was, new = out["current_plan"], out["changed_plan"]
     assert out["cook_id"] == cid and out["asked"] == {"oven_f": 300, "rest_min": 40, "rest_uncovered": True}
     assert new["plan"].items() >= {"oven_set_to_f": 300, "rest_min": 40, "rest": "uncovered"}.items() and was["plan"]["rest"] == "tented"
     assert out["difference"]["pull"].endswith("min earlier") and "Nothing was changed" in out["about"] and "warning" not in out
+    assert live.hub.find(cid).eng.plan.buffer_min == 20 and "against the plan" not in out["about"]   # versus_dinner_time is of dinner (#262)
     for side in (was, new):
         assert side["forecast"]["pull_time_80pct_range"] and side["forecast"]["dinner_ready"] and side["forecast"]["versus_dinner_time"]
         assert "rule of thumb" in side["center_at_end_of_rest_f"]["not_known"]
@@ -723,3 +725,22 @@ def test_the_final_rest_has_no_expected_peak(estimated):   # #361: the sear is b
     st = dict(now="2026-12-24T19:00:00-08:00", phase="rest", peak_temp_f=130.2,
               schedule=[{"phase": "sear", "start": "2026-12-24T18:43:00-08:00", "estimated": estimated}])
     assert ("expected_peak_in_rest_f" in tools.get_cook(Fake(**st))["forecast"]) is estimated
+
+
+@pytest.mark.parametrize("label, own", [("probe 2", True), ("Meat 1 (manual)", True), ("oven air (manual)", True),
+                                        ("Meat 1", False), ("center (tp08s-1)", False)])
+def test_only_the_apps_own_probe_names_are_not_marked_as_typed(label, own):   # roastcmd/probe_names.py
+    assert tools._label(label) == (label if own else {"typed_by_a_person": label})
+
+
+def test_the_debrief_pull_temperature_is_the_one_in_force_at_the_pull(live):   # #132
+    cid = live.cook(profile="prime-rib-preheated", pull_temp_f=118)
+    live.roast(cid, last=119, until=6)
+    live.cmd(cid, "pull", 5)
+    assert tools.get_debrief(live.api, cid)["pull"]["pull_temp_f"] == 118
+    store = live.hub.store
+    plan = store.load_plan(cid)                  # raised two minutes after the roast came out
+    plan.pull_temp_f = 125.0
+    store.append_plan_changes(cid, [{"t": (live.now - timedelta(minutes=3)).isoformat(), "field": "pull_temp_f", "old": 118.0, "new": 125.0, "by": "cook"}])
+    store.save_plan(cid, plan)
+    assert tools.get_debrief(live.api, cid)["pull"]["pull_temp_f"] == 118

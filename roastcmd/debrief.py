@@ -10,6 +10,9 @@ None, with a short reason in the `why` beside it where that helps.
 
 Signs: `error_min` is forecast minus actual, as in the backtest (+ = the forecast was too late).
 `late_min` is actual minus target (+ = it happened late).
+
+The plan can change during a cook (plans.jsonl, #132). The pull, dinner and the rest are each judged by the plan that was in
+force when they happened (`store.plan_at`); `plan` is the plan as it was last saved.
 """
 from __future__ import annotations
 
@@ -18,7 +21,7 @@ import os
 import re
 import tempfile
 import threading
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from statistics import median
@@ -26,11 +29,13 @@ from typing import Any
 
 from . import notices, planner, profiles, timed_notes
 from .engine import MARKERS, CookEngine, _note_kind
-from .models import Phase, PhaseEvent, ProbeRole, Reading
+from .models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading
 from .oven import door_recovery
+from .probe_names import typed_name
 from .session import HISTORY_EVERY, STALE_AFTER
 from .safecheck import RECENT, around_pull, safe_result
-from .store import CookStore, _dt, event_from_dict, plan_from_dict, plan_to_dict, roast_from_dict
+from .store import PlanChange, plan_at
+from .store import CookStore, _dt, event_from_dict, plan_from_dict, plan_to_dict, roast_from_dict, roast_to_dict
 from .words import clock
 
 CHECKPOINTS = (0.0, 0.25, 0.5, 0.75, 1.0)   # fractions of the time from roast in to pull
@@ -38,6 +43,7 @@ OPEN_COOK_TAIL = timedelta(minutes=30)      # a cook without a pull ends this lo
 OVEN_SETTLE = timedelta(minutes=15)         # time to ignore after a set point change or loading the oven
 COLD_SETTLE = timedelta(minutes=30)         # and after switching on a cold oven (as in oven.ambient_offset)
 OVEN_REACHED_F = 10.0                       # this close below the set point counts as at temperature
+OVEN_HOLD_F = 10.0                          # this close to the set point, either way, counts as holding it
 
 NOTES_FILE = "notes.txt"
 NOTES_MAX = 10_000                          # characters
@@ -169,8 +175,28 @@ def _phases(eng: CookEngine) -> list[dict[str, Any]]:
             for (ph, t), end in zip(starts, ends) if ph != Phase.DONE]
 
 
-def _pull_section(eng: CookEngine, t_in: datetime | None, pull: datetime | None) -> dict[str, Any]:
-    plan = eng.plan
+def plan_at_pull(plan: CookPlan, changes: list[PlanChange], pull: datetime) -> CookPlan:
+    """The plan in force at the pull. A pull temperature worked out from a serving temperature stops moving at the pull, and
+    its exact value is saved, and sometimes logged, just after it. So the app's lines after the pull are not changes, up to
+    a new serving temperature."""
+    if plan_at(plan, changes, pull).serve_temp_f is not None:
+        until = next((c.t for c in changes if c.field == "serve_temp_f" and c.t > pull), None)
+        changes = [c for c in changes if not (c.field == "pull_temp_f" and c.by == "app" and c.t > pull and (until is None or c.t < until))]
+    return plan_at(plan, changes, pull)
+
+
+def _plan_for_pull(eng: CookEngine, changes: list[PlanChange], pull: datetime | None) -> CookPlan:
+    """The plan the pull is judged by: the one in force when the roast came out. For a cut with a safe temperature the pull
+    temperature is the higher of that one and the last saved one, so a change can only make the check stricter."""
+    if pull is None:
+        return eng.plan
+    plan = plan_at_pull(eng.plan, changes, pull)
+    if profiles.safe_temp_f(eng.roast.cut) is not None:
+        plan.pull_temp_f = max(plan.pull_temp_f, eng.plan.pull_temp_f)
+    return plan
+
+
+def _pull_section(eng: CookEngine, t_in: datetime | None, pull: datetime | None, plan: CookPlan) -> dict[str, Any]:
     target = planner.target_pull_time(plan)
     out: dict[str, Any] = {
         "t": pull, "target": target, "late_min": None if pull is None or target is None else _minutes(pull - target),
@@ -236,10 +262,10 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
         highest, doubt, skipped = safe_result(eng.readings, eng.meat_probe_ids(), trusted, moves, eng.first_jumps(end),
                                               pull, end, safe_f, held)
         if doubt is not None and eng.confirmed_only(doubt, end):
-            out["safe_why"] = (f"{doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)}. Its position was "
+            out["safe_why"] = (f"{typed_name(doubt.probe_id)} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)}. Its position was "
                                "confirmed, but no other thermometer reading was entered to check it.")
         elif doubt is not None:
-            out["safe_why"] = (f"{doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)} and may have "
+            out["safe_why"] = (f"{typed_name(doubt.probe_id)} jumped {doubt.to_f - doubt.from_f:.0f} F at {clock(doubt.t)} and may have "
                                "moved. No other thermometer reading was entered to check it.")
         elif highest:
             out["reached_safe"] = min(highest.values()) >= safe_f
@@ -248,7 +274,7 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
             elif min(highest, key=highest.__getitem__) in held:   # name the spot that read low, so the page does not say "never read that high" of a 147 F peak
                 lowest = min(highest, key=highest.__getitem__)
                 spot, ignored = held[lowest]
-                name = f"Meat {lowest.rsplit('-', 1)[1]}" if lowest.startswith("manual-meat-") else lowest
+                name = typed_name(lowest)
                 out["safe_why"] = (f"{name} {'read' if spot.source == 'manual' else 'peaked at'} {spot.temp_f:.0f} F at "
                                    f"{clock(spot.t)}, below {safe_f:.0f} F."
                                    + (f" A higher reading, {ignored[-1].temp_f:.0f} F at {clock(ignored[-1].t)}, did not count: "
@@ -258,11 +284,38 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
 
 # ------------------------------------------------------------------ oven
 
+def _longest_hold(amb: list[Reading], periods: list[dict[str, Any]], doors: list[datetime],
+                  recovering: list[tuple[datetime, datetime]]) -> dict[str, Any] | None:
+    """The longest stretch in which the oven probe stayed within OVEN_HOLD_F of its own settled reading (`read_f`, the median)
+    at one set point, from roast in to the end of `periods`. It is measured from the oven's usual reading and not from the dial,
+    so an oven that reads 19 F above its set point still holds it. A set point change, a logged door opening or a silence of
+    more than STALE_AFTER ends a stretch, and readings from the climb back after a door (`recovering`) are left out, as in the
+    periods. The stretch runs from its first to its last reading. None when no period has a settled reading."""
+    best: dict[str, Any] | None = None
+    run: tuple[datetime, datetime, int] | None = None   # first and last reading of the stretch, and its period
+    for r in amb:
+        i = next((i for i, p in enumerate(periods) if p["start"] <= r.t < p["end"]), None)
+        if i is None or periods[i]["read_f"] is None or any(a <= r.t < b for a, b in recovering):
+            continue
+        if abs(r.temp_f - periods[i]["read_f"]) > OVEN_HOLD_F:
+            run = None
+            continue
+        if run is None or run[2] != i or r.t - run[1] > STALE_AFTER or any(run[1] <= d < r.t for d in doors):
+            run = (r.t, r.t, i)
+        else:
+            run = (run[0], r.t, i)
+        if best is None or _minutes(run[1] - run[0]) > best["minutes"]:
+            best = {"start": run[0], "end": run[1], "minutes": _minutes(run[1] - run[0]), "setpoint_f": periods[i]["setpoint_f"],
+                    "read_f": periods[i]["read_f"], "within_f": OVEN_HOLD_F}
+    return best
+
+
 def _oven(eng: CookEngine, t_in: datetime | None, end: datetime | None, done: datetime | None) -> dict[str, Any]:
     plan = eng.plan
     out: dict[str, Any] = {"periods": [], "offset_f": None, "why": None,
                            "cold_start": plan.cold_start, "heatup_min": None, "heatup_setpoint_f": None,
-                           "heatup_why": None, "sear_setpoint_f": None, "sear_highest_f": None}
+                           "heatup_why": None, "sear_setpoint_f": None, "sear_highest_f": None,
+                           "longest_hold": None, "hold_why": None}
     amb = [r for r in eng.readings if r.role == ProbeRole.AMBIENT]
     if t_in is None or end is None or end <= t_in:
         out["why"] = ("The roast was never marked in the oven." if t_in is None
@@ -289,6 +342,9 @@ def _oven(eng: CookEngine, t_in: datetime | None, end: datetime | None, done: da
                                else "Changed before the oven settled." if t_end < settled
                                else "Every settled oven reading was just after a door opening." if rs
                                else "No oven readings once it settled."})
+    out["longest_hold"] = _longest_hold(amb, out["periods"], sched.doors, recovering)
+    if out["longest_hold"] is None:
+        out["hold_why"] = "No oven probe readings." if not amb else "No set point had settled oven readings."
     if diffs:
         out["offset_f"] = round(median(diffs), 1)
     elif not amb:
@@ -384,10 +440,20 @@ def log_notes(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{"t": n["t"], "kind": "note", "id": n["id"], "text": n["text"]} for n in notes]
 
 
+# The plan changes the log lists: what a cook can change once the roast is in, and the first oven temperature.
+_LOG_PLAN = ("dinner_time", "pull_temp_f", "serve_temp_f", "rest_min", "low_oven_f")
+
+
+def _log_plan(changes: list[PlanChange]) -> list[dict[str, Any]]:
+    """The plan changes someone made. The app's own moves of a pull temperature it works out are not listed."""
+    return [{"t": c.t, "kind": "plan", "field": c.field, "old": c.old, "new": c.new}
+            for c in changes if c.by != "app" and c.field in _LOG_PLAN]
+
+
 def _log(eng: CookEngine, gaps: list[dict[str, Any]], alerts: list[dict[str, Any]],
-         notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+         notes: list[dict[str, Any]], changes: list[PlanChange]) -> list[dict[str, Any]]:
     """What happened in the cook as one list, oldest first (#212): phase changes, set points, door openings, typed-in
-    readings, probe gaps (at their start), warnings and alarms, and the notes that have a time. Entries with the same time stay in that order, and in the
+    readings, probe gaps (at their start), plan changes (#132), warnings and alarms, and the notes that have a time. Entries with the same time stay in that order, and in the
     order they were logged. An alert whose time can't be read goes last, with `t` None. The free-text note has no time,
     so it is not here."""
     out: list[dict[str, Any]] = []
@@ -405,7 +471,7 @@ def _log(eng: CookEngine, gaps: list[dict[str, Any]], alerts: list[dict[str, Any
     out += [{"t": r.t, "kind": "reading", "probe_id": r.probe_id, "temp_f": r.temp_f}
             for r in eng.readings if r.source == "manual"]
     out += [{"t": g["start"], "kind": "gap", "probe_id": g["probe_id"], "end": g["end"], "minutes": g["minutes"]} for g in gaps]
-    out += _log_alerts(alerts) + log_notes(notes)
+    out += _log_plan(changes) + _log_alerts(alerts) + log_notes(notes)
     return sorted((x for x in out if x["t"] is not None), key=lambda x: x["t"]) + [x for x in out if x["t"] is None]
 
 
@@ -492,34 +558,50 @@ def debrief(store: CookStore, cid: str) -> dict[str, Any]:
     fs = _cook_forecasts(eng, records, last_entry)
     if pull is not None and t_in is not None and pull <= t_in:
         fs = []
-    sear, dinner = eng.phase_start(Phase.SEAR), eng.plan.dinner_time
+    changes, sear = store.plan_changes(cid), eng.phase_start(Phase.SEAR)
     rest_end = sear or done
+    dinner = (plan_at(eng.plan, changes, done) if done else eng.plan).dinner_time
+    rest_min = (plan_at(eng.plan, changes, rest_end) if rest_end else eng.plan).rest_min
     gaps, alerts = _gaps(eng, t_in, last_entry), notices.read_cook(store.path(cid))
     return {
         **_summary(cid, eng),
-        "profile": profiles.display_info(eng.roast, eng.plan), "roast": asdict(eng.roast), "plan": plan_to_dict(eng.plan),
+        "profile": profiles.display_info(eng.roast, eng.plan), "roast": roast_to_dict(eng.roast), "plan": plan_to_dict(eng.plan),
         "accuracy": _accuracy(fs, t_in, pull),
         "forecast": _forecast_section(fs, t_in, pull),
-        "pull": _pull_section(eng, t_in, pull),
+        "pull": _pull_section(eng, t_in, pull, _plan_for_pull(eng, changes, pull)),
         "dinner": {"t": done, "target": dinner,
                    "late_min": None if done is None or dinner is None else _minutes(done - dinner),
                    "why": "The cook was never marked done." if done is None else
                    "No dinner time was set." if dinner is None else None},
         "phases": _phases(eng),
         "rest": {"minutes": None if pull is None or rest_end is None or rest_end < pull else _minutes(rest_end - pull),
-                 "planned_min": eng.plan.rest_min},
+                 "planned_min": rest_min},
         "temps": _temps(eng, fs, pull),
         "oven": _oven(eng, t_in, pull or done or last_entry, done),
         "gaps": gaps,
         "stale_after_min": _minutes(STALE_AFTER),
         "radio_probes": len({r.probe_id for r in eng.readings if r.source != "manual"}),
+        "readings_received": sum(r.source != "manual" for r in eng.readings),
         "manual_readings": sum(r.source == "manual" for r in eng.readings),
         "door_openings": sum(_is_door(e) for e in eng.events),
         "notes": read_notes(store.path(cid)),
         "alerts": alerts,
-        "log": _log(eng, gaps, alerts, timed_notes.read(store.path(cid))),
+        "log": _log(eng, gaps, alerts, timed_notes.read(store.path(cid)), changes),
         "problems": problems,
     }
+
+
+def crew_names(store: CookStore) -> list[str]:
+    """Every name on any cook here, once each, for the page to suggest. Nothing is saved: it is read off the cooks."""
+    seen: dict[str, str] = {}
+    for cid in store.list_cooks():
+        try:
+            roast = roast_from_dict(json.loads((store.path(cid) / "roast.json").read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+        for m in roast.crew:
+            seen.setdefault(m.name.casefold(), m.name)
+    return sorted(seen.values(), key=str.casefold)
 
 
 def _list_entry(store: CookStore, cid: str) -> dict[str, Any]:

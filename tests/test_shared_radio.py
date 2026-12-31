@@ -123,7 +123,7 @@ def test_moving_a_probe_mid_cook(two_ovens):
     assert hub.assignments.holders("rib-1") == [cid]
     # remove, and the API's refusals
     r = c.post("/api/probes/assign", json={"probe_id": "air-b", "cook_id": b, "action": "remove"}, headers=H).json()
-    assert r["message"] == "air-b is unassigned"
+    assert r["message"] == "Oven B is unassigned"
     for body, status in (({"probe_id": "nope", "cook_id": a}, 400),
                          ({"probe_id": "air-b", "cook_id": "20300101-0000-x"}, 404),
                          ({"probe_id": "air-b", "cook_id": a, "action": "steal"}, 400),
@@ -408,15 +408,15 @@ def test_the_cook_that_loses_a_probe_is_told(two_ovens):
     with c.websocket_connect(f"/ws?cook={a}") as ws:
         ws.receive_json()
         assert c.post("/api/probes/assign", json={"probe_id": "rib-2", "cook_id": b}, headers=H).json()["ok"]
-        n = wait_notice(ws, lambda m: m["text"].startswith("rib-2 moved"))
+        n = wait_notice(ws, lambda m: m["text"].startswith("Probe 2 moved"))
         assert n["cook_id"] == a and n["level"] == "warn" and "check that spot by hand" in n["text"]
         assert hub.state(cook_id=b)["cook_name"] in n["text"]
         r = c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": a, "action": "remove"}, headers=H).json()
         assert r["ok"] and "no longer waits for that probe" in r["message"]
-        n = wait_notice(ws, lambda m: m["text"].startswith("rib-1 was removed"))
+        n = wait_notice(ws, lambda m: m["text"].startswith("Rib center was removed"))
         assert n["cook_id"] == a and "check that spot by hand" in n["text"]
         start(c, {**RIB, "label": "c"}, probes=["air-a"], move=["air-a"])   # taken by a new cook
-        n = wait_notice(ws, lambda m: m["text"].startswith("air-a moved"))
+        n = wait_notice(ws, lambda m: m["text"].startswith("Oven A moved"))
         assert n["level"] == "info" and n["cook_id"] == a
 
 
@@ -445,7 +445,7 @@ def test_resume_does_not_take_back_a_probe_another_cook_holds(tmp_path):
         b = start(c, LOIN, probes=["rib-2", "air-a"])                      # a is closed: no conflict
         r = c.post("/api/cook/resume", json={"cook_id": a}, headers=H).json()
         assert r["ok"] and r["probe_notes"] == [f"rib-2 is in cook {b} now, so this cook goes on without it.",
-                                                f"air-a is in cook {b} now, so this cook goes on without it."]
+                                                f"Oven A is in cook {b} now, so this cook goes on without it."]
         assert hub.assignments.probes_of(a) == ["rib-1"] and hub.assignments.holders("rib-2") == [b]
         # a log that says two cooks hold one meat probe (written by hand, or an old bug): never both
         c.post(f"/api/cooks/{a}/close", headers=H)
@@ -552,6 +552,16 @@ def _feed_hub(hub, lines):
         hub._on_radio_reading(r)
 
 
+def _alarms_end(ws, notices):
+    """One answer ends the alarms of these notices, each by its own id and time, and no other (#507)."""
+    got = []
+    while len(got) < len(notices):
+        m = ws.receive_json()
+        if m["type"] == "silenced":
+            got.append(m)
+    assert got == [{"type": "silenced", "cook_id": n["cook_id"], "id": n["id"], "t": n["t"], "answered": True} for n in notices]
+
+
 def test_a_shared_air_probe_s_new_transmitter_is_asked_about_once_per_cook(two_ovens):
     """The hub's radio raises the question, each cook holding the probe gets it once, nothing from
     the new id reaches a cook before Accept, and Accept through the hub releases the held readings."""
@@ -576,14 +586,15 @@ def test_a_shared_air_probe_s_new_transmitter_is_asked_about_once_per_cook(two_o
         assert len(c.get("/api/overview").json()["radio"]["relink"]) == 1
         body = {**q["relink"], "accept": True}
         r = c.post("/api/radio/relink", json=body, headers=H)
-        assert r.status_code == 200 and "id 4000 now reads air-a" in r.json()["message"]
+        assert r.status_code == 200 and "id 4000 now reads oven A" in r.json()["message"]
         assert c.post("/api/radio/relink", json=body, headers=H).status_code == 404   # answered for all
         told = set()
         while told != {a, b}:
-            m = wait_notice(ws, lambda m: bool(m.get("relink")) or "now reads air-a" in m["text"])
+            m = wait_notice(ws, lambda m: bool(m.get("relink")) or "now reads oven A" in m["text"])
             asked += [m] if m.get("relink") else []
-            told |= {m["cook_id"]} if "now reads air-a" in m["text"] else set()
+            told |= {m["cook_id"]} if "now reads oven A" in m["text"] else set()
         assert sorted(m["cook_id"] for m in asked) == sorted([a, b])   # once per cook
+        _alarms_end(ws, asked)
     later = base + timedelta(seconds=960)
     _feed_hub(hub, [_tp11(later, 4000, 116.0)])   # held readings come out before the next packet
     for cid in (a, b):
@@ -602,6 +613,38 @@ def test_a_question_about_probes_no_cook_holds_is_the_overview_s(two_ovens):
                           relink={"model": "Thermopro-TP11", "old_id": "3509", "new_id": "77"})
         m = wait_notice(ws, lambda m: bool(m.get("relink")))
     assert m["cook_id"] is None and m["cook_name"] is None
+
+
+def test_a_relink_answer_ends_every_notice_of_its_question_and_no_other(two_ovens):   # #507
+    from collections import deque
+
+    from roastcmd.ingest.rtl433 import RelinkProposal
+    c, hub = two_ovens
+    a = start(c, RIB, probes=["rib-1"])
+    rl = hub.radio.relinker
+    q1, q2 = ({"model": "Thermopro-TP11", "old_id": old, "new_id": new} for old, new in (("3508", "77"), ("3509", "78")))
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()
+        for q, pid in ((q1, "air-a"), (q2, "air-b"), (q1, "air-a")):   # the first is asked again
+            rl.proposals[(q["model"], q["new_id"])] = RelinkProposal(**q, detail={"probe_ids": [pid]}, held=deque())
+            rl.on_propose(*q.values(), {"probe_ids": [pid]})
+        n1, n2, again = (wait_notice(ws, lambda m: bool(m.get("relink"))) for _ in range(3))
+        assert c.post("/api/radio/relink", json={**q1, "old_id": "1", "accept": True}, headers=H).status_code == 404
+        assert not hub._answered                                      # refused: nothing stops
+        assert c.post("/api/radio/relink", json={**q1, "accept": False}, headers=H).status_code == 200
+        _alarms_end(ws, [n1, again])
+        rl.proposals[(q1["model"], "77")] = RelinkProposal(**q1, detail={"probe_ids": ["air-a"]}, held=deque())
+        rl.on_propose(*q1.values(), {"probe_ids": ["air-a"]})
+        later = wait_notice(ws, lambda m: bool(m.get("relink")))
+        assert c.post("/api/radio/relink", json={**q2, "accept": True}, headers=H).status_code == 200
+        _alarms_end(ws, [n2])
+    assert later["id"] not in {m["id"] for m in hub._answered}        # the same question asked anew still rings
+    hub.silence({"id": "x1", "t": "2026-12-30T12:00:00+00:00"}, a)
+    for i in range(25):                                               # many answers push no press of SILENCE out
+        hub._send_silence({"cook_id": a, "id": f"q{i}", "t": n1["t"], "answered": True})
+    with c.websocket_connect(f"/ws?cook={a}") as ws:                  # a page that was away
+        assert [ws.receive_json()["type"], ws.receive_json()["id"]] == ["snapshot", "x1"]
+        assert [ws.receive_json()["id"] for _ in range(20)] == [f"q{i}" for i in range(5, 25)]
 
 
 def _relinker_radio(probes, ask_s=1200.0):

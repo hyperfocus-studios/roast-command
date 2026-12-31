@@ -15,7 +15,7 @@ h2 small{font-weight:400;color:var(--ink3);font-size:1em}
 /* top bar */
 .top{grid-area:top;display:flex;align-items:center;gap:calc(var(--u)*2);padding:calc(var(--u)*.4) calc(var(--u)*1.1);border-bottom:1px solid var(--line)}
 .logo{display:flex;align-items:center;gap:.6em;font-weight:700;font-size:max(16px,calc(var(--u)*1.35));letter-spacing:.02em}
-.logo svg{width:1.5em;height:1.5em}
+.logo::before{width:1.5em;height:1.5em}
 .mission{color:var(--ink2)}
 .planline{color:var(--ink3);font-size:max(13px,calc(var(--u)*.95));line-height:1.3;margin-bottom:.35em}
 .planline[hidden]{display:none}
@@ -70,7 +70,6 @@ h2 small{font-weight:400;color:var(--ink3);font-size:1em}
 .btns{display:flex;gap:.6em;margin-top:.6em}
 button{font:inherit;font-weight:600;min-height:44px;padding:0 1.1em;border-radius:5px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);cursor:pointer}
 button.pri{background:var(--warn);color:var(--rc-text-on-warn);border-color:var(--warn)}
-button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .note{display:flex;gap:.6em;color:var(--ink2);font-size:max(13px,calc(var(--u)*.9));line-height:1.3}
 .note span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .note svg{flex:none;width:1.2em;height:1.2em;margin-top:.05em}

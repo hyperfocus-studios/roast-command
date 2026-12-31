@@ -2,7 +2,6 @@
 // A page opened with ?cook=<id> sends its commands to that cook (/api/cooks/<id>/command).
 import { KEY, FIXTURE, COOK, store, localNotice, toOverview } from './state.js';
 import { esc } from './util.js';
-import { silence } from './alerts.js';
 
 async function post(path, body) {
   if (FIXTURE) {
@@ -76,6 +75,7 @@ export function relinkButtons(q, canControl) {
   const b = (ok, label) => `<button type="button" class="relink-btn" data-model="${esc(q.model)}" data-old="${esc(q.old_id)}" data-new="${esc(q.new_id)}" data-ok="${ok}">${label}</button>`;
   return `<span class="relink">${b(1, 'Accept')}${b(0, 'Not mine')}</span>`;
 }
+// The server stops the question's own alarms on every screen (the `silenced` message, alerts.js); all others go on (#507).
 export function bindRelinkButtons(el) {
   el.addEventListener('click', async e => {
     const btn = e.target.closest('.relink-btn');
@@ -83,13 +83,14 @@ export function bindRelinkButtons(el) {
     const { model, old: old_id, new: new_id } = btn.dataset;
     el.querySelectorAll('.relink-btn').forEach(x => { if (x.dataset.new === new_id && x.dataset.model === model) x.disabled = true; });
     const j = await post('/api/radio/relink', { model, old_id, new_id, accept: btn.dataset.ok === '1' });
-    if (j.ok) silence();
     localNotice(j.ok ? 'info' : 'warn', j.message || (j.ok ? 'answered' : 'not answered'));
   });
 }
-// SILENCE on a pull alarm: the server stops repeating it, on every screen. It may be another cook's than this page's.
-export const silenceAlarm = (cookId, pullAlarm) =>
-  post(`/api/cooks/${encodeURIComponent(cookId)}/command`, { cmd: 'silence', args: { pull_alarm: pullAlarm }, t: null });
+// SILENCE on an alarm: the server stops it on every screen, and stops repeating a pull alarm. It may be another cook's
+// than this page's, or about no cook (the radio).
+export const silenceAlarm = n =>
+  post(n.cook_id ? `/api/cooks/${encodeURIComponent(n.cook_id)}/command` : '/api/command',
+    { cmd: 'silence', args: { id: n.id, t: n.t, ...(n.pull_alarm ? { pull_alarm: n.pull_alarm } : {}) }, t: null });
 // The cook checked a probe that may have moved: its position is right. It may be another cook's than this page's.
 export const confirmProbe = (cookId, probeId) =>
   post(`/api/cooks/${encodeURIComponent(cookId)}/command`, { cmd: 'confirm_probe', args: { probe_id: probeId }, t: null });
@@ -98,8 +99,7 @@ export const confirmProbe = (cookId, probeId) =>
 const WARN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="var(--rc-status-warn)" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="var(--rc-status-warn)" stroke-width="2.4" stroke-linecap="round"/></svg>';
 export function drawMoved(el, st) {
   const html = (st.moved_probes || []).map(m => {
-    const label = (st.probes || []).find(p => p.probe_id === m.probe_id)?.label;
-    const name = esc(label && label !== m.probe_id ? `${label} (${m.probe_id})` : m.probe_id);   // the warning names it by its id
+    const name = esc((st.probes || []).find(p => p.probe_id === m.probe_id)?.label || m.probe_id);   // as the warning names it
     return `<div class="note warn moved">${WARN_ICON}<span>Check that the tip of ${name} is in the center. Probe move suspected.</span>`
       + (st.can_control ? `<button type="button" data-probe="${esc(m.probe_id)}" aria-label="Confirm probe position: ${name}">Confirm probe position</button>` : '') + '</div>';
   }).join('');
@@ -117,6 +117,8 @@ export function bindMoved(el) {
 }
 export const resumeCook = cookId => post('/api/cook/resume', cookId ? { cook_id: cookId } : {});
 export const closeCook = cookId => post(`/api/cooks/${encodeURIComponent(cookId)}/close`, {});
+// Name a probe of a heard transmitter: { model, device_id, probe, confirm, and name + role, or probe_id }
+export const nameProbe = body => post('/api/radio/name', body);
 // action: 'move' | 'share' | 'remove' (cook_id null with remove: from every cook)
 export const assignProbe = (probeId, cookId, action) => post('/api/probes/assign', { probe_id: probeId, cook_id: cookId, action });
 

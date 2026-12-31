@@ -38,7 +38,7 @@ function row(n) {
 function list(box, items, none) {
   box.replaceChildren();
   const shown = items.filter(n => showInfo || n.level !== 'info');
-  if (!shown.length) { box.append(h('p', { class: 'empty-note' }, items.length ? `Only info messages (${items.length}). Turn on "Show info messages" to see them.` : none)); return; }
+  if (!shown.length) { box.append(h('p', { class: 'rc-empty' }, items.length ? `Only info messages (${items.length}). Turn on "Show info messages" to see them.` : none)); return; }
   let last = '', ul = null;
   for (const n of shown) {
     const d = n.t ? dayOf(n.t) : 'Time unknown';

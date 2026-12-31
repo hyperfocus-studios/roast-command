@@ -42,7 +42,7 @@ def pork(pull_f=140.0, last=100.0, minutes=60, silent=0, **plan):
 
 
 def everything_in(e):
-    return copy.deepcopy({k: v for k, v in vars(e).items() if k not in ("base", "geom", "fitter", "_warm", "_peak_cache")}), \
+    return copy.deepcopy({k: v for k, v in vars(e).items() if k not in ("base", "geom", "fitter", "_warm", "_peak_cache", "probe_name")}), \
         id(e._warm), id(e.plan), id(e.readings)
 
 

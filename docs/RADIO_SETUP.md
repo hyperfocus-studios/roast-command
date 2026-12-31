@@ -130,7 +130,16 @@ To override the flags, pass `--rtl-args ...` as the **last** option of `discover
 (sections 5 and 6), or `args=` to `Rtl433Source`. The web server's `--radio-args` is for stand-in
 programs (`docs/SERVER.md`).
 
-## 5. Discover your probes and write `data/probes.json`
+## 5. Name your probes
+
+**On the Probes page.** Start the server with the radio on, open the **Probes** page with the control link, and switch on your
+transmitters with every probe plugged in. Each one appears within a minute, with a **Name probe** button for each probe. Warm one
+probe in your hand to see which reading is yours, press its button, check the model, id and reading, and save. A neighbor's
+transmitter can be in the list too, so name only your own. The names are saved in `data/probes.json` and used at once.
+
+The rest of this section does the same from the command line.
+
+### Discover your probes and write `data/probes.json`
 
 1. Plug all three probes in and switch both transmitters on. The TP-08S has 2 probes and the
    TP-07S has 1.
@@ -176,7 +185,8 @@ Flags:
 | `--input file.jsonl` | Works from a recording instead of a live radio. |
 
 **After changing transmitter batteries, one at a time, run discover again** unless Roast Command
-asked about the new id and you accepted it (section 9). The id changes. Until you do,
+asked about the new id and you accepted it (section 9). Between cooks, the Probes page can do it: press **Name probe** on
+the new id and choose the existing name. The id changes. Until you do,
 `listen` logs a warning: "heard unmapped Thermopro-TP12 id=...".
 
 ### Two ovens, two of each model
@@ -249,7 +259,9 @@ src.stop()
 | The cook tool says "The USB receiver could not be opened", or rtl_433 exits at once with `usb_open error -3` | Another program holds the receiver, often an `rtl_433` left running after an earlier start, or the driver or permissions are wrong (Zadig on Windows, udev rules on Linux). Find it (`Get-Process rtl_433` on Windows, `pgrep rtl_433` elsewhere), check that it is not something you want, and stop the one that started before the server. The cook tool gets the receiver on its next retry, so no restart is needed. On Windows the server's own `rtl_433` ends with the server, even if the server is killed (unless the log says it could not be tied); on macOS and Linux a `kill -9` of the server can leave it running. |
 | Lots of missed packets with the transmitter right beside the dongle | Move it 1-3 m away. Use a USB extension cable. Collapse the antenna. |
 | Temperature jumps to "unplugged" | The probe jack is loose, or a cable got pinched in the oven door. The parser drops these values. |
-| Readings stop after a battery change | The id changed. The cook tool asks whether the new id is yours after 10 min (section 9); if it warns instead, re-run `discover`. |
+| Readings stop after a battery change | The id changed. The cook tool asks whether the new id is yours after 10 min (section 9); if it warns instead, give the new id the existing name on the Probes page between cooks, or re-run `discover`. |
+| The app says "No probes are set up yet" | The probe list is empty. Name your probes on the Probes page (section 5). The notice gives the path of the list: if you had probes set up, check that it is the right file. |
+| `can't load probe map` | The file is missing or damaged, and the message says which. The app does not replace it. Fix the path or the file. |
 | Radio stops for many minutes, then restarts by itself; the log says `rtl_433 printed nothing for 120 s after its last line` | rtl_433 hung without exiting (a dongle that fails on USB, often "PLL not locked" lines, points at heat or weak USB power). The listener kills it when 120 s pass after a line with no further one, and starts it again. A radio that has printed nothing yet (no probe switched on) is left alone, and when the last probe is switched off it costs one restart, after which the idle radio is left alone again. Try a powered USB hub or a different port, and move the dongle away from the oven. |
 | The app says the radio has heard nothing, and the dongle and antenna are fine | The cause is not confirmed; one transmitter may be blocking the channel for the others. On 2026-12-22 two transmitters came back together after one was switched off and on (#204). Use the power switch, not the batteries (new batteries change the id). Switch each transmitter off and on, one at a time, and wait about a minute after each so it is clear which one fixed it. If it happens again and no cook needs the readings, first stop the app and record a minute of raw signal (`rtl_433 -w silent.cu8 -T 60`, about 30 MB), to help tell a jammed channel from a deaf receiver. |
 | TP-07S never decodes | See section 8. |
@@ -295,8 +307,9 @@ python -m roastcmd.cli new --radio        # or: python -m roastcmd.cli resume --
   each its own meat probes and air probe; one oven: the air probe shared). See `docs/SERVER.md`,
   "One radio, probes assigned to cooks".
 * With the web server, the **Probes** page shows each of your transmitters as connected, weak, lost or
-  not heard, with its packets a minute, signal, last readings and the cook that holds each probe. It
-  only shows; it changes nothing. Other transmitters' ids need the control link.
+  not heard, with its packets a minute, signal, last readings and the cook that holds each probe. With
+  the control link it also lists other transmitters, and names a probe that has no name yet or gives it an existing name (section 5).
+  A name that a running cook uses can't be moved there: answer the battery question below.
 * **Battery changes.** **Change one transmitter's batteries at a time, and only while it is
   switched on in the cook tool's sight:** let the tool hear it first, then swap the batteries
   and switch it straight back on. That is the case the tool can recognize. A wrong match
