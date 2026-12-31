@@ -9,7 +9,8 @@ Parameters (theta):
 
 Priors come from the roast measurements (geometry, start temp). Being a proper Gaussian
 MAP fit, the prior dominates when there are few/uninformative points (early on, the center
-barely moves) and the data dominate later. Uncertainty: Laplace approximation from the
+barely moves) and the data dominate later. The model's own error is taken to last (see
+MODEL_SD_C), so readings close together count as less than one each. Uncertainty: Laplace approximation from the
 Jacobian at the optimum, inflated by the reduced chi-square, sampled into an ensemble that
 is pushed through the simulator to get pull-time percentiles, plus a structural-error
 term that scales with the time remaining.
@@ -19,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
+from scipy.linalg import solve_triangular
 from scipy.optimize import least_squares
 
 from .physics import ThermalParams, f2c, simulate, temp_at, with_fit
@@ -104,11 +106,13 @@ def bin_readings(t_s: np.ndarray, temp_c: np.ndarray, width: float = BIN_S) -> t
 
 def _whitener(t_s: list[np.ndarray], sds: list[np.ndarray]) -> list[np.ndarray]:
     """Per probe, the matrix that turns its residuals (deg C) into independent ones of size 1: reading noise ``sds``, plus
-    a model error of MODEL_SD_C that fades over MODEL_TAU_S."""
+    a model error of MODEL_SD_C that fades over MODEL_TAU_S. Each probe gets its own, though a wrong size or surface heat
+    shifts them all, so a second probe still counts for a little too much."""
     out = []
     for t, sd in zip(t_s, sds):
         cov = MODEL_SD_C ** 2 * np.exp(-np.abs(t[:, None] - t[None, :]) / MODEL_TAU_S) + np.diag(sd ** 2)
-        out.append(np.linalg.inv(np.linalg.cholesky(cov)))
+        # not np.linalg.inv: past about 100 bins (8 h) its threads made a forecast take a second on Windows
+        out.append(solve_triangular(np.linalg.cholesky(cov), np.eye(len(t)), lower=True))
     return out
 
 
@@ -197,14 +201,13 @@ class Fitter:
                                 x_scale=sd, jac=jac, max_nfev=60)
             n = obs.n
         J = sol.jac
-        # the plain misfit, for the note that the readings do not match; the spread below goes by the errors as weighed
+        # The plain misfit, not the one weighed for a lasting error: readings that contradict the model must widen the range.
         chi2_red = float(np.sum(misfit(sol.x) ** 2) / max(1, n - 1)) if n > 2 else 1.0
-        spread = float(np.sum(sol.fun[:n] ** 2) / max(1, n - 1)) if n > 2 else 1.0
         try:
             cov = np.linalg.inv(J.T @ J)
         except np.linalg.LinAlgError:
             cov = np.diag(sd ** 2)
-        cov = cov * max(1.0, min(spread, 9.0))
+        cov = cov * max(1.0, min(chi2_red, 9.0))
         # never claim more certainty about probe depth than physics can give
         return FitResult(sol.x, cov, obs.probe_ids, chi2_red, n, mu, self._names(obs))
 

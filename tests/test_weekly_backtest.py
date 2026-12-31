@@ -99,6 +99,8 @@ def test_readme_figures_match_the_readme():
     text = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
     assert f"{W.README['within10_pct']} of predictions from the halfway point on" in text
     assert f"in the first quarter the average miss was {W.README['miss_q1_min'].removesuffix(' min')} minutes" in text
+    site = " ".join((ROOT / "site" / "index.html").read_text(encoding="utf-8").split())
+    assert f"{W.README['within10_pct']} of forecasts from the halfway point on" in site
 
 
 def test_the_workflow_can_only_read_code_and_write_issues():
