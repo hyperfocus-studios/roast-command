@@ -614,14 +614,16 @@ class CookSession:
             return []
         return [pid for pid, role in self.radio_expected.items() if role == "meat"]
 
-    def check_readings(self, now: datetime | None = None) -> None:
+    def check_readings(self, now: datetime | None = None, wait: bool = True) -> None:
         """Warn when the roast is in and no meat probe has been read for a few minutes, whatever the cause: no probe mapped,
         no transmitter or bridge running, a radio that is off (#584). The per-probe warning above needs a mapped probe.
         One warning per spell: a new reading ends it."""
-        now = now or self.now()
-        with self.lock:
+        if not self.lock.acquire(blocking=wait):   # wait=False: the server's tick must not stand behind a slow forecast
+            return
+        try:
+            now = now or self.now()
             t_in = self.eng.t_in
-            if t_in is None or self.eng.phase_at(now) in (Phase.SETUP, Phase.DONE):
+            if t_in is None or self.eng.phase_at(now) != Phase.LOW_ROAST:   # the probe is out after the pull
                 self.no_readings_up = False
                 return
             seen = [r.t for r in self.eng.readings if r.role == ProbeRole.MEAT and t_in <= r.t <= now]
@@ -633,6 +635,8 @@ class CookSession:
             if self.no_readings_up:
                 return
             self.no_readings_up = True
+        finally:
+            self.lock.release()
         self.notice(no_readings(quiet.total_seconds() / 60), "warn", about=("noreading", ""))
         self.changed("probe")
 

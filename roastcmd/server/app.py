@@ -1019,7 +1019,7 @@ class Hub:
         """The alerts after the pull, on every tick: they must not wait for the next forecast or reading."""
         try:
             sl.session.check_steps(wait=False)
-            sl.session.check_readings()
+            sl.session.check_readings(wait=False)
         except Exception as e:  # one cook's trouble must not stop the others; say so once, not on every tick
             if not sl.steps_failed:
                 sl.steps_failed = True

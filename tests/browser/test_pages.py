@@ -1681,6 +1681,7 @@ def test_done_takes_the_sear_alarm_down_and_leaves_the_other_cooks(browser, live
 
 
 def test_the_pull_takes_its_warnings_down_and_no_other(browser, live):   # #244
+    from roastcmd.models import ProbeRole, Reading
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
     b = post("/api/cook", {**LOIN, "probes": []})["cook_id"]
@@ -1691,6 +1692,7 @@ def test_the_pull_takes_its_warnings_down_and_no_other(browser, live):   # #244
         t = (datetime.now().astimezone() - timedelta(minutes=30)).isoformat()
         assert post(f"/api/cooks/{cook}/command", {"cmd": "in", "args": {"setpoint_f": 250}, "t": t})["ok"]
         s = hub.find(cook)
+        s.ingest_reading(Reading(datetime.now().astimezone(), "tp08s-1", ProbeRole.MEAT, 50.0, "rtl_433"))   # so "no meat reading" (#584) stays out of the count
         s.steps_up |= {"pull-soon"}                       # as predict() raises them
         for left in ((15, 5) if cook == a else (15,)):
             s.notice(f"About {left} min to the pull", "warn", step_alert="pull-soon")

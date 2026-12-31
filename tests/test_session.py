@@ -850,6 +850,14 @@ def test_a_roast_in_with_no_meat_reading_says_so_once(cook):
     assert len(got) == 2 and got[1]["text"].endswith("No meat reading for 4 min.")
 
 
+def test_no_reading_warning_stops_once_the_roast_is_pulled(cook):
+    from roastcmd.models import PhaseEvent
+    s, got = _roast_in(cook)
+    s.eng.add_event(PhaseEvent(at(10), Phase.REST))       # the probe is out of the roast
+    s.check_readings(at(30))
+    assert got == [] and not s.no_readings_up
+
+
 def test_no_reading_warning_before_the_roast_goes_in_or_after_the_cook(cook):
     store, cid, clock = cook
     s = CookSession(store, cid, CookEngine(ROAST, plan_for(None)), clock=clock)
