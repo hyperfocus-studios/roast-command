@@ -19,7 +19,8 @@ How to learn from a finished cook the same way every time. Do it soon: how it at
    three are asked every time; their answers go in the write-up.
 5. **Work out what happened,** with a number for each: dinner on time or not, when the forecast became good, heat against
    the other cooks, the rest against the model, and what the cook tasted against what the probes read.
-6. **Write it up** in an issue called "Post-mortem: <roast>, <date>", without names or addresses. File each bug separately.
+6. **Write it up** in an issue called "Post-mortem: <roast>, <date>", without names or addresses. Copy
+   the line with the cook GUID and app version from the report: the GUID finds the cook's log again, on any machine. File each bug separately.
 
 One cook never moves a default. Changing one takes several cook days that agree, and the backtest before and after.
 
