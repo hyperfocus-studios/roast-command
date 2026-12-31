@@ -8601,3 +8601,23 @@ def test_a_transmitter_that_goes_quiet_while_the_dialog_is_open_cannot_be_saved(
     assert page.locator("[data-jack]").count() == 0          # lost ones and unplugged probes offer no button
     page.close()
     assert not problems, "\n".join(problems)
+
+
+# ---------------------------------------------------------------- dinner too soon for any oven (#587)
+def _clock_in(page, minutes: int) -> str:
+    return page.evaluate("m => { const d = new Date(Date.now() + m * 60000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }", minutes)
+
+
+def test_setup_says_when_dinner_is_too_soon_for_every_oven(browser, site):
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    assert page.is_hidden("#dinnerWarn")
+    page.fill("#dinner", _clock_in(page, 20))
+    page.wait_for_function("!document.querySelector('#dinnerWarn').hidden")
+    said = page.inner_text("#dinnerWarn")
+    assert "too soon" in said and "min short at any oven setting" in said and "Earliest dinner that works:" in said
+    page.fill("#dinner", _clock_in(page, 600))   # hours away: some oven makes it
+    page.wait_for_function("document.querySelector('#dinnerWarn').hidden")
+    page.fill("#dinner", "")
+    assert page.is_hidden("#dinnerWarn")
+    page.close()
+    assert not problems, problems

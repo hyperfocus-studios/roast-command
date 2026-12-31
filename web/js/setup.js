@@ -312,7 +312,17 @@ function checkGirth() {
     : `Check the girth, weight, and length. ${usual}`;
 }
 
+// Dinner too soon for any oven set point (#587): every put-in time (and the preheat before it) is already past.
+// The same plan shifts minute for minute with dinner, so the shortfall is also how much later dinner has to be.
+function dinnerWarn(pv, din) {
+  const el = $('dinnerWarn'), rows = (pv?.table || []).filter(r => r.put_in_by), now = store.view.now();
+  const lead = (st.cold ? 0 : 30) * MIN, best = rows.length ? Math.max(...rows.map(r => T(r.put_in_by))) - lead : null;
+  const short = din != null && best != null ? Math.ceil((now - best) / MIN) : 0;
+  el.hidden = short <= 0;
+  el.textContent = short > 0 ? `Dinner at ${ampm(din)} is too soon: ${short} min short at any oven setting. Earliest dinner that works: ${ampm(din + short * MIN)}.` : '';
+}
 function render(pv, stale) {
+  dinnerWarn(pv, dinnerMs());
   weightWords();
   if (serving) serveWords(pv); else pullWords(pv);
   checkGirth();
