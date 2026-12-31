@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RUFF_VERSION = "0.17.8"          # keep equal to .github/workflows/lint.yml (a test checks)
+RUFF_VERSION = "0.17.8"          # keep equal to lint.yml and rules-comment.yml in .github/workflows (tests check)
 MAX_SUBJECT = 80
 COVERAGE_DATA = "data/analysis/coverage.data"   # data/analysis/ is gitignored, so nothing is committed
 UNCHECKED_SUBJECTS = ("Merge ", "Revert ")   # git writes these; the commit-msg hook skips them too
@@ -62,7 +62,8 @@ def rules(files: set[str], untracked: set[str] = frozenset()) -> list[Finding]:
                                     "debrief.json, awards.json, cook_timeline.json, cookers.json, cooker_test.json or "
                                     "plan_preview.json, whichever "
                                     "the change describes). Update it in the same change."))
-    vendored = sorted(f for f in files if f.startswith("web/vendor/") and f != "web/vendor/README.md")
+    vendored = sorted(f for f in files if f.startswith("web/vendor/") and f != "web/vendor/README.md"
+                      and not f.startswith("web/vendor/qrcode-generator/"))   # the QR library: its own folder, not three.js (#512)
     if vendored:
         out.append(Finding("error", "web/vendor/ is vendored three.js and is not edited: " + ", ".join(vendored)))
     if local:

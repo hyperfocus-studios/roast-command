@@ -1,10 +1,11 @@
 // Probes (probes.html): every device the radio hears, ours first, with each one's health, signal and probes
 // (GET /api/radio/heard, #114; fixture: fixtures/heard.json), and the supported models (GET /api/radio/models).
-// Read-only. Names and ids come from the radio and are untrusted: they go in as text nodes, never as HTML.
+// With the control link, a heard probe without a name can be given one (name-probe.js). Names and ids come from the radio and are untrusted: they go in as text nodes, never as HTML.
 import { RADIO_SILENT, RADIO_STOPPED } from './words.js';
 import { FIXTURE, getOverview, getHeard, getModels } from './state.js';
 import { $, f1, ageText, withKey, cookLabel, LINK } from './util.js';
 import { icon } from './icons.js';   // the page also needs css/icons.css
+import { openNaming, refreshNaming } from './name-probe.js';
 
 const POLL_MS = 5000;
 // An icon from our own table (never from the device): the SVG text is static, so it is safe as markup.
@@ -16,7 +17,7 @@ const h = (tag, attrs, ...kids) => { const el = document.createElement(tag); for
 const SHAPE = { connected: '●', weak: '◐', lost: '○', not_heard: '✕' };
 const WORD = { not_heard: 'not heard' };
 const ROLE = { meat: 'meat', ambient: 'oven air' };
-let heard = null, models = null, cooks = new Map(), fetchedAt = 0, lost = false;
+let heard = null, models = null, cooks = new Map(), finished = new Set(), fetchedAt = 0, lost = false;
 
 // Ages tick every second without rebuilding the page: each age element remembers how old it was when fetched.
 const clocks = new WeakMap();
@@ -83,6 +84,66 @@ function holders(p) {
   return p.cook_ids.map(id => cooks.get(id) || cookLabel(id) || id).join(', ');
 }
 
+// ---- probes without a name: a reading and a button, only with the control link and while the transmitter is on the air
+const jackKey = (model, id, probe) => JSON.stringify([model, id, probe]);
+const canName = d => heard.full && heard.running && d.status !== 'lost';
+function jacks(d) {
+  return (d.unnamed || []).map(u => {
+    const li = h('li', { class: 'jack' }, h('div', { class: 'prl-n' }, h('b', {}, `Probe ${u.probe}`), ' ', h('small', {}, 'no name yet')),
+      h('div', { class: 'prl-r' }, h('span', { class: 'prl-t' }), h('small', { class: 'prl-age' })),
+      canName(d) && u.temp_f != null ? h('button', { type: 'button', class: 'quiet', 'data-jack': jackKey(d.model, d.device_id, u.probe), 'aria-label': `Name probe ${u.probe} of id ${d.device_id}` }, `Name probe ${u.probe}`) : null);
+    clocks.set(li, { base: probeBase(d, u), at: fetchedAt, temp: u.temp_f });
+    paintProbe(li);
+    return li;
+  });
+}
+const focusJack = key => { const b = [...document.querySelectorAll('[data-jack]')].find(x => x.dataset.jack === key); if (b) b.focus({ preventScroll: true }); return !!b; };
+const everyTx = () => [...(heard.unheard || []), ...heard.devices.filter(d => d.ours)];
+const runningCook = p => p.cook_ids.filter(id => !finished.has(id)).map(id => cooks.get(id)).find(Boolean);
+
+// The server refuses these too: a new id may be a running cook's transmitter with new batteries, unless that one was heard
+// after this one appeared. Gives the cook's probe, or null.
+function maybeACooks(d) {
+  if (d.ours) return null;
+  for (const t of everyTx()) {
+    if (t.model !== d.model || (t.last_heard && Date.parse(t.last_heard) > Date.parse(d.first_heard))) continue;
+    const p = t.probes.find(runningCook);
+    if (p) return { name: p.label || p.probe_id, cook: runningCook(p) };
+  }
+  return null;
+}
+
+function nameJack(key) {
+  const [model, device_id, probe] = JSON.parse(key);
+  const lookup = () => {
+    const d = heard.devices.find(x => x.model === model && x.device_id === device_id), u = d && (d.unnamed || []).find(x => x.probe === probe);
+    return u ? { d, u, age: probeBase(d, u) + (Date.now() - fetchedAt) / 1000, held: maybeACooks(d) } : null;
+  };
+  const f = lookup();
+  if (!f) return;
+  const all = everyTx().flatMap(d => d.probes.map(p => ({ d, p })));
+  const names = all.map(({ d, p }) => ({ probe_id: p.probe_id, name: p.label || p.probe_id, dev: d.device_id, probe: p.probe, cook: runningCook(p) }));
+  openNaming({ model, device_id, probe }, { d: f.d, names, lookup, closed: async message => {
+    if (message == null) { focusJack(key); return; }
+    $('msg').textContent = message;
+    await load();
+    $('msg').focus();
+  } });
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-jack]'); if (b) nameJack(b.dataset.jack); });
+
+// An empty probe list is a new setup: say what to do in place of "none of ours has been heard"
+function setupNote(others) {
+  const sm = heard.summary, fresh = heard.radio && heard.running && !sm.ours;
+  $('ours').hidden = fresh;
+  $('setup').hidden = !fresh;
+  const say = sm.receiver_message ? `${sm.receiver_message} rtl_433 said: ${sm.receiver_error}`
+    : heard.full === false ? 'No probes are set up yet. Open the control link to name them.'
+      : others.length ? 'No probes are set up yet. Find your transmitter below and name its probes.'
+        : 'No probes are set up yet. Switch on a transmitter and it appears here.';
+  if ($('setup').textContent !== say) $('setup').textContent = say;
+}
+
 function tx(d) {
   const battery = d.battery_pct != null ? `${Math.round(d.battery_pct)}%` : d.battery_reported === false ? 'not reported by this model' : 'not known';
   return h('article', { class: 'tx h-' + d.status, 'aria-label': (d.name || d.model) + ' ' + d.device_id },
@@ -103,12 +164,13 @@ function tx(d) {
       clocks.set(li, { base: d.status === 'not_heard' ? null : probeBase(d, p), at: fetchedAt, temp: p.temp_f });
       paintProbe(li);
       return li;
-    })));
+    }), ...jacks(d)));
 }
 
 function other(d) {
   return h('li', {}, h('b', {}, d.name || d.model), ' ', h('small', {}, `${d.model} · id ${d.device_id}`),
-    h('span', {}, status(d.status), ' heard ', ago(d)), h('span', {}, `${d.packets_per_min} a minute`), h('span', {}, d.signal_scale === 'dbm' && d.rssi_db != null ? `Bluetooth signal ${db(d.rssi_db, 'dBm')}` : d.snr_db == null ? 'no signal reading' : `signal-to-noise ${db(d.snr_db)}`));
+    h('span', {}, status(d.status), ' heard ', ago(d)), h('span', {}, `${d.packets_per_min} a minute`), h('span', {}, d.signal_scale === 'dbm' && d.rssi_db != null ? `Bluetooth signal ${db(d.rssi_db, 'dBm')}` : d.snr_db == null ? 'no signal reading' : `signal-to-noise ${db(d.snr_db)}`),
+    heard.full && (d.unnamed || []).length ? h('ul', { class: 'prl' }, ...jacks(d)) : null);
 }
 
 function render() {
@@ -117,18 +179,22 @@ function render() {
   // not heard first: a transmitter in the probe map that nothing has been heard from since the server started
   const ours = [...(heard.unheard || []), ...heard.devices.filter(d => d.ours)], others = heard.devices.filter(d => !d.ours), sm = heard.summary;
   const stopped = heard.radio && !heard.running, silent = heard.radio && heard.running && sm.radio_silent;
+  const at = document.activeElement && document.activeElement.dataset.jack;   // a refresh replaces the button that has the focus
+  setupNote(others);
   // The radio's own state comes first: a stopped radio hears nothing, so "not heard, check the battery" would blame the probes
   const sum = !heard.radio ? '' : stopped ? 'the radio is not running' : sm.receiver_message ? "the radio can't hear anything" : silent ? 'the radio is silent' : null;
   // always elements, never a bare text node: swap() only sees children, so a text node left by an earlier state would stay
   swap($('oursSum'), sum !== null || !ours.length ? (sum ? [h('span', { class: 'sumw' }, sum)] : []) : counts(sm));
   const box = $('ours');
-  if (!heard.radio) swap(box, [h('p', { class: 'empty-note' }, 'No radio is running, so there is nothing to show here. Readings can still be typed in during a cook. Start the server with ', h('code', {}, '--radio'), ' to hear the probes.')]);
-  else if (stopped) swap(box, [h('p', { class: 'empty-note', role: 'status' }, RADIO_STOPPED)]);
-  else if (!ours.length) swap(box, [h('p', { class: 'empty-note' }, 'The radio is running but none of our transmitters has been heard yet. Check that the probes are on, and that their batteries are in.')]);
-  else swap(box, [...(sm.receiver_message ? [h('p', { class: 'empty-note', role: 'status' }, `${sm.receiver_message} rtl_433 said: ${sm.receiver_error}`)] : []), ...(silent && !sm.receiver_message ? [h('p', { class: 'empty-note', role: 'status' }, RADIO_SILENT)] : []), ...ours.map(tx)]);
+  if (!heard.radio) swap(box, [h('p', { class: 'rc-empty' }, 'No radio is running, so there is nothing to show here. Readings can still be typed in during a cook. Start the server with ', h('code', {}, '--radio'), ' to hear the probes.')]);
+  else if (stopped) swap(box, [h('p', { class: 'rc-empty', role: 'status' }, RADIO_STOPPED)]);
+  else if (!ours.length) swap(box, [h('p', { class: 'rc-empty' }, 'The radio is running but none of our transmitters has been heard yet. Check that the probes are on, and that their batteries are in.')]);
+  else swap(box, [...(sm.receiver_message ? [h('p', { class: 'rc-empty', role: 'status' }, `${sm.receiver_message} rtl_433 said: ${sm.receiver_error}`)] : []), ...(silent && !sm.receiver_message ? [h('p', { class: 'rc-empty', role: 'status' }, RADIO_SILENT)] : []), ...ours.map(tx)]);
   // Neighbors' ids come only with the control key; without it the page says how many there are
   $('otherSec').hidden = !others.length && !(sm.others && !heard.full);
   swap($('others'), heard.full === false && sm.others ? [h('li', {}, `${sm.others} other transmitter${sm.others === 1 ? '' : 's'} heard nearby. Their ids are shown only with the control link.`)] : others.map(other));
+  if (at && document.activeElement === document.body) focusJack(at);
+  refreshNaming();
   $('modelsSec').hidden = !models || !models.length || !heard.radio;
   if (models && !$('models').firstChild) $('models').replaceChildren(
     h('thead', {}, h('tr', {}, ...['Model', 'Connects by', 'Probes', 'Battery', 'Tried'].map(t => h('th', { scope: 'col' }, t)))),
@@ -141,6 +207,7 @@ async function load() {
   try {
     const [hd, ov] = await Promise.all([getHeard(), getOverview().catch(() => null)]);
     heard = hd; fetchedAt = Date.now(); lost = false;
+    if (ov) finished = new Set((ov.cooks || []).filter(c => c.phase === 'done').map(c => c.cook_id));
     if (ov) cooks = new Map((ov.cooks || []).map(c => [c.cook_id, c.name || cookLabel(c.cook_id) || c.cook_id]));
     if (!models) { models = await getModels().catch(() => null); }
   } catch (e) { lost = true; }
@@ -156,4 +223,5 @@ setInterval(() => {
   $('upd').textContent = lost ? 'offline' : 'updated ' + Math.round((Date.now() - fetchedAt) / 1000) + 's ago';
   document.querySelectorAll('.age').forEach(el => { const c = clocks.get(el); if (c) el.textContent = ageText(secs(c)); });
   document.querySelectorAll('.prl > li').forEach(paintProbe);
+  refreshNaming();
 }, 1000);

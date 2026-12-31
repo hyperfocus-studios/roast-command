@@ -120,6 +120,8 @@ export function bindMoved(el) {
 }
 export const resumeCook = cookId => post('/api/cook/resume', cookId ? { cook_id: cookId } : {});
 export const closeCook = cookId => post(`/api/cooks/${encodeURIComponent(cookId)}/close`, {});
+// Name a probe of a heard transmitter: { model, device_id, probe, confirm, and name + role, or probe_id }
+export const nameProbe = body => post('/api/radio/name', body);
 // action: 'move' | 'share' | 'remove' (cook_id null with remove: from every cook)
 export const assignProbe = (probeId, cookId, action) => post('/api/probes/assign', { probe_id: probeId, cook_id: cookId, action });
 

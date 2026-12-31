@@ -35,7 +35,7 @@ sys.path.insert(0, str(ROOT))
 from roastcmd.engine import CookEngine  # noqa: E402
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast  # noqa: E402
 from roastcmd.profiles import catalog, display_info, plan_for  # noqa: E402
-from roastcmd.store import plan_to_dict, reading_to_dict  # noqa: E402
+from roastcmd.store import plan_to_dict, reading_to_dict, roast_to_dict  # noqa: E402
 
 TZ = timezone(timedelta(hours=-8))
 DAY = datetime(2026, 12, 24, tzinfo=TZ)
@@ -55,6 +55,9 @@ COOK_ID = "2026-12-24_1340_xmas"
 SP_CHANGE = at(16, 20)   # user acknowledges "raise to 275" recommendation (exercise setpoint events)
 
 
+OVEN_HOT_F = 15.0   # this oven's air probe reads hot: the oven probe note on the dashboard
+
+
 def oven_air(t: datetime, phase_sp: float) -> float:
     m = (t - IN_T).total_seconds() / 60
     if m < 0:
@@ -63,7 +66,7 @@ def oven_air(t: datetime, phase_sp: float) -> float:
     ms = (t - SP_CHANGE).total_seconds() / 60
     if ms > 0:
         base += (phase_sp - 250) * (1 - math.exp(-ms / 8))
-    return base + 7 * math.sin(m / 13 * 2 * math.pi)
+    return base + OVEN_HOT_F + 7 * math.sin(m / 13 * 2 * math.pi)
 
 
 def jit(i, k):
@@ -283,7 +286,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
     s = {
         "now": iso(now), "speed": 1, "mode": "demo", "can_control": True, "cook_id": COOK_ID,
         "cook_name": display_info(roast, plan)["name"], "phase": ph.value, "oven_setpoint_f": sp_at(now),
-        "roast": dc(roast), "plan": plan_to_dict(plan), "profile": display_info(roast, plan),
+        "roast": roast_to_dict(roast), "plan": plan_to_dict(plan), "profile": display_info(roast, plan),
         "events": [dc(e) for e in events_all if e.t <= now],
         "prediction": pred,
         "prediction_history": history(now),

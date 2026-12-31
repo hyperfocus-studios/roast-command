@@ -97,7 +97,10 @@ def add_debrief_routes(app: FastAPI, hub: Any, can_control: Callable[[Request], 
         except Exception:  # its files are there but hold something that does not load
             log.exception("debrief of %s failed", cook_id)  # details stay in the server log, not in the reply
             return reply({"ok": False, "message": "this cook's files could not be read; see the server window for details"}, 400)
-        return reply({**d, "can_control": can_control(request)})
+        control = can_control(request)
+        if control:   # only the form uses them; and `debrief()` runs for every cook in the Record, which must not read every roast.json
+            d["crew_names"] = await asyncio.to_thread(debrief.crew_names, hub.store)
+        return reply({**d, "can_control": control})
 
     @app.post("/api/cooks/{cook_id}/notes")
     async def post_notes(cook_id: str, request: Request):
@@ -118,6 +121,28 @@ def add_debrief_routes(app: FastAPI, hub: Any, can_control: Callable[[Request], 
         except OSError as e:
             return reply({"ok": False, "message": f"notes could not be saved: {e.strerror}"}, 500)
         return reply({"ok": True, "message": "notes saved", "notes": text})
+
+    @app.post("/api/cooks/{cook_id}/crew")
+    async def post_crew(cook_id: str, request: Request):
+        """Say who was on a finished cook (#221): `{crew: [{name}]}` replaces the list; `[]` clears it."""
+        if not can_control(request):
+            return reply({"ok": False, "message": "control key required"}, 403)
+        raw = b""
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > 8192:
+                return reply({"ok": False, "message": "that is too much for a crew list"}, 413)
+        try:
+            body = json.loads(raw)
+            if not isinstance(body, dict):
+                raise ValueError("expected a JSON object")
+            crew = await asyncio.to_thread(hub.set_crew, cook_id, body.get("crew"))
+        except (ValueError, RecursionError) as e:
+            return reply({"ok": False, "message": str(e)}, 409 if type(e).__name__ == "CookBusy" else 400)
+        except OSError as e:
+            return reply({"ok": False, "message": f"the crew could not be saved: {e.strerror}"}, 500)
+        return reply({"ok": True, "message": "crew saved", "crew": [{"name": m.name} for m in crew],
+                      "crew_names": await asyncio.to_thread(debrief.crew_names, hub.store)})
 
     @app.post("/api/cooks/{cook_id}/timed_notes")
     async def post_timed_note(cook_id: str, request: Request):
