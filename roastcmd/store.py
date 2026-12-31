@@ -202,10 +202,10 @@ def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:30]
 
 
-def _replace(tmp: Path, path: Path, tries: int = 40, wait_s: float = 0.05) -> None:
+def _replace(tmp: Path, path: Path, tries: int = 10, wait_s: float = 0.02) -> None:
     """os.replace, trying again for a moment if Windows refuses because a reader (the debrief page, an export, a
     backup or virus scanner) has `path` open. Other errors, and a reader that never lets go, raise as before.
-    The window is about 2 seconds in all, since a loaded runner can hold a file longer than a desktop does."""
+    The window stays short because some callers save while holding the hub lock, which the tick also needs."""
     for attempt in range(tries):
         try:
             os.replace(tmp, path)
