@@ -854,11 +854,7 @@ def test_the_quick_search_finds_the_same_moves_as_the_slow_rule(monkeypatch):
     def answer(move, rs, confirmed):
         monkeypatch.setattr(spikes, "_move", move)
         slips = []
-        try:
-            return *moved_probes(rs, confirmed, slips), slips
-        except ValueError as e:     # possible only for readings out of order: then both must fail alike
-            assert rs != sorted(rs, key=lambda r: r.t)
-            return str(e), {}, []
+        return *moved_probes(rs, confirmed, slips), slips
 
     for n in range(COOKS):
         rs, confirmed = random_cook(rng)
