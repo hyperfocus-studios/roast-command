@@ -252,6 +252,25 @@ def test_the_alarm_comes_from_the_flags_not_from_the_words_of_a_note():   # #205
     assert Pull()(early) == []
 
 
+@pytest.mark.parametrize("jumped", [False, True])
+def test_every_pull_note_from_a_reading_comes_with_the_flag_the_alarm_goes_by(jumped):
+    """#561: the alarm no longer falls back to the words "PULL NOW", so the engine must set `pull_due.reading` with the note,
+    also for a probe that may have moved, whose note says CHECK NOW."""
+    eng = CookEngine(Roast(9.6, 9.5, 23.0, ribs=4, start_temp_f=38), CookPlan(pull_temp_f=118))
+    eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    for m in range(0, 101, 5):
+        eng.add_reading(Reading(at(m), "m1", ProbeRole.MEAT, 38 + m * (0.4 if jumped else 0.79), "rtl_433"))
+    before = eng.predict(at(100))
+    assert before.fitted_params["pull_due"] is None and Pull()(before, 118) == []
+    eng.add_reading(Reading(at(102), "m1", ProbeRole.MEAT, 119.0, "rtl_433"))
+    p = eng.predict(at(102))
+    assert [n.code for n in p.notes if n.level == "alarm"] == ["pull-doubt" if jumped else "pull-now"]
+    due = p.fitted_params["pull_due"]
+    assert due["reading"] is True and due["doubt"] is jumped
+    told = pull_alerts(p, Phase.LOW_ROAST, set(), {}, 118)
+    assert [(level, i.startswith("pull-doubt-" if jumped else "pull-now-")) for level, _, i in told] == [("alarm", True)]
+
+
 def test_a_repeated_alarm_keeps_the_doubt_about_a_probe_that_may_have_moved():
     go = Pull()
     go(due(0, 161, doubt=True))

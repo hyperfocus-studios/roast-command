@@ -1,12 +1,13 @@
 """CookSession: the prediction history survives a restart."""
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from roastcmd.profiles import plan_for
 from roastcmd.engine import CookEngine
-from roastcmd.models import Phase, Prediction, ProbeRole, Reading, Roast, Status
+from roastcmd.models import Note, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status
 from roastcmd.server.app import Hub
 from roastcmd.server.demo import replay_driver
 from roastcmd.session import HISTORY_EVERY, CookSession
@@ -330,6 +331,25 @@ def test_a_quiet_meat_probe_is_still_warned_about_after_done_until_it_is_safe(tm
         s.listeners.append(lambda ev: got.append(ev) if ev["type"] == "notice" else None)
         s.check_probes(at(115))
         assert [e["text"].split(":")[0] for e in got] == ["Check probe 1"] * warned   # the air probe is never warned about
+
+
+@pytest.mark.parametrize("safety,watched", [("not_yet", ["tp08s-1"]), ("reached", []), ("unknown", []), (None, [])])
+def test_the_probes_worth_watching_after_done_go_by_the_safety_field(cook, safety, watched):
+    """#561: by `prediction.safety`, whatever the notes say; only a meat probe, and only while the roast may still rise."""
+    store, cid, clock = cook
+    s = CookSession(store, cid, CookEngine(ROAST, plan_for("prime-rib-preheated")), clock=clock)
+    s.eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    s.expect_probes({"tp08s-1": "meat", "tp07s-1": "ambient"}, {}, at(0))
+    words = Note("NOT SAFE YET, say these words.", "resting")
+    s.prediction = replace(s.predict(at(30)), safety=safety, notes=[words])
+    assert s._probes_worth_watching(at(30)) == ["tp08s-1", "tp07s-1"]        # until Done, every probe
+    s.eng.add_event(PhaseEvent(at(100), Phase.REST))
+    s.eng.add_event(PhaseEvent(at(106), Phase.DONE))
+    assert s.eng.rest_rising(at(115)) and s._probes_worth_watching(at(115)) == watched
+    late = at(106 + 24 * 60)
+    assert not s.eng.rest_rising(late) and s._probes_worth_watching(late) == []
+    s.prediction = None
+    assert s._probes_worth_watching(at(115)) == []
 
 
 def _seared(cook):
