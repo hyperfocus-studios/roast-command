@@ -32,3 +32,16 @@
 .cuts-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
 .cuts-tabs button[aria-pressed=true]{background:var(--rc-tint-info);border-color:var(--rc-accent);color:var(--rc-text-primary)}
 #chart[hidden],#noDrawing[hidden]{display:none}
+
+.pic{display:inline-flex;flex:none;width:48px;height:48px;color:var(--rc-text-secondary);vertical-align:middle;margin-right:10px}
+.pic svg{width:100%;height:100%}
+.cuts-card li{display:grid;grid-template-columns:48px 1fr;column-gap:10px;align-items:center}
+.cuts-card li>.pic{margin:0;grid-row:span 3}
+.cuts-card li>:not(.pic){grid-column:2}
+.cuts-card .pic{width:64px;height:64px}
+.cuts-card li{grid-template-columns:64px 1fr}
+.cuts-list li{list-style:none;display:flex;align-items:center;min-height:36px}
+.cuts-list ul{padding-left:0}
+.cuts-list .pic{width:36px;height:36px;margin-right:8px}
+.ph-note{margin:10px 0 0;font-size:13px;color:var(--rc-text-secondary)}
+.cuts-card li>.pic{align-self:start}

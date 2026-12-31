@@ -214,3 +214,40 @@ def test_the_group_row_fits_a_phone_in_every_group(browser, site):
         assert page.evaluate("[...document.querySelectorAll('#groups button, #animals button')].every(b => b.getBoundingClientRect().right <= innerWidth)"), g
     page.close()
     assert not problems, problems
+
+
+def test_every_cut_on_the_page_has_a_small_valid_picture_and_it_shows_in_the_card_and_the_list(browser, site):
+    import re
+    page, problems = _open(browser, site)
+    ids = page.evaluate("import('/js/cuts.js').then(m => m.cutIds())")
+    assert len(ids) == len(set(ids)) > 50
+    for i in ids:
+        f = ROOT / "web/img/cuts" / f"{i}.svg"
+        assert f.exists(), f"missing picture for {i}"
+        text = f.read_text()
+        assert len(text.encode()) <= 4096, i
+        assert re.search(r'<svg[^>]*viewBox="0 0 96 96"', text) and not re.search(r"<script|\son\w+=|href=|<image|<foreignObject| id=", text, re.I), i
+    assert {f.stem for f in (ROOT / "web/img/cuts").glob("*.svg")} == set(ids)   # no file without a cut
+    page.wait_for_function("document.querySelectorAll('#list .pic svg').length === document.querySelectorAll('#list .pic').length")
+    page.click("#chart .reg[data-id='rib']")
+    page.wait_for_function("document.querySelectorAll('#card .pic svg').length === 3")
+    assert "Placeholder pictures" in page.inner_text("#card")
+    assert page.get_attribute("#card [data-cut-id='beef-rib-eye-steak'] .pic", "aria-label") == "Placeholder picture of rib-eye steak"
+    page.close()
+    assert not problems, problems
+
+
+def test_a_missing_picture_file_falls_back_to_a_generic_one_without_breaking_the_page(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("**/img/cuts/beef-back-ribs.svg", lambda r: r.fulfill(status=404, body=""))
+    page.route("**/img/cuts/beef-rib-eye-steak.svg", lambda r: r.fulfill(status=200, content_type="image/svg+xml", body="<svg onload='window.hit=1'><script>window.hit=1</script></svg>"))
+    page.goto(site + URL)
+    page.wait_for_selector("body[data-ready='1']")
+    page.click("#chart .reg[data-id='rib']")
+    page.wait_for_function("document.querySelectorAll('#card .pic svg').length === 3")
+    assert page.locator("#card [data-cut-id='beef-back-ribs'] .pic svg path").count() == 1   # the generic picture
+    assert page.evaluate("window.hit") is None   # a file's script never runs
+    assert not errors, errors
+    page.close()

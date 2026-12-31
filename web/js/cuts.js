@@ -15,6 +15,17 @@
 //   * Set `placeholder: false` in the block when the art is final, and the "placeholder drawing" note goes away.
 //   * To give an animal its own drawing, add a block and set `art` on the animal; to add cuts, edit the section's `cuts`.
 //     A cut with `cut: '<id>'` (a cut id of roastcmd/profiles.py) shows the profiles for that cut, read from the app.
+//
+// CUT PICTURES (placeholders, for whoever draws the final ones)
+// Every cut the page lists has one picture: web/img/cuts/<cut-id>.svg.
+//   * <cut-id> is <animal key>-<the cut's name in lower case, words joined by hyphens>, e.g. beef-prime-rib-roast,
+//     pork-baby-back-ribs, chicken-whole-chicken, seafood-thick-salmon-side. The page shows the id as data-cut-id in the list.
+//     Renaming a cut in the ANIMALS table means renaming its file. A new cut needs a new file (a test checks every cut has one).
+//   * viewBox="0 0 96 96", no width or height. Drawn with strokes and fills of currentColor only (the page inlines the file,
+//     so the picture takes the theme's colors). No <script>, no event attributes, no external links or images, no id attributes
+//     (several pictures share a page), and at most 4096 bytes.
+//   * A missing or broken file falls back to a plain generic picture, so the page never breaks.
+//   * The page says "placeholder picture" under every card until a picture is final. When all are, drop that note.
 import { FIXTURE } from './state.js';
 import { getProfiles, planPreview } from './commands.js';
 import { $, esc, durHM, withKey } from './util.js';
@@ -64,6 +75,26 @@ const GROUPS = [
   { id: 'game', name: 'Game', animals: ['venison', 'bison', 'rabbit'] },
   { id: 'seafood', name: 'Seafood', animals: ['seafood'], note: 'Roast Command plans thick roasts, not quick-cook or raw seafood.' },
 ];
+const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+for (const [key, a] of Object.entries(ANIMALS)) for (const r of a.regions) for (const c of r.cuts) c.id = `${key}-${slug(c.name)}`;
+export const cutIds = () => Object.values(ANIMALS).flatMap(a => a.regions.flatMap(r => r.cuts.map(c => c.id)));
+const GENERIC = '<svg viewBox="0 0 96 96"><path d="M20 62 Q16 40 38 30 Q62 22 76 38 Q84 56 66 68 Q40 76 20 62Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/></svg>';
+const svgCache = new Map();
+// The picture's file, cleaned of anything that could run, or the generic one when the file is missing or not an SVG.
+function getSvg(id) {
+  if (!svgCache.has(id)) svgCache.set(id, fetch(`img/cuts/${encodeURIComponent(id)}.svg`).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .catch(() => GENERIC).then(t => {
+      let el = new DOMParser().parseFromString(t, 'image/svg+xml').documentElement;
+      if (el.localName !== 'svg' || el.querySelector('parsererror')) el = new DOMParser().parseFromString(GENERIC, 'image/svg+xml').documentElement;
+      el.querySelectorAll('script, foreignObject, image, use').forEach(n => n.remove());
+      for (const n of [el, ...el.querySelectorAll('*')]) for (const a of [...n.attributes]) if (/^on|href/i.test(a.name)) n.removeAttribute(a.name);
+      el.removeAttribute('width'); el.removeAttribute('height'); el.setAttribute('aria-hidden', 'true'); el.setAttribute('focusable', 'false');
+      return el;
+    }));
+  return svgCache.get(id);
+}
+const pic = c => `<span class="pic" role="img" data-pic="${esc(c.id)}" aria-label="Placeholder picture of ${esc(c.name.toLowerCase())}"></span>`;
+function fillPics(root) { for (const sp of root.querySelectorAll('[data-pic]')) getSvg(sp.dataset.pic).then(el => sp.replaceChildren(el.cloneNode(true))); }
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const centre = r => r.at || r.pts.split(' ').map(p => p.split(',').map(Number)).reduce((a, [x, y], _, l) => [a[0] + x / l.length, a[1] + y / l.length], [0, 0]).map(Math.round);
 
@@ -84,13 +115,14 @@ function profileHtml(p) {
 }
 function cutHtml(c) {
   const ps = c.cut ? byCut(c.cut) : [];
-  return `<li data-cut="${esc(c.name)}"><b>${esc(c.name)}</b>` +
+  return `<li data-cut="${esc(c.name)}" data-cut-id="${esc(c.id)}">${pic(c)}<b>${esc(c.name)}</b>` +
     (ps.length ? ps.map(profileHtml).join('') : '<div class="none" title="Coming soon">Coming soon. No profile in the app yet.</div>') + '</li>';
 }
 function drawCard() {
   const r = open && section(open), el = $('card');
   el.dataset.open = open || '';
-  el.innerHTML = r ? `<h2>${esc(r.name)}</h2><ul>${r.cuts.map(cutHtml).join('')}</ul>` : '<p class="hint">Pick a section to see its cuts.</p>';
+  el.innerHTML = r ? `<h2>${esc(r.name)}</h2><ul>${r.cuts.map(cutHtml).join('')}</ul><p class="ph-note">Placeholder pictures. The final ones will replace them.</p>` : '<p class="hint">Pick a section to see its cuts.</p>';
+  fillPics(el);
   document.querySelectorAll('#chart .reg').forEach(g => { g.classList.toggle('on', g.dataset.id === open); g.setAttribute('aria-expanded', String(g.dataset.id === pinned)); });
 }
 function show(id, pin) { open = id; if (pin) pinned = id; drawCard(); }
@@ -113,7 +145,8 @@ function drawChart() {
 }
 function drawList() {
   $('list').innerHTML = '<h2>Cuts by section</h2>' + animal().regions.map(r => `<section data-id="${r.id}"><h3><button type="button" data-id="${r.id}">${esc(r.name)}</button></h3><ul>` +
-    r.cuts.map(c => `<li data-cut="${esc(c.name)}">${esc(c.name)}${c.cut && byCut(c.cut).length ? ' <small>(has a profile)</small>' : ''}</li>`).join('') + '</ul></section>').join('');
+    r.cuts.map(c => `<li data-cut="${esc(c.name)}" data-cut-id="${esc(c.id)}">${pic(c)}${esc(c.name)}${c.cut && byCut(c.cut).length ? ' <small>(has a profile)</small>' : ''}</li>`).join('') + '</ul></section>').join('');
+  fillPics($('list'));
   for (const b of document.querySelectorAll('#list button')) b.addEventListener('click', () => show(b.dataset.id, true));
 }
 function drawOther() {
