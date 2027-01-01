@@ -1,0 +1,294 @@
+name: Release tag
+
+# One click: tag a release candidate (kind rc) or the release itself (kind final) on the tip of the release branch,
+# after checking everything the checklist asks for, and start the Release workflow on the tag. See CONTRIBUTING.md,
+# "Release candidates and release branches".
+#
+# Before it tags anything it checks that:
+#   - the branch exists and its `__version__` and the image tag in its `compose.yaml` are the ones for this version,
+#   - the required checks are green on the tip of the branch,
+#   - no pull request into the branch is still open,
+#   - the milestone that names this version has nothing open (a warning for a candidate, a stop for a final tag),
+#   - for a final tag: a candidate exists on this very commit, its Release run published it and Release verify passed on
+#     its image (`without_candidate` skips that, for a patch that only changes docs).
+# A final tag waits for an approval: the job `approve` uses the environment `release`, which needs reviewers set in
+# Settings > Environments (see docs/RELEASING.md). A tag cannot be taken back, so it asks once more before it is made.
+#
+# A tag pushed with the workflow's own token does not start other workflows. So this one starts Release itself, unless
+# the secret RELEASE_TOKEN (a token that can push tags) is set: a push with that token starts Release as usual.
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: "rc: a release candidate (v0.3.0-rc.N). final: the release itself (v0.3.0), on the commit of a passed candidate"
+        required: true
+        default: rc
+        type: choice
+        options: [rc, final]
+      version:
+        description: "Only to override: a version like 0.3.0. Leave empty for the newest release branch with no release yet"
+        required: false
+        default: ""
+        type: string
+      ignore_open_milestone:
+        description: "final only: tag although the milestone of this version still has open issues or pull requests"
+        required: false
+        default: false
+        type: boolean
+      without_candidate:
+        description: "final only: tag without a candidate on this commit (a patch that changes only docs)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+      pull-requests: read
+      issues: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      branch: ${{ steps.plan.outputs.branch }}
+      tag: ${{ steps.plan.outputs.tag }}
+      sha: ${{ steps.plan.outputs.sha }}
+    env:
+      KIND: ${{ inputs.kind }}
+      GIVEN_VERSION: ${{ inputs.version }}
+      WITHOUT_CANDIDATE: ${{ inputs.without_candidate }}
+      IGNORE_MILESTONE: ${{ inputs.ignore_open_milestone }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          fetch-depth: 0
+      - name: Work out what to tag
+        id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --tags --force origin
+          git tag --list 'v*' > "$RUNNER_TEMP/tags.txt"
+          version="$GIVEN_VERSION"
+          if [ -z "$version" ]; then
+            # the newest release branch whose version has no stable tag yet
+            best=""
+            for ref in $(git for-each-ref --format='%(refname:short)' 'refs/remotes/origin/release/*'); do
+              v="$(git show "$ref:roastcmd/__init__.py" > "$RUNNER_TEMP/init.py" && python3 scripts/release_branch.py version-of "$RUNNER_TEMP/init.py")" || continue
+              grep -qx "v$v" "$RUNNER_TEMP/tags.txt" && continue
+              best="$(printf '%s\n%s\n' "$best" "$v" | grep -v '^$' | sort -V | tail -n 1)"
+            done
+            if [ -z "$best" ]; then
+              echo "::error::no release branch has a version that is not released yet. Run 'Release start' (or 'Release hotfix start') first."
+              exit 1
+            fi
+            version="$best"
+          fi
+          branch="$(python3 scripts/release_branch.py branch "$version")"
+          git ls-remote --exit-code --heads origin "$branch" >/dev/null || { echo "::error::$branch does not exist. Run 'Release start' first."; exit 1; }
+          git fetch --no-tags origin "$branch"
+          sha="$(git rev-parse "origin/$branch")"
+          git show "origin/$branch:roastcmd/__init__.py" > "$RUNNER_TEMP/init.py"
+          have="$(python3 scripts/release_branch.py version-of "$RUNNER_TEMP/init.py")"
+          if [ "$have" != "$version" ]; then
+            echo "::error::$branch has __version__ $have, not $version."
+            exit 1
+          fi
+          if grep -qx "v$version" "$RUNNER_TEMP/tags.txt"; then
+            echo "::error::v$version is already released. A fix is a new patch version: run 'Release hotfix start'."
+            exit 1
+          fi
+          case "$KIND" in
+            rc)    tag="v$version-rc.$(python3 scripts/release_branch.py next-rc --tags "$RUNNER_TEMP/tags.txt" "$version")" ;;
+            final) tag="v$version" ;;
+            *)     echo "::error::kind must be rc or final"; exit 1 ;;
+          esac
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::$tag already exists. A tag is never moved or reused."
+            exit 1
+          fi
+          { echo "version=$version"; echo "branch=$branch"; echo "tag=$tag"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
+          { echo "BRANCH=$branch"; echo "VERSION=$version"; echo "TAG=$tag"; echo "SHA=$sha"; } >> "$GITHUB_ENV"
+      - name: The image tag in compose.yaml is this minor version
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show "$SHA:compose.yaml" > "$RUNNER_TEMP/compose.yaml"
+          have="$(python3 scripts/release_branch.py image-tag-of "$RUNNER_TEMP/compose.yaml")"
+          want="${BRANCH#release/}"
+          if [ "$have" != "$want" ]; then
+            echo "::error::compose.yaml on $BRANCH names the image :$have, not :$want. Fix it on master, copy it to the branch with 'git cherry-pick -x' in a pull request, then run this again."
+            exit 1
+          fi
+      # The four names must match the required checks in the "Protect master" ruleset, as in release.yml.
+      - name: Required checks are green on the tip of the branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" --jq .check_runs)"
+          failed=0
+          for name in "pytest (windows-latest)" "pytest (ubuntu-latest)" "unused and undefined names" "browser smoke test"; do
+            result="$(jq -r --arg n "$name" '[.[] | select(.name == $n)] | max_by(.id) | .conclusion // "missing"' <<<"$runs")"
+            if [ "$result" != "success" ]; then
+              echo "::error::check '$name' on ${SHA:0:7} is '$result'. Wait for CI on the tip of $BRANCH (Actions > Tests > Run workflow on it), then run this again."
+              failed=1
+            fi
+          done
+          exit $failed
+      - name: No pull request into the branch is still open
+        shell: bash
+        run: |
+          set -euo pipefail
+          open="$(gh api "repos/$GITHUB_REPOSITORY/pulls?base=$BRANCH&state=open&per_page=100" --jq '[.[] | "#\(.number) \(.title)"] | join("; ")')"
+          if [ -n "$open" ]; then
+            echo "::error::open pull requests into $BRANCH: $open. Merge or close them first, so nothing is left out of the tag."
+            exit 1
+          fi
+      - name: The milestone of this version has nothing open
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/milestones?state=open&per_page=100" > "$RUNNER_TEMP/milestones.json"
+          jq -r '.[].title' "$RUNNER_TEMP/milestones.json" > "$RUNNER_TEMP/milestones.txt"
+          title="$(python3 scripts/release_branch.py milestone-of --milestones "$RUNNER_TEMP/milestones.txt" "$VERSION")"
+          if [ -z "$title" ]; then
+            echo "::warning::no open milestone names $VERSION, so there is nothing to compare with."
+            exit 0
+          fi
+          open="$(jq -r --arg t "$title" '.[] | select(.title == $t) | .open_issues' "$RUNNER_TEMP/milestones.json")"
+          if [ "$open" != "0" ]; then
+            msg="milestone '$title' still has $open open issues or pull requests. Move them to a later milestone or finish them."
+            if [ "$KIND" = final ] && [ "$IGNORE_MILESTONE" != true ]; then
+              echo "::error::$msg (Or run this again with ignore_open_milestone on, if that is on purpose.)"
+              exit 1
+            fi
+            echo "::warning::$msg"
+          fi
+      # Only a warning: a pull request with none of these labels is listed under "Other changes" in the release notes.
+      - name: Every merged pull request has a label the release notes group by
+        shell: bash
+        run: |
+          set -euo pipefail
+          last="$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' "$RUNNER_TEMP/tags.txt" | sort -V | tail -n 1)"
+          missing=""
+          # Merge commits say "Merge pull request #12"; squash merges end the title with "(#12)"
+          for n in $(git log --first-parent --format=%s "$last..$SHA" | grep -oE 'Merge pull request #[0-9]+|\(#[0-9]+\)$' | grep -oE '[0-9]+' || true); do
+            labels="$(gh api "repos/$GITHUB_REPOSITORY/issues/$n" --jq '[.labels[].name] | join(",")')"
+            python3 scripts/release_branch.py categorized "$labels" || missing="$missing #$n"
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning::these pull requests have no label the release notes group by (bug, enhancement, accuracy, security, documentation, ci, tests, dependencies), so they fall under 'Other changes':$missing. Add a label before you publish the release if they belong under a heading."
+          fi
+      - name: A final tag goes on the commit of a candidate that passed
+        if: env.KIND == 'final' && env.WITHOUT_CANDIDATE != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rc="$(python3 scripts/release_branch.py latest-rc --tags "$RUNNER_TEMP/tags.txt" "$VERSION")"
+          if [ -z "$rc" ]; then
+            echo "::error::there is no candidate for $VERSION. Run this with kind rc first (or tick without_candidate for a docs-only patch)."
+            exit 1
+          fi
+          rc_sha="$(git rev-list -n 1 "$rc")"
+          if [ "$rc_sha" != "$SHA" ]; then
+            echo "::error::the newest candidate $rc is on ${rc_sha:0:7}, but $BRANCH is now on ${SHA:0:7}. Tag a new candidate, test it, then tag the release."
+            exit 1
+          fi
+          if ! gh release view "$rc" --json isPrerelease --jq .isPrerelease | grep -qx true; then
+            echo "::error::$rc has no pre-release. Its Release workflow did not finish: see the Actions tab."
+            exit 1
+          fi
+          ok="$(gh run list --workflow release-verify.yml --limit 100 --json displayTitle,conclusion --jq "[.[] | select(.displayTitle == \"Release verify $rc\" and .conclusion == \"success\")] | length")"
+          if [ "$ok" = "0" ]; then
+            echo "::error::Release verify has not passed on $rc (Actions > Release verify). Fix that, or run it by hand on the tag, then run this again."
+            exit 1
+          fi
+          echo "Candidate $rc is on this commit, published, and Release verify passed on its image." >> "$GITHUB_STEP_SUMMARY"
+      - name: Summary
+        shell: bash
+        run: |
+          {
+            echo "Ready to tag **$TAG** on \`${SHA:0:7}\` (tip of \`$BRANCH\`)."
+            echo
+            echo "Every check passed. A final tag now waits for an approval; a candidate is tagged straight away."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Waits for the reviewers of the environment `release`. A candidate skips this.
+  approve:
+    needs: check
+    if: ${{ inputs.kind == 'final' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    steps:
+      - name: Approved
+        run: echo "Tagging ${{ needs.check.outputs.tag }} on ${{ needs.check.outputs.sha }}."
+
+  tag:
+    needs: [check, approve]
+    if: ${{ !cancelled() && needs.check.result == 'success' && (needs.approve.result == 'success' || needs.approve.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+      BRANCH: ${{ needs.check.outputs.branch }}
+      SHA: ${{ needs.check.outputs.sha }}
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+      - name: The branch has not moved since the checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$BRANCH"
+          now="$(git rev-parse "origin/$BRANCH")"
+          if [ "$now" != "$SHA" ]; then
+            echo "::error::$BRANCH moved from ${SHA:0:7} to ${now:0:7} while this waited. Nothing was tagged: run it again."
+            exit 1
+          fi
+          # Release runs from the workflow file of the tagged commit. An older branch may not know the manual start.
+          if [ -z "$RELEASE_TOKEN" ] && ! git show "$SHA:.github/workflows/release.yml" | grep -q 'publish:'; then
+            echo "::error::the Release workflow on $BRANCH cannot be started by hand (it predates that). Set the secret RELEASE_TOKEN (docs/RELEASING.md), or push the tag yourself: git tag -a $TAG -m $TAG $SHA && git push origin $TAG. Nothing was tagged."
+            exit 1
+          fi
+      - name: Make and push the tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            tag -a "$TAG" -m "$TAG" "$SHA"
+          if ! git push origin "refs/tags/$TAG"; then
+            echo "::error::the push was refused. If the ruleset 'Protect release tags' blocks the workflow's token, add the secret RELEASE_TOKEN (docs/RELEASING.md), or push the tag by hand: git push origin $TAG"
+            exit 1
+          fi
+      - name: Start the Release workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "$RELEASE_TOKEN" ]; then
+            echo "Pushed with RELEASE_TOKEN: the tag push starts the Release workflow."
+          else
+            # a tag pushed with the workflow's own token starts nothing, so ask for the run that a push would have made
+            gh workflow run release.yml --ref "$TAG" -f publish=true
+          fi
+          echo "Tagged **$TAG** on \`${SHA:0:7}\`. The Release workflow is running: Actions > Release." >> "$GITHUB_STEP_SUMMARY"

@@ -175,3 +175,168 @@ def test_the_version_can_be_read_and_set_in_any_file(tmp_path, capsys):
 
 def test_the_final_tag_command_peels_the_candidate_tag():
     assert "v0.3.0-rc.N^{}" in rb.checklist("0.3.0")
+
+
+COMPOSE = "services:\n  roast:\n    # a comment about :0.1 stays\n    image: ghcr.io/hyperfocus-studios/roast-command:0.2\n    ports: ['8000']\n"
+
+
+def test_the_image_tag_is_read_from_the_compose_file():
+    assert rb.image_tag_in(COMPOSE) == "0.2"
+    for bad in ("services: {}\n", COMPOSE + "  b:\n    image: ghcr.io/o/r:0.1\n", "image: ghcr.io/o/r:latest\n"):
+        with pytest.raises(ValueError):
+            rb.image_tag_in(bad)
+
+
+@pytest.mark.parametrize("version,tag", [("0.3.0", "0.3"), ("0.3.4", "0.3"), ("1.0.0", "1.0")])
+def test_the_image_tag_follows_the_minor_version_and_nothing_else_changes(version, tag):
+    out = rb.set_image_tag(COMPOSE, version)
+    assert out == COMPOSE.replace("roast-command:0.2", f"roast-command:{tag}")
+    assert "# a comment about :0.1 stays" in out and rb.set_image_tag(out, version) == out
+
+
+def test_the_real_compose_file_can_be_set():
+    real = (Path(rb.VERSION_FILE).parent.parent / "compose.yaml").read_text(encoding="utf-8")
+    assert rb.image_tag_in(rb.set_image_tag(real, "9.8.7")) == "9.8"
+
+
+RC_TAGS = ["v0.2.2", "v0.3.0-rc.1", "v0.3.0-rc.2", "v0.3.0-rc.10", "v0.3.1-rc.1", "v0.4.0-rc.1", "v0.3.0", "junk"]
+
+
+def test_the_next_candidate_number_counts_the_candidates_of_that_version_only():
+    assert rb.next_rc(RC_TAGS, "0.3.0") == 11
+    assert rb.next_rc(RC_TAGS, "0.3.1") == 2
+    assert rb.next_rc(RC_TAGS, "0.5.0") == 1
+    assert rb.candidates(RC_TAGS, "0.3.0")[-1] == (10, "v0.3.0-rc.10")      # 10 is after 2, not before
+
+
+def test_the_previous_stable_version_can_stay_in_its_own_line():
+    tags = ["v0.1.0", "v0.2.0", "v0.2.1", "v0.3.0", "v0.3.1", "v0.4.0-rc.1"]
+    assert rb.previous_stable(tags, "0.3.1") == "0.3.0" and rb.previous_stable(tags, "0.3.1", same_line=True) == "0.3.0"
+    assert rb.previous_stable(tags, "0.3.0") == "0.2.1" and rb.previous_stable(tags, "0.3.0", same_line=True) is None
+    assert rb.previous_stable(tags, "0.1.0") is None
+
+
+@pytest.mark.parametrize("released,current,expected", [
+    ("0.3.0", "0.3.0", "0.4.0"),        # master still says the released version: move on
+    ("0.3.0", "0.2.2", "0.4.0"),        # behind it: also move on
+    ("0.3.0", "0.4.0", None),           # somebody already did
+    ("0.2.3", "0.4.0", None),           # a patch of an older line never moves master back
+    ("0.3.1", "0.3.1", "0.4.0"),
+])
+def test_master_moves_to_the_next_minor_unless_it_is_already_ahead(released, current, expected):
+    assert rb.next_dev(released, current) == expected
+
+
+BODY = "Release 0.3.0\n\n- [ ] CI is green\n- [ ] Release verify passed on the candidate\n- [x] Done already\n- [ ] Tag the release\n"
+
+
+def test_ticking_changes_exactly_one_open_line():
+    out = rb.tick(BODY, "Release verify passed")
+    assert out == BODY.replace("- [ ] Release verify", "- [x] Release verify")
+    assert rb.tick(out, "CI is green").count("- [x]") == 3
+
+
+@pytest.mark.parametrize("item", ["Done already", "no such line", "- ", "e"])
+def test_ticking_refuses_a_line_that_is_done_missing_or_ambiguous(item):
+    with pytest.raises(ValueError):
+        rb.tick(BODY, item)
+
+
+def test_every_line_the_workflows_tick_is_in_the_checklist_once():
+    """release-verify.yml and release-after.yml tick these parts of lines by their text."""
+    for hotfix in (False, True):
+        body = rb.checklist("0.3.0", hotfix=hotfix)
+        for part in ("Release workflow passed", "Release verify passed on the candidate", "Release verify passed on `v0.3.0`",
+                     "Master is ahead of `0.3.0`", "Release notes read and edited"):
+            assert rb.tick(body, part).count("- [x]") == 1, part
+
+
+def test_the_new_commands(tmp_path, capsys):
+    tags = tmp_path / "tags.txt"
+    tags.write_text("\n".join(RC_TAGS), encoding="utf-8")
+    assert rb.main(["next-rc", "--tags", str(tags), "0.3.0"]) == 0 and capsys.readouterr().out.strip() == "11"
+    assert rb.main(["latest-rc", "--tags", str(tags), "0.3.0"]) == 0 and capsys.readouterr().out.strip() == "v0.3.0-rc.10"
+    assert rb.main(["latest-rc", "--tags", str(tags), "0.9.0"]) == 0 and capsys.readouterr().out.strip() == ""
+    assert rb.main(["previous-stable", "--tags", str(tags), "0.3.0"]) == 0 and capsys.readouterr().out.strip() == "v0.2.2"
+    assert rb.main(["next-dev", "0.3.0", "0.3.0"]) == 0 and capsys.readouterr().out.strip() == "0.4.0"
+    assert rb.main(["next-dev", "0.3.0", "0.4.0"]) == 0 and capsys.readouterr().out.strip() == ""
+    compose = tmp_path / "compose.yaml"
+    compose.write_text(COMPOSE, encoding="utf-8")
+    assert rb.main(["set-image-tag", "0.3.0", "--file", str(compose)]) == 0
+    assert rb.main(["image-tag-of", str(compose)]) == 0 and capsys.readouterr().out.strip() == "0.3"
+    body = tmp_path / "body.md"
+    body.write_text(BODY, encoding="utf-8")
+    assert rb.main(["tick", str(body), "--item", "CI is green"]) == 0
+    assert "- [x] CI is green" in capsys.readouterr().out
+    assert rb.main(["tick", str(body), "--item", "nothing like this"]) == 1
+
+
+def test_master_s_version_is_the_release_and_the_milestones_only_cross_check_it():
+    version, why = rb.next_version(TAGS, MILESTONES, [["bug"]], declared="0.3.0")
+    assert version == "0.3.0"                                   # the lowest open milestone says 0.2.2: it only warns
+    assert any("WARNING" in line and "0.2.2" in line for line in why)
+    version, why = rb.next_version(TAGS, ["v0.3"], [["bug"]], declared="0.3.0")
+    assert version == "0.3.0" and not any("WARNING" in line for line in why) and any("v0.3" in line for line in why)
+
+
+def test_a_declared_version_that_is_not_ahead_is_refused_not_guessed_around():
+    for stale in ("0.2.1", "0.2.0", "0.1.9"):
+        with pytest.raises(ValueError, match="not above the newest stable tag"):
+            rb.next_version(TAGS, MILESTONES, [["enhancement"]], declared=stale)
+    with pytest.raises(ValueError):
+        rb.next_version(TAGS, MILESTONES, [["bug"]], declared="0.3")
+
+
+def test_a_declared_version_still_warns_about_odd_jumps_and_labels():
+    _, why = rb.next_version(TAGS, ["v0.3"], [["bug"]], declared="0.3.4")
+    assert any("WARNING" in line and "does not end in .0" in line for line in why)
+    _, why = rb.next_version(TAGS, [], [["bug"]], declared="0.5.0")
+    assert any("skips a minor version" in line for line in why)
+    _, why = rb.next_version(TAGS, ["v0.2.2"], [["enhancement"]], declared="0.2.2")
+    assert any("WARNING" in line and "0.3.0" in line for line in why)
+    _, why = rb.next_version(TAGS, ["v0.3"], [], declared="0.3.0")
+    assert any("no pull requests were merged" in line for line in why)
+
+
+def test_a_hand_given_version_or_bump_still_beats_the_declared_one():
+    assert rb.next_version(TAGS, MILESTONES, [["bug"]], explicit="0.4.0", declared="0.3.0")[0] == "0.4.0"
+    assert rb.next_version(TAGS, MILESTONES, [["bug"]], bump="major", declared="0.3.0")[0] == "1.0.0"
+
+
+@pytest.mark.parametrize("version,expected", [
+    ("0.3.0", "v0.3"), ("0.2.2", "v0.2.2 Docker first run"), ("0.4.0", None), ("0.2.0", None)])
+def test_the_milestone_that_names_a_version_is_found_by_its_number(version, expected):
+    titles = ["v0.2.2 Docker first run", "v0.3", "Someday", "0.4 no v"]
+    assert rb.milestone_for(titles, version) == expected
+
+
+def test_the_declared_version_and_the_milestone_commands(tmp_path, capsys):
+    (tmp_path / "tags").write_text("v0.2.1\n")
+    (tmp_path / "ms").write_text("v0.3\n")
+    assert rb.main(["next-version", "--tags", str(tmp_path / "tags"), "--milestones", str(tmp_path / "ms"),
+                    "--declared", "0.3.0"]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == "0.3.0"
+    assert rb.main(["next-version", "--tags", str(tmp_path / "tags"), "--declared", "0.2.1"]) == 1
+    assert rb.main(["milestone-of", "--milestones", str(tmp_path / "ms"), "0.3.0"]) == 0
+    assert capsys.readouterr().out.strip() == "v0.3"
+
+
+@pytest.mark.parametrize("labels,expected", [
+    (["bug"], True), (["area:engine", "Enhancement"], True), ([" ci "], True), (["breaking"], False),
+    (["area:server"], False), ([], False), (["improvement"], False)])
+def test_a_pull_request_has_a_heading_in_the_release_notes_when_it_has_a_type_label(labels, expected):
+    assert rb.is_categorized(labels) is expected
+
+
+def test_the_labels_of_the_release_notes_are_the_ones_the_config_groups_by():
+    config = (Path(rb.VERSION_FILE).parent.parent / ".github" / "release.yml").read_text(encoding="utf-8")
+    import re as _re
+    grouped = set(_re.findall(r"labels: \[([^\]]*)\]", config))
+    named = {x.strip() for g in grouped for x in g.split(",") if x.strip() and x.strip() != '"*"'}
+    assert named == rb.NOTE_LABELS
+
+
+def test_the_categorized_command_uses_exit_code_2_for_no(capsys):
+    assert rb.main(["categorized", "bug,ci"]) == 0
+    assert rb.main(["categorized", "area:engine"]) == 2
+    assert rb.main(["categorized", ""]) == 2

@@ -108,6 +108,9 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 - On an issue, use `feature` (something new a cook can do) or `improvement` (something we have, made better) instead of
   `enhancement`. A PR for either keeps `enhancement`, because the release script reads it to choose the version.
 - Milestones group work by release, from `v0.1 Christmas cook` to `v1.0 Public release`.
+- Releases: follow [docs/RELEASING.md](docs/RELEASING.md). The version of the next release is master's `__version__`, so
+  a pull request that changes it is a release decision. Never move, delete or re-push a tag, and never run a release
+  workflow to get round a refusal: read the reason and fix that. A person approves final tags and yanks.
 
 ## Reviewing and merging
 

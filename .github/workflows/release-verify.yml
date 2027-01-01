@@ -1,0 +1,228 @@
+name: Release verify
+
+# Runs by itself when the Release workflow finishes on a tag (and by hand: Actions > Release verify > Run workflow, with
+# the tag). It checks the PUBLISHED image, the way a person who just found the project would get it:
+#   - it pulls with no login, and has both linux/amd64 and linux/arm64,
+#   - a candidate did not move `:X.Y` or `:latest`, and a stable release moved exactly the tags it should,
+#   - Trivy finds no high or critical flaw with a fix (the same scan as Image scan, with .trivyignore.yaml),
+#   - `scripts/qa_docker.py` passes against it on a clean runner: health and user, pages, the host/origin/key refusals,
+#     a cook that survives a restart, export, a volume backup, the demo, the compose file and a ./data folder.
+# Then it ticks the lines of the checklist issue it answers and writes the result there. If the Release workflow itself
+# failed, it says so there too. Publishing the draft release stays a person's decision.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The tag whose image to check, like v0.3.0-rc.1"
+        required: true
+        type: string
+
+# The title of each run names its tag. Release tag and Release after read it, because the branch of a run started by
+# another workflow is not the tag.
+run-name: Release verify ${{ inputs.tag || github.event.workflow_run.head_branch }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-verify-${{ github.event.workflow_run.head_branch || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    # A manual run of Release on a branch (the image build test) has a branch name here, not a tag: it is not checked
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+      rc: ${{ steps.tag.outputs.rc }}
+    env:
+      GIVEN_TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+    steps:
+      - name: Which tag
+        id: tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! [[ "$GIVEN_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.(0|[1-9][0-9]*))?$ ]]; then
+            echo "::error::'$GIVEN_TAG' is not a release tag like v0.3.0 or v0.3.0-rc.1"
+            exit 1
+          fi
+          rc=false
+          [ -n "${BASH_REMATCH[2]}" ] && rc=true
+          { echo "tag=$GIVEN_TAG"; echo "version=${BASH_REMATCH[1]}"; echo "rc=$rc"; } >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+          fetch-depth: 0
+      - name: Use the checks of master when an old tag has none
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin master
+          for f in scripts/qa_docker.py scripts/release_branch.py .trivyignore.yaml; do
+            [ -f "$f" ] || git show "origin/master:$f" > "$f"
+          done
+      - name: Pull the image with no login
+        id: pull
+        shell: bash
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:${TAG#v}"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          rm -f "$HOME/.docker/config.json"       # nothing here may borrow a login: a person has none
+          for i in 1 2 3 4 5 6; do
+            if docker pull "$image"; then exit 0; fi
+            echo "not there yet (try $i of 6)"; sleep 20
+          done
+          echo "::error::$image cannot be pulled anonymously. Is the package public (Packages > roast-command > Package settings)?"
+          exit 1
+      - name: The image is for both amd64 and arm64
+        shell: bash
+        env:
+          IMAGE: ${{ steps.pull.outputs.image }}
+        run: |
+          set -euo pipefail
+          platforms="$(docker manifest inspect "$IMAGE" | jq -r '.manifests[]?.platform | select(.os != "unknown") | "\(.os)/\(.architecture)"' | sort -u)"
+          echo "$platforms"
+          for want in linux/amd64 linux/arm64; do
+            grep -qx "$want" <<<"$platforms" || { echo "::error::$IMAGE has no $want image"; exit 1; }
+          done
+      - name: The tags moved as they should
+        shell: bash
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          VERSION: ${{ steps.tag.outputs.version }}
+          RC: ${{ steps.tag.outputs.rc }}
+        run: |
+          set -euo pipefail
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' 2>/dev/null || true; }
+          mine="$(digest "$repo:${TAG#v}")"
+          minor="${VERSION%.*}"
+          line_newest="$(git tag --list "v$minor.*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          all_newest="$(git tag --list 'v[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          failed=0
+          check() {   # name, tag to read, must it be this image (yes/no)
+            got="$(digest "$repo:$2")"
+            if [ "$3" = yes ] && [ "$got" != "$mine" ]; then echo "::error::$1 should be this image ($mine) but is '${got:-missing}'"; failed=1; fi
+            if [ "$3" = no ] && [ -n "$got" ] && [ "$got" = "$mine" ]; then echo "::error::$1 is this image, but a candidate or an older patch must not move it"; failed=1; fi
+          }
+          if [ "$RC" = true ]; then
+            check ":$minor" "$minor" no
+            check ":latest" latest no
+          else
+            if [ "$TAG" = "$line_newest" ]; then check ":$minor" "$minor" yes; else check ":$minor" "$minor" no; fi
+            if [ "$TAG" = "$all_newest" ]; then check ":latest" latest yes; else check ":latest" latest no; fi
+          fi
+          exit $failed
+      - name: A release is the image of its candidate when there was one on this commit
+        if: steps.tag.outputs.rc == 'false'
+        shell: bash
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          git tag --list 'v*' > "$RUNNER_TEMP/tags.txt"
+          rc="$(python3 scripts/release_branch.py latest-rc --tags "$RUNNER_TEMP/tags.txt" "$VERSION")"
+          if [ -z "$rc" ] || [ "$(git rev-list -n 1 "$rc")" != "$(git rev-list -n 1 "$TAG")" ]; then
+            echo "No candidate on this commit: the image was built for the release."; exit 0
+          fi
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          a="$(docker buildx imagetools inspect "$repo:${rc#v}" --format '{{.Manifest.Digest}}')"
+          b="$(docker buildx imagetools inspect "$repo:${TAG#v}" --format '{{.Manifest.Digest}}')"
+          if [ "$a" != "$b" ]; then
+            echo "::error::$TAG ($b) is not the image of its candidate $rc ($a), which was built from the same commit"
+            exit 1
+          fi
+          echo "$TAG is the image of $rc: $a"
+      - name: Vulnerability scan of this image (Trivy 0.77.0, as in Image scan)
+        shell: bash
+        env:
+          IMAGE: ${{ steps.pull.outputs.image }}
+        run: |
+          set -euo pipefail
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD":/work -w /work \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /work/.trivyignore.yaml --exit-code 1 "$IMAGE"
+      - name: Docker smoke test of this image
+        shell: bash
+        env:
+          IMAGE: ${{ steps.pull.outputs.image }}
+        run: python3 scripts/qa_docker.py "$IMAGE"
+
+  report:
+    needs: [verify]
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || (startsWith(github.event.workflow_run.head_branch, 'v') && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.conclusion != 'skipped')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GIVEN_TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+      RELEASE_RESULT: ${{ github.event.workflow_run.conclusion || 'success' }}
+      VERIFY_RESULT: ${{ needs.verify.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      RELEASE_RUN_URL: ${{ github.event.workflow_run.html_url || '' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+      - name: Tick the checklist and say what happened
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! [[ "$GIVEN_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.(0|[1-9][0-9]*))?$ ]]; then exit 0; fi
+          version="${BASH_REMATCH[1]}"
+          rc=false
+          [ -n "${BASH_REMATCH[2]}" ] && rc=true
+          number="$(gh issue list --state open --limit 100 --json number,title \
+            --jq "[.[] | select(.title == \"Release $version\" or .title == \"Hotfix $version\")][0].number // empty")"
+          if [ -z "$number" ]; then
+            echo "No open checklist issue for $version: nothing to tick."
+            echo "Release verify on $GIVEN_TAG: release $RELEASE_RESULT, verify $VERIFY_RESULT. $RUN_URL" >> "$GITHUB_STEP_SUMMARY"
+            [ "$RELEASE_RESULT" = success ] && [ "$VERIFY_RESULT" = success ]
+            exit $?
+          fi
+          if [ "$rc" = true ]; then
+            fix="Fix it on master, copy the fix to the branch with \`git cherry-pick -x\` and tag the next candidate."
+          else
+            # the final tag exists and Release tag will not make another candidate for this version; the image tags may
+            # already name this image
+            fix="The tag \`$GIVEN_TAG\` exists and is never moved. If the cause was not in the code (a runner or a registry error), re-run the failed jobs of the run that failed. Otherwise run **Release yank** on \`$GIVEN_TAG\` (it puts \`:latest\` and \`:X.Y\` back on the last good image), then **Release hotfix start** for the next patch. If Release yank refuses because the release or the image does not exist, Release stopped before it moved any image tag: there is nothing to put back, so go straight to **Release hotfix start**."
+          fi
+          if [ "$RELEASE_RESULT" != success ]; then
+            gh issue comment "$number" --body "The Release workflow **failed** on \`$GIVEN_TAG\`: ${RELEASE_RUN_URL:-$RUN_URL}. $fix"
+            exit 1
+          fi
+          if [ "$VERIFY_RESULT" != success ]; then
+            gh issue comment "$number" --body "Release verify **failed** on \`$GIVEN_TAG\`: $RUN_URL. Read the log first. $fix"
+            exit 1
+          fi
+          gh issue view "$number" --json body --jq .body > "$RUNNER_TEMP/body.md"
+          tick() { python3 scripts/release_branch.py tick "$RUNNER_TEMP/body.md" --item "$1" > "$RUNNER_TEMP/new.md" && mv "$RUNNER_TEMP/new.md" "$RUNNER_TEMP/body.md" || echo "not ticked (already done or not there): $1"; }
+          if [ "$rc" = true ]; then
+            tick "Release workflow passed"
+            tick "Release verify passed on the candidate"
+            next="If the candidate is fine, run **Actions > Release tag** with kind \`final\`."
+          else
+            tick "Release verify passed on \`$GIVEN_TAG\`"
+            next="The release is a **draft** until you publish it: read its notes, edit them, then publish (Releases page). If this is a patch of an older line (a newer release is already out), untick \"Set as the latest release\" when you publish: GitHub does not keep that on a draft."
+          fi
+          gh issue edit "$number" --body-file "$RUNNER_TEMP/body.md"
+          gh issue comment "$number" --body "Release verify **passed** on \`$GIVEN_TAG\`: pulled with no login (amd64 and arm64), tags right, no known fixable flaw, \`scripts/qa_docker.py\` green. $RUN_URL
+
+          $next"
