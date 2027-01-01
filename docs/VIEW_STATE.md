@@ -114,7 +114,8 @@ A cook busy with a slow forecast answers with the numbers from its last overview
 
 * `GET /api/state` returns a full `State` snapshot (see Several cooks for which cook).
 * `WS /ws` (append `?key=` to get control, `&cook=<id>` for one cook) sends:
-  * on connect: `{"type": "snapshot", "state": State}`, including the full reading history;
+  * on connect, and after an `undo`: `{"type": "snapshot", "state": State}`, including the full reading history. After an
+    undo it goes to every page of that cook, before the new forecast, and readings that came meanwhile follow it (#649);
   * `{"type": "readings", "readings": [Reading, ...]}`, batched, at most once a second;
   * `{"type": "state", "state": State}`, the same as a snapshot but with
     `readings` omitted. It is sent whenever the prediction, events, plan, phase or probe health
@@ -207,8 +208,8 @@ A cook busy with a slow forecast answers with the numbers from its last overview
   `readings` and `state` go only to sockets of their cook, and to bare sockets while it is the
   only active cook.
 * Clients keep the reading history themselves: the snapshot, then appended `readings`
-  batches. On reconnect they replace it with the new snapshot. Countdowns tick locally from
-  `now` plus the local time elapsed × `speed`.
+  batches. Every later snapshot replaces it (a reconnect, or an undo: an undone reading must
+  not stay on screen). Countdowns tick locally from `now` plus the local time elapsed × `speed`.
 
 ## State
 
