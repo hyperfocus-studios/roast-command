@@ -1656,14 +1656,14 @@ def test_a_check_replaced_by_the_real_alarm_and_silence_reach_the_server(browser
     page.goto(f"{base}/?cook={a}&key={LIVE_KEY}")
     page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
     _overdue(post, a)
-    page.wait_for_selector(".banner-alarm", timeout=20000)
+    _wait_alarm(page, "!!document.querySelector('.banner-alarm')", "no alarm")
     assert post("/api/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 150}})["ok"]
-    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Pull roast now')", timeout=20000)
+    _wait_alarm(page, "document.querySelector('.banner-alarm')?.textContent.includes('Pull roast now')", "no pull alarm")
     s = hub.find(a)
     alarm = s.pull_alarms["pull-now"].id
     pull_cards = "[...document.querySelectorAll('.alarmcard b')].map(b => b.textContent).filter(t => /Pull roast now/.test(t))"
     s.notice("Pull roast now. 157 F", "alarm", pull_alarm=alarm)   # as the server repeats it
-    page.wait_for_function(f"{pull_cards}.some(t => t.includes('157'))", timeout=10000)
+    _wait_alarm(page, f"{pull_cards}.some(t => t.includes('157'))", "no repeated pull alarm")
     assert len(page.evaluate(pull_cards)) == 1                             # the older reading is gone
     page.locator(".banner-alarm button", has_text="SILENCE").click()
     for _ in range(50):
