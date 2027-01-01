@@ -41,7 +41,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: read
+      # write, although this job changes nothing: GitHub shows a draft release only to a user with push access, and a
+      # release that is still a draft is the case where withdrawing matters most
+      contents: write
       packages: read
     outputs:
       version: ${{ steps.plan.outputs.version }}
@@ -50,9 +52,11 @@ jobs:
       good_line: ${{ steps.plan.outputs.good_line }}
       repoint_latest: ${{ steps.plan.outputs.repoint_latest }}
       repoint_minor: ${{ steps.plan.outputs.repoint_minor }}
+      newest: ${{ steps.plan.outputs.newest }}
     env:
       TAG: ${{ inputs.tag }}
       GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,7 +79,7 @@ jobs:
           git tag --list 'v*' > "$RUNNER_TEMP/tags.txt"
           repo="ghcr.io/${GITHUB_REPOSITORY,,}"
           digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' 2>/dev/null || true; }
-          good="" good_line="" repoint_latest=false repoint_minor=false
+          good="" good_line="" repoint_latest=false repoint_minor=false newest=false
           if [ "$rc" = false ]; then
             # the newest earlier stable release that is still a proper release (not a withdrawn one)
             proper() { gh release view "$1" --json isPrerelease,isDraft --jq '(.isPrerelease or .isDraft) | not' 2>/dev/null | grep -qx true; }
@@ -84,6 +88,9 @@ jobs:
             good="$(first_proper <<<"$below")"
             in_line="$(grep -E "^v${version%.*}\.[0-9]+\$" "$RUNNER_TEMP/tags.txt" | sort -V | awk -v t="$TAG" '$0 == t {exit} {print}' | sort -rV)"
             good_line="$(first_proper <<<"$in_line")"
+            # "Latest" on GitHub moves to the earlier release only when the withdrawn one is the newest stable release: a
+            # patch of an older line (v0.2.3 after v0.3.0) must not make v0.2.2 the latest release
+            [ "$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' "$RUNNER_TEMP/tags.txt" | sort -V | tail -n 1)" = "$TAG" ] && newest=true
             mine="$(digest "$repo:$version")"
             [ -n "$mine" ] || { echo "::error::cannot read the image $repo:$version"; exit 1; }
             [ "$(digest "$repo:latest")" = "$mine" ] && repoint_latest=true
@@ -93,13 +100,14 @@ jobs:
             fi
           fi
           { echo "version=$version"; echo "rc=$rc"; echo "good=$good"; echo "good_line=$good_line"
-            echo "repoint_latest=$repoint_latest"; echo "repoint_minor=$repoint_minor"; } >> "$GITHUB_OUTPUT"
+            echo "repoint_latest=$repoint_latest"; echo "repoint_minor=$repoint_minor"; echo "newest=$newest"; } >> "$GITHUB_OUTPUT"
           {
             echo "### Plan for withdrawing $TAG"
             echo
             echo "- mark the GitHub release as a pre-release with the notice on top of its notes"
             if [ "$rc" = false ]; then
-              echo "- earlier good release: \`${good:-none}\` (it becomes the latest release)"
+              if [ "$newest" = true ]; then echo "- earlier good release: \`${good:-none}\` (it becomes the latest release)"
+              else echo "- earlier good release: \`${good:-none}\` (this is not the newest stable release, so the latest release on GitHub stays as it is)"; fi
               [ "$repoint_latest" = true ] && echo "- \`:latest\` names the bad image: point it at \`$good\`"
               if [ "$repoint_minor" = true ]; then
                 if [ -n "$good_line" ]; then echo "- \`:${version%.*}\` names the bad image: point it at \`$good_line\`"
@@ -130,7 +138,9 @@ jobs:
       GOOD_LINE: ${{ needs.plan.outputs.good_line }}
       REPOINT_LATEST: ${{ needs.plan.outputs.repoint_latest }}
       REPOINT_MINOR: ${{ needs.plan.outputs.repoint_minor }}
+      NEWEST: ${{ needs.plan.outputs.newest }}
       GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}      # this job has no checkout, and gh does not read GITHUB_REPOSITORY
     steps:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -144,11 +154,23 @@ jobs:
         run: |
           set -euo pipefail
           repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          # The plan may be days old (this job waited for an approval): look again at what the tags name NOW, and move
+          # only a tag that still names the bad image, so that a newer release is never put back
+          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' 2>/dev/null || true; }
+          mine="$(digest "$repo:$VERSION")"
           if [ "$REPOINT_LATEST" = true ]; then
-            docker buildx imagetools create -t "$repo:latest" "$repo:${GOOD#v}"
+            if [ -n "$mine" ] && [ "$(digest "$repo:latest")" = "$mine" ]; then
+              docker buildx imagetools create -t "$repo:latest" "$repo:${GOOD#v}"
+            else
+              echo "::warning::':latest' no longer names the withdrawn image, so it was left alone."
+            fi
           fi
           if [ "$REPOINT_MINOR" = true ] && [ -n "$GOOD_LINE" ]; then
-            docker buildx imagetools create -t "$repo:${VERSION%.*}" "$repo:${GOOD_LINE#v}"
+            if [ -n "$mine" ] && [ "$(digest "$repo:${VERSION%.*}")" = "$mine" ]; then
+              docker buildx imagetools create -t "$repo:${VERSION%.*}" "$repo:${GOOD_LINE#v}"
+            else
+              echo "::warning::':${VERSION%.*}' no longer names the withdrawn image, so it was left alone."
+            fi
           fi
       - name: Mark the release as withdrawn
         shell: bash
@@ -162,9 +184,9 @@ jobs:
             echo
             cat "$RUNNER_TEMP/old.md"
           } > "$RUNNER_TEMP/new.md"
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false --notes-file "$RUNNER_TEMP/new.md"
-          if [ "$RC" = false ] && [ -n "$GOOD" ]; then
-            gh release edit "$GOOD" --repo "$GITHUB_REPOSITORY" --latest
+          gh release edit "$TAG" --prerelease --latest=false --notes-file "$RUNNER_TEMP/new.md"
+          if [ "$RC" = false ] && [ -n "$GOOD" ] && [ "$NEWEST" = true ]; then
+            gh release edit "$GOOD" --latest
           fi
       - name: Open the roll-forward issue
         shell: bash

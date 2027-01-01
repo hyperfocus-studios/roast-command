@@ -102,21 +102,28 @@ jobs:
           if [ -n "$(gh api "repos/$r/pulls?head=${r%%/*}:$branch&state=open" --jq '.[0].number // empty')" ]; then
             echo "The pull request for $VERSION is already open."; exit 0
           fi
-          base="$(gh api "repos/$r/git/ref/heads/master" --jq .object.sha)"
-          gh api -X POST "repos/$r/git/refs" -f ref="refs/heads/$branch" -f sha="$base" >/dev/null
           put() {   # path, file with the new text, commit message
             blob="$(gh api "repos/$r/contents/$1?ref=$branch" --jq .sha)"
             gh api -X PUT "repos/$r/contents/$1" -f message="$3" -f branch="$branch" -f sha="$blob" -f content="$(base64 -w0 < "$2")" >/dev/null
           }
+          # A run that stopped after making the branch (the pull request was refused, say) is run again on the same branch
+          reuse=""
+          if gh api "repos/$r/git/ref/heads/$branch" >/dev/null 2>&1; then
+            reuse=1
+            echo "The branch $branch exists from an earlier run: using it as it is."
+          else
+            base="$(gh api "repos/$r/git/ref/heads/master" --jq .object.sha)"
+            gh api -X POST "repos/$r/git/refs" -f ref="refs/heads/$branch" -f sha="$base" >/dev/null
+          fi
           changes=""
           if [ -n "$NEXT" ]; then
             python3 scripts/release_branch.py set-version "$NEXT"
-            put roastcmd/__init__.py roastcmd/__init__.py "Move master to $NEXT"
+            [ -n "$reuse" ] || put roastcmd/__init__.py roastcmd/__init__.py "Move master to $NEXT"
             changes="- \`__version__\` is \`$NEXT\`, so the next release is counted from it."
           fi
           if [ -n "$COMPOSE" ]; then
             python3 scripts/release_branch.py set-image-tag "$VERSION"
-            put compose.yaml compose.yaml "Point compose.yaml at the $COMPOSE image"
+            [ -n "$reuse" ] || put compose.yaml compose.yaml "Point compose.yaml at the $COMPOSE image"
             changes="${changes:+$changes$'\n'}- \`compose.yaml\` names the image \`:$COMPOSE\`, the release that is out."
           fi
           {

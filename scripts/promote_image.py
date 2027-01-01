@@ -7,9 +7,11 @@
 The candidate was tested (Release verify, and by hand). A second build from the same commit can still differ from it: a
 base image that moved, a package fetched again. So the release points its tags at the candidate's own image: the same
 digest, for every platform. It only does that when the candidate was built from this very commit (the revision label the
-build puts on every image). Otherwise it says so and the Release workflow builds the image as it always did.
+build puts on every image). With no candidate on this commit it says so and the Release workflow builds the image as it
+always did. But when a candidate IS on this commit and its image cannot be read, or was built from another commit, that is
+an error, not a reason to build: a short registry failure must not put an untested image on `:latest`. Run the job again.
 
-Exit code 0: the tags now name the candidate's image. 3: no usable candidate, build instead. 1: something is wrong.
+Exit code 0: the tags now name the candidate's image. 3: no candidate on this commit, build instead. 1: something is wrong.
 It prints `promoted=true` or `promoted=false` (and the reason) for the workflow to read.
 """
 from __future__ import annotations
@@ -64,23 +66,27 @@ def same_image(target: str, want: str, run: Runner) -> bool:
         return False
 
 
-def promote(image: str, tag: str, sha: str, tag_names: list[str], latest: bool, run: Runner = run_docker,
-            dry_run: bool = False) -> tuple[bool, str]:
-    """(promoted, reason). Raises RuntimeError when it started and could not finish."""
+def promote(image: str, tag: str, sha: str, tag_names: list[str], latest: bool, candidate_sha: str,
+            run: Runner = run_docker, dry_run: bool = False) -> tuple[bool, str]:
+    """(promoted, reason). (False, reason) means build the image instead: there is no candidate on this commit.
+    Raises RuntimeError when there is one and something is wrong with it, or when it started and could not finish."""
     version = tag.lstrip("v")
     candidate = rb.latest_candidate(tag_names, version)
     if not candidate:
         return False, f"no candidate tag for {version}"
+    if candidate_sha != sha:
+        return False, f"the newest candidate {candidate} is on {candidate_sha[:7]}, not on {sha[:7]}"
+    # From here a candidate is on this very commit, so its image is the one to ship: no fallback to a new build
     source = f"{image}:{candidate[1:]}"
     found = run(["buildx", "imagetools", "inspect", source, "--format", "{{json .Image}}"])
     if found.returncode:
-        return False, f"the image {source} cannot be read: {found.stderr.strip()[:200]}"
+        raise RuntimeError(f"the image {source} of the candidate on this commit cannot be read: {found.stderr.strip()[:200]}")
     have = revisions(found.stdout)
     if have != {sha}:
-        return False, f"{source} was built from {sorted(have)}, not from {sha}"
+        raise RuntimeError(f"{source} is the candidate on this commit but was built from {sorted(have)}, not from {sha}")
     want = digest(source, run)
     if not want:
-        return False, f"cannot read the digest of {source}"
+        raise RuntimeError(f"cannot read the digest of {source}")
     targets = [f"{image}:{t}" for t in tags_for(version, latest)]
     if dry_run:
         return True, f"would point {', '.join(targets)} at {source} ({want})"
@@ -98,6 +104,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--image", required=True, help="registry/owner/name, lower case, no tag")
     ap.add_argument("--tag", required=True, help="the stable tag, like v0.3.0")
     ap.add_argument("--sha", required=True, help="the commit the tag is on")
+    ap.add_argument("--candidate-sha", required=True, help="the commit the newest candidate tag is on (git ls-remote, peeled)")
     ap.add_argument("--tags-file", required=True, help="the git tags, one per line")
     ap.add_argument("--latest", action="store_true", help="also point :latest (only for the newest stable release)")
     ap.add_argument("--dry-run", action="store_true")
@@ -107,7 +114,7 @@ def main(argv: list[str]) -> int:
         return 1
     try:
         done, why = promote(a.image, a.tag, a.sha, Path(a.tags_file).read_text(encoding="utf-8").split(), a.latest,
-                            dry_run=a.dry_run)
+                            a.candidate_sha, dry_run=a.dry_run)
     except RuntimeError as e:
         print(f"promote_image.py: {e}", file=sys.stderr)
         return 1

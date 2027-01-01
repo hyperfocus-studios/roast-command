@@ -53,7 +53,7 @@ Versions are `MAJOR.MINOR.PATCH` and follow the milestones (`v0.2 Hardening` is 
    by label, so label pull requests before merging them.
 
 If the tag does not look like `vX.Y.Z` or `vX.Y.Z-rc.N`, the tag and `__version__` disagree, or a check fails, nothing is published. If only the image job fails, the
-release is already out: use "Re-run failed jobs" (not "Re-run all jobs", which stops at the existing release). Release tags are
+release is already made (a draft, for a stable tag): use "Re-run failed jobs" (not "Re-run all jobs", which stops at the existing release). Release tags are
 protected: once pushed, a `v*` tag cannot be deleted, moved or force-pushed, and there are no
 bypass actors. So check before you push the tag: `__version__` is the number you are tagging, `master`
 is up to date, and `python scripts/check.py --all` passes. If the workflow fails anyway and the
@@ -69,12 +69,12 @@ release with changes that need a real run (a new minor version, anything touchin
 publish a release candidate first and tag the stable version only when the candidate has passed.
 
 1. **Cut the branch.** Run **Actions > Release start > Run workflow**. It works out the version, cuts `release/X.Y`
-   from `master`, sets `__version__`, runs CI on the branch and opens a "Release X.Y.Z" issue with the commands for
-   the rest and a line saying how the version was chosen. The version is the lowest open milestone above the newest
-   stable tag (`v0.2.2 ...` gives 0.2.2, `v0.3` gives 0.3.0), or, with no such milestone, a minor bump if a pull
-   request labeled `enhancement` was merged since that tag and a patch bump otherwise. If the labels ask for more
-   than the milestone, the issue says so: check that before tagging. To override, pick a `bump` or type a `version`.
-   By hand it is the same: branch from an up-to-date `master` as `release/X.Y` and push it.
+   from `master`, sets `__version__` and the image tag in `compose.yaml`, runs CI on the branch and opens a
+   "Release X.Y.Z" issue with the commands for the rest and a line saying how the version was chosen. The version is
+   master's `__version__` (Release after moves it on after each release), which must be above the newest stable tag. The
+   milestones and the labels on the merged pull requests only cross-check it: if the milestone names another version, or
+   the labels ask for more (a feature in a patch), the issue says so, and you check that before tagging. To override, pick
+   a `bump` or type a `version`. By hand it is the same: branch from an up-to-date `master` as `release/X.Y` and push it.
    Pushes to `release/**` run the same checks as `master`. From now on only fixes go on the branch.
 2. **Tag the candidate.** The branch already has `__version__` at the final number (`0.3.0`, not an rc number) and
    `compose.yaml` on the `X.Y` image. Wait for CI, then run **Actions > Release tag > Run workflow** with kind `rc`.

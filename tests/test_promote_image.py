@@ -54,7 +54,7 @@ def test_a_release_owns_its_version_and_minor_tags_and_latest_only_when_newest()
 
 def test_the_candidate_is_promoted_when_it_was_built_from_this_commit():
     d = Docker()
-    done, why = pi.promote(IMG, "v0.3.0", SHA, ["v0.3.0-rc.1", "v0.3.0"], True, run=d)
+    done, why = pi.promote(IMG, "v0.3.0", SHA, ["v0.3.0-rc.1", "v0.3.0"], True, SHA, run=d)
     assert done and d.created == [f"{IMG}:0.3.0", f"{IMG}:0.3", f"{IMG}:latest"]
     assert D in why
 
@@ -62,20 +62,39 @@ def test_the_candidate_is_promoted_when_it_was_built_from_this_commit():
 def test_the_newest_candidate_is_the_one_used():
     d = Docker()
     d.digests[f"{IMG}:0.3.0-rc.10"] = D
-    done, why = pi.promote(IMG, "v0.3.0", SHA, ["v0.3.0-rc.2", "v0.3.0-rc.10", "v0.3.0-rc.1"], False, run=d)
+    done, why = pi.promote(IMG, "v0.3.0", SHA, ["v0.3.0-rc.2", "v0.3.0-rc.10", "v0.3.0-rc.1"], False, SHA, run=d)
     assert done and f"{IMG}:0.3.0-rc.10" in why and d.created == [f"{IMG}:0.3.0", f"{IMG}:0.3"]
 
 
-@pytest.mark.parametrize("kwargs,tags,sha,fragment", [
-    ({}, ["v0.3.0"], SHA, "no candidate"),                                  # none was tagged
-    ({"rev": "b" * 40}, ["v0.3.0-rc.1"], SHA, "was built from"),            # the branch moved after the candidate
-    ({"missing": True}, ["v0.3.0-rc.1"], SHA, "cannot be read"),            # no image for the tag
-    ({"index": False, "rev": ""}, ["v0.3.0-rc.1"], SHA, "was built from"),  # an image with no revision label
+def test_no_candidate_on_this_commit_means_build_instead():
+    d = Docker()
+    done, why = pi.promote(IMG, "v0.3.0", SHA, ["v0.3.0"], True, SHA, run=d)                       # none was tagged
+    assert not done and "no candidate" in why and d.created == []
+    done, why = pi.promote(IMG, "v0.3.0", SHA, ["v0.3.0-rc.1"], True, "b" * 40, run=d)             # the branch moved after it
+    assert not done and "not on" in why and d.created == []
+
+
+@pytest.mark.parametrize("kwargs,fragment", [
+    ({"rev": "b" * 40}, "was built from"),            # the candidate's image is of another commit
+    ({"missing": True}, "cannot be read"),            # the registry does not answer for it
+    ({"index": False, "rev": ""}, "was built from"),  # an image with no revision label
 ])
-def test_nothing_is_promoted_without_a_candidate_on_this_commit(kwargs, tags, sha, fragment):
+def test_a_candidate_on_this_commit_that_cannot_be_used_is_an_error_not_a_new_build(kwargs, fragment):
+    """A short registry failure must not build an untested image and move :latest to it: the job is run again."""
     d = Docker(**kwargs)
-    done, why = pi.promote(IMG, "v0.3.0", sha, tags, True, run=d)
-    assert not done and fragment in why and d.created == []
+    with pytest.raises(RuntimeError, match=fragment):
+        pi.promote(IMG, "v0.3.0", SHA, ["v0.3.0-rc.1"], True, SHA, run=d)
+    assert d.created == []
+
+
+def test_an_unreadable_digest_of_that_candidate_is_an_error_too():
+    class NoDigest(Docker):
+        def __call__(self, args):
+            if "{{.Manifest.Digest}}" in args:
+                return subprocess.CompletedProcess(args, 1, "", "no")
+            return super().__call__(args)
+    with pytest.raises(RuntimeError, match="cannot read the digest"):
+        pi.promote(IMG, "v0.3.0", SHA, ["v0.3.0-rc.1"], True, SHA, run=NoDigest())
 
 
 def test_a_candidate_from_another_platform_image_with_one_wrong_revision_is_refused():
@@ -84,23 +103,23 @@ def test_a_candidate_from_another_platform_image_with_one_wrong_revision_is_refu
             if "{{json .Image}}" in args:
                 return subprocess.CompletedProcess(args, 0, json.dumps({"linux/amd64": config(SHA), "linux/arm64": config("c" * 40)}), "")
             return super().__call__(args)
-    done, _ = pi.promote(IMG, "v0.3.0", SHA, ["v0.3.0-rc.1"], False, run=Mixed())
-    assert not done
+    with pytest.raises(RuntimeError, match="was built from"):
+        pi.promote(IMG, "v0.3.0", SHA, ["v0.3.0-rc.1"], False, SHA, run=Mixed())
 
 
 def test_a_single_image_candidate_is_accepted_when_the_wrapper_holds_exactly_that_image():
-    done, _ = pi.promote(IMG, "v0.3.0", SHA, ["v0.3.0-rc.1"], False, run=Docker(index=False))
+    done, _ = pi.promote(IMG, "v0.3.0", SHA, ["v0.3.0-rc.1"], False, SHA, run=Docker(index=False))
     assert done
 
 
 def test_tags_that_do_not_end_up_on_the_candidate_s_digest_are_an_error():
     with pytest.raises(RuntimeError, match="do not have the digest"):
-        pi.promote(IMG, "v0.3.0", SHA, ["v0.3.0-rc.1"], False, run=Docker(break_tags=True))
+        pi.promote(IMG, "v0.3.0", SHA, ["v0.3.0-rc.1"], False, SHA, run=Docker(break_tags=True))
 
 
 def test_a_dry_run_changes_nothing():
     d = Docker()
-    done, why = pi.promote(IMG, "v0.3.0", SHA, ["v0.3.0-rc.1"], True, run=d, dry_run=True)
+    done, why = pi.promote(IMG, "v0.3.0", SHA, ["v0.3.0-rc.1"], True, SHA, run=d, dry_run=True)
     assert done and why.startswith("would point") and d.created == []
 
 
@@ -108,9 +127,9 @@ def test_the_command_line_says_promoted_and_uses_exit_3_for_build_instead(tmp_pa
     tags = tmp_path / "tags"
     tags.write_text("v0.3.0-rc.1\nv0.3.0\n")
     monkeypatch.setattr(pi, "run_docker", Docker())
-    argv = ["--image", IMG, "--tag", "v0.3.0", "--sha", SHA, "--tags-file", str(tags)]
+    argv = ["--image", IMG, "--tag", "v0.3.0", "--sha", SHA, "--candidate-sha", SHA, "--tags-file", str(tags)]
     monkeypatch.setattr(pi, "promote", lambda *a, **k: (True, "ok"))
     assert pi.main(argv) == 0 and capsys.readouterr().out.strip() == "promoted=true"
     monkeypatch.setattr(pi, "promote", lambda *a, **k: (False, "no"))
     assert pi.main(argv) == 3 and capsys.readouterr().out.strip() == "promoted=false"
-    assert pi.main(["--image", IMG, "--tag", "v0.3.0-rc.1", "--sha", SHA, "--tags-file", str(tags)]) == 1
+    assert pi.main(["--image", IMG, "--tag", "v0.3.0-rc.1", "--sha", SHA, "--candidate-sha", SHA, "--tags-file", str(tags)]) == 1

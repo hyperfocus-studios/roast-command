@@ -65,10 +65,16 @@ both happen on `release/X.Y`. It does not block deleting, so an ordinary fix bra
   `release/X.Y`, and the same for Lint), wait, run it again.
 - **Release tag says a pull request is open.** Merge or close it. Nothing open may target the branch when you tag.
 - **Release tag says the candidate is on another commit.** The branch moved after the candidate. Tag a new candidate.
-- **Release verify failed.** Read its log. Fix on `master`, copy to the branch, tag the next candidate. Never move a tag.
-  To run it again on the same tag: Actions > Release verify > Run workflow with the tag.
-- **Release failed.** The checklist issue says so. The same rule: fix forward, next candidate.
-- **A start workflow stopped half way.** Run it again; it carries on from the branch it made.
+- **A candidate failed (Release or Release verify).** Read the log. Fix on `master`, copy to the branch, tag the next
+  candidate. Never move a tag. To run Release verify again on the same tag: Actions > Release verify > Run workflow with the tag.
+- **The final release failed (Release or Release verify).** The tag `vX.Y.Z` exists and is never moved, and Release tag will
+  not make another candidate for that version. If the cause was not in the code (a runner, the registry), re-run the failed
+  jobs of that run. If it was, run **Release yank** on `vX.Y.Z` (it puts `:latest` and `:X.Y` back on the last good image),
+  then **Release hotfix start** for the next patch. The image job has promoted the candidate's image, or stopped before
+  building anything, when it cannot read it: it does not build a new image that nobody tested when a candidate is on the
+  commit, so running it again is safe.
+- **A start workflow stopped half way.** Run it again; it carries on from the branch it made. Release after does too.
+- **You publish a patch of an older line.** Untick "Set as the latest release": GitHub does not keep that on a draft.
 
 ## One thing to know about promoted images
 
@@ -99,6 +105,12 @@ gh release view vX.Y.Z --json isDraft                 # step 8: a person publish
 
 Every workflow refuses, with the reason on the run page, rather than doing half of the job. If one refuses, read the reason
 and fix that; do not look for another way round it. Never move, delete or re-push a tag.
+
+## Good to know
+
+The approval gates the button, not the tag: anyone with write access can still push `vX.Y.Z` by hand, and that publishes
+(the Release workflow still checks the commit, CI and the version). That is fine for two maintainers. To make the approval
+binding, add a "creation" rule to the tag ruleset with a GitHub App as the only bypass actor and push tags as that App.
 
 ## Not automated
 

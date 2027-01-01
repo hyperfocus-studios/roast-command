@@ -196,12 +196,19 @@ jobs:
             [ "$RELEASE_RESULT" = success ] && [ "$VERIFY_RESULT" = success ]
             exit $?
           fi
+          if [ "$rc" = true ]; then
+            fix="Fix it on master, copy the fix to the branch with \`git cherry-pick -x\` and tag the next candidate."
+          else
+            # the final tag exists and Release tag will not make another candidate for this version; the image tags may
+            # already name this image
+            fix="The tag \`$GIVEN_TAG\` exists and is never moved. If the cause was not in the code (a runner or a registry error), re-run the failed jobs of that run. Otherwise run **Release yank** on \`$GIVEN_TAG\` (it puts \`:latest\` and \`:X.Y\` back on the last good image), then **Release hotfix start** for the next patch."
+          fi
           if [ "$RELEASE_RESULT" != success ]; then
-            gh issue comment "$number" --body "The Release workflow **failed** on \`$GIVEN_TAG\`: $RUN_URL. Nothing was published that can be trusted. Read the log, fix it on master, copy the fix to the branch with \`git cherry-pick -x\` and tag the next candidate. A tag is never moved."
+            gh issue comment "$number" --body "The Release workflow **failed** on \`$GIVEN_TAG\`: $RUN_URL. $fix"
             exit 1
           fi
           if [ "$VERIFY_RESULT" != success ]; then
-            gh issue comment "$number" --body "Release verify **failed** on \`$GIVEN_TAG\`: $RUN_URL. Do not tag the release. Read the log; fix it on master, copy the fix to the branch with \`git cherry-pick -x\`, tag the next candidate."
+            gh issue comment "$number" --body "Release verify **failed** on \`$GIVEN_TAG\`: $RUN_URL. Read the log first. $fix"
             exit 1
           fi
           gh issue view "$number" --json body --jq .body > "$RUNNER_TEMP/body.md"
@@ -212,7 +219,7 @@ jobs:
             next="If the candidate is fine, run **Actions > Release tag** with kind \`final\`."
           else
             tick "Release verify passed on \`$GIVEN_TAG\`"
-            next="The release is a **draft** until you publish it: read its notes, edit them, then publish (Releases page)."
+            next="The release is a **draft** until you publish it: read its notes, edit them, then publish (Releases page). If this is a patch of an older line (a newer release is already out), untick \"Set as the latest release\" when you publish: GitHub does not keep that on a draft."
           fi
           gh issue edit "$number" --body-file "$RUNNER_TEMP/body.md"
           gh issue comment "$number" --body "Release verify **passed** on \`$GIVEN_TAG\`: pulled with no login (amd64 and arm64), tags right, no known fixable flaw, \`scripts/qa_docker.py\` green. $RUN_URL
