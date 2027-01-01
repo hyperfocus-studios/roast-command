@@ -593,7 +593,7 @@ missing or can't be read is a 400 (and listed with a `problem`).
 | `profile`, `roast`, `plan` | As in State |
 | `stale_after_min`, `radio_probes`, `manual_readings`, `door_openings` | The stale limit in minutes, and counts: radio probes with readings, typed-in readings, logged door openings |
 | `readings_received` | How many readings the radio gave this cook (every reading that was not typed in). The completed-cook screen shows it |
-| `notes`, `problems`, `can_control` | The free-text note; files that could not be read; whether this request had the control key |
+| `notes`, `problems`, `can_control` | The free-text note; files that could not be read, and damaged lines of `events.jsonl` that were skipped; whether this request had the control key |
 
   `setup` is what a new cook can copy: `profile` (its id), `bone_in`, `pull_temp_f`, `serve_temp_f`, `cold_start`, `low_oven_f`,
   `rest_min`, `rest_uncovered`, `sear_oven_f`, `sear_preheat_min`, `sear_min`, `buffer_min` and `convection`, named as in
