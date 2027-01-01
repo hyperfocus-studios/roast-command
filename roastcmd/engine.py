@@ -36,7 +36,7 @@ from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, serve_rise_shar
 from .words import SEAR, STALLED, after, carve_check, clock, cool_by, preheat, preheat_at, pull_ask, silent_settled, tent
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in, roast_geometry, simulate, temp_at)
 from .safecheck import radio_reported, safe_result, settled_probes, silent_probes
-from .spikes import CONFIRMED, HAND_OLD, SETTLE_FOR, ProbeMove, confirmations, moved_probes, still_settling
+from .spikes import CONFIRMED, HAND_OLD, SETTLE_FOR, ProbeMove, confirmations, dipped, moved_probes, still_settling
 
 DT = 60.0
 HORIZON_MIN = 14 * 60
@@ -314,10 +314,11 @@ class CookEngine:
     def one_spot(self, now: datetime | None = None) -> str:
         """For a cut with two spots whose safe temperature was reached, but not at both: was the other one left unchecked (#647)?
 
-        "one": every meat reading since the roast went in is from one probe that stayed in its place. "maybe": a hand check, another
-        probe or a probe that jumped may have read the other spot; the app cannot tell. The Done screens say which."""
+        "one": every meat reading since the roast went in is from one probe that shows no sign of a move. "maybe": a hand check, another
+        probe or a probe that jumped, or dipped and climbed again (`spikes.dipped`), may have read the other spot; the app cannot tell.
+        The Done screens say which. A probe moved to a colder spot that only falls looks like one taken out to carve: "one"."""
         meat = [r for r in self._readings_in_cook(now) if r.role == ProbeRole.MEAT]
-        same = len({r.probe_id for r in meat}) == 1 and not self.first_jumps(now)
+        same = len({r.probe_id for r in meat}) == 1 and not self.first_jumps(now) and not dipped(meat)
         return "one" if same and (len(meat) == 1 or all(r.source != "manual" for r in meat)) else "maybe"
 
     def _readings_in_cook(self, now: datetime | None) -> list[Reading]:

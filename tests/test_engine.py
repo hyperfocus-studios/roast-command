@@ -1569,11 +1569,14 @@ SILENT = [(m, "tp08s-2", 60 + m) for m in range(10, 61, 5)]   # stops at 120 F
     ([*_climb("tp08s-1", 10), (105, "manual-meat-1", 168)], "maybe"),              # the other spot, checked after Done
     ([*SILENT, *_climb("tp08s-1", 10), (88, "manual-meat-1", 168)], "maybe"),      # settled by hand (#605)
     ([*_climb("tp08s-1", 10), *[(m, "tp08s-1", 185) for m in range(100, 110)]], "maybe"),   # jumped: it may be in the thigh now
+    ([*_climb("tp08s-1", 10, 92), (92, "tp08s-1", 120), (93, "tp08s-1", 150), (94, "tp08s-1", 168)], "maybe"),   # put in the other spot
+    ([*_climb("tp08s-1", 10, 92), (92, "tp08s-1", 120), (93, "tp08s-1", 150), (94, "tp08s-1", 158)], "maybe"),   # and it read low there
+    ([*_climb("tp08s-1", 10, 98), (98, "tp08s-1", 140), (99, "tp08s-1", 110), (105, "tp08s-1", 75)], "one"),     # taken out to carve
     ([*_climb("tp08s-1", 10), *_climb("tp08s-2", 10, last=168.0)], None),          # both reached it
     (_climb("tp08s-1", 10, last=160.0), None),                                     # not safe yet
     ([*SILENT, *_climb("tp08s-1", 10)], None)])                                    # not confirmed
 def test_a_done_bird_says_if_only_one_spot_was_checked(readings, said):
-    """#647: "one" only when no reading can be from the other spot."""
+    """#647: "one" only when nothing shows that a reading may be from the other spot."""
     p = _done_bird(readings)
     assert p.fitted_params["one_spot"] == said
     assert any(n.code == "one-spot-reached" for n in p.notes) == (said is not None)   # the note stays

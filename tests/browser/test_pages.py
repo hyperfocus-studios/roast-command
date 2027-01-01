@@ -1134,12 +1134,12 @@ def test_done_cook_that_is_not_safe_does_not_say_carve_and_enjoy(browser, site):
 @pytest.mark.parametrize("page_name,w,h,done", [("index.html", 1512, 860, "Carve and enjoy"), ("phone.html", 390, 844, "Carve and serve")])
 def test_a_done_bird_read_at_one_spot_says_so(browser, site, page_name, w, h, done):   # #647
     one, maybe = "Only one spot was checked.", "Only one spot may have been checked."
-    st = _chicken()
-    _done_chicken(st, unsafe=False)
-    st["peak_temp_f"] = None   # a bird has no expected peak
+    st = json.loads((ROOT / "web/fixtures/state_safety.json").read_text(encoding="utf-8"))["one_spot"]   # as the server sends it
     page = _open_state(browser, site, page_name, w, h, st, "#pullat" if page_name == "index.html" else "#rec .a")
     said = lambda: " ".join(page.inner_text("#pullat" if page_name == "index.html" else "#rec").split())
-    assert done in said() and "spot" not in said()                       # both spots read, or an older server without the field
+    assert "Ready to carve" in said() and one in said()
+    _change(page, "delete st.prediction.fitted_params.one_spot")         # an older server
+    assert done in said() and "spot" not in said()
     for value, line in (("one", one), ("maybe", maybe)):
         _change(page, f"st.prediction.fitted_params.one_spot = '{value}'")
         text = said()

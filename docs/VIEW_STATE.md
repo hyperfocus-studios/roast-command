@@ -4,7 +4,7 @@ The server owns the cook. That means the engine, the cook store, the radio and t
 Browsers only render what the server sends and post commands back. This document is the
 interface between `roastcmd/server/` (server agent) and `web/` (dashboard and 3D agents). Change
 it only deliberately, and update the example fixture (`web/fixtures/state.json`) with it.
-`web/fixtures/state_safety.json` has the same object for a pork loin before and after it reaches its safe temperature.
+`web/fixtures/state_safety.json` has the same object for a pork loin before and after it reaches its safe temperature, and for a finished chicken read at one spot.
 
 Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones can connect.
 
@@ -310,8 +310,8 @@ Notes for page builders:
   probe has stayed at it for 3 min. Other hand checks over 10 min old don't count. Once there, a probe may read up to 1 F lower
   (never below the safe temperature), so the cue does not flicker.
 * `prediction.fitted_params.one_spot` (after the pull, #647) is null unless the `one-spot-reached` note stands. `"one"`: every meat reading since
-  the roast went in is from one probe that stayed in its place, or is a single typed-in reading. `"maybe"`: a hand check, another probe or a
-  probe that jumped may have read the other spot, as when a hand check settled a silent probe (#605). Once the cook is done the dashboard and
+  the roast went in is from one probe that shows no sign of a move, or is a single typed-in reading. `"maybe"`: a hand check, another probe or a
+  probe that jumped, or fell and climbed again by more than 5 F, may have read the other spot, as when a hand check settled a silent probe (#605). Once the cook is done the dashboard and
   the phone page say "Only one spot was checked." for `"one"` and "Only one spot may have been checked." for `"maybe"`, and nothing when it is
   missing (an older server). The note itself does not change.
 * `plan.cookers` maps a phase to a cooker id. It is left out when the cook names no cookers.
