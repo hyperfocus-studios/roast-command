@@ -36,6 +36,17 @@ def no_reading(minutes: float) -> str:
     return f"No meat reading for {max(1, round(minutes))} min."
 
 
+def no_readings(minutes: float) -> str:
+    """The roast is in and no meat probe has been read: the probe, the radio or the Bluetooth bridge may be missing (#584)."""
+    return f"Check meat probe, then radio or Bluetooth bridge. {no_reading(minutes)}"
+
+
+def quiet_check(name: str, bluetooth: bool) -> str:
+    """The command for one silent probe. A Bluetooth probe has no plug and no batteries to check: it needs power and distance,
+    and only one program can hold it."""
+    return f"Check {name}: power, distance, and TempPro app closed." if bluetooth else f"Check {name}: plug, distance, and batteries."
+
+
 def skipped_readings(lines: list[int]) -> str:
     """Damaged lines of a cook's readings.jsonl, told when the cook is resumed."""
     if len(lines) == 1:
@@ -48,6 +59,34 @@ def skipped_readings(lines: list[int]) -> str:
 
 def preheat(target_f: float) -> str:
     return f"Heat oven to {target_f:.0f} F for the sear and mark the preheat."
+
+
+def pull_ask(rest: str, sear_f: float | None, heat_now: bool, heat_at: datetime | None, roasting: tuple[str, ...] = ()) -> str:
+    """The question at the pull temp (#586): what Yes starts. `rest`: "30 min" or "until 4:20 PM". `sear_f`: the sear oven, None for a cook
+    with no sear. The oven is the cook's to turn on: Yes marks the preheat only when `heat_now`, else it says when (`heat_at`).
+    `roasting`: other roasts that may still be in that oven, which the oven alert would have named."""
+    text = f"Pull roast? Rest {rest}."
+    if sear_f is None:
+        return text
+    if heat_now:
+        others = f" If {' or '.join(roasting)} is still in this oven, don't turn it up." if roasting else ""
+        return f"{text} Turn oven to {sear_f:.0f} F now.{others}"
+    return f"{text} Turn oven to {sear_f:.0f} F at {clock(heat_at)}."
+
+
+def preheat_at(target_f: float, t: datetime) -> str:
+    return f"Heat oven to {target_f:.0f} F at {clock(t)}."
+
+
+def tent(uncovered: bool, cool: bool = False) -> str:
+    """For a rest that has run past the planned one to wait for dinner. `uncovered`: how the plan rests the roast.
+    `cool`: the cool-roast line comes with it and gives the reason."""
+    return f"{'Tent roast' if uncovered else 'Keep roast tented'} with foil until the sear.{'' if cool else ' It cools while it waits for dinner.'}"
+
+
+def cool_by(dinner: datetime) -> str:
+    """For a wait that leaves the roast cool: the cook can choose to eat sooner."""
+    return f"To serve roast warmer, move dinner earlier. It will be cool by {clock(dinner)}."
 
 
 def sear_when(target: str) -> str:

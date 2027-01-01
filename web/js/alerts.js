@@ -15,7 +15,7 @@ import { prefs } from './prefs.js';
 import { showBanner, removeBanner } from './banners.js';
 import { play, stopAll } from './soundsets.js';
 import { noticeText, pullAlarmKey, alertKey, store as live, FIXTURE } from './state.js';
-import { silenceAlarm } from './commands.js';
+import { silenceAlarm, snoozeAlarm, command } from './commands.js';
 
 const PREF = 'rc-sound';
 const ALARM_EVERY_MS = 6000;
@@ -46,10 +46,16 @@ function hush(n) {
   if (n.id) hushed.add(nid(n));
   if (n.pull_alarm) silencePull(n);
 }
-// SILENCE was pressed on another screen. Only that alarm: this page's banner may be up for a newer one.
+// SILENCE was pressed on another screen, or a battery-change question was answered (`answered`): then an alarm that the
+// question had replaced comes back. Only that alarm: this page's banner may be up for a newer one.
 function silencedElsewhere(m) {
+  if (m.snooze) {   // Not yet (#586): this notice only. The alarm asks again, so neither the alarm nor its repeats are hushed
+    hushed.add(nid(m));
+    for (const [id, n] of [...alarmIds]) if (nid(n) === nid(m)) silence(id);
+    return;
+  }
   hush(m);
-  for (const [id, n] of [...alarmIds]) if ((m.id && nid(n) === nid(m)) || (m.pull_alarm && alertKey(n) === alertKey(m))) silence(id);
+  for (const [id, n] of [...alarmIds]) if ((m.id && nid(n) === nid(m)) || (m.pull_alarm && alertKey(n) === alertKey(m))) { silence(id); if (m.answered) bringBack(live.view, id); }
 }
 let askAt = null;   // where the key shows while sound is wanted but still locked (nowhere else: Settings has the switch)
 
@@ -138,12 +144,44 @@ function setWant(v) {
   if (!v) stopAll(ctx);   // the key mutes sound only; the alarm banner stays until SILENCE or its 3 minutes (#131)
 }
 
+const EARLIER_MIN = [2, 5, 10];
+const SNOOZE_MIN = 5;   // Not yet: quiet this long, on every screen, then the server asks again
+const earlierOpen = new Set();   // alarms showing the Earlier choices: a repeat must not put the first question back
+// The question at the pull temp (#586): Yes (the server decides what it starts, see `pull_next`), Earlier (the pull was a few
+// minutes ago: the pull is backdated, the preheat is marked now) and Not yet. The prompt goes away only when the server says
+// ok: with the request blocked it comes back with the reason, so the alarm is not lost on this screen. `error`: that reason.
+function pullPrompt(id, n, error = '') {
+  earlierOpen.delete(id);
+  const answer = async back => {
+    const r = FIXTURE ? { ok: true } : await command('pull', { prompt: true }, back ? Date.now() - back * 60000 : null, n.cook_id || undefined);
+    if (r && r.ok) { silence(id); hush(n); }   // answered here, and through the server on every other screen
+    else pullPrompt(id, n, r && r.status && r.message ? r.message : 'the server cannot be reached.');   // no status: the request never got there, and the browser's own error text is not for the cook
+  };
+  const notYet = () => { silence(id); hushed.add(nid(n)); if (!FIXTURE) snoozeAlarm(n, SNOOZE_MIN); };
+  showBanner({ id, level: 'alarm', text: noticeText(n), facts: [n.pull_next.ask, ...(error ? [`Not sent: ${error}`] : [])], actions: [
+    { label: 'Yes', run: () => answer(0) },
+    { label: 'Earlier', run: () => { earlierOpen.add(id); showBanner({ id, level: 'alarm', text: 'Pulled how long ago?', facts: [n.pull_next.ask],
+      actions: [...EARLIER_MIN.map(m => ({ label: m + ' min', run: () => answer(m) })), { label: 'Back', run: () => pullPrompt(id, n) }] }); } },
+    { label: 'Not yet', run: notYet },
+  ] });
+}
+
 function startAlarm(n, quiet = false) {
   if (hushed.has(nid(n))) return;   // silenced on another screen while this page was away
   if (n.pull_alarm && readSilenced().includes(pullAlarmKey(n))) return;
   const id = 'alarm' + (n.cook_id ? '-' + n.cook_id : '');
   alarmIds.set(id, n);
-  showBanner({ id, level: 'alarm', text: noticeText(n), actions: [{ label: 'SILENCE', run: () => { silence(id); hush(n); if (canControl() && !FIXTURE) silenceAlarm(n); } }] });   // another cook's alarm starts with its name
+  // The probe is at the pull temp: ask, and name what Yes starts (#586). Nothing starts before the tap, and only a screen
+  // with the control key can answer; the others show the question and SILENCE. A reading in doubt or one that has stopped
+  // comes without the question (`pull_next`).
+  if (n.pull_next && canControl()) {
+    if (earlierOpen.has(id)) return;   // the cook is choosing: a repeat of the alarm waits
+    pullPrompt(id, n);
+  } else {
+    earlierOpen.delete(id);
+    showBanner({ id, level: 'alarm', text: noticeText(n), facts: n.pull_next ? [n.pull_next.ask] : undefined,
+      actions: [{ label: 'SILENCE', run: () => { silence(id); hush(n); if (canControl() && !FIXTURE) silenceAlarm(n); } }] });   // another cook's alarm starts with its name
+  }
   if (quiet) return;   // put back by a seek: the banner only, the sound is for an alarm that just came
   alarmUntil = Date.now() + ALARM_FOR_MS;
   if (prefs.vibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
@@ -166,8 +204,7 @@ export const soundApi = {
 
 // With an id: that alarm only, and the sound goes on while another cook's alarm is still up. Without: all of them.
 export function silence(id) {
-  if (!id) for (const n of live.view.notices) if (n.level === 'alarm') hushed.add(nid(n));   // bringBack() must not ring them again
-  for (const x of id ? [id] : ['alarm', ...alarmIds.keys()]) { removeBanner(x); alarmIds.delete(x); }
+  for (const x of id ? [id] : ['alarm', ...alarmIds.keys()]) { removeBanner(x); alarmIds.delete(x); earlierOpen.delete(x); }
   if (alarmIds.size) return;
   stopAll(ctx);
   clearInterval(alarmTimer);
@@ -175,11 +212,13 @@ export function silence(id) {
 }
 
 // The alarm on a cook's banner is over. One it had replaced may still hold (a mark undone, then put back with another
-// time): show that again. A moment later, because one mark can end several alarms, each with its own message.
+// time, or a pull alarm under a question): show that again, the newest that nobody silenced. A moment later, because one
+// mark can end several alarms, each with its own message.
 function bringBack(view, id) {
   setTimeout(() => {
     if (alarmIds.has(id)) return;
-    const n = view.notices.filter(x => x.level === 'alarm' && x.step_alert && 'alarm-' + x.cook_id === id && !hushed.has(nid(x))).pop();
+    const quiet = x => hushed.has(nid(x)) || (x.pull_alarm && readSilenced().includes(pullAlarmKey(x)));
+    const n = view.notices.filter(x => x.level === 'alarm' && alertKey(x) && 'alarm-' + x.cook_id === id && !quiet(x)).pop();
     if (n) startAlarm(n);
   }, 500);
 }

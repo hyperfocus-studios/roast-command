@@ -175,6 +175,7 @@
     },
     "not_heard": 0,
     "radio_silent": false,
+    "start_error": null,
     "receiver_error": null,
     "receiver_message": null
   },

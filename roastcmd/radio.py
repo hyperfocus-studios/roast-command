@@ -65,7 +65,12 @@ def relink_question(model: str, old: str, new: str, detail: dict[str, Any]) -> s
 
 
 class RadioError(RuntimeError):
-    pass
+    """The radio can't start. The text is for the person at the computer (command line and log) and may hold the path of the
+    probe list; `shown` is for the pages and notices, which anyone with the view link can read, so it holds no path (#627)."""
+
+    def __init__(self, text: str, shown: str):
+        super().__init__(text)
+        self.shown = shown
 
 
 def radio_dir(store: CookStore) -> Path:
@@ -266,6 +271,7 @@ class RadioService:
         self.last_heard: datetime | None = None   # any line rtl_433 printed, usable or not (new id, probe unplugged)
         self.silent_since: datetime | None = None   # last_packet when the radio went silent; None = not silent
         self.receiver_error: str | None = None   # set while rtl_433 keeps ending at once without a word (#274); what it said
+        self.start_error: str | None = None      # why the radio did not start, as the cook reads it (#584); None once it runs
         self.receiver_kind = ""                  # "busy", "missing" or "other" (see ingest.rtl433.receiver_error_of)
         self._stop = threading.Event()
         self._starting = threading.Lock()  # one rtl_433 per dongle, however many callers start it
@@ -274,17 +280,20 @@ class RadioService:
         return self.clock.now() if self.clock else datetime.now().astimezone()
 
     def load_map(self):
-        """The probe map from `probes_path`; RadioError with a user-facing text."""
+        """The probe map from `probes_path`; RadioError when it can't be loaded."""
         if self.probe_map is not None and (len(self.probe_map) or self.running):
             return self.probe_map
         try:
             pm = self._read_map()
         except FileNotFoundError as e:
             raise RadioError(f"can't load probe map {self.probes_path}: there is no such file. Check the path, or create it with: "
-                             "python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe") from e
+                             "python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe",
+                             shown="the probe list is missing. Correct the --probes path or create the list (the server log says how), then restart the server.") from e
         except (OSError, ValueError, KeyError, TypeError, OverflowError) as e:
+            why = (e.strerror or "the file can't be opened") if isinstance(e, OSError) else e   # an OSError's own text has the path
             raise RadioError(f"can't load probe map {self.probes_path}: {e}\n"
-                             "    run: python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe") from e
+                             "    run: python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe",
+                             shown=f"the probe list can't be read: {why}. Fix the file named in the server log, then restart the server.") from e
         if self.probe_map is not None:   # it was empty: read again, in case discover has filled it since
             self.probe_map.assignments = pm.assignments
         else:
@@ -458,6 +467,15 @@ class RadioService:
         except RadioError:
             return {}
 
+    def bluetooth_probes(self) -> set[str]:
+        """The probes in the map that connect by Bluetooth, not by radio."""
+        from . import device_models
+        try:
+            return {a.probe_id for a in self.load_map().assignments
+                    if (m := device_models.by_model(a.model)) is not None and m.transport == "ble"}
+        except RadioError:
+            return set()
+
     def labels(self) -> dict[str, str]:
         try:
             return {a.probe_id: a.label for a in self.load_map().assignments if a.label}
@@ -470,13 +488,20 @@ class RadioService:
 
     def start(self, on_reading: Callable[[Reading], None], on_watch: Callable[[], None] | None = None,
               watch_every_s: float = 20.0) -> list[tuple[str, str]]:
-        """Start rtl_433. Returns [(probe_id, role)]; raises RadioError with a user-facing text.
+        """Start rtl_433. Returns [(probe_id, role)]; raises RadioError when it can't.
         `on_watch` runs every `watch_every_s` while the radio runs (dropout checks). A second call
         while it runs (say a cook started during server startup) starts nothing."""
         with self._starting:
             if self.running and self.check():
                 return [(a.probe_id, a.role.value) for a in self.probe_map.assignments]
-            return self._start(on_reading, on_watch, watch_every_s)
+            try:
+                out = self._start(on_reading, on_watch, watch_every_s)
+            except RadioError as e:   # told on the Probes page and in the log, not only once as a notice at start-up
+                self.start_error = e.shown
+                logging.getLogger("roastcmd.radio").warning("radio did not start (probe list %s): %s", Path(self.probes_path).resolve(), e)
+                raise
+            self.start_error = None
+            return out
 
     # A new transmitter id after a battery change is only followed when the person says so
     # (decided by mshark1 on #102): AutoRelinker proposes, the person answers.
@@ -542,8 +567,9 @@ class RadioService:
         from .ingest.rtl433 import DEFAULT_ARGS, Rtl433Source
         pm = self.load_map()
         if not len(pm):
-            self.notice(f"No probes are set up yet. Name them on the Probes page. The probe list is {Path(self.probes_path).resolve()}.",
-                        "warn")
+            # the path goes in the log only: anyone with the view link reads the notices (#627)
+            logging.getLogger("roastcmd.radio").warning("no probes are set up yet; the probe list is %s", Path(self.probes_path).resolve())
+            self.notice("No probes are set up yet. Name them on the Probes page.", "warn")
         relinker = self.relinker = self.make_relinker(pm)
         if self._args is not None:
             args = list(self._args)

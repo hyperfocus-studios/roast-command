@@ -60,6 +60,7 @@ export function noteLevel(n) {
   const s = String(n);
   if (/^(PULL|CHECK) NOW/i.test(s)) return 'alarm';
   if (/ is the slower spot \(.*: the pull waits for it\.$/.test(s)) return 'info';   // has probe labels in it, which can say "hot side"
+  if (/(^| )Oven is hot\. Sear at [^.]*\.$/.test(s)) return 'info';   // the oven is ready and the rest goes on: nothing is wrong
   if (/^Check |^Oven probe reads /.test(s)) return 'warn';   // a note that asks for something
   if (/^NOT SAFE|off-center|\bhot(ter)?\b|\bcold(er)?\b(?!\s*(oven|start))/i.test(s)) return 'warn';
   return 'info';
@@ -194,10 +195,11 @@ export function dinnerLine(st, dinner) {
   const buffer = ['setup', 'low_roast'].includes(st.phase) ? Math.round((st.plan || {}).buffer_min || 0) : 0;
   return `Dinner at ${ampm(dinner)}` + (buffer ? ` · ${buffer} min buffer` : '');
 }
-// Rest end = pull + rest_min (the sear preheat may overlap the rest).
+// Rest end: the server's answer, which waits for a later dinner (CookEngine.rest_end), else pull + rest_min (the sear
+// preheat may overlap the rest).
 export function restEnd(st, pt) {
   const r = pt.t.rest; if (r == null) return null;
-  const e = r + ((st.plan || {}).rest_min ?? 30) * MIN;
+  const e = T(st.rest_oven?.rest_end) ?? r + ((st.plan || {}).rest_min ?? 30) * MIN;
   return pt.t.sear != null ? Math.min(e, pt.t.sear) : e;
 }
 // Meat probes are pulled before the sear: silence then is expected, not a fault.
@@ -229,6 +231,10 @@ export function linkStatus(st, p, nowMs, series) {
   if (age >= LINK.weakGapS || (snr != null && snr < LINK.weakSnrDb)) return { state: 'weak', text: 'weak', age };
   return { state: 'ok', text: 'connected', age };
 }
+// A probe's own age: when the device was last heard, minus how long before that this probe was read. A probe unplugged
+// from a working transmitter keeps its last number but stops being read.
+// Without a timestamp for the probe, the device's own age is the best that is known (never "no age", which would look fresh).
+export const probeBase = (d, p) => p.read_at && d.last_heard ? Math.max(0, d.seconds_since + (Date.parse(d.last_heard) - Date.parse(p.read_at)) / 1000) : d.seconds_since;
 export const ageText = a => { if (a == null) return 'no data'; a = Math.max(0, a); return a < 120 ? a + 's ago' : Math.round(a / 60) + ' min ago'; };
 // Short cook label from the cook id ("2026-12-24_1340_xmas" / "20261213-1230-demo").
 export function cookLabel(id) {

@@ -1,11 +1,12 @@
 // Setup page: new-cook form, live plan preview (GET /api/plan_preview), start / resume.
 import { loadFailed as couldNotLoad } from './words.js';
 import { store, KEY, FIXTURE, getOverview } from './state.js';
-import { startCook, resumeCook, planPreview, getProfiles, getCookers, addCooker, cookerError, getPastCooks } from './commands.js';
+import { startCook, resumeCook, planPreview, getProfiles, getCookers, addCooker, cookerError, getPastCooks, dataFolder } from './commands.js';
 import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel } from './util.js';
 import { prefs, save } from './prefs.js';
 import { mountSimulations } from './simulations.js';
 import { choice } from './choice.js';
+import { mountSystemsCheck } from './systems-check.js';
 
 // Example measurements, replaced by the chosen cut's until the cook enters their own. The method fields (METHOD) are filled in from the chosen cook profile.
 const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38, quality: 'unstated' };   // quality: what the cook says about the cut; saved with the roast, never sent to the planner
@@ -229,7 +230,20 @@ async function loadPast() {
   try { past = await getPastCooks(wanted ? CHECK_WAIT_MS : 0); }   // Start is waiting only when a cook was asked for
   catch (e) { console.warn(e); past = []; copyNote = couldNotLoad('your past cooks') + (wanted ? ' No settings were copied.' : ''); wanted = null; }
   if (wanted) copyWanted(); else showCopy($('copyFrom').value);
+  showDataFolder();
   gate();
+}
+// Where the cooks are kept (#591): the full path under the heading, and a note, not a block, when the folder is new.
+function showDataFolder() {
+  const d = dataFolder;
+  $('dataFolder').hidden = !d;
+  $('dataNew').hidden = !(d && d.new);
+  if (!d) return;
+  $('dataPath').textContent = d.path;
+  const where = d.container ? 'the data volume' : d.path;
+  $('dataNew').textContent = `No earlier cooks, awards, or saved ovens were found in ${where}. If you expected them, ` +
+    (d.container ? 'check that this container uses the same data volume as before (--data /data/cooks).'
+      : 'you may be running a different copy of the app, or one with a different --data folder.');
 }
 async function loadProfiles() {
   if (loading || prof) return;
@@ -286,7 +300,7 @@ async function fetchPreview() {
   try { if (FIXTURE) throw new Error('fixture'); pv = await planPreview(params); offline = false; }
   catch (e) { pv = localPreview(din); offline = true; }
   if (my !== seq) return;
-  pv.pullKey = key; lastPreview = pv; render(pv, false); gate();
+  pv.pullKey = key; pv.dinner = din; lastPreview = pv; render(pv, false); gate();
 }
 
 // Girth check (#122). A roast of the same shape as the cut's example has a girth proportional to
@@ -312,7 +326,30 @@ function checkGirth() {
     : `Check the girth, weight, and length. ${usual}`;
 }
 
+// Dinner too soon (#587). The same plan shifts minute for minute with dinner, so the shortfall is also how much later
+// dinner has to be. Two cases: every put-in time is already past at every set point ("too soon"), or only the 30 min
+// preheat before it does not fit, which matters only if the oven is not hot yet (said as a condition).
+// Only for the preview of the dinner time now in the box: after an edit its numbers belong to the old time.
+const FIVE = 5 * MIN, minsWords = m => m < 90 ? `${m} min` : durHM(m);
+function dinnerWarn(pv, din, stale) {
+  const el = $('dinnerWarn'), now = store.view.state ? store.view.now() : Date.now();
+  const rows = [...(pv?.table || []), { oven_f: st.oven, put_in_by: pv?.put_in_by }].filter(r => r.put_in_by);
+  let text = '';
+  if (!stale && pv && din != null && pv.dinner === din && rows.length) {
+    const lead = (st.cold ? 0 : 30) * MIN, best = rows.reduce((a, r) => T(r.put_in_by) > T(a.put_in_by) ? r : a);
+    const put = T(best.put_in_by), shift = ms => Math.ceil(Math.ceil((din + ms) / FIVE) * FIVE);   // up to the next 5 min, the box's step
+    if (put < now) {
+      const short = Math.ceil((now - put + lead) / MIN);
+      text = `Dinner at ${ampm(din)} is too soon at any set point: ${minsWords(short)} short. Earliest dinner that works: ${ampm(shift(short * MIN))} at ${best.oven_f}°F.`;
+    } else if (put - lead < now) {
+      text = `If the oven is not hot yet, earliest dinner is ${ampm(shift(now - put + lead))} at ${best.oven_f}°F.`;
+    }
+  }
+  el.hidden = !text;
+  el.textContent = text;
+}
 function render(pv, stale) {
+  dinnerWarn(pv, dinnerMs(), stale);
   weightWords();
   if (serving) serveWords(pv); else pullWords(pv);
   checkGirth();
@@ -465,6 +502,8 @@ const cookerPlan = () => (cookers?.some(c => c.id === cooker) ? { cookers: { low
 // than one oven air probe nothing starts checked, so a first cook can't take the other oven's probes by
 // default. Start then waits until a probe is checked or "no radio probes" is chosen.
 let ov = null, noProbes = false, pickerSig = '';
+// The systems check (#603): the radio and each probe selected here. It only warns; gate() decides when Start works.
+const systems = mountSystemsCheck(() => ({ mode: ov?.mode, probes: ov ? ov.probes || [] : null, on: id => !!pick[id]?.on, none: noProbes }), () => loadOverview());
 // probe_id -> {on, how: 'share' | 'move', touched: the user set it, heldAt: who held it then}
 const pick = {};
 const ovens = () => (ov?.probes || []).filter(p => p.role === 'ambient').length;
@@ -495,7 +534,7 @@ async function loadOverview() {
 function renderPicker() {
   const ps = ov?.probes || [], others = running();
   $('probeSec').hidden = !ps.length;
-  if (!ps.length) return;
+  if (!ps.length) { systems.render(); return; }
   $('probeSub').textContent = others.length
     ? `${others.map(c => c.name || c.cook_id).join(' and ')} ${others.length > 1 ? 'are' : 'is'} running. Select the probes in this roast and its oven. A probe in another cook moves here when you select it; an oven air probe can be shared when both roasts are in the same oven.`
     : ovens() > 1 ? 'The probe map has probes for more than one oven. Select this roast\'s meat probes and its oven\'s air probe; leave the others free for the next cook.'
@@ -538,6 +577,28 @@ function syncPicker() {
   }
   if ($('pk-none')) $('pk-none').checked = noProbes;
   $('probeNeed').hidden = probesChosen();
+  systems.render();
+  startFromProbe();
+}
+// The starting temperature follows the coldest selected meat probe that is reporting (seen in the last two minutes, by the
+// server's clock) and reads 30 to 45 F, which a cold roast could. A warmer probe may be lying in room air, so the default stays.
+// It stops following when the cook types one; when no probe qualifies any more, a number that came from a probe goes back.
+const START_HINT = 'Probe it before it goes in', START_DEFAULT = 38, START_MAX_F = 45, START_STEP_F = 2;
+let startFromProbeOn = false;
+function startFromProbe() {
+  const now = ov?.now ? Date.parse(ov.now) : Date.now();
+  const live = (ov?.probes || []).filter(p => p.role === 'meat' && pick[p.probe_id]?.on && !heldBy(p).length && p.last_temp_f != null
+    && p.last_temp_f >= 30 && p.last_temp_f <= START_MAX_F && now - Date.parse(p.last_seen) < 120000);
+  if (typed.has('start')) { startFromProbeOn = false; $('startHint').textContent = START_HINT; return; }
+  if (!live.length) {
+    $('startHint').textContent = START_HINT;
+    if (startFromProbeOn) { startFromProbeOn = false; st.start = START_DEFAULT; $('start').value = START_DEFAULT; changed(); }
+    return;
+  }
+  const p = live.reduce((a, b) => (b.last_temp_f < a.last_temp_f ? b : a)), t = Math.round(p.last_temp_f);
+  $('startHint').textContent = `From the ${p.label || p.probe_id} probe, reading ${t}°F now. Type a number to use your own.`;
+  // a reading that hovers between two degrees must not keep stopping the simulations
+  if (st.start !== t && !(startFromProbeOn && Math.abs(t - st.start) < START_STEP_F)) { startFromProbeOn = true; st.start = t; $('start').value = t; changed(); }
 }
 $('picker').addEventListener('change', e => {
   const t = e.target, set = id => { Object.assign(pick[id], { touched: true, heldAt: heldBy((ov.probes || []).find(p => p.probe_id === id) || {}) }); };
@@ -640,5 +701,5 @@ store.subscribe((v, why) => {
 });
 // With several cooks the bare socket is closed; this page stays (it lists them through the overview).
 store.start({ onCooks: () => loadOverview() });
-render(null); loadProfiles(); loadCookers(); loadPast(); loadOverview();
-if (!FIXTURE) setInterval(loadOverview, 10000);
+render(null); loadProfiles(); loadCookers(); loadPast(); loadOverview(); systems.load();
+if (!FIXTURE) setInterval(() => { loadOverview(); systems.load(); }, 10000);

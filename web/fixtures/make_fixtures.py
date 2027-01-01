@@ -255,8 +255,8 @@ def schedule(now: datetime, pred: dict | None) -> list[dict]:
     rows = [{"phase": "low_roast", "start": iso(IN_T), "estimated": False}]
     if pull is None:
         return rows
-    # like the server: the sear preheat overlaps the rest (starts at the pull)
-    pre = pull if now < REST_END else REST_END
+    # the engine's own times, like the server: the sear preheat overlaps the rest, which waits for a later dinner
+    pre = engine_at(now).post_pull_times(pull, now)[0] if now < REST_END else REST_END
     done = datetime.fromisoformat(pred["dinner_ready_time"]) if now < DONE_T else DONE_T
     sear = done - timedelta(minutes=plan.sear_min) if now < SEAR_T else SEAR_T
     rows += [{"phase": "rest", "start": iso(pull), "estimated": now < PULL_T},
@@ -283,6 +283,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
     pred = predict(now)
     ph = phase_at(now)
     last_pkt = [r for r in ALL_READ if r.t <= now]
+    oven = engine_at(now).rest_oven(now)
     s = {
         "now": iso(now), "speed": 1, "mode": "demo", "can_control": True, "cook_id": COOK_ID,
         "cook_name": display_info(roast, plan)["name"], "phase": ph.value, "oven_setpoint_f": sp_at(now),
@@ -293,7 +294,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
         "probes": probes(now),
         "schedule": schedule(now, pred),
         "radio": radio(ph != Phase.SETUP, iso(last_pkt[-1].t) if last_pkt else None),
-        "peak_temp_f": pred["fitted_params"].get("peak_temp_f") if pred else None, "pull_alarm": None, "step_alerts": [], "moved_probes": [], "rest_oven": engine_at(now).rest_oven(now), "cookers": {},
+        "peak_temp_f": pred["fitted_params"].get("peak_temp_f") if pred else None, "pull_alarm": None, "step_alerts": [], "moved_probes": [], "rest_oven": oven and {k: iso(v) for k, v in oven.items()}, "cookers": {},
     }
     if with_readings:
         s["readings"] = [reading_to_dict(r) for r in ALL_READ if r.t <= now]
@@ -388,6 +389,11 @@ def main():
                               (DROP_B + timedelta(seconds=30), "relink", "info", "Radio relinked Meat 2 after a channel hop")):
         msgs.append({"at": iso(nt), "msg": {"type": "notice", "id": nid, "level": lvl, "text": txt, "t": iso(nt),
                                             "cook_id": COOK_ID, "cook_name": display_info(roast, plan)["name"]}})
+    # the question at the pull temp (#586): the engine says what Yes starts, as the server sends it with the alarm
+    msgs.append({"at": iso(PULL_T), "msg": {"type": "notice", "id": "pull-now", "level": "alarm",
+                 "text": "Pull roast now and confirm meat temperature with a thermometer you trust.", "t": iso(PULL_T),
+                 "cook_id": COOK_ID, "cook_name": display_info(roast, plan)["name"], "pull_alarm": f"pull-now-{iso(PULL_T)}",
+                 "pull_next": engine_at(PULL_T - timedelta(seconds=1)).pull_next(PULL_T)}})
     msgs.append({"at": iso(DONE_T + timedelta(minutes=3)), "msg": {"type": "notice", "id": "radio-stop", "level": "alarm",
                  "text": "Radio stopped: rtl_433 exited (dongle unplugged?)", "t": iso(DONE_T + timedelta(minutes=3)),
                  "cook_id": None, "cook_name": None}})

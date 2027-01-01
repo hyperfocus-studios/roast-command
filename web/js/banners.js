@@ -12,7 +12,7 @@
 //   initBanners(store, { overlay: true });    // or float over the top of the page, so they never move the page's content
 import { esc, hm, ampm, T, isMarker, notYetSafe } from './util.js';
 import { noticeHtml, noticeText, alertKey } from './state.js';
-import { confirmProbe } from './commands.js';
+import { confirmProbe, logDoorAt } from './commands.js';
 
 const MAX_SHOWN = 2;
 const EXPIRE_MS = { info: 15000, warn: 15 * 60000 };
@@ -160,11 +160,12 @@ function noticeBanner(n, canControl) {
   const id = 'notice-' + n.id + '|' + n.t;
   if (n.age_s != null && dismissed().includes(id)) return;
   const dismiss = { label: 'Dismiss', run: () => { if (n.level === 'warn') markDismissed(id); } };
-  const b = { id, level: n.level, text: noticeText(n), html: noticeHtml(n), ends: alertKey(n), age: n.age_s != null ? Date.now() - n.rx : 0, actions: [dismiss] };
+  const b = { id, level: n.level, text: noticeText(n), html: noticeHtml(n), ends: alertKey(n) || 'notice|' + n.id + '|' + n.t, age: n.age_s != null ? Date.now() - n.rx : 0, actions: [dismiss] };
   if (n.moved_probe) {
     b.moved = { cook: n.cook_id, probe: n.moved_probe, at: T(n.moved_at) };
     if (canControl) b.actions = [{ label: 'Confirm probe position', run: () => confirmProbe(n.cook_id, n.moved_probe) }, dismiss];
   }
+  if (n.door_dip && canControl) b.actions = [{ label: 'Yes, door opened', run: () => logDoorAt(n.cook_id, n.door_dip.at) }, { label: 'No', run: () => markDismissed(id) }];
   showBanner(b);
 }
 // Take down the warnings about moved probes for which settled(moved) is true.
