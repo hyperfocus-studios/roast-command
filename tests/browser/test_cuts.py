@@ -50,6 +50,14 @@ def browser():
         b.close()
 
 
+@pytest.fixture(autouse=True)
+def _no_page_left_open(browser):
+    """A failed test never reaches its page.close(). Its 3D model would go on drawing and slow down every test after it (#684)."""
+    yield
+    for context in browser.contexts:
+        context.close()
+
+
 def _open(browser, site, w=1280, h=900):
     page = browser.new_page(viewport={"width": w, "height": h})
     problems: list[str] = []
@@ -317,8 +325,32 @@ def test_a_missing_picture_file_falls_back_to_a_generic_one_without_breaking_the
 
 
 # --- the 3D model on the page (spike, roast3d/cuts3d.js from #585) ---
-def _wait3d(page):
-    page.wait_for_function("document.querySelector('#model3d') && !document.querySelector('#model3d').hidden && window.__cuts3d !== undefined || document.querySelector('#view3d canvas')", timeout=20000)
+def _wait3d(page, animal="beef"):
+    """The page shows the model of this animal. 60 s: in software, on a busy CI machine, the first picture takes long (#684)."""
+    page.wait_for_selector(f"#model3d[data-animal='{animal}'] #view3d canvas", timeout=60000)
+
+
+HELD = """async b => {
+    b.scrollIntoView({ block: 'nearest' });
+    const at = () => { const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+    const was = at();
+    for (let i = 0; i < 2; i++) await new Promise(r => requestAnimationFrame(r));
+    const [x, y] = at();
+    return { x, y, held: b.matches(':hover') && x === was[0] && y === was[1] };
+}"""
+
+
+def _click_label(page, name, **how):
+    """Click a name on the 3D model as a person does: point at it, and press once it is still. The names move for as long as the
+    model sways, and it sways until the pointer is on a name. Each slow frame moves them further, so a plain click() can wait in vain
+    for a name to stop by itself (#684). The click itself is a normal one: it fails if something covers the name."""
+    label = page.locator("#view3d button:visible", has_text=name).first
+    label.wait_for(timeout=90000)   # the names show near the end of the clip, which took 40 s with half a CPU
+    end = time.monotonic() + 60
+    while not (at := label.evaluate(HELD))["held"]:
+        assert time.monotonic() < end, f"the name {name!r} does not hold still under the pointer: {at}"
+        page.mouse.move(at["x"], at["y"])
+    label.click(timeout=60000, **how)
 
 
 def _open3d(browser, site, w=1280, h=900, **ctx):
@@ -330,12 +362,12 @@ def _open3d(browser, site, w=1280, h=900, **ctx):
 
 def test_beef_shows_the_3d_model_in_place_of_the_drawing_and_a_click_opens_the_card(browser, site):
     page = _open3d(browser, site)
-    page.wait_for_selector("#view3d canvas", timeout=20000)
+    _wait3d(page)
     assert page.is_visible("#model3d") and page.is_hidden("#chart")
     assert page.locator("#view3d button").count() > 0   # the 3D labels are buttons
-    page.locator("#view3d button:visible", has_text="Sirloin").first.click()   # the whole animal names its sections
+    _click_label(page, "Sirloin")   # the whole animal names its sections
     assert page.get_attribute("#card", "data-open") == "sirloin"
-    page.locator("#view3d button:visible", has_text="Tri-tip").first.click()   # then its cuts
+    _click_label(page, "Tri-tip")   # then its cuts
     assert page.get_attribute("#card", "data-open") == "sirloin"
     assert page.locator("#card li[data-cut-id='beef-tri-tip-roast'].picked").count() == 1
     page.close()
@@ -345,10 +377,10 @@ def test_a_slow_tap_on_a_cut_in_the_3d_view_keeps_the_card_open_and_switches_cut
     """Mike's #577 review: a press in the model closed the card, because the press-outside rule did not know the model. A real
     tap holds the button down for a moment, so click(delay=100) is the test; the instant click of Playwright hid it."""
     page = _open3d(browser, site)
-    page.wait_for_selector("#view3d canvas", timeout=20000)
-    page.locator("#view3d button:visible", has_text="Sirloin").first.click(delay=100)
+    _wait3d(page)
+    _click_label(page, "Sirloin", delay=100)
     assert page.get_attribute("#card", "data-open") == "sirloin"
-    page.locator("#view3d button:visible", has_text="Tri-tip").first.click(delay=100)
+    _click_label(page, "Tri-tip", delay=100)
     assert page.get_attribute("#card", "data-open") == "sirloin"
     assert page.locator("#card li[data-cut-id='beef-tri-tip-roast'].picked").count() == 1
     page.close()
@@ -356,8 +388,8 @@ def test_a_slow_tap_on_a_cut_in_the_3d_view_keeps_the_card_open_and_switches_cut
 
 def test_a_drag_to_turn_the_3d_model_does_not_close_the_card(browser, site):
     page = _open3d(browser, site)
-    page.wait_for_selector("#view3d canvas", timeout=20000)
-    page.locator("#view3d button:visible", has_text="Sirloin").first.click(delay=100)
+    _wait3d(page)
+    _click_label(page, "Sirloin", delay=100)
     box = page.locator("#view3d canvas").bounding_box()
     x, y = box["x"] + 20, box["y"] + 20   # an empty corner on screen: a press there picks no cut
     assert page.evaluate("([x, y]) => document.elementFromPoint(x, y).tagName", [x, y]) == "CANVAS"
@@ -375,9 +407,8 @@ CARD_TOP = "() => Math.round(document.getElementById('card').getBoundingClientRe
 def test_on_a_phone_a_tap_on_the_model_brings_the_card_into_view_under_it(browser, site):
     """#577 review: the card opened about 950 px down, under the screen. Now enough of it is on screen to read, with the model above it."""
     page = _open3d(browser, site, 390, 844, has_touch=True, is_mobile=True)
-    page.wait_for_selector("#view3d canvas", timeout=20000)
-    page.wait_for_timeout(3500)   # the clip ends with the sections named
-    page.locator("#view3d button:visible", has_text="Sirloin").first.click(delay=100)
+    _wait3d(page)
+    _click_label(page, "Sirloin", delay=100)
     assert page.get_attribute("#card", "data-open") == "sirloin"
     page.wait_for_function(f"({CARD_TOP})() < innerHeight - 200")
     assert page.evaluate("document.getElementById('view3d').getBoundingClientRect().bottom") > 100   # the model is still on screen
@@ -386,7 +417,7 @@ def test_on_a_phone_a_tap_on_the_model_brings_the_card_into_view_under_it(browse
 
 def test_on_a_phone_a_tap_in_the_list_or_the_search_brings_the_card_to_the_top(browser, site):
     page = _open3d(browser, site, 390, 844, has_touch=True, is_mobile=True)
-    page.wait_for_selector("#view3d canvas", timeout=20000)
+    _wait3d(page)
     page.click("#list button[data-id='rib']")
     assert page.get_attribute("#card", "data-open") == "rib"
     page.wait_for_function(f"(t => t >= 0 && t < 300)(({CARD_TOP})())")
@@ -400,7 +431,7 @@ def test_on_a_phone_a_tap_in_the_list_or_the_search_brings_the_card_to_the_top(b
 def test_a_cut_found_in_the_search_lights_up_in_the_card_the_list_and_the_model(browser, site):
     """#577 review: search opened the section and lit nothing in the model."""
     page = _open3d(browser, site)
-    page.wait_for_selector("#view3d canvas", timeout=20000)
+    _wait3d(page)
     page.fill("#search", "tri-tip")
     page.click("#found button")
     assert page.get_attribute("#card", "data-open") == "sirloin"
@@ -409,7 +440,7 @@ def test_a_cut_found_in_the_search_lights_up_in_the_card_the_list_and_the_model(
     assert page.locator("#view3d button[aria-pressed='true']").evaluate_all("bs => bs.map(b => b.dataset.id)") == ["tri-tip"]
     page.fill("#search", "turkey drumsticks")   # another animal: its model arrives after the pick
     page.click("#found button")
-    page.wait_for_selector("#model3d[data-animal='turkey'] #view3d canvas", timeout=20000)
+    _wait3d(page, "turkey")
     page.wait_for_function("document.querySelector(\"#view3d button[aria-pressed='true']\")?.dataset.id === 'drumstick'")
     assert page.locator("#card li[data-cut-id='turkey-turkey-drumsticks'].picked").count() == 1
     page.close()
@@ -485,8 +516,8 @@ def test_the_planners_time_arriving_keeps_the_marked_cut_and_the_focus(browser, 
 
 def test_escape_in_the_3d_view_gives_focus_to_a_name_in_the_model_not_the_top_of_the_page(browser, site):
     page = _open3d(browser, site)
-    page.wait_for_selector("#view3d canvas", timeout=20000)
-    page.locator("#view3d button:visible", has_text="Sirloin").first.click(delay=100)
+    _wait3d(page)
+    _click_label(page, "Sirloin", delay=100)
     page.keyboard.press("Escape")
     assert page.get_attribute("#card", "data-open") == ""
     page.wait_for_function("document.activeElement && document.activeElement.closest('#view3d') && document.activeElement.tagName === 'BUTTON'")
@@ -495,30 +526,30 @@ def test_escape_in_the_3d_view_gives_focus_to_a_name_in_the_model_not_the_top_of
 
 def test_the_list_still_has_every_cut_and_the_drawing_comes_back_on_request(browser, site):
     page = _open3d(browser, site)
-    page.wait_for_selector("#view3d canvas", timeout=20000)
+    _wait3d(page)
     assert page.locator("#list li").count() > 25
     page.click("#to2d")
     assert page.is_visible("#chart") and page.is_hidden("#model3d") and page.locator("#view3d canvas").count() == 0
     page.click("#to3d")
-    page.wait_for_selector("#view3d canvas", timeout=20000)
+    _wait3d(page)
     page.close()
 
 
 def test_every_animal_on_the_page_gets_the_viewer(browser, site):
     page = _open3d(browser, site)
-    page.wait_for_selector("#view3d canvas", timeout=20000)
+    _wait3d(page)
     for g, a in (("meat", "pork"), ("meat", "lamb"), ("poultry", "chicken"), ("poultry", "turkey")):
         _go(page, g, a)
-        page.wait_for_selector(f"#model3d[data-animal='{a}'] #view3d canvas", timeout=20000)
+        _wait3d(page, a)
     page.close()
 
 
 def test_reduced_motion_gets_the_still_model_not_the_drawing(browser, site):
     """#577 review: reduced motion hid the model with no way back to it, but the viewer has a still version of its own."""
     page = _open3d(browser, site, reduced_motion="reduce")
-    page.wait_for_selector("#view3d canvas", timeout=20000)
+    _wait3d(page)
     assert page.is_visible("#model3d") and page.is_hidden("#chart")
-    page.locator("#view3d button:visible", has_text="Sirloin").first.click(delay=100)   # and it still works
+    _click_label(page, "Sirloin", delay=100)   # and it still works
     assert page.get_attribute("#card", "data-open") == "sirloin"
     page.close()
 
@@ -528,7 +559,7 @@ def test_the_apps_own_reduced_motion_setting_gets_the_still_model_too(browser, s
     page.add_init_script("try { localStorage.setItem('rc-motion', 'reduce'); } catch (e) {}")
     page.goto(site + URL3D)
     page.wait_for_selector("body[data-ready='1']")
-    page.wait_for_selector("#view3d canvas", timeout=20000)
+    _wait3d(page)
     assert page.evaluate("document.documentElement.getAttribute('data-motion')") == "reduce"
     assert page.is_visible("#model3d") and page.is_hidden("#chart")
     page.close()
@@ -550,13 +581,13 @@ def test_with_no_webgl_the_drawing_stays_and_the_page_does_not_offer_the_model(b
 
 def test_a_lost_3d_context_returns_to_the_drawing_and_the_button_tries_again(browser, site):
     page = _open3d(browser, site)
-    page.wait_for_selector("#view3d canvas", timeout=20000)
-    page.locator("#view3d button:visible", has_text="Sirloin").first.click(delay=100)
+    _wait3d(page)
+    _click_label(page, "Sirloin", delay=100)
     page.evaluate("document.querySelector('#view3d canvas').dispatchEvent(new Event('webglcontextlost', { cancelable: true }))")
     assert page.is_visible("#chart") and page.is_hidden("#model3d") and page.locator("#view3d canvas").count() == 0
     assert page.is_visible("#to3d")
     page.click("#to3d")
-    page.wait_for_selector("#view3d canvas", timeout=20000)
+    _wait3d(page)
     assert page.is_visible("#model3d") and page.is_hidden("#chart")
     page.close()
 
