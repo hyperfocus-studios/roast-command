@@ -7,7 +7,7 @@ import { mountNav, setHere } from './nav.js';
 import { initBanners, initResultsButton } from './banners.js';
 import { initWake } from './wake.js';
 import { accessNote } from './access-note.js';
-import { pullTemp, atServe, peakLeavesOut, MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, pullDue, pullNow, pullCount, pastPull, warnNotes, notYetSafe, phaseTimes, finalRest, searEnd, withKey, dinnerLine, restEnd, linkStatus, ageText, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
+import { pullTemp, atServe, peakLeavesOut, MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, alarmNotes, pullDue, pullNow, pullCount, pastPull, warnNotes, notYetSafe, phaseTimes, finalRest, searEnd, withKey, dinnerLine, restEnd, linkStatus, ageText, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { restOvenText } from './rest-oven.js';
 
 const V = store.view, C = cssVar;
@@ -85,7 +85,7 @@ function render() {
   sv += `<path d="${FACE}" fill="none" stroke="#5a2f17" stroke-width="4"/>${roast.bone_in !== false ? '<ellipse cx="124" cy="96" rx="12" ry="7" fill="#efe4cc"/>' : ''}<circle cx="82" cy="64" r="4" fill="${C('--p1')}" stroke="var(--rc-bg-page)" stroke-width="2"/>`;
   $('slice').innerHTML = sv;
   // alarm
-  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(esc).concat(V.notices.filter(alarmUp).map(noticeHtml))
+  const alarms = alarmNotes(P.notes).map(esc).concat(V.notices.filter(alarmUp).map(noticeHtml))
     .concat(relinkQuestions(st).map(q => esc(q.text) + relinkButtons(q, st.can_control)));
   $('alarm').innerHTML = alarms.map(a => `<div class="alarm">${a}</div>`).join('');
   renderNext(d);

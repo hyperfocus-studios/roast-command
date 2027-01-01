@@ -32,14 +32,15 @@ from ..archive import is_imported, own_cooks
 from ..cli import PHASE_CMDS, parse_clock
 from ..cooker_runs import CookerRuns, cooks_with_cookers, set_cooker
 from ..cookers import CookerExists, CookerStore, NoCooker, cooker_to_dict, cookers_dir
+from ..debrief import cook_label
 from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_crew, check_serve_temp, check_when
-from ..models import Cooker, CrewMember, CookPlan, Phase, Reading, Roast
+from ..models import Cooker, CrewMember, CookPlan, Note, Phase, Reading, Roast
 from ..probe_names import first_word
 from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, NameRefused, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict, roast_to_dict
-from ..words import skipped_readings
+from ..words import CHECK_PHASE, MARK_IN, skipped_events, skipped_readings
 from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
 from .guard import BodyTooLarge, Guard, read_json
@@ -62,6 +63,8 @@ RECENT_S = 15 * 60.0              # how long a warning's banner stays on a page 
 
 
 def jsonable(v: Any) -> Any:
+    if isinstance(v, Note):
+        return v.to_dict()
     if isinstance(v, datetime):
         return v.isoformat()
     if isinstance(v, Enum):
@@ -170,6 +173,10 @@ class Slot:
         self.predicting = False
         self.steps_failed = False
         self.pushing = False
+        # after an undo the pages need the whole reading history again: nothing else takes a reading off them (#649)
+        self.resend = False      # the next push is a snapshot, not a state
+        self.resending = False   # it is being made: new readings and the next forecast wait for it
+        self.last_undo = 0.0
         self.last_pred_real = 0.0
         self.last_pred_virtual: datetime | None = None
         self.last_state = 0.0
@@ -184,7 +191,8 @@ def _question(ids: dict[str, Any]) -> tuple[str, ...]:
 
 
 def cook_name(s: CookSession) -> str:
-    """A short name for notices and the overview: the profile's name, else the cut's, else the id."""
+    """A cook's own short name: the profile's name, else the cut's, else the id. Two cooks can share it, so what people
+    read uses `Hub.name_of`."""
     info = profiles.display_info(s.eng.roast, s.eng.plan)
     name = info.get("name") or info.get("cut_name") or s.cid
     return name.removesuffix(" (changed)")
@@ -291,33 +299,56 @@ class Hub:
     def _insert(self, s: CookSession) -> None:
         with self._mx:
             now = self.now()
-            for cid, sl in list(self.slots.items()):
-                if cid == s.cid:
-                    self._drop(cid)
-                elif sl.session.eng.phase_at(now) == Phase.DONE:
-                    # its pages lose the cook: say why before they are sent to the list of cooks
-                    self._cook_notice(sl, f"{sl.name} is done and was closed because another cook started. "
-                                          "Resume it to see it again.")
-                    self._drop(cid)
+            self._drop(s.cid)
+            done = [x for x in self.slots.values() if x.session.eng.phase_at(now) == Phase.DONE]
             self._recent = [(at, n) for at, n in self._recent if n["cook_id"] != s.cid]   # from before it was closed
             sl = Slot(s)
             s.add_listener(lambda ev, sl=sl: self._on_event(sl, ev))  # before readings can be routed to it
             s.kitchen = lambda sl=sl: self._kitchen(sl)
             self.slots[s.cid] = sl
+            for x in done:   # after the new cook is in, so that a done one with the same name is told apart from it
+                # its pages lose the cook: say why before they are sent to the list of cooks
+                self._cook_notice(x, f"{self.name_of(x)} is done and was closed because another cook started. "
+                                     "Resume it to see it again.")
+            for x in done:
+                self._drop(x.cid)
             self._roster_changed = True
+            self._names_changed()
+
+    def tag_of(self, sl: Slot) -> str:
+        """Which cook this is, when another active cook has the same name: its label, else its weight, else its id.
+        "" when the name is enough. This is the one rule for it. It is worked out each time, because the other
+        cook may start or close at any moment, and it takes no lock: the list is copied in one step."""
+        twins = [x for x in list(self.slots.values()) if x is not sl and x.name == sl.name]
+        if not twins:
+            return ""
+
+        def ways(x: Slot) -> list[str]:
+            label = cook_label(x.cid) or ""
+            return [label[:1].upper() + label[1:], f"{x.session.eng.roast.weight_lb:g} lb roast"]
+        taken = {w for x in twins for w in ways(x)}   # a label can read like another cook's weight
+        return next((w for w in ways(sl) if w and w not in taken), f"Cook {sl.cid}")
+
+    def name_of(self, sl: Slot) -> str:
+        """The name people read: no two active cooks have the same one. What differs comes first, so that a narrow
+        screen that cuts the name keeps it."""
+        tag = self.tag_of(sl)
+        return f"{tag} ({sl.name})" if tag else sl.name
+
+    def _about(self, sl: Slot) -> dict[str, Any]:
+        """Which cook a notice is about. `cook_tag` is there only while another active cook has the same name."""
+        tag = self.tag_of(sl)
+        return {"cook_id": sl.cid, "cook_name": self.name_of(sl), **({"cook_tag": tag} if tag else {})}
+
+    def _names_changed(self) -> None:
+        """A cook started or closed: another one's name may be different now, so every page gets its State again."""
+        for sl in list(self.slots.values()):
+            sl.dirty = True
 
     def _kitchen(self, sl: Slot) -> Kitchen:
         """What this cook's step alerts say about the other active cooks. Called with the cook's lock held, so it
         takes no lock: the list is copied in one step."""
         slots = list(self.slots.values())
-
-        def which(x: Slot) -> str:
-            """Tells apart cooks with the same name: by weight, else by cook id. "" when the name is enough."""
-            same = [y for y in slots if y is not x and y.name == x.name]
-            if not same:
-                return ""
-            lb = f"{x.session.eng.roast.weight_lb:g} lb"
-            return f"{lb} roast" if all(f"{y.session.eng.roast.weight_lb:g} lb" != lb for y in same) else f"Cook {x.cid}"
 
         def air(x: Slot) -> set[str]:
             return {pid for pid, role in list(x.session.radio_expected.items()) if role == "ambient"}
@@ -328,8 +359,8 @@ class Hub:
                 continue
             if air(sl) and air(x) and not air(sl) & air(x):
                 continue   # each has its own oven probe: another oven
-            roasting.append(f"{x.name} ({which(x)})" if which(x) else x.name)
-        return Kitchen(which(sl), tuple(roasting))
+            roasting.append(self.name_of(x))
+        return Kitchen(tuple(roasting))
 
     def _drop(self, cid: str) -> CookSession | None:
         """Take a cook out of the hub (call with `_mx` held). Since the radio moved to the hub, a
@@ -339,6 +370,7 @@ class Hub:
             return None
         sl.session.listeners.clear()
         self._roster_changed = True
+        self._names_changed()
         return sl.session
 
     ATTENTION_FOR = timedelta(minutes=10)   # how long an alarm or warning keeps its cook flagged in the overview
@@ -363,7 +395,7 @@ class Hub:
                 sl.session.notice_about[nid.partition("/")[2]] = about
                 sl.session.notice_at[nid.partition("/")[2]] = now   # notice_over names the notice by id and t
             self._notices.append({"type": "notice", "id": nid, "level": level,
-                                  "text": text, "t": now, "cook_id": sl.cid, "cook_name": sl.name,
+                                  "text": text, "t": now, **self._about(sl),
                                   **extra})
 
     def close(self, cid: str) -> str:
@@ -560,10 +592,11 @@ class Hub:
         """A notice on the cook that lost a probe, so the person watching it knows why it went quiet."""
         with self._mx:
             sl = self.slots.get(cid)
-            other = self.slots.get(to).name if to in self.slots else to
+            other = self.name_of(self.slots[to]) if to in self.slots else to
+            mine = (self.tag_of(sl) or sl.name) if sl else cid
             meat = self.radio is not None and self.radio.roles().get(pid) == "meat"
         where = f"moved to {other}" if to else "was removed"
-        text = f"{first_word(name, pid)} {where}. " + (f"{sl.name if sl else cid}'s pull no longer waits for that probe: check that spot "
+        text = f"{first_word(name, pid)} {where}. " + (f"{mine}'s pull no longer waits for that probe: check that spot "
                                     "by hand before you pull." if meat else "This cook no longer gets its readings.")
         if sl is not None:
             self._cook_notice(sl, text, "warn" if meat else "info", about=("lost", pid))
@@ -581,7 +614,7 @@ class Hub:
                 extra = {k: ev[k] for k in ("pull_alarm", "step_alert", "moved_probe", "moved_at", "confirmed_probe", "door_dip", "pull_next") if k in ev}
                 self._flag(sl, ev["level"], f"{sl.cid}/{ev['id']}", ev["t"])
                 self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
-                                      "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name, **extra})
+                                      "text": ev["text"], "t": ev["t"], **self._about(sl), **extra})
                 if STEP_PHASES.get(extra.get("step_alert"), (None,))[0] == Phase.REST:
                     sl.dirty = sl.predict_now = True   # the pages' text and the rest note change with the alarm, not up to 30 s later
             elif ev["type"] == "alarm_over":
@@ -592,6 +625,9 @@ class Hub:
                 sl.dirty = True
                 if ev.get("reason") in ("event", "plan", "undo"):
                     sl.predict_now = True
+                if ev.get("reason") == "undo":
+                    sl.dirty = sl.resend = True
+                    sl.last_undo = time.monotonic()
 
     def heard(self, full: bool = False) -> dict[str, Any]:
         """The devices the radio hears that send a temperature, ours first (#114). Without the control key only our own
@@ -654,7 +690,7 @@ class Hub:
             raise LookupError("The radio is off.")
 
         def held() -> dict[str, str]:   # called with _mx held; a done cook holds nothing back
-            return {p: self.slots[cid].name for cid in self._active_others() for p in self.assignments.probes_of(cid)}
+            return {p: self.name_of(self.slots[cid]) for cid in self._active_others() for p in self.assignments.probes_of(cid)}
         pid, msg = self.radio.name_probe(model, dev, n, probe_id=pid, name=name or "", role=role, held=held, guard=self._mx)
         with self._mx:
             self.radio_last.pop(pid, None)   # read by the transmitter that had the name before
@@ -726,7 +762,7 @@ class Hub:
             pred = s.prediction
             radio.update(last_packet=s.radio_last_packet)
             base.update(
-                now=now, cook_id=s.cid, cook_name=sl.name, phase=phase.value,
+                now=now, cook_id=s.cid, cook_name=self.name_of(sl), phase=phase.value,
                 oven_setpoint_f=self._setpoint(eng, now, phase),
                 roast=roast_to_dict(eng.roast), plan=plan_to_dict(eng.plan),
                 profile=profiles.display_info(eng.roast, eng.plan),
@@ -784,7 +820,7 @@ class Hub:
             oven = [p["last_temp_f"] for p in probes if p["role"] == "ambient" and not p["stale"]
                     and p["last_temp_f"] is not None]
             return jsonable({
-                "cook_id": s.cid, "name": sl.name, "phase": phase.value,
+                "cook_id": s.cid, "phase": phase.value,
                 "profile": profiles.display_info(eng.roast, eng.plan),
                 "meat_f": min(meat) if meat else None, "oven_f": oven[-1] if oven else None,
                 "oven_setpoint_f": self._setpoint(eng, now, phase), "pull_temp_f": eng.plan.pull_temp_f,
@@ -809,9 +845,10 @@ class Hub:
             with self._mx:
                 attention = self._attention(sl)
             cooks.append({**(sl.headline or {  # busy since it started: nothing measured to show yet
-                "cook_id": sl.cid, "name": sl.name, "phase": None, "profile": None, "meat_f": None,
+                "cook_id": sl.cid, "phase": None, "profile": None, "meat_f": None,
                 "oven_f": None, "oven_setpoint_f": None, "pull_temp_f": None, "serve_temp_f": None, "status": None,
-                "pull_time": None, "pull_due": None, "dinner_ready_time": None, "probe_ids": []}), "attention": jsonable(attention)})
+                "pull_time": None, "pull_due": None, "dinner_ready_time": None, "probe_ids": []}),
+                          "name": self.name_of(sl), "tag": self.tag_of(sl) or None, "attention": jsonable(attention)})
         active = {sl.cid for sl in slots}
         probes = []
         if self.radio is not None:
@@ -909,12 +946,14 @@ class Hub:
         now, texts, out = time.monotonic(), set(), []
         with self._mx:
             recent = list(self._recent)
+            mine = self.slots.get(st["cook_id"])
+            about = self._about(mine) if mine else {}   # the name may have changed since the notice was sent
         for at, n in reversed(recent):
             if at >= since:
                 out.append(n)
             elif (n["level"] == "warn" and st["cook_id"] and n["cook_id"] == st["cook_id"] and now - at < RECENT_S
                   and n["text"] not in texts and self._still_holds(n, st)):
-                out.append({**n, "age_s": round(now - at, 1)})
+                out.append({**n, **about, "age_s": round(now - at, 1)})
             else:
                 continue
             texts.add(n["text"])
@@ -954,21 +993,36 @@ class Hub:
             self._empty_state = 0.0  # push the no-cook State to bare sockets now
 
     async def _push_state(self, sl: Slot) -> None:
+        """Send a cook's State to its pages: after an undo as a snapshot, with every reading, so that the undone one goes."""
+        full = sl.resending
         try:
-            sl.dirty = False
+            sl.dirty = sl.resend and not full   # an undo since this push was planned: a snapshot follows it
             sl.last_state = time.monotonic()
-            st = await asyncio.to_thread(self.state, False, sl.cid)
+            if full:
+                with self._mx:   # those waiting to be sent will be in the snapshot, or are undone; later ones follow it (one may be in both)
+                    sl.resend, sl.readings = False, []
+            st = await asyncio.to_thread(self.state, full, sl.cid)
             if self.slots.get(sl.cid) is not sl:
                 return
             out = {}
             for ctl in (False, True):
                 st["can_control"] = ctl
-                out[ctl] = dumps({"type": "state", "state": st})
+                out[ctl] = dumps({"type": "snapshot" if full else "state", "state": st})
             self.broadcast(out, cook=sl.cid)
+            full = False
         except CookLookupError:
             pass
         finally:
-            sl.pushing = False
+            sl.resend = sl.resend or full   # not sent: the next push tries again
+            sl.pushing = sl.resending = False
+
+    def resend_if_undone(self, cook_id: str | None, since: float) -> None:
+        """An undo while a page was connecting: its snapshot may have the undone reading, and the one sent for the undo may
+        have missed it. Send another."""
+        with self._mx:
+            sl = self.slots.get(cook_id) if cook_id else None
+            if sl is not None and sl.last_undo >= since:
+                sl.resend = sl.dirty = True
 
     def _push_empty(self) -> None:
         self._empty_state = time.monotonic()
@@ -1018,19 +1072,24 @@ class Hub:
         if not slots and time.monotonic() - self._empty_state >= STATE_HEARTBEAT_S:
             self._push_empty()
         for sl in slots:
-            if sl.readings and time.monotonic() - sl.last_readings >= READINGS_EVERY_S:
+            if sl.readings and not sl.resending and time.monotonic() - sl.last_readings >= READINGS_EVERY_S:
                 sl.last_readings = time.monotonic()
                 with self._mx:
                     rs, sl.readings = sl.readings, []
-                m = dumps({"type": "readings", "readings": [reading_to_dict(r) for r in rs]})
-                self.broadcast({False: m, True: m}, cook=sl.cid)
+                kept = {id(r) for r in list(sl.session.eng.readings)}   # an undo can come before its reading was sent
+                if rs := [r for r in rs if id(r) in kept]:
+                    m = dumps({"type": "readings", "readings": [reading_to_dict(r) for r in rs]})
+                    self.broadcast({False: m, True: m}, cook=sl.cid)
             self._check_steps(sl)
-            if self._predict_due(sl):
+            if sl.resend and sl.dirty and not sl.pushing:   # before the forecast, which can hold the cook's lock for seconds
+                sl.pushing = sl.resending = True
+                asyncio.create_task(self._push_state(sl))
+            if not (sl.resending or sl.resend and sl.dirty) and self._predict_due(sl):   # not dirty: the snapshot failed, go on
                 sl.predicting, sl.predict_now = True, False
                 sl.last_pred_real, sl.last_pred_virtual = time.monotonic(), sl.session.now()
                 asyncio.create_task(self._predict(sl))
             if not sl.pushing and (sl.dirty or time.monotonic() - sl.last_state >= STATE_HEARTBEAT_S):
-                sl.pushing = True
+                sl.pushing, sl.resending = True, sl.resend
                 asyncio.create_task(self._push_state(sl))
 
     def _check_steps(self, sl: Slot) -> None:
@@ -1094,7 +1153,10 @@ class Hub:
         sp = args.get("setpoint_f")
         sp = None if sp is None else float(sp)
         if cmd == "pull" and args.get("prompt"):
-            return " ".join(s.pull_from_prompt(t))   # the question at the pull temp: Yes or Earlier (#586)
+            preheat = args.get("preheat")   # what the question on that screen said (#644)
+            if preheat is not None and not isinstance(preheat, bool):
+                raise ValueError("preheat must be true or false")
+            return " ".join(s.pull_from_prompt(t, preheat))   # the question at the pull temp: Yes or Earlier (#586)
         if cmd in PHASE_CMDS:
             return " ".join(s.phase_change(PHASE_CMDS[cmd], t, sp))
         if cmd == "setpoint":
@@ -1246,7 +1308,7 @@ class Hub:
             return cid, []
         with _load_errors(cid):
             eng = self.store.load_engine(cid)
-            bad = self.store.bad_readings(cid)
+            bad, lost = self.store.bad_readings(cid), self.store.bad_events(cid)
         notes: dict[str, str] = {}   # probe id -> note
         with self._mx:
             with _load_errors(cid):   # before a probe is given: a cook that does not load must not hold any
@@ -1276,9 +1338,14 @@ class Hub:
             s.notice(text, "warn", about=("lost", pid))
         if bad:
             s.notice(skipped_readings([b.line for b in bad]), "warn")
-            logging.getLogger("roastcmd.server").warning(
-                "cook %s: skipped %d damaged line(s) of readings.jsonl: %s%s", cid, len(bad),
-                "; ".join(f"line {b.line}: {b.why}" for b in bad[:5]), "; ..." if len(bad) > 5 else "")
+        if lost:
+            todo = MARK_IN if eng.phase_at(now) == Phase.SETUP else CHECK_PHASE
+            s.notice(f"{todo} {skipped_events([b.line for b in lost])}", "warn")
+        for name, lines in (("readings.jsonl", bad), ("events.jsonl", lost)):
+            if lines:
+                logging.getLogger("roastcmd.server").warning(
+                    "cook %s: skipped %d damaged line(s) of %s: %s%s", cid, len(lines), name,
+                    "; ".join(f"line {b.line}: {b.why}" for b in lines[:5]), "; ..." if len(lines) > 5 else "")
         return cid, list(notes.values())
 
     def shutdown(self) -> None:
@@ -1368,10 +1435,12 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
         pull, note = plan.pull_temp_f, unsafe_pull_note(roast.cut, plan.pull_temp_f)
     else:
         pull = round(_prior_pull(rk, pk, plan.low_oven_f), 1)
-        note = planner.low_pull_note(roast.cut, pull)
+        text = planner.low_pull_note(roast.cut, pull)
         if pull <= planner.min_pull_f(roast.cut):
-            note += f"{' ' if note else ''}The pull is never set below {pull:.0f} F, so it may be served hotter."
+            text += f"{' ' if text else ''}The pull is never set below {pull:.0f} F, so it may be served hotter."
+        note = text and Note(text, "serve-plan")
     uneven = planner.uneven_setup_note(roast.cut, plan.low_oven_f, p.low_oven_f)
+    uneven = uneven and Note(uneven, "uneven-oven")
     return jsonable({"prior_minutes": {k: main[k] for k in ("p10", "p50", "p90")},
                      "put_in_by": main["put_in_by"], "table": table, "pull_temp_f": pull, "notes": [n for n in (note, uneven) if n]})
 
@@ -1720,6 +1789,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         hub.tell_silences(c)
         hub.tell_overs(c)
         hub.send_recent(c, st, since)
+        hub.resend_if_undone(st["cook_id"], since)
         hub._roster_changed = True  # a cook may have started or closed since the snapshot
 
         async def sender():

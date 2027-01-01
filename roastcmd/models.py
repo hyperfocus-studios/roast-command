@@ -147,6 +147,35 @@ class Recommendation:
     gray_band_note: str = ""  # doneness cost of the change, if any
 
 
+class Note(str):
+    """A sentence for the cook, with what it means in fields. It is a string, so it prints and compares as its text, but
+    code must go by the fields and never search the words: rewording a note must not change what it does (#561).
+
+    code: what the note is about, e.g. "pull-now". The list is in docs/VIEW_STATE.md.
+    level: "info", "warn" or "alarm", as for alerts.
+    unsafe: a food-safety warning. Pages always show it, whatever else they leave out.
+    """
+    code: str
+    level: str
+    unsafe: bool
+
+    def __new__(cls, text: str, code: str, level: str = "info", unsafe: bool = False) -> Note:
+        if level not in ("info", "warn", "alarm"):
+            raise ValueError(f"not a note level: {level!r}")
+        note = super().__new__(cls, text)
+        note.code, note.level, note.unsafe = code, level, unsafe
+        return note
+
+    def __getnewargs__(self) -> tuple[str, str, str, bool]:   # for copy and pickle
+        return str(self), self.code, self.level, self.unsafe
+
+    def __str__(self) -> str:
+        return "".join(self)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"code": self.code, "level": self.level, "unsafe": self.unsafe, "text": str(self)}
+
+
 @dataclass
 class Prediction:
     computed_at: datetime
@@ -163,10 +192,15 @@ class Prediction:
     # (depth_fraction 0=surface .. 1=center, temp_f)
     profile: list[tuple[float, float]] = field(default_factory=list)
     fitted_params: dict[str, Any] = field(default_factory=dict)
-    notes: list[str] = field(default_factory=list)  # e.g. "meat probe 2 reads 6 F hotter: likely off-center"
+    notes: list[Note] = field(default_factory=list)
+    # The check against the cut's safe temperature: None for a cut without one, "unknown" before the pull, "not_yet" while an
+    # `unsafe` note is up (also before the pull, for a plan that may never get there), "reached" when the readings show it.
+    safety: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         def conv(v: Any) -> Any:
+            if isinstance(v, Note):
+                return v.to_dict()
             if isinstance(v, datetime):
                 return v.isoformat()
             if isinstance(v, Enum):

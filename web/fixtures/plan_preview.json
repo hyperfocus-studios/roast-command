@@ -30,6 +30,6 @@
  ],
  "pull_temp_f": 138.8,
  "notes": [
-  "That pull is under 140 F, so don't carve until the coolest probe has read 145 F after the pull."
+  {"code": "serve-plan", "level": "info", "unsafe": false, "text": "That pull is under 140 F, so don't carve until the coolest probe has read 145 F after the pull."}
  ]
 }

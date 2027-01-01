@@ -8,7 +8,7 @@ from roastcmd import planner
 from roastcmd.alerts import (Kitchen, ReadingRequests, ended_steps, first_reading_request, no_meat_reading, possible_steps,
                            pull_alerts, step_alerts, step_dues)
 from roastcmd.engine import CookEngine
-from roastcmd.models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status
+from roastcmd.models import CookPlan, Note, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status
 from roastcmd.physics import c2f, default_params, f2c, simulate
 from roastcmd.server.app import schedule_for
 
@@ -27,11 +27,14 @@ SEAR_WHEN = "When oven is at 500 F, take meat probe out, put roast in oven, and 
 T0 = datetime(2026, 12, 24, 16, 0, tzinfo=timezone(timedelta(hours=-8)))
 
 
-def pred(left_min, notes=(), at=T0):
+PULL_DUE = {"reading": True, "doubt": False, "estimated": False, "past_f": 0.0, "read_at": None}
+
+
+def pred(left_min, due=None, at=T0):
     pull = None if left_min is None else at + timedelta(minutes=left_min)
     return Prediction(computed_at=at, status=Status.ON_TRACK,
                       pull_time=pull, pull_time_lo=pull, pull_time_hi=pull, dinner_ready_time=None,
-                      minutes_vs_target=None, recommendation=None, notes=list(notes))
+                      minutes_vs_target=None, recommendation=None, fitted_params={"pull_due": due})
 
 
 def run(lefts, phase=Phase.LOW_ROAST):
@@ -55,7 +58,7 @@ def test_a_first_forecast_inside_5_minutes_gives_one_warning_not_two():
 
 
 def test_pull_now_is_an_alarm_and_ends_the_warnings():
-    out = run([20, (0, ["PULL NOW: coolest meat probe reads 118 F (target 118 F)."]), 0, 0])
+    out = run([20, (0, PULL_DUE), 0, 0])
     assert out[1] == [("alarm", "Pull roast now and confirm meat temperature with a thermometer you trust.")]
     assert out[2:] == [[], []]
 
@@ -63,7 +66,7 @@ def test_pull_now_is_an_alarm_and_ends_the_warnings():
 def test_pull_now_that_goes_away_and_comes_back_sounds_again():
     """A silent cooler probe can raise PULL NOW early; when it is heard again the note goes, and the
     real PULL NOW must still sound."""
-    now = (0, ["PULL NOW: coolest meat probe reads 118 F (target 118 F)."])
+    now = (0, PULL_DUE)
     out = run([30, now, now, 6, 3, now, now])
     assert [len(o) for o in out] == [0, 1, 0, 0, 0, 1, 0]
     assert out[1][0][0] == "alarm" and out[5][0][0] == "alarm"
@@ -81,7 +84,7 @@ def test_small_wobbles_do_not_rewarn():
 
 @pytest.mark.parametrize("phase", [Phase.SETUP, Phase.REST, Phase.SEAR, Phase.DONE])
 def test_only_during_the_low_roast(phase):
-    assert run([14, (0, ["PULL NOW: x."])], phase) == [[], []]
+    assert run([14, (0, PULL_DUE)], phase) == [[], []]
 
 
 def test_no_forecast_no_warning():
@@ -96,12 +99,10 @@ def below(m, read):
 
 
 def due(m, read=None, est=None, read_min=0.0, pull=160.0, doubt=False):
-    """A prediction at minute m: "PULL NOW" from a reading, or with only an estimate "CHECK NOW"."""
+    """A prediction at minute m: the pull is due from a reading, or with only an estimate."""
     reading = read is not None and read >= pull
     guess = not reading or read_min > 3
-    notes = [f"PULL NOW: coolest meat probe reads {read:.0f} F (target {pull:.0f} F)"
-             + (", but it jumped 40 F at 15:00 and may have moved. Check it." if doubt else ".")] if reading else ["CHECK NOW: x."]
-    p = pred(0, notes, at(m))
+    p = pred(0, at=at(m))
     est = read if est is None else est
     p.fitted_params["coolest_f"] = read
     p.fitted_params["pull_due"] = {"reading": reading, "doubt": doubt,
@@ -238,17 +239,39 @@ def test_silencing_a_doubtful_alarm_does_not_silence_the_real_one():
     assert list(real) == [60, 65, 70] and doubtful not in real.values()   # the estimate got there; its wobble changes nothing
 
 
-def test_the_doubt_comes_from_the_flag_not_from_the_wording_of_the_note():   # #205
+def test_the_alarm_comes_from_the_flags_not_from_the_words_of_a_note():   # #205, #561
     go = Pull()
     p = due(0, 170, est=100, doubt=True)
-    p.notes[0] = "PULL NOW: the coolest probe reads 170 F, check where its tip is."   # reworded: no "may have moved"
+    p.notes = [Note("PULL NOW: the coolest probe reads 170 F, check where its tip is.", "pull-doubt", "alarm")]   # no "may have moved"
     text = go(p)[0][0]
     assert text == PULL_DOUBT
     plain = due(0, 170, est=170)    # a trusted probe: the same alarm is a plain pull now
     assert Pull()(plain)[0][0] == PULL_FIRST
     reworded = due(0, 170, est=170)
-    reworded.notes[0] += " The probe may have moved, says the old text."   # the words alone do not make it doubtful
+    reworded.notes = [Note("The probe may have moved, says this text.", "pull-now", "alarm")]   # the words alone do not make it doubtful
     assert Pull()(reworded)[0][0] == PULL_FIRST
+    early = pred(60)
+    early.notes = [Note("PULL NOW: only words.", "resting")]
+    assert Pull()(early) == []
+
+
+@pytest.mark.parametrize("jumped", [False, True])
+def test_every_pull_note_from_a_reading_comes_with_the_flag_the_alarm_goes_by(jumped):
+    """#561: the alarm no longer falls back to the words "PULL NOW", so the engine must set `pull_due.reading` with the note,
+    also for a probe that may have moved, whose note says CHECK NOW."""
+    eng = CookEngine(Roast(9.6, 9.5, 23.0, ribs=4, start_temp_f=38), CookPlan(pull_temp_f=118))
+    eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    for m in range(0, 101, 5):
+        eng.add_reading(Reading(at(m), "m1", ProbeRole.MEAT, 38 + m * (0.4 if jumped else 0.79), "rtl_433"))
+    before = eng.predict(at(100))
+    assert before.fitted_params["pull_due"] is None and Pull()(before, 118) == []
+    eng.add_reading(Reading(at(102), "m1", ProbeRole.MEAT, 119.0, "rtl_433"))
+    p = eng.predict(at(102))
+    assert [n.code for n in p.notes if n.level == "alarm"] == ["pull-doubt" if jumped else "pull-now"]
+    due = p.fitted_params["pull_due"]
+    assert due["reading"] is True and due["doubt"] is jumped
+    told = pull_alerts(p, Phase.LOW_ROAST, set(), {}, 118)
+    assert [(level, i.startswith("pull-doubt-" if jumped else "pull-now-")) for level, _, i in told] == [("alarm", True)]
 
 
 def test_a_repeated_alarm_keeps_the_doubt_about_a_probe_that_may_have_moved():
@@ -442,9 +465,9 @@ def test_undoing_the_pull_stops_the_steps():
     assert steps(eng, range(0, 60), fired) == [] and fired == {}
 
 
-def test_the_text_says_which_roast_and_names_one_still_roasting():
-    out = steps(cook(rest=30), [15, 30], kitchen=Kitchen("2.4 lb roast", ("Top loin",)))
-    assert all(t.startswith("2.4 lb roast: ") and "If Top loin is still in this oven, don't turn it up. Heat oven" in t for *_, t in out)
+def test_the_text_names_a_roast_still_roasting():
+    out = steps(cook(rest=30), [15, 30], kitchen=Kitchen(("Top loin",)))
+    assert all("If Top loin is still in this oven, don't turn it up. Heat oven" in t for *_, t in out)
 
 
 # ---------------------------------------------------------------- the forecast and its note agree with the alerts (#219)

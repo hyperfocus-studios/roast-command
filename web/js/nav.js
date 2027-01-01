@@ -58,10 +58,10 @@ export function setHere(id) {
   });
 }
 
-function item(id, text, icon, href, here, extra = '') {
+function item(id, text, icon, href, here, extra = '', cls = '') {
   here = HERE;
   const cur = id === here ? ' aria-current="page"' : '';
-  return `<a data-section="${esc(id)}" href="${esc(withKey(href))}" title="${esc(text)}"${cur}>${svg(icon)}<span class="t">${esc(text)}</span>${extra}</a>`;
+  return `<a${cls ? ` class="${cls}"` : ''} data-section="${esc(id)}" href="${esc(withKey(href))}" title="${esc(text)}"${cur}>${svg(icon)}<span class="t">${esc(text)}</span>${extra}</a>`;
 }
 
 // Settings are global (saved per browser), so they sit at the foot of the menu
@@ -84,7 +84,7 @@ export function mountNav(here, mount = document.body) {
     const running = cooks.map(c => item('cook:' + c.cook_id, c.name || cookLabel(c.cook_id) || c.cook_id, 'cook',
       './?cook=' + encodeURIComponent(c.cook_id), here,
       `<i class="dot ${DOT[c.status] || ''}" aria-hidden="true"></i>${SAID[c.status] ? `<span class="vh">, ${SAID[c.status]}</span>` : ''}` +
-      (needs(c, HERE) ? `<b class="attn ${c.attention.level}" aria-hidden="true">!</b><span class="vh attn-said">, ${WORD[c.attention.level] || 'needs a look'}</span>` : ''))).join('');
+      (needs(c, HERE) ? `<b class="attn ${c.attention.level}" aria-hidden="true">!</b><span class="vh attn-said">, ${WORD[c.attention.level] || 'needs a look'}</span>` : ''), c.tag ? 'tagged' : '')).join('');
     const anyNeeds = cooks.some(c => needs(c, HERE));
     const focus = nav.contains(document.activeElement) ? (document.activeElement.dataset.section || 'fold') : null;
     nav.innerHTML =
@@ -97,6 +97,7 @@ export function mountNav(here, mount = document.body) {
       item('notifications', 'Notifications', 'bell', 'notifications.html', here) +
       item('probes', 'Probes', 'probes', 'probes.html', here) +
       item('cookers', 'Cookers', 'oven', 'cookers.html', here) +
+      item('cuts', 'Cuts', 'cuts', 'cuts.html', here) +
       item('faq', 'FAQ', 'faq', 'faq.html', here) +
       `<span class="gap"></span>` +
       '';

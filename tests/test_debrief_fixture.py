@@ -77,6 +77,11 @@ def test_a_debrief_and_the_notifications_page_have_the_same_alerts(committed):
     assert any(d["alerts"] for d in committed["debriefs"].values())
 
 
+def test_one_cook_has_a_damaged_event_line_and_says_so(committed):   # #650
+    said = {cid: d["problems"] for cid, d in committed["debriefs"].items() if d["problems"]}
+    assert said == {"20261114-1410-simulated-stop": ["Skipped line 2 of events.jsonl: damaged entry."]}, AGAIN
+
+
 def test_every_record_on_the_record_page_opens_a_cook_in_the_fixture(committed):
     """The Record page links each personal record to that cook's debrief (#385)."""
     records = json.loads((FIXTURES / "awards.json").read_text(encoding="utf-8"))["stats"]["records"]

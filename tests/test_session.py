@@ -1,5 +1,6 @@
 """CookSession: the prediction history survives a restart."""
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -8,7 +9,7 @@ from roastcmd.planner import has_sear
 from roastcmd.words import clock
 from roastcmd.profiles import plan_for
 from roastcmd.engine import CookEngine
-from roastcmd.models import Phase, Prediction, ProbeRole, Reading, Roast, Status
+from roastcmd.models import Note, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status
 from roastcmd.server.app import Hub
 from roastcmd.server.demo import replay_driver
 from roastcmd.session import HISTORY_EVERY, CookSession
@@ -332,6 +333,25 @@ def test_a_quiet_meat_probe_is_still_warned_about_after_done_until_it_is_safe(tm
         s.listeners.append(lambda ev: got.append(ev) if ev["type"] == "notice" else None)
         s.check_probes(at(115))
         assert [e["text"].split(":")[0] for e in got] == ["Check probe 1"] * warned   # the air probe is never warned about
+
+
+@pytest.mark.parametrize("safety,watched", [("not_yet", ["tp08s-1"]), ("reached", []), ("unknown", []), (None, [])])
+def test_the_probes_worth_watching_after_done_go_by_the_safety_field(cook, safety, watched):
+    """#561: by `prediction.safety`, whatever the notes say; only a meat probe, and only while the roast may still rise."""
+    store, cid, clock = cook
+    s = CookSession(store, cid, CookEngine(ROAST, plan_for("prime-rib-preheated")), clock=clock)
+    s.eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    s.expect_probes({"tp08s-1": "meat", "tp07s-1": "ambient"}, {}, at(0))
+    words = Note("NOT SAFE YET, say these words.", "resting")
+    s.prediction = replace(s.predict(at(30)), safety=safety, notes=[words])
+    assert s._probes_worth_watching(at(30)) == ["tp08s-1", "tp07s-1"]        # until Done, every probe
+    s.eng.add_event(PhaseEvent(at(100), Phase.REST))
+    s.eng.add_event(PhaseEvent(at(106), Phase.DONE))
+    assert s.eng.rest_rising(at(115)) and s._probes_worth_watching(at(115)) == watched
+    late = at(106 + 24 * 60)
+    assert not s.eng.rest_rising(late) and s._probes_worth_watching(late) == []
+    s.prediction = None
+    assert s._probes_worth_watching(at(115)) == []
 
 
 def _seared(cook):
@@ -904,6 +924,55 @@ def test_earlier_backdates_the_pull_but_marks_the_preheat_now(cook):   # #586: n
     s, _ = _pull_alarm_cook(cook, plan_for(None))
     s.pull_from_prompt(at(15 - 10))
     assert [(e.phase, e.t) for e in s.eng.events[-2:]] == [(Phase.REST, at(5)), (Phase.SEAR_PREHEAT, at(15))]
+
+
+def _steps(s, clock_, minutes):
+    """The step notices (rest, sear oven) by minute, over these minutes."""
+    got = []
+    s.listeners.append(lambda ev: got.append((round((clock_.t - T0).total_seconds() / 60), ev["text"])) if ev["type"] == "notice" else None)
+    for m in minutes:
+        clock_.t = at(m)
+        s.check_steps(at(m))
+    return got
+
+
+@pytest.mark.parametrize("tap, heat_at", [(17, 32), (18, 33)])   # from 12:18 the shortest rest, 30 min, ends a minute after 12:47
+def test_a_yes_minutes_later_leaves_the_oven_for_the_time_the_question_gave(cook, tap, heat_at):   # #644
+    from dataclasses import replace
+    from roastcmd.alerts import Kitchen
+    clock_ = cook[2]
+    s, alarms = _pull_alarm_cook(cook, replace(plan_for(None), dinner_time=at(57)))
+    s.kitchen = lambda: Kitchen(roasting=("2.4 lb pork loin",))
+    shown = alarms[0]["pull_next"]
+    assert shown["preheat"] is False and shown["heat_at"] == at(32).isoformat()
+    clock_.t = at(tap)   # by now the oven is due within 15 min of the pull
+    assert s.pull_next(at(tap))["preheat"] is True
+    s.pull_from_prompt(at(tap), shown["preheat"])
+    assert [(e.phase, e.t) for e in s.eng.events[1:]] == [(Phase.REST, at(tap))]
+    heat = [(m, text) for m, text in _steps(s, clock_, range(tap + 1, 40)) if "Heat oven to 550 F" in text]
+    assert [m for m, _ in heat] == [heat_at] and "If 2.4 lb pork loin is still in this oven, don't turn it up." in heat[0][1]
+
+
+def test_earlier_marks_the_preheat_now_when_the_question_said_now(cook):   # #644: for the earlier pull it would be later
+    from dataclasses import replace
+    clock_ = cook[2]
+    s, alarms = _pull_alarm_cook(cook, replace(plan_for(None), dinner_time=at(51)))
+    shown = alarms[0]["pull_next"]
+    assert shown["preheat"] is True and "Turn oven to 550 F now." in shown["ask"]
+    clock_.t = at(16)
+    assert s.pull_next(at(6))["preheat"] is False
+    s.pull_from_prompt(at(6), shown["preheat"])
+    assert [(e.phase, e.t) for e in s.eng.events[1:]] == [(Phase.REST, at(6)), (Phase.SEAR_PREHEAT, at(16))]
+    assert not [text for _, text in _steps(s, clock_, range(17, 35)) if "Heat oven" in text]
+    s.undo()   # still one step
+    assert [e.phase for e in s.eng.events] == [Phase.LOW_ROAST]
+
+
+def test_a_preheat_is_never_marked_for_a_cook_with_no_sear(cook):   # #644: the sear was taken out after the question
+    from dataclasses import replace
+    s, _ = _pull_alarm_cook(cook, replace(plan_for(None), sear_min=0))
+    s.pull_from_prompt(at(15), True)
+    assert [e.phase for e in s.eng.events] == [Phase.LOW_ROAST, Phase.REST]
 
 
 def test_a_second_screens_yes_changes_nothing(cook):   # #586

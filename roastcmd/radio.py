@@ -34,7 +34,7 @@ from typing import Any, TextIO
 from .heard import LOST_GAP_S, HeardRegistry, Sighting
 from .models import Reading
 from .probe_names import name_probes
-from .store import CookStore, _dt
+from .store import CookStore, _dt, append_lines
 from .words import RADIO_STOPPED
 
 ASSIGNMENTS = "assignments.jsonl"
@@ -134,8 +134,7 @@ class ProbeAssignments:
         self.records.append(d)
         if self.path is not None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(d) + "\n")
+            append_lines(self.path, [d])
 
     def set(self, pid: str, cid: str, on: bool, t: datetime) -> None:
         with self.lock:

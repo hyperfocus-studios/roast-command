@@ -94,7 +94,7 @@ svg text{font-family:var(--font)}
 .wake-note[hidden]{display:none}
 
 /* several cooks (#100): the cook's name, a link to the overview, another cook's name on its alarms */
-.cookname{font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.cookname{font-weight:700;color:var(--ink);overflow-wrap:anywhere;min-width:0}   /* never cut: the end of a long name may be what tells two cooks apart */
 .cookname[hidden],.cookslink[hidden]{display:none}
 .resbtn{font:inherit;font-size:14px;font-weight:600;min-height:44px;padding:0 14px;margin:-6px 0;border-radius:8px;border:1px solid var(--rc-border,var(--line));background:transparent;color:var(--rc-status-info);cursor:pointer}
 .resbtn[hidden]{display:none}

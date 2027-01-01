@@ -120,6 +120,9 @@ def unfinished_cooks(store: CookStore, now: datetime | None = None, max_age_h: f
             if (store.path(cid) / "events.jsonl").stat().st_mtime < now.timestamp() - max_age_h * 3600:
                 continue
             events = store.load(cid)[3]
+            if not events and store.bad_events(cid):   # its only event, "in the oven", was cut short (#650): still offer it
+                out.append(cid)
+                continue
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
         if events and not any(e.phase == Phase.DONE for e in events) and \

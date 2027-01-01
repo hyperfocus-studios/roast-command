@@ -54,7 +54,7 @@ def make_run(roast: Roast, plan: CookPlan, n: Any, now: datetime) -> tuple[dict[
     head = {"n": n, "can_start_earlier_min": room, "t_in": t_in.isoformat(), "starts_now": late,
             "dinner": plan.dinner_time.isoformat(), "post_pull_min": planner.post_pull_minutes(plan),
             "pull_temp_f": plan.pull_temp_f, "temp_off_f": presim.TEMP_OFF_F,
-            "safe_temp_f": profiles.safe_temp_f(roast.cut), "notes": [unsafe] if unsafe else []}
+            "safe_temp_f": profiles.safe_temp_f(roast.cut), "notes": [unsafe.to_dict()] if unsafe else []}
     return head, presim.Run(roast, plan, t_in, n)
 
 

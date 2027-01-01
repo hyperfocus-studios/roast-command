@@ -228,7 +228,11 @@ After a restart, `--resume A B` (or `--ask-resume`, which offers every unfinishe
 
 A damaged line in a cook's `readings.jsonl` does not stop a resume, here or through `POST /api/cook/resume` (#448): that reading is
 skipped and stays in the file, the cook gets a `warn` notice that names the file and the line, and the server log says what was wrong
-with it. Damage to `roast.json`, `plan.json` or an event still refuses the cook.
+with it. The same goes for a line of `events.jsonl` that is not JSON, usually one cut short by a power cut (#650). It may have been a pull or
+another phase, so the notice also says to check the phase and the oven set point. With no phase left in the log it may have been "in the
+oven", so the notice says to mark the roast in again and check the set point: until then the forecast is for a roast outside the oven, and there is no pull
+alarm. The cook's debrief lists the line under its problems.
+Damage to `roast.json` or `plan.json`, or an event that is JSON with a time or phase that makes no sense, still refuses the cook.
 
 ### Two roasts in two ovens
 
@@ -529,7 +533,7 @@ and one that does not reach its pull temperature in 16 hours.
   is killed. A stop ends the run first (`launch.make_server`), so it does not wait for the cooks that are left.
 
 It streams one JSON object a line: first `{n, can_start_earlier_min, t_in, starts_now, dinner, post_pull_min, pull_temp_f,
-temp_off_f, safe_temp_f, notes}`, then each cook as it finishes: `{run, seed, story, response, start_min, dinner, delay_min, oven_off_f,
+temp_off_f, safe_temp_f, notes}` (`notes` as in `prediction.notes`), then each cook as it finishes: `{run, seed, story, response, start_min, dinner, delay_min, oven_off_f,
 door_min, pull_min, pull_f, early_min, not_safe, off_plan, finished, sets: [[min, set point]], out: [from, power back, on again] | null, did:
 [[min, "oven" | "oven_found_off" | "turned_up" | "check" | "own_check" | "slip" | "dies" | "dinner", value]], curve: [[min, temp]]}`, with minutes
 from the roast going in. `notes` holds the NOT SAFE warning of a pull that is too low. `response` is what the person does

@@ -411,6 +411,7 @@ function exporter(d) {
   if (!d.can_control) return;   // the server gives the zip only to a page with the control key
   const msg = $('exportMsg'), say = (text, err) => { msg.textContent = text; msg.className = err ? 'err' : ''; };
   $('exportBox').hidden = false;
+  $('shareLink').href = withKey('faq.html#share-cook');
   $('exportForm').addEventListener('submit', async e => {
     e.preventDefault();
     if (FIXTURE) { say('Fixture mode: not downloaded'); return; }

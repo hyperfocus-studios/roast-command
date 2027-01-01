@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e12">
+<title>Roast Command Cuts</title>
+<script src="js/theme-boot.js"></script>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/look.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/cooks.css">
+<link rel="stylesheet" href="css/icons.css">
+<link rel="stylesheet" href="css/nav.css">
+<link rel="stylesheet" href="css/cuts.css">
+<script src="js/rail-boot.js"></script>
+</head>
+<body>
+<header class="rc-header">
+  <div class="rc-logo">Roast Command</div>
+  <span class="hdr">Cuts</span>
+</header>
+<main>
+  <h1 class="pageh">Cuts</h1>
+  <p class="rc-lede">Pick an animal, then a section, to see its cuts. Cuts with a profile can be planned here.</p>
+  <p id="msg" class="msg" role="status"></p>
+  <div class="cuts-search"><label for="search">Search every cut</label><input id="search" type="search" autocomplete="off" placeholder="Try brisket, thigh, or rack"><ul id="found" class="cuts-found" hidden></ul></div>
+  <div id="groups" class="cuts-tabs" role="group" aria-label="Group"></div>
+  <div id="animals" class="cuts-tabs" role="group" aria-label="Animal"></div>
+  <div class="cuts">
+    <div class="cuts-draw">
+      <div id="model3d" class="cuts-3d" hidden>
+        <div id="view3d" class="cuts-3d-view" role="group" aria-label="3D model"></div>
+        <p class="cuts-ph">3D model. The shapes and places are simplified, not a cutting guide. The colors are not temperatures. <button type="button" id="to2d">Show the drawing</button></p>
+      </div>
+      <button type="button" id="to3d" class="cuts-to3d" hidden>Show the 3D model</button>
+      <svg id="chart" viewBox="0 0 600 310" role="group" aria-label="Beef sections">
+        <title>Beef sections</title>
+        <g id="regions"></g>
+      </svg>
+      <p id="placeholder" class="cuts-ph" hidden>Placeholder drawing. The final art will replace it.</p>
+      <aside id="card" class="cuts-card" aria-live="polite" aria-label="Section details"></aside>
+    </div>
+    <nav id="list" class="cuts-list" aria-label="Cuts by section"></nav>
+  </div>
+  <section id="other" class="cuts-other" hidden>
+    <h2>Not on any chart yet</h2>
+    <p class="rc-lede">The app plans these, but no section holds them.</p>
+    <ul id="otherList"></ul>
+  </section>
+</main>
+<script type="module" src="js/cuts.js"></script>
+<script type="module">import { mountNav } from "./js/nav.js"; mountNav("cuts");</script>
+</body>
+</html>

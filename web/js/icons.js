@@ -38,6 +38,7 @@ export const ICONS = {
   'probe-weak': '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M3 1h6v7l-2 3v8l-1 4-1-4v-8L3 8z"/><path d="M13 3l2 2v4l-2 2"/>',
   'probe-lost': '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M3 1h6v7l-2 3v8l-1 4-1-4v-8L3 8z"/><path d="M13 4l7 7M20 4l-7 7"/>',
   'probe-not-heard': '<path d="M4 2h4v6l-2 2-2-2z"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M5 10h2v2H5zM5 14h2v2H5zM5 18h2v2l-1 3-1-3z"/><path d="M12 7h2M16 7h2M20 7h2"/>',
+  'cuts': '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M3 3h2v2h16l2 2v6h-2v9h-3v-6H9v6H6v-8H1V8l2-2zM11 7v7h1V7zM16 7v7h1V7z"/>',
   'probe-meat': '<path d="M9 11H5l-3 3v5l3 3h14l3-3v-5l-3-3h-4"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M9 0h6v6l-2 3v7l-1 3-1-3V9L9 6z"/>',
   'probe-oven': '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M23 3v6h-7l-3-2H5L1 6l4-1h8l3-2z"/><path d="M7 12l-2 2 2 2-2 2 2 2M13 12l-2 2 2 2-2 2 2 2M19 12l-2 2 2 2-2 2 2 2"/>',
   'signal': '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M2 16h4v5H2zM7.5 12h4v9h-4zM13 7h4v14h-4zM18.5 2h4v19h-4z"/>',

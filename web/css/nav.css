@@ -18,6 +18,9 @@ nav.rail a,nav.rail .item,nav.rail .fold,nav.rail button{display:flex;align-item
   background:none;border:0;font:600 15px var(--font);cursor:pointer;white-space:nowrap;text-decoration:none;position:relative;flex:none}
 nav.rail svg{width:24px;height:24px}   /* also the cog, which settings.css draws smaller elsewhere */
 nav.rail .t{overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* the name of a cook that shares its profile with another one is never cut: its end may be what tells them apart */
+html:not(.rail-icons) nav.rail a.tagged{height:auto;min-height:var(--row);padding-block:6px}
+html:not(.rail-icons) nav.rail a.tagged .t{white-space:normal;overflow-wrap:anywhere;line-height:1.25}
 html.rail-icons nav.rail .t,html.rail-icons nav.rail .grp{opacity:0;pointer-events:none}
 nav.rail a:hover,nav.rail .fold:hover{color:var(--ink);background:var(--panel2)}
 nav.rail a[aria-current="page"]{color:var(--ink);background:var(--panel2);box-shadow:inset 3px 0 0 var(--p1)}
@@ -86,7 +89,7 @@ nav.rail .cog-t{display:none}   /* the cog says it without a word; the phone bar
 /* six labels on a phone: each entry is as wide as its label needs. On a narrow one, two or three words take two lines.
    Probes, Cookers and FAQ are not on the bar (nine would be too tight at 360 px); the card on Home links to Probes, links at its foot
    (cooks.html) to Cookers and FAQ, and the setup page to FAQ too */
-@media (max-width:600px){nav.rail a,nav.rail .tools,nav.rail .tools .cog{flex:1 1 auto}nav.rail a[data-section="probes"],nav.rail a[data-section="cookers"],nav.rail a[data-section="faq"]{display:none}}
+@media (max-width:600px){nav.rail a,nav.rail .tools,nav.rail .tools .cog{flex:1 1 auto}nav.rail a[data-section="probes"],nav.rail a[data-section="cookers"],nav.rail a[data-section="cuts"],nav.rail a[data-section="faq"]{display:none}}
 @media (max-width:380px){
   nav.rail a,nav.rail .tools .cog{font-size:10px;line-height:1.1;padding:3px 1px;gap:1px;text-align:center}
   nav.rail a .t{white-space:normal;width:min-content}

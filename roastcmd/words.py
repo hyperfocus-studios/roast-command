@@ -57,6 +57,19 @@ def skipped_readings(lines: list[int]) -> str:
     return f"Skipped {len(lines)} damaged readings in readings.jsonl. The first is line {lines[0]}."
 
 
+def skipped_events(lines: list[int]) -> str:
+    """Damaged lines of a cook's events.jsonl (#650), on its debrief and, after `CHECK_PHASE` or `MARK_IN`, when it is resumed."""
+    if len(lines) == 1:
+        return f"Skipped line {lines[0]} of events.jsonl: damaged entry."
+    return f"Skipped {len(lines)} damaged entries in events.jsonl. The first is line {lines[0]}."
+
+
+CHECK_PHASE = "Check phase and oven set point."   # what a skipped event may have changed
+# The same while the cook still looks as if the roast never went in: the skipped event may be the put-in. Until it is marked
+# again there is no pull alarm and the forecast is for a roast still outside the oven.
+MARK_IN = "If roast is in oven, mark it in again and check oven set point."
+
+
 def preheat(target_f: float) -> str:
     return f"Heat oven to {target_f:.0f} F for the sear and mark the preheat."
 
@@ -104,3 +117,8 @@ def carve_check(cut: str) -> str:
 def carve_check_text(spot: str, safe_f: float, both: bool) -> str:
     return (f"Before carving, check {spot} with a thermometer you trust. "
             f"{'Both' if both else 'It'} must read {safe_f:.0f} F or higher.")
+
+
+def silent_settled(name: str, last_f: float, check_f: float, check_at: datetime) -> str:
+    """A meat probe that went silent cold, and the hand check in the rest that settled it (#606)."""
+    return f"{name} went silent at {last_f:.0f} F. A hand check of {check_f:.0f} F at {clock(check_at)} settled it."

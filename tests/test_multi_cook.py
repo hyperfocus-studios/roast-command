@@ -104,6 +104,17 @@ def test_undo_affects_only_the_named_cook(live):
     assert len(hub.store.load(a)[3]) == 1 and hub.store.load(b)[3] == []
 
 
+def test_a_page_with_no_cook_named_is_sent_away_when_a_second_cook_starts(live):
+    c, hub = live
+    start(c, RIB)
+    with c.websocket_connect("/ws") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        poll(lambda: not hub._roster_changed)   # settled: only the new cook can set it again
+        b = start(c, LOIN)
+        poll(lambda: not hub.clients, timeout=5)
+        assert b in wait_for(ws, lambda m: m["type"] == "cooks")["cook_ids"]
+
+
 def test_no_cook_id_works_with_one_cook_and_is_409_with_two(live):
     c, hub = live
     a = start(c, RIB)
@@ -515,11 +526,114 @@ def test_sear_alarm_comes_on_time_for_each_of_two_same_named_roasts(live, monkey
         while len(seen) < 2:
             n = wait_for(ws, lambda m: m["type"] == "notice" and "Sear time is up" in m["text"])
             assert n["level"] == "alarm" and n["cook_id"] not in seen
-            seen[n["cook_id"]] = n["text"]
+            seen[n["cook_id"]] = n["cook_tag"]
             eng = hub.find(n["cook_id"]).eng
             late = datetime.fromisoformat(n["t"]) - (eng.phase_start(Phase.SEAR) + timedelta(minutes=eng.plan.sear_min))
             assert timedelta(0) <= late < timedelta(seconds=5)
-    assert seen[a].startswith("9 lb roast: ") and seen[b].startswith("7 lb roast: ")
+    assert seen == {a: "Rib", b: "Rib2"}
+
+
+def _names(c, hub):
+    """The name of each active cook, in the order they started: the overview and each cook's State agree on it."""
+    cooks = c.get("/api/overview").json()["cooks"]
+    for x in cooks:
+        assert c.get(f"/api/cooks/{x['cook_id']}/state").json()["cook_name"] == x["name"]
+        assert x["name"].startswith(f"{x['tag']} (") if x["tag"] else "(" not in x["name"]
+    return [x["name"] for x in cooks]
+
+
+PR = "Prime rib, medium-rare"
+
+
+@pytest.mark.parametrize("labels, lbs, want", [
+    (("Rib 1", "Rib 2"), (9, 9), ["Rib 1", "Rib 2"]),                    # as typed, digits too (#651)
+    (("rib", "rib"), (9, 7), None),                                      # the second id of the same minute gets a number
+    (("", ""), (9, 7), ["9 lb roast", "7 lb roast"]),
+    (("", ""), (9, 9), None),                                            # nothing differs but the id
+    (("Rib 1", ""), (9, 9), ["Rib 1", None]),
+    (("9 lb roast", ""), (7, 9), None),                                  # a label that reads like the other's weight
+    (("<b>Rib</b> & 1", "<b>Rib</b> & 2"), (9, 9), ["B rib b 1", "B rib b 2"]),
+])
+def test_two_cooks_with_one_profile_never_share_a_name(live, labels, lbs, want):   # #651
+    c, hub = live
+    ids = [start(c, {**RIB, "label": lab, "roast": {**RIB["roast"], "weight_lb": lb}}) for lab, lb in zip(labels, lbs)]
+    names = _names(c, hub)
+    assert len(set(names)) == 2 and all(n.endswith(f" ({PR})") for n in names)
+    for name, tag, cid in zip(names, want or (), ids):
+        assert name == f"{tag or 'Cook ' + cid} ({PR})"
+    start(c, LOIN)           # a cook with another name keeps it, and changes nothing here
+    assert _names(c, hub) == [*names, "Top loin, low and slow"]
+    hub.close(ids[1])        # alone again: the plain name
+    assert _names(c, hub) == [PR, "Top loin, low and slow"]
+
+
+def test_an_open_page_gets_its_new_name_when_a_same_named_cook_starts_or_closes(live, monkeypatch):   # #651
+    """The start or the close must send it: the 60 s heartbeat and the forecasts, which also send State, are off here."""
+    from roastcmd.server import app
+    c, hub = live
+    monkeypatch.setattr(app, "STATE_HEARTBEAT_S", float("inf"))
+    monkeypatch.setattr(hub, "_predict_due", lambda sl: False)
+
+    def told(ws, name):
+        late = threading.Timer(20, hub.notice, ("the page was not told",))   # fail then, not wait forever
+        late.start()
+        try:
+            m = wait_for(ws, lambda m: m["type"] == "notice" or m["type"] == "state" and m["state"]["cook_name"] == name)
+        finally:
+            late.cancel()
+        assert m["type"] == "state", m["text"]
+        poll(lambda: not any(sl.dirty or sl.pushing for sl in list(hub.slots.values())))   # nothing else is on its way
+
+    a = start(c, {**RIB, "label": "Rib 1"})
+    with c.websocket_connect("/ws?cook=" + a) as ws:
+        told(ws, PR)
+        b = start(c, {**RIB, "label": "Rib 2"})
+        told(ws, f"Rib 1 ({PR})")
+        hub.close(b)
+        told(ws, PR)
+
+
+def test_the_same_label_twice_falls_back_to_the_weight_or_the_id(live, monkeypatch):   # #651
+    from roastcmd.server import app
+    c, hub = live
+    ids = [start(c, {**RIB, "roast": {**RIB["roast"], "weight_lb": lb}}) for lb in (9, 7)]
+    monkeypatch.setattr(app, "cook_label", lambda cid: "rib")   # started in different minutes
+    assert _names(c, hub) == [f"9 lb roast ({PR})", f"7 lb roast ({PR})"]
+    ids.append(start(c, RIB))   # 9 lb as well: the first one's name changes too
+    assert _names(c, hub) == [f"Cook {ids[0]} ({PR})", f"7 lb roast ({PR})", f"Cook {ids[2]} ({PR})"]
+
+
+def test_the_pull_alarm_says_which_of_two_same_named_roasts(live):   # #651
+    c, hub = live
+    a = start(c, {**RIB, "label": "Rib 1"})
+    with c.websocket_connect("/ws?cook=" + a) as ws:
+        ws.receive_json()
+        hub.notice("before the other", "warn", a)
+        n = wait_for(ws, lambda m: m["type"] == "notice" and m["text"] == "before the other")
+        assert n["cook_name"] == PR and "cook_tag" not in n
+        b = start(c, {**RIB, "label": "Rib 2"})
+        wait_for(ws, lambda m: m["type"] == "state" and m["state"]["cook_name"] == f"Rib 1 ({PR})")   # its page is told at once
+        t = (datetime.now().astimezone() - timedelta(hours=3)).isoformat()
+        assert cmd(c, b, "in", {"setpoint_f": 250}, t=t).json()["ok"]
+        assert cmd(c, b, "reading", {"probe": "m", "temp_f": 119}).json()["ok"]
+        n = wait_for(ws, lambda m: m["type"] == "notice" and m.get("pull_alarm"))
+        assert n["level"] == "alarm" and n["text"].startswith("Pull roast now")
+        assert (n["cook_id"], n["cook_name"], n["cook_tag"]) == (b, f"Rib 2 ({PR})", "Rib 2")
+    with c.websocket_connect("/ws?cook=" + a) as ws:   # a page that connects later gets the old warning with the new name
+        ws.receive_json()
+        n = wait_for(ws, lambda m: m["type"] == "notice" and m["text"] == "before the other")
+        assert n["cook_tag"] == "Rib 1" and n["cook_name"] == f"Rib 1 ({PR})"
+
+
+def test_a_done_cook_that_is_closed_is_told_apart_from_the_new_one(live):   # #651
+    c, hub = live
+    a = start(c, {**RIB, "label": "Rib 1"})
+    for name, m in (("in", 300), ("pull", 60), ("done", 1)):
+        assert cmd(c, a, name, t=(datetime.now().astimezone() - timedelta(minutes=m)).isoformat()).json()["ok"]
+    b = start(c, {**RIB, "label": "Rib 2"})
+    assert hub.cook_ids() == [b] and _names(c, hub) == [PR]
+    kept = poll(lambda: [n for n in c.get(f"/api/cooks/{a}/notices", headers=H).json()["notices"] if "was closed" in n["text"]])
+    assert kept[0]["text"].startswith(f"Rib 1 ({PR}) is done") and kept[0]["cook_name"] == f"Rib 1 ({PR})"
 
 
 def test_preheat_alert_names_another_roast_that_may_be_in_the_oven(live):
@@ -528,7 +642,7 @@ def test_preheat_alert_names_another_roast_that_may_be_in_the_oven(live):
     assert hub.find(a).kitchen().roasting == ()
     assert cmd(c, b, "in").json()["ok"]
     k = hub.find(a).kitchen()
-    assert k.roast == "" and k.roasting == (hub.slots[b].name,)
+    assert k.roasting == (hub.slots[b].name,)
     hub.find(a).radio_expected = {"tp07s-1": "ambient"}
     hub.find(b).radio_expected = {"tp07s-2": "ambient"}
     assert hub.find(a).kitchen().roasting == ()          # each has its own oven probe
@@ -549,6 +663,25 @@ def test_a_failing_step_check_is_said_once_and_leaves_the_other_cook(live, monke
     time.sleep(0.6)      # several ticks
     assert len([t for t in got if "rest and sear alerts are not working" in t]) == 1
     assert cmd(c, b, "in").json()["ok"] and poll(lambda: c.get(f"/api/cooks/{b}/state").json()["prediction"])
+
+
+def test_the_answer_at_the_pull_question_does_what_the_screen_said(live):   # #644
+    c, hub = live
+
+    def marked(cook, preheat):
+        a = start(c, cook)
+        assert cmd(c, a, "in").json()["ok"]
+        for bad in ("false", 0, 1, [], {}):
+            r = cmd(c, a, "pull", {"prompt": True, "preheat": bad}).json()
+            assert not r["ok"] and "preheat" in r["message"]
+        assert c.get(f"/api/cooks/{a}/state").json()["events"][-1]["phase"] == "low_roast"   # a bad value marks nothing
+        assert cmd(c, a, "pull", {"prompt": True, "preheat": preheat}).json()["ok"]
+        return [e["phase"] for e in c.get(f"/api/cooks/{a}/state").json()["events"]][1:]
+
+    no_dinner = {"roast": RIB["roast"], "label": "rib"}
+    assert marked(no_dinner, False) == ["rest"]                    # worked out at the tap, the oven is due
+    assert marked(RIB, True) == ["rest", "sear_preheat"]           # and here it is not
+    assert marked(no_dinner, None) == ["rest", "sear_preheat"]     # not named: worked out at the tap
 
 
 def test_pull_command_with_preheat_marks_both_at_one_time(live):   # #586

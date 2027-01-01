@@ -45,6 +45,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   cook (one with a `done` event, an imported cook too), and an export leaves it out with `names=False` (`?names=0`, `--no-names`); names in notes and in the cook's name stay. A person's record is not built yet: it would be worked out
   from the cooks they were on, by `awards.py`, with the household's gates.
 - `Reading`, `Signal`, `PhaseEvent`, `Roast`, `Cooker`, `CookPlan`, `Prediction`, `Recommendation`: see `roastcmd/models.py`.
+- `Prediction.notes` are `Note`s: text with a `code`, a `level` and an `unsafe` flag. `Prediction.safety` is the check against the cut's safe temperature. Code goes by these fields and never searches the words of a note (#561). The codes are in `docs/VIEW_STATE.md`.
 - `Roast.cut_quality` (`models.CUT_QUALITIES`: `unstated`, `budget`, `typical`, `premium`) is the cook's own word about the cut. It is saved in `roast.json`, checked by `limits.check_cook` (also on import), and absent means `unstated`. The planner, the engine and the alarms never read it; only `awards.py` does, for one hidden trophy that adds no rank or count.
 - Cook profiles: `profiles.plan_for(profile_id, **changes)` makes a `CookPlan`. The values are copied into
   the cook, so editing a profile never changes a saved cook; only its name and 3D look are looked up by id
@@ -89,7 +90,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   2 minutes after it (`CookEngine._without_slips`, #466). If the probe did not go back, only those 2 minutes are left out. The log and the chart keep them. `engine.MARKERS` lists the notes that do not start a phase.
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
   `events.jsonl`, `predictions.jsonl`, `notices.jsonl` (the alerts raised during the cook, from #203), and `notes.txt` once someone writes a note (`timed-notes.jsonl` for notes with a time, #463; the engine never reads either). Every cook gets logged so it can be replayed in the backtester.
-  `CookStore.load` skips a damaged line of `readings.jsonl` (`bad_readings` lists them, and a resume warns); damage to `roast.json`, `plan.json` or an event refuses the cook.
+  `CookStore.load` skips a damaged line of `readings.jsonl` (`bad_readings` lists them) and a line of `events.jsonl` that is not JSON, such as one cut short by a power cut (`bad_events`, #650), and a resume warns about both. Damage to `roast.json` or `plan.json`, or an event that is JSON with a value that makes no sense, refuses the cook.
   `plans.jsonl` (#132) holds how `plan.json` changed during the cook, one `{t, field, old, new, by}` per line, oldest first: `t` with its
   time zone, `field` a `CookPlan` field, `old` and `new` as `plan.json` writes them (null for a value that is not set). `plan.json` stays the
   current plan. `by` is `"cook"` for a change someone made, `"app"` for a pull temperature worked out from the serving temperature,
