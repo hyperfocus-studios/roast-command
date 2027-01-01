@@ -1991,9 +1991,18 @@ def _press_silence(page, text=""):
     page.locator(".banner-alarm", has_text=text).locator("button", has_text="SILENCE").click()
 
 
+def _until(page, js, what, arg=None, timeout=20):
+    """Wait until js is true, also when it gives a promise, as import() does: wait_for_function takes the promise itself
+    for true and does not wait."""
+    end = time.monotonic() + timeout
+    while not page.evaluate(js, arg):
+        assert time.monotonic() < end, what
+        page.wait_for_timeout(50)
+
+
 def _shows(page, temp, width=None):
     """The page has this as its newest center temperature (None: it has none), on the roast, and the phone in its bar and chart."""
-    page.wait_for_function("""([temp, width]) => import('/js/state.js').then(s => {
+    _until(page, """([temp, width]) => import('/js/state.js').then(s => {
         const v = s.store.view, r = Object.values(v.series).flat(), last = r[r.length - 1], phone = document.querySelector('#core');
         if (temp == null ? r.length || v.lastReadingAt : !last || last[1] !== temp || v.lastReadingAt !== last[0]) return false;
         const text = phone ? phone.textContent : document.querySelector('#roastSvg').textContent;
@@ -2002,7 +2011,7 @@ def _shows(page, temp, width=None):
         const chart = document.querySelector('#csvg').textContent;
         return document.querySelector('#coreM').style.width === width
             && (temp == null ? !chart.includes('Now') : chart.includes('Now ' + temp.toFixed(1)));
-    })""", arg=[temp, width], timeout=20000)
+    })""", f"the page does not show {temp}", [temp, width])
 
 
 @pytest.mark.parametrize("before, width", [(60, "27.5%"), (None, "0%")])
@@ -2034,10 +2043,10 @@ def test_undo_of_a_typed_reading_takes_it_off_every_open_page(browser, live, bef
     say(a, "reading", probe="m", temp_f=64)
     say(a, "pull")
     for page, _ in screens:
-        page.wait_for_function("import('/js/state.js').then(s => s.store.view.state.phase === 'rest')", timeout=20000)
+        _until(page, "import('/js/state.js').then(s => s.store.view.state.phase === 'rest')", "the page is not in rest")
     say(a, "undo")
     for page, _ in screens:
-        page.wait_for_function("import('/js/state.js').then(s => s.store.view.state.phase === 'low_roast')", timeout=20000)
+        _until(page, "import('/js/state.js').then(s => s.store.view.state.phase === 'low_roast')", "the page is not in low_roast")
         _shows(page, 64, "32.5%")
         assert page.evaluate("import('/js/state.js').then(s => Object.values(s.store.view.series).flat().map(r => r[1]))") == ([before] if before else []) + [64]
     assert "71.0" in other[0][0].inner_text("#core")
