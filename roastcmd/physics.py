@@ -50,7 +50,8 @@ H_CONVENTIONAL = 10.0
 # The fan multiplies the surface heat, whatever the cut starts from. Not fitted to our cooks: none is logged with the
 # setting on. 1.5 reproduces the one controlled comparison found on beef loin: 6 roasts a side at 300 F to 126 F in the
 # center, 141 min without the fan and 119 with it (Funk, Michigan State University, 1965,
-# https://d.lib.msu.edu/etd/24775). It was a fixed 30, three times H_CONVENTIONAL, which promised 27-43% off (#653).
+# https://d.lib.msu.edu/etd/24775). Worked out from H_CONVENTIONAL = 10: do it again if that changes. It was a fixed
+# 30, three times H_CONVENTIONAL, which promised 27-43% off (#653).
 CONVECTION_RATIO = 1.5
 H_REST_TENTED = 7.0
 # The sear, for the rise after the rest. PROVISIONAL, and not a calibration result: it is the low end of profile_check's

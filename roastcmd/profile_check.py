@@ -103,7 +103,7 @@ class Block:
 def run(roast: Roast, plan, seed: int, rest_min: int = 90) -> Run:
     rng = np.random.default_rng(seed)
     block = Block(roast, k=rng.uniform(0.40, 0.50), cap=rng.uniform(3.35e6, 3.85e6))
-    h_oven = rng.uniform(9, 20) * (2.0 if plan.convection else 1.0)
+    h_oven = rng.uniform(9, 20) * (2.0 if plan.convection else 1.0)   # assumed; physics.CONVECTION_RATIO is 1.5
     oven = plan.low_oven_f + rng.uniform(-10, 10)
     evap0, tau = rng.uniform(50, 300), rng.uniform(1, 4) * 3600
     # uncovered was 8-13; the tri-tips of 2026-12-22 cooled about twice as fast (physics.H_REST_UNCOVERED)

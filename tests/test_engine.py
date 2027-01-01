@@ -1459,8 +1459,8 @@ def test_convection_matches_the_published_comparison():
 def test_convection_takes_about_a_fifth_off_the_first_estimate(profile_id):
     # #653: it took 27-43% off. A fan may not promise more than the evidence supports: dinner would be late.
     plan = plan_for(profile_id)
-    cut = CUTS[get_profile(profile_id).cut]
-    roast = Roast(*cut.example, bone_in=False, start_temp_f=38, cut=cut.id)
+    prof = get_profile(profile_id)
+    roast = Roast(*CUTS[prof.cut].example, bone_in=prof.bone_in, start_temp_f=38, cut=prof.cut)
     still, fan = (planner.prior_cook_minutes(roast, replace(plan, convection=on), plan.low_oven_f)[1] for on in (False, True))
     assert 0.77 < fan / still < 0.88
 
