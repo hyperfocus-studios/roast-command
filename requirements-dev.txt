@@ -2,5 +2,5 @@
 # Exact versions, like the others, so a result does not move because of a tooling update.
 # coverage: python scripts/check.py --coverage. pillow: python scripts/mark_changes.py, itself optional (screenshots
 # for a PR); without it, the tests that draw a picture are skipped. CI installs this file so that they run there.
-coverage==7.18.0
+coverage==7.18.1
 pillow==13.0.0
