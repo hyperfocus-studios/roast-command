@@ -18,7 +18,7 @@ Everything is **Actions > (workflow name) > Run workflow** on `master`, unless i
 | 6 | **Release tag**, kind `final`, then approve it | Refuses unless a candidate passed on this very commit. After the approval it tags `vX.Y.Z` and starts **Release**: a **draft** release, and the tags `X.Y.Z`, `X.Y` and `latest` pointed at the **candidate's own image** (same digest, nothing rebuilt; `scripts/promote_image.py`). It builds only when no candidate was built from this commit. |
 | 7 | Nothing: **Release verify** is started again | The same checks on the final image, that `:X.Y` and `:latest` moved to it, and that it is the candidate's image. |
 | 8 | Read the generated notes in the draft release, edit them, **publish** it | The only step that makes the release public to readers. |
-| 9 | Merge the pull request **Release after** opened | Master moves to the next version and `compose.yaml` to the new image; the checklist issue closes. |
+| 9 | Nothing starts it but Release verify: merge the pull request **Release after** opened | Master moves to the next version and `compose.yaml` to the new image; the checklist issue closes. |
 
 A hotfix is the same from step 2, starting with **Release hotfix start** instead of Release start.
 

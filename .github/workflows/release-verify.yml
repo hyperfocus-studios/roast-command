@@ -172,6 +172,7 @@ jobs:
     permissions:
       contents: read
       issues: write
+      actions: write
     env:
       GIVEN_TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
       RELEASE_RESULT: ${{ github.event.workflow_run.conclusion || 'success' }}
@@ -228,3 +229,14 @@ jobs:
           gh issue comment "$number" --body "Release verify **passed** on \`$GIVEN_TAG\`: pulled with no login (amd64 and arm64), tags right, no known fixable flaw, \`scripts/qa_docker.py\` green. $RUN_URL
 
           $next"
+      # Release after starts from `workflow_run` on this workflow. That fired when a person started this run, but is not
+      # expected to when a workflow did (Release starts this run with the workflow's own token; the same gap as for this
+      # workflow). So for a stable tag that passed and a run started by a workflow, start it here. A person's run is
+      # left to the trigger.
+      - name: Start Release after
+        if: ${{ github.actor == 'github-actions[bot]' && needs.verify.result == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GIVEN_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "$GIVEN_TAG is not a stable tag: nothing to start."; exit 0; }
+          gh workflow run release-after.yml --ref master -f tag="$GIVEN_TAG"
