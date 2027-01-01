@@ -926,6 +926,55 @@ def test_earlier_backdates_the_pull_but_marks_the_preheat_now(cook):   # #586: n
     assert [(e.phase, e.t) for e in s.eng.events[-2:]] == [(Phase.REST, at(5)), (Phase.SEAR_PREHEAT, at(15))]
 
 
+def _steps(s, clock_, minutes):
+    """The step notices (rest, sear oven) by minute, over these minutes."""
+    got = []
+    s.listeners.append(lambda ev: got.append((round((clock_.t - T0).total_seconds() / 60), ev["text"])) if ev["type"] == "notice" else None)
+    for m in minutes:
+        clock_.t = at(m)
+        s.check_steps(at(m))
+    return got
+
+
+@pytest.mark.parametrize("tap, heat_at", [(17, 32), (18, 33)])   # from 12:18 the shortest rest, 30 min, ends a minute after 12:47
+def test_a_yes_minutes_later_leaves_the_oven_for_the_time_the_question_gave(cook, tap, heat_at):   # #644
+    from dataclasses import replace
+    from roastcmd.alerts import Kitchen
+    clock_ = cook[2]
+    s, alarms = _pull_alarm_cook(cook, replace(plan_for(None), dinner_time=at(57)))
+    s.kitchen = lambda: Kitchen(roasting=("2.4 lb pork loin",))
+    shown = alarms[0]["pull_next"]
+    assert shown["preheat"] is False and shown["heat_at"] == at(32).isoformat()
+    clock_.t = at(tap)   # by now the oven is due within 15 min of the pull
+    assert s.pull_next(at(tap))["preheat"] is True
+    s.pull_from_prompt(at(tap), shown["preheat"])
+    assert [(e.phase, e.t) for e in s.eng.events[1:]] == [(Phase.REST, at(tap))]
+    heat = [(m, text) for m, text in _steps(s, clock_, range(tap + 1, 40)) if "Heat oven to 550 F" in text]
+    assert [m for m, _ in heat] == [heat_at] and "If 2.4 lb pork loin is still in this oven, don't turn it up." in heat[0][1]
+
+
+def test_earlier_marks_the_preheat_now_when_the_question_said_now(cook):   # #644: for the earlier pull it would be later
+    from dataclasses import replace
+    clock_ = cook[2]
+    s, alarms = _pull_alarm_cook(cook, replace(plan_for(None), dinner_time=at(51)))
+    shown = alarms[0]["pull_next"]
+    assert shown["preheat"] is True and "Turn oven to 550 F now." in shown["ask"]
+    clock_.t = at(16)
+    assert s.pull_next(at(6))["preheat"] is False
+    s.pull_from_prompt(at(6), shown["preheat"])
+    assert [(e.phase, e.t) for e in s.eng.events[1:]] == [(Phase.REST, at(6)), (Phase.SEAR_PREHEAT, at(16))]
+    assert not [text for _, text in _steps(s, clock_, range(17, 35)) if "Heat oven" in text]
+    s.undo()   # still one step
+    assert [e.phase for e in s.eng.events] == [Phase.LOW_ROAST]
+
+
+def test_a_preheat_is_never_marked_for_a_cook_with_no_sear(cook):   # #644: the sear was taken out after the question
+    from dataclasses import replace
+    s, _ = _pull_alarm_cook(cook, replace(plan_for(None), sear_min=0))
+    s.pull_from_prompt(at(15), True)
+    assert [e.phase for e in s.eng.events] == [Phase.LOW_ROAST, Phase.REST]
+
+
 def test_a_second_screens_yes_changes_nothing(cook):   # #586
     s, _ = _pull_alarm_cook(cook, plan_for(None))
     s.pull_from_prompt(at(15))

@@ -237,15 +237,17 @@ class CookSession:
         """What one Yes at the question at the pull temp starts (#586): `CookEngine.pull_next`, for a pull now."""
         return self.eng.pull_next(now or self.now(), self.kitchen().roasting)
 
-    def pull_from_prompt(self, t: datetime) -> list[str]:
-        """Yes, or one of its Earlier choices, at the pull temp question (#586): mark the pull at `t` and, when the oven is
-        due soon after it (`CookEngine.pull_next`), the preheat now: the oven was not turned on in the minutes since an
-        earlier pull. One Undo takes back both. A roast that is already out stays as it is: a second screen's Yes."""
+    def pull_from_prompt(self, t: datetime, preheat: bool | None = None) -> list[str]:
+        """Yes, or one of its Earlier choices, at the pull temp question (#586): mark the pull at `t` and, when the question
+        said to turn the oven on now, the preheat now: the oven was not turned on in the minutes since an earlier pull.
+        `preheat` is what that question said (its `pull_next.preheat`): worked out again at the tap, it can differ (#644).
+        None, from a page that does not send it: worked out for a pull at `t`. Never a preheat for a cook with no sear.
+        One Undo takes back both. A roast that is already out stays as it is: a second screen's Yes."""
         with self.lock:
             now = self.now()
             if self.eng.phase_at(now) != Phase.LOW_ROAST or self.eng.phase_start(Phase.REST) is not None:
                 return ["ok: the roast is already out, nothing changed"]
-            want = self.eng.pull_next(t, self.kitchen().roasting)["preheat"]
+            want = self.eng.pull_next(t, self.kitchen().roasting)["preheat"] if preheat is None else preheat and has_sear(self.eng.plan)
             out = self.phase_change(Phase.REST, t)
             if want:
                 before = len(self.undo_stack)

@@ -551,6 +551,25 @@ def test_a_failing_step_check_is_said_once_and_leaves_the_other_cook(live, monke
     assert cmd(c, b, "in").json()["ok"] and poll(lambda: c.get(f"/api/cooks/{b}/state").json()["prediction"])
 
 
+def test_the_answer_at_the_pull_question_does_what_the_screen_said(live):   # #644
+    c, hub = live
+
+    def marked(cook, preheat):
+        a = start(c, cook)
+        assert cmd(c, a, "in").json()["ok"]
+        for bad in ("false", 0, 1, [], {}):
+            r = cmd(c, a, "pull", {"prompt": True, "preheat": bad}).json()
+            assert not r["ok"] and "preheat" in r["message"]
+        assert c.get(f"/api/cooks/{a}/state").json()["events"][-1]["phase"] == "low_roast"   # a bad value marks nothing
+        assert cmd(c, a, "pull", {"prompt": True, "preheat": preheat}).json()["ok"]
+        return [e["phase"] for e in c.get(f"/api/cooks/{a}/state").json()["events"]][1:]
+
+    no_dinner = {"roast": RIB["roast"], "label": "rib"}
+    assert marked(no_dinner, False) == ["rest"]                    # worked out at the tap, the oven is due
+    assert marked(RIB, True) == ["rest", "sear_preheat"]           # and here it is not
+    assert marked(no_dinner, None) == ["rest", "sear_preheat"]     # not named: worked out at the tap
+
+
 def test_pull_command_with_preheat_marks_both_at_one_time(live):   # #586
     c, hub = live
     a = start(c, {"roast": RIB["roast"], "label": "rib"})   # no dinner time: the oven is due 15 min after the pull

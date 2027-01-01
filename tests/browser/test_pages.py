@@ -9365,6 +9365,30 @@ def test_earlier_backdates_the_pull_and_marks_the_preheat_now(browser, live):   
     _close(control)
 
 
+@pytest.mark.parametrize("tap", ["Yes", "Earlier"])
+@pytest.mark.parametrize("shown", [True, False])
+def test_an_answer_starts_what_this_screens_question_said(browser, live, tap, shown):   # #644
+    """The server's own answer at the tap is the other one: what the cook read on the screen counts."""
+    base, hub, post = live
+    a, s, control, _ = _pull_question(browser, live, plan=NOW_ROAST, view_only=False)
+    real = s.pull_next()
+    assert real["preheat"] is True
+    page = control[0][0]
+    if not shown:
+        later = {**real, "ask": "Pull roast? Rest until 7:47 PM. Turn oven to 550 F at 7:32 PM.", "preheat": False}
+        s.notice("Pull roast now. 151 F", "alarm", pull_alarm=s.pull_alarms["pull-now"].id, pull_next=later)
+        page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('at 7:32 PM')", timeout=10000)
+    else:
+        s.eng.pull_next = lambda *_a, **_k: {**real, "preheat": False}
+    page.locator(".banner-alarm button", has_text=tap).click()
+    if tap == "Earlier":
+        page.locator(".banner-alarm button", has_text="5 min").click()
+    for p, _ in control:
+        _stopped(p)
+    assert [e.phase.value for e in s.eng.events[1:]] == (["rest", "sear_preheat"] if shown else ["rest"])
+    _close(control)
+
+
 def test_not_yet_is_five_quiet_minutes_on_every_screen_and_then_it_asks_again(browser, live):   # #586
     base, hub, post = live
     a, s, control, only = _pull_question(browser, live)
