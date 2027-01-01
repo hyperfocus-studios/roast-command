@@ -3,7 +3,7 @@
 // With the control link, a heard probe without a name can be given one (name-probe.js). Names and ids come from the radio and are untrusted: they go in as text nodes, never as HTML.
 import { RADIO_SILENT, RADIO_STOPPED } from './words.js';
 import { FIXTURE, getOverview, getHeard, getModels } from './state.js';
-import { $, f1, ageText, withKey, cookLabel, LINK } from './util.js';
+import { $, f1, ageText, withKey, cookLabel, LINK, probeBase } from './util.js';
 import { icon } from './icons.js';   // the page also needs css/icons.css
 import { openNaming, refreshNaming } from './name-probe.js';
 
@@ -24,10 +24,6 @@ const clocks = new WeakMap();
 const secs = c => Math.round(c.base + (Date.now() - c.at) / 1000);
 function clocked(el, base) { clocks.set(el, { base, at: fetchedAt }); return el; }
 const ago = d => { const el = h('span', { class: 'age' }); el.textContent = ageText(Math.round(d.seconds_since)); return clocked(el, d.seconds_since); };
-// A probe's own age: when the device was last heard, minus how long before that this probe was read. A probe unplugged
-// from a working transmitter keeps its last number but stops being read.
-// Without a timestamp for the probe, the device's own age is the best that is known (never "no age", which would look fresh).
-const probeBase = (d, p) => p.read_at && d.last_heard ? Math.max(0, d.seconds_since + (Date.parse(d.last_heard) - Date.parse(p.read_at)) / 1000) : d.seconds_since;
 // Fresh, old (dimmed, with the word "old"), or too old to show (the number is replaced). Never color alone.
 function paintProbe(li) {
   const c = clocks.get(li), t = li.querySelector('.prl-t'), a = li.querySelector('.prl-age');

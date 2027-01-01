@@ -206,6 +206,7 @@ class Hub:
                  radio: dict | None = None):
         self.store = store
         self.mode = mode
+        self.temp_data = False  # the cooks folder is a temp one (a simulated radio without --data): always new
         self.key = key or secrets.token_urlsafe(9)
         self.clock = clock or RealClock()
         self.radio_cfg = radio  # {"exe", "probes", "gain"} (tests: also "args", "max_restarts") or None
@@ -391,7 +392,8 @@ class Hub:
             self.radio.start(self._on_radio_reading, on_watch=self._check_probes)
         except (RadioError, OSError) as e:
             logging.getLogger("roastcmd.server").warning("radio is off: %s", e)
-            self.notice(f"radio: {e}", "alarm")
+            # `e` itself can hold a path of this computer, and anyone with the view link reads the notices (#627)
+            self.notice(f"radio: {e.shown if isinstance(e, RadioError) else 'it did not start. The server log says why.'}", "alarm")
             return
         for cid in self.cook_ids():
             self._refresh_probes(cid)
@@ -576,7 +578,7 @@ class Hub:
                 if ev.get("pull_reached") or any(r.source == "manual" for r in ev["readings"]):
                     sl.predict_now = True
             elif ev["type"] == "notice":
-                extra = {k: ev[k] for k in ("pull_alarm", "step_alert", "moved_probe", "moved_at", "confirmed_probe", "pull_next") if k in ev}
+                extra = {k: ev[k] for k in ("pull_alarm", "step_alert", "moved_probe", "moved_at", "confirmed_probe", "door_dip", "pull_next") if k in ev}
                 self._flag(sl, ev["level"], f"{sl.cid}/{ev['id']}", ev["t"])
                 self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
                                       "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name, **extra})
@@ -1420,8 +1422,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
             hub.driver.start()
         yield
         task.cancel()
-        await asyncio.to_thread(simulations.stop)
-        await asyncio.to_thread(hub.shutdown)
+        try:
+            await asyncio.to_thread(simulations.stop)
+        finally:
+            await asyncio.to_thread(hub.shutdown)   # it ends the radio process (#620)
 
     app = FastAPI(title="Roast Command", lifespan=lifespan)
     app.state.hub = hub

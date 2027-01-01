@@ -331,7 +331,7 @@ def test_a_radio_that_could_not_start_says_why_in_the_summary(tmp_path):
     r = RadioService("rtl_433", str(tmp_path / "probes.json"))
     with pytest.raises(RadioError):
         r.start(lambda _r: None)
-    assert "no such file" in r.start_error and "probes.json" in r.start_error
+    assert "the probe list is missing" in r.start_error and "server log" in r.start_error
     hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key="k")
     hub.radio = r
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:

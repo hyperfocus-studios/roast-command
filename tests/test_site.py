@@ -76,6 +76,27 @@ def test_the_landing_page_opens_the_demo_in_fixture_mode_and_it_exists(tmp_path)
     assert (out / "demo" / "index.html").is_file()
 
 
+def test_the_page_uses_the_apps_tokens_and_fonts(tmp_path):
+    out = _build(tmp_path)
+    css = (out / "site.css").read_text(encoding="utf-8")
+    used = set(re.findall(r"var\((--rc-[\w-]+)", css))
+    defined = set(re.findall(r"(--rc-[\w-]+)\s*:", (out / "tokens.css").read_text(encoding="utf-8")))
+    assert len(used) > 10 and used <= defined, sorted(used - defined)
+    sheets = re.findall(r'<link rel="stylesheet" href="([^"]+)"', (out / "index.html").read_text(encoding="utf-8"))
+    assert {"fonts/fonts.css", "tokens.css"} <= set(sheets) and sheets.index("tokens.css") < sheets.index("site.css"), sheets
+    faces = re.findall(r"url\(['\"]?([^'\")]+)", (out / "fonts" / "fonts.css").read_text(encoding="utf-8"))
+    assert faces
+    for f in [*faces, "B612-OFL.txt", "ShareTechMono-OFL.txt"]:
+        assert (out / "fonts" / f).is_file(), f
+
+
+def test_the_docker_demo_command_follows_the_latest_release():
+    """compose.yaml stays on one minor version; the demo command in the README and on the page is never updated by hand."""
+    for f in ("README.md", "site/index.html"):
+        tags = re.findall(r"docker run [^\n]*/roast-command:([\w.]+) --demo", (ROOT / f).read_text(encoding="utf-8"))
+        assert tags == ["latest"], f
+
+
 def _module():
     spec = importlib.util.spec_from_file_location("site_build", ROOT / "site" / "build.py")
     mod = importlib.util.module_from_spec(spec)
