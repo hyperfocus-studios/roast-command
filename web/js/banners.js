@@ -10,7 +10,7 @@
 //   import { initBanners, showBanner, removeBanner } from './banners.js';
 //   initBanners(store, { mount: element });   // the banners go at the top of `mount` (or `after: element`)
 //   initBanners(store, { overlay: true });    // or float over the top of the page, so they never move the page's content
-import { esc, hm, ampm, T, isMarker } from './util.js';
+import { esc, hm, ampm, T, isMarker, noteList } from './util.js';
 import { noticeHtml, noticeText, alertKey } from './state.js';
 import { confirmProbe, logDoorAt } from './commands.js';
 
@@ -237,7 +237,7 @@ export function initBanners(store, { mount, after, overlay } = {}) {
     const recent = !!doneEv && (T(st.now) ?? Date.now()) - T(doneEv.t) < RECENT_MS;   // a laptop that slept through "done" is not news when it wakes
     const justDone = !!prev && prev.cook === st.cook_id && prev.phase !== 'done' && st.phase === 'done' && recent;
     prev = { cook: st.cook_id, phase: st.phase };
-    const unsafeNote = ((st.prediction && st.prediction.notes) || []).find(n => /^NOT SAFE/i.test(n)) || '';
+    const unsafeNote = noteList(st.prediction?.notes).find(n => n.unsafe)?.text || '';
     const unsafeNow = !!unsafeNote;
     if (st.phase !== 'done') { forget(st.cook_id); closeResults(st.cook_id); }   // undone: the next "done" is news again, and the results no longer fit
     else if (unsafeNow) closeResults(st.cook_id);   // the cook is not safe: the warning replaces the results

@@ -4,6 +4,7 @@ The server owns the cook. That means the engine, the cook store, the radio and t
 Browsers only render what the server sends and post commands back. This document is the
 interface between `roastcmd/server/` (server agent) and `web/` (dashboard and 3D agents). Change
 it only deliberately, and update the example fixture (`web/fixtures/state.json`) with it.
+`web/fixtures/state_safety.json` has the same object for a pork loin before and after it reaches its safe temperature.
 
 Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones can connect.
 
@@ -150,8 +151,9 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     15 min of the pull (the end of the rest less the planned preheat; `rest_oven.heat_at` when dinner stretches the rest).
     Later, `preheat` is false, Yes marks only the rest, and `ask` says to turn the oven to `preheat_f` at `heat_at`. `ask`
     names the oven as the cook's to turn on ("Turn oven to 550 F now.") and, for a preheat now, any other roast that may be in
-    it. A page with the control key shows Yes, Earlier (2, 5 or 10 min: the pull is backdated, the preheat is marked now) and
-    Not yet; Yes and Earlier send the `pull` command with `{"prompt": true}`, and the page takes the question down only when
+    it. A page with the control key shows Yes, Earlier (2, 5 or 10 min: the pull is backdated, and the preheat is marked now
+    when `preheat` is true) and Not yet; Yes and Earlier send the `pull` command with `{"prompt": true, "preheat": <the preheat of the question on
+    that screen>}`, so that they do what it said, also minutes later (#644), and the page takes the question down only when
     the reply is `ok`, otherwise it shows it again with the reason. Not yet sends `silence` with `"snooze_min": 5`: quiet for
     5 min on every screen, then the alarm asks again, with the reading then. Nothing starts before a tap. Other screens show
     the question and SILENCE. A repeat of the alarm has the question again when it still holds.
@@ -350,10 +352,53 @@ Notes for page builders:
 * `prediction.core_forecast` is `[[iso, temp_f], ...]`. There is no per-point
   uncertainty yet, so draw the cone from `pull_time_lo` and `pull_time_hi` only, and
   label it as the pull-time range.
-* `prediction.notes` are plain strings. A note starting with "PULL NOW" (a meat reading is at the pull
-  temperature) or "CHECK NOW" (only the model says so with no fresh meat reading, or the reading is from a probe that may have
-  moved) is an alarm. To tell these apart, use `pull_due` below, not the words. Notes starting with "NOT SAFE" (poultry or pork below
-  its safe temperature), "Check " or "Oven probe reads ", and ones that mention "hot" or "cold", are warnings (`noteLevel` in `web/js/util.js`). "Oven is hot. Sear at 6:20 PM." is not one: the oven is ready early and the rest goes on. Pages must always show a "NOT SAFE" note, whatever else they cap.
+* `prediction.notes` are `{code, level, unsafe, text}` (`models.Note`, #561). Show `text`, and go by the other fields, never by the
+  words: a reworded note must not change what a page does. `level` is `info`, `warn` or `alarm`. `unsafe` true is a food-safety
+  warning ("NOT SAFE ..."): pages must always show it, whatever else they cap (`warnNotes` in `web/js/util.js`). To tell the
+  alarms apart, use `code` or `pull_due` below. For one release the pages also take a plain string from an older server, and count one that
+  starts with "NOT SAFE" as `unsafe` (`noteList` in `web/js/util.js`). Forecasts saved before this change (`predictions.jsonl`) have plain strings; nothing reads them.
+
+| Note `code` | `level` | When |
+|---|---|---|
+| `pull-now` | alarm | A meat reading is at the pull temperature |
+| `pull-doubt` | alarm | The same, from a probe that may have moved |
+| `pull-estimate` | alarm | Only the model says so, with no fresh meat reading |
+| `unsafe-plan` | warn, `unsafe` | The planned pull or serving temperature may never reach the cut's safe temperature |
+| `not-safe-yet` | warn, `unsafe` | After the pull: the readings do not show the safe temperature |
+| `safe-temp-reached` | info | After the pull: they do |
+| `one-spot-reached` | info | The same for a cut with two spots, but only one of them was read: the note asks to check both |
+| `oven-start` | warn or info | In setup: the oven against the start the plan assumes. A warning when it is already hot for a cold start, or holds the wrong temperature |
+| `never-reaches-pull` | warn | The forecast never gets to the pull temperature |
+| `silent-probe` | warn | A meat probe the pull no longer waits for |
+| `probes-disagree` | warn | One meat probe reads much hotter than another |
+| `pull-too-low` | warn | The roast will rise less than the pull temperature counts on |
+| `readings-mismatch` | warn | The readings do not match the forecast |
+| `heating-fast` | warn | The roast heats faster than expected |
+| `oven-offset` | warn | The oven probe reads away from the set point |
+| `serve-plan` | info or warn | The pull worked out from a serving temperature. During the cook, a warning when it is held at its lowest, so the roast may be served hotter |
+| `setup-estimate` | info | The estimate before the roast is in |
+| `slower-spot` | info | For a cut with two spots: which one the pull waits for |
+| `expected-rise` | info | The expected rise in the rest |
+| `early-forecast` | info | Too early to trust the forecast |
+| `surely-late` | info | Early, but even the early end misses the target |
+| `resting` | info | The rest of a cook with no sear |
+| `rest-uncovered` | info | How to rest before a sear |
+| `rest-tent` | info | The planned rest is over and the roast waits for a later dinner: keep it under foil |
+| `cool-by-dinner` | info | The rest is stretched so long that the roast will be cool at dinner (`rest_oven.cool`) |
+| `rest-oven` | info | What the oven should do in the rest and the preheat |
+| `carve-now` | info | At the serving temperature |
+| `sear-at` | info | When the sear starts |
+| `searing` | info | When the sear ends |
+| `sear-done` | info | The final rest |
+| `peak-since-pull` | info | The highest meat reading since the pull |
+| `expected-peak` | info | The expected peak in the rest |
+| `done` | info | The cook is marked done |
+| `uneven-oven` | info | Only in `plan_preview`: a tapered cut in a hotter oven than its profile's |
+
+* `prediction.safety` is the check against the cut's safe temperature: `null` for a cut without one (no check, which does not mean
+  that it is safe), `"unknown"` before the pull, `"not_yet"` while an `unsafe` note is up, and `"reached"` when the readings after the
+  pull show it. It is `"not_yet"` before the pull too when the plan may never get there. Only readings make it `"reached"`, never
+  the forecast. Treat anything but `"reached"` as not confirmed.
 * The oven probe note, "Oven probe reads 15 F hot. Forecast allows for it.", uses the oven probe's own reading alone (its
   median offset from the set point's air over the last 45 min). It does not match `fitted_params.oven_offset_f`, which adds
   the fit's own term. It says nothing about the dial: the forecast already counts the offset, so a dial instruction would
@@ -472,7 +517,7 @@ pushed `state` update. A command with a bad value or an unknown name is still a 
 | cmd | args | Same as CLI |
 |---|---|---|
 | `in` | `{"setpoint_f"?: n}` | `in [250]` (cold start: when the oven is switched on) |
-| `pull` / `preheat` / `sear` / `done` | `{"setpoint_f"?: n}`; for `pull` also `{"prompt": true}`, the answer to the question at the pull temp | phase changes. With `prompt` (#586) the pull is marked at `t` and, when `pull_next.preheat` holds for that pull, the preheat now (at `t` too when `t` is now). It is one step for `undo`. A roast that is already out is left as it is and the reply says so |
+| `pull` / `preheat` / `sear` / `done` | `{"setpoint_f"?: n}`; for `pull` also `{"prompt": true, "preheat"?: bool}`, the answer to the question at the pull temp | phase changes. With `prompt` (#586) the pull is marked at `t` and, when `preheat` is true, the preheat now (at `t` too when `t` is now). `preheat` is the `pull_next.preheat` of the question that was answered (#644); left out or null, the server works it out for a pull at `t`; anything but true or false is refused; and a cook with no sear never gets a preheat. It is one step for `undo`. A roast that is already out is left as it is and the reply says so |
 | `setpoint` | `{"setpoint_f": n}` | `sp 225` |
 | `door` | `{}` | `door` |
 | `reading` | `{"probe": "m"\|"m2"\|"o", "temp_f": n}` | manual reading |
@@ -556,7 +601,7 @@ Other endpoints:
 * `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&...` takes any `Roast` or `CookPlan` field, with the
   same defaults as `POST /api/cook`, and returns the setup screen's numbers:
   `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}],
-  pull_temp_f, notes: [str]}`. `pull_temp_f` is worked out with a `serve_temp_f`, else the one asked for. `p10` to `p90` is the 80% range to show. With a dinner time it assumes the cook follows the app's oven
+  pull_temp_f, notes: [{code, level, unsafe, text}]}`. `pull_temp_f` is worked out with a `serve_temp_f`, else the one asked for. `p10` to `p90` is the 80% range to show. With a dinner time it assumes the cook follows the app's oven
   advice within the plan's oven limits; without one, that the oven is left alone. `put_in_by` is planned from a wider,
   more cautious range, so it can't be worked out from these. `notes` has the engine's "NOT SAFE" warning when the
   pull temperature may never reach the cut's safe minimum, in the same words as `prediction.notes` once the cook runs. With a
@@ -567,8 +612,9 @@ Other endpoints:
 
 ## Past cooks
 
-The server computes these from the cook's folder each time (`roastcmd/debrief.py`), so nothing is
-saved and they work for any cook, finished or not. Times, units and errors (`{ok, message}`) are as
+The server computes these from the cook's folder (`roastcmd/debrief.py`), so nothing is
+saved and they work for any cook, finished or not. A debrief is computed each time; a line of the list is kept in memory
+until the cook's files change. Times, units and errors (`{ok, message}`) are as
 above. Reading needs no key. An id that is not in the cooks folder is a 404; a cook whose files are
 missing or can't be read is a 400 (and listed with a `problem`).
 

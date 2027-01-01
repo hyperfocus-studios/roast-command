@@ -35,7 +35,7 @@ from ..cookers import CookerExists, CookerStore, NoCooker, cooker_to_dict, cooke
 from ..debrief import cook_label
 from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_crew, check_serve_temp, check_when
-from ..models import Cooker, CrewMember, CookPlan, Phase, Reading, Roast
+from ..models import Cooker, CrewMember, CookPlan, Note, Phase, Reading, Roast
 from ..probe_names import first_word
 from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, NameRefused, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
@@ -63,6 +63,8 @@ RECENT_S = 15 * 60.0              # how long a warning's banner stays on a page 
 
 
 def jsonable(v: Any) -> Any:
+    if isinstance(v, Note):
+        return v.to_dict()
     if isinstance(v, datetime):
         return v.isoformat()
     if isinstance(v, Enum):
@@ -418,7 +420,8 @@ class Hub:
             self.radio.start(self._on_radio_reading, on_watch=self._check_probes)
         except (RadioError, OSError) as e:
             logging.getLogger("roastcmd.server").warning("radio is off: %s", e)
-            self.notice(f"radio: {e}", "alarm")
+            # `e` itself can hold a path of this computer, and anyone with the view link reads the notices (#627)
+            self.notice(f"radio: {e.shown if isinstance(e, RadioError) else 'it did not start. The server log says why.'}", "alarm")
             return
         for cid in self.cook_ids():
             self._refresh_probes(cid)
@@ -1123,7 +1126,10 @@ class Hub:
         sp = args.get("setpoint_f")
         sp = None if sp is None else float(sp)
         if cmd == "pull" and args.get("prompt"):
-            return " ".join(s.pull_from_prompt(t))   # the question at the pull temp: Yes or Earlier (#586)
+            preheat = args.get("preheat")   # what the question on that screen said (#644)
+            if preheat is not None and not isinstance(preheat, bool):
+                raise ValueError("preheat must be true or false")
+            return " ".join(s.pull_from_prompt(t, preheat))   # the question at the pull temp: Yes or Earlier (#586)
         if cmd in PHASE_CMDS:
             return " ".join(s.phase_change(PHASE_CMDS[cmd], t, sp))
         if cmd == "setpoint":
@@ -1397,10 +1403,12 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
         pull, note = plan.pull_temp_f, unsafe_pull_note(roast.cut, plan.pull_temp_f)
     else:
         pull = round(_prior_pull(rk, pk, plan.low_oven_f), 1)
-        note = planner.low_pull_note(roast.cut, pull)
+        text = planner.low_pull_note(roast.cut, pull)
         if pull <= planner.min_pull_f(roast.cut):
-            note += f"{' ' if note else ''}The pull is never set below {pull:.0f} F, so it may be served hotter."
+            text += f"{' ' if text else ''}The pull is never set below {pull:.0f} F, so it may be served hotter."
+        note = text and Note(text, "serve-plan")
     uneven = planner.uneven_setup_note(roast.cut, plan.low_oven_f, p.low_oven_f)
+    uneven = uneven and Note(uneven, "uneven-oven")
     return jsonable({"prior_minutes": {k: main[k] for k in ("p10", "p50", "p90")},
                      "put_in_by": main["put_in_by"], "table": table, "pull_temp_f": pull, "notes": [n for n in (note, uneven) if n]})
 

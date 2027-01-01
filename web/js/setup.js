@@ -2,7 +2,7 @@
 import { loadFailed as couldNotLoad } from './words.js';
 import { store, KEY, FIXTURE, getOverview } from './state.js';
 import { startCook, resumeCook, planPreview, getProfiles, getCookers, addCooker, cookerError, getPastCooks, dataFolder } from './commands.js';
-import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel } from './util.js';
+import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel, noteList } from './util.js';
 import { prefs, save } from './prefs.js';
 import { mountSimulations } from './simulations.js';
 import { choice } from './choice.js';
@@ -65,7 +65,7 @@ fillSeg('ribs', [2, 3, 4, 5, 6, 7]);
 ['ribs', 'bone', 'conv', 'cold', 'uncovered'].forEach(id => $(id).addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   st[id] = parseFloat(b.dataset.v); press(id);
-  if (id === 'ribs') { st.length = Math.round(st.ribs * 2.25 * 2 + 2) / 2; $('length').value = st.length; }
+  if (id === 'ribs' && prof) { typed.add('ribs'); fillLength(prof); }
   changed();
 }));
 
@@ -106,7 +106,7 @@ const servePull = pv => (pv && pv.pullKey === pullKey() && pv.pull_temp_f != nul
 const pullText = pv => (!serving ? `${st.pull}°F` : servePull(pv) != null ? `${servePull(pv)}°F` : 'the pull temperature');
 function serveWords(pv) {
   const el = $('serveIn'), safe = prof && prof.safe_temp_f, bad = st.serve == null && (el.value !== '' || el.validity.badInput);
-  const pull = servePull(pv), warn = bad ? [`Enter ${serveRange()}.${safe && Number(el.value) < safe ? ` This cut must reach ${safe}°F.` : ''}`] : pull != null ? [...(pv.notes || [])] : [];
+  const pull = servePull(pv), warn = bad ? [`Enter ${serveRange()}.${safe && Number(el.value) < safe ? ` This cut must reach ${safe}°F.` : ''}`] : pull != null ? noteList(pv.notes).map(n => n.text) : [];
   if (st.serve != null && st.serve >= st.oven) warn.push(`The oven is set to ${st.oven}°F, so the center can't reach ${st.serve}°F.`);
   el.setAttribute('aria-invalid', bad);
   $('serveHint').textContent = bad ? '' : st.serve == null ? `Enter ${serveRange()}.`
@@ -135,7 +135,7 @@ $('pullIn').addEventListener('input', () => {
 // unsafe pull look fine. The NOT SAFE warning is the server's, shown only for the pull and profile it was made for.
 function pullWords(pv) {
   const el = $('pullIn'), safe = prof && prof.safe_temp_f, bad = custom && st.pull == null && (el.value !== '' || el.validity.badInput);
-  const checked = pv && pv.pullKey === pullKey() ? pv.notes : null, warn = bad ? [`Enter ${PULL_RANGE}.`] : [...(checked || [])];
+  const checked = pv && pv.pullKey === pullKey() ? pv.notes : null, warn = bad ? [`Enter ${PULL_RANGE}.`] : noteList(checked).map(n => n.text);
   if (custom && st.pull != null && st.pull >= st.oven) warn.push(`The oven is set to ${st.oven}°F, so the center can't reach ${st.pull}°F.`);
   let hint = doneness();
   if (custom && st.pull == null) hint = bad ? '' : `Enter ${PULL_RANGE}.`;
@@ -164,14 +164,20 @@ function useMethod(from) {
   $('pullIn').value = custom ? st.pull : '';
   showPull();
 }
+// The length, until the cook types one: from the ribs they chose, on a cut that has them, else the cut's example. An emptied box is filled again.
+function fillLength(p) {
+  if ($('length').value === '') typed.delete('length');
+  if (typed.has('length')) return;
+  st.length = p.has_ribs && typed.has('ribs') ? Math.round(st.ribs * 2.25 * 2 + 2) / 2 : p.example[1];
+  $('length').value = st.length;
+}
 function useProfile(p) {
   prof = p;
   fillSeg('pull', p.pull_options.map(o => o[0]), '°');
   $('pull').insertAdjacentHTML('beforeend', '<button type="button" data-v="custom">Custom</button>');
   serving = false; st.serve = null; $('serveIn').value = ''; $('serveIn').min = Math.max(90, Math.ceil(p.safe_temp_f || 0)); showBy();
   useMethod(p);   // a custom pull belongs to the cut it was typed for: this clears it
-  SIZE.forEach((k, i) => { if (!typed.has(k)) { st[k] = p.example[i]; if (k === 'weight') { entered = { lb: String(st.weight), oz: '', unit: 'lb' }; showWeight(); } else $(k).value = st[k]; } });
-  if (p.has_ribs && !typed.has('weight')) { st.ribs = 4; press('ribs'); }
+  SIZE.forEach((k, i) => { if (k === 'length') fillLength(p); else if (!typed.has(k)) { st[k] = p.example[i]; if (k === 'weight') { entered = { lb: String(st.weight), oz: '', unit: 'lb' }; showWeight(); } else $(k).value = st[k]; } });
   $('probeHint').textContent = `Insert it ${p.probe_hint}.`;
   $('ovenLabel').textContent = hasSear(p) ? 'Low oven set point' : 'Oven set point';
   document.querySelectorAll('[data-sear]').forEach(el => el.toggleAttribute('hidden', !hasSear(p)));

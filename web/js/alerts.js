@@ -147,13 +147,14 @@ function setWant(v) {
 const EARLIER_MIN = [2, 5, 10];
 const SNOOZE_MIN = 5;   // Not yet: quiet this long, on every screen, then the server asks again
 const earlierOpen = new Set();   // alarms showing the Earlier choices: a repeat must not put the first question back
-// The question at the pull temp (#586): Yes (the server decides what it starts, see `pull_next`), Earlier (the pull was a few
-// minutes ago: the pull is backdated, the preheat is marked now) and Not yet. The prompt goes away only when the server says
-// ok: with the request blocked it comes back with the reason, so the alarm is not lost on this screen. `error`: that reason.
+// The question at the pull temp (#586): Yes (starts what this question says: its `pull_next.preheat` goes back with the
+// answer, #644), Earlier (the pull was a few minutes ago: the pull is backdated, a preheat is marked now) and Not yet.
+// The prompt goes away only when the server says ok: with the request blocked it comes back with the reason, so the alarm
+// is not lost on this screen. `error`: that reason.
 function pullPrompt(id, n, error = '') {
   earlierOpen.delete(id);
   const answer = async back => {
-    const r = FIXTURE ? { ok: true } : await command('pull', { prompt: true }, back ? Date.now() - back * 60000 : null, n.cook_id || undefined);
+    const r = FIXTURE ? { ok: true } : await command('pull', { prompt: true, preheat: n.pull_next.preheat }, back ? Date.now() - back * 60000 : null, n.cook_id || undefined);
     if (r && r.ok) { silence(id); hush(n); }   // answered here, and through the server on every other screen
     else pullPrompt(id, n, r && r.status && r.message ? r.message : 'the server cannot be reached.');   // no status: the request never got there, and the browser's own error text is not for the cook
   };

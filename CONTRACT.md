@@ -45,6 +45,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   cook (one with a `done` event, an imported cook too), and an export leaves it out with `names=False` (`?names=0`, `--no-names`); names in notes and in the cook's name stay. A person's record is not built yet: it would be worked out
   from the cooks they were on, by `awards.py`, with the household's gates.
 - `Reading`, `Signal`, `PhaseEvent`, `Roast`, `Cooker`, `CookPlan`, `Prediction`, `Recommendation`: see `roastcmd/models.py`.
+- `Prediction.notes` are `Note`s: text with a `code`, a `level` and an `unsafe` flag. `Prediction.safety` is the check against the cut's safe temperature. Code goes by these fields and never searches the words of a note (#561). The codes are in `docs/VIEW_STATE.md`.
 - `Roast.cut_quality` (`models.CUT_QUALITIES`: `unstated`, `budget`, `typical`, `premium`) is the cook's own word about the cut. It is saved in `roast.json`, checked by `limits.check_cook` (also on import), and absent means `unstated`. The planner, the engine and the alarms never read it; only `awards.py` does, for one hidden trophy that adds no rank or count.
 - Cook profiles: `profiles.plan_for(profile_id, **changes)` makes a `CookPlan`. The values are copied into
   the cook, so editing a profile never changes a saved cook; only its name and 3D look are looked up by id

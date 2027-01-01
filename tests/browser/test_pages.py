@@ -21,6 +21,7 @@ import os
 import re
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
@@ -270,6 +271,14 @@ PULL_NOW = "PULL NOW: the core is at 118 F"
 NOT_SAFE = "NOT SAFE to serve yet: the coolest probe reads 150 F"
 
 
+def _note(text, level="warn", unsafe=False, code="test") -> dict:
+    """A note as the server sends it (docs/VIEW_STATE.md)."""
+    return {"code": code, "level": level, "unsafe": unsafe, "text": text}
+
+
+NOTE = {PULL_NOW: _note(PULL_NOW, "alarm", code="pull-now"), NOT_SAFE: _note(NOT_SAFE, unsafe=True, code="not-safe-yet")}
+
+
 def _state(**changes) -> dict:
     """The fixture state with top-level fields replaced; dict values are merged into the fixture's."""
     st = json.loads((ROOT / "web/fixtures/state.json").read_text(encoding="utf-8"))
@@ -513,12 +522,12 @@ def test_plan_never_hides_an_alarm(browser, site, page_name, w, h, button, note)
     page = _open_state(browser, site, page_name, w, h, _state(), button)
     page.click(button)
     page.evaluate("document.querySelector('.planrows').scrollTop = 9999")
-    _change(page, f"st.prediction.notes = [{note!r}]")
+    _change(page, f"st.prediction.notes = [{json.dumps(NOTE[note])}]")
     assert page.is_visible("dialog.plan")
     assert note in page.locator(shown).all_inner_texts() and _in_sight(page, shown), _why_hidden(page, shown)
     page.close()
     # it was already on when the plan was opened
-    page = _open_state(browser, site, page_name, w, h, _state(prediction={"notes": [note]}), button)
+    page = _open_state(browser, site, page_name, w, h, _state(prediction={"notes": [NOTE[note]]}), button)
     page.click(button)
     assert note in page.locator(shown).all_inner_texts() and _in_sight(page, shown), _why_hidden(page, shown)
     page.close()
@@ -635,14 +644,15 @@ def test_a_debrief_forecast_peak_says_when_it_leaves_out_the_sear(browser, site,
 def test_an_expected_peak_never_hides_the_safe_temperature(browser, site):
     # pork 5 min into the rest: the peak is predicted past 145, the readings are not there yet
     pork = _state(profile={"safe_temp_f": 145.0, "safe_spot": "the thickest part"})
-    unsafe = ("st.peak_temp_f = 152.2; st.prediction.notes = ['NOT SAFE YET: peak so far 142 F, needs 145 F.']; "
+    unsafe = ("st.peak_temp_f = 152.2; st.prediction.safety = 'not_yet'; "
+              f"st.prediction.notes = [{json.dumps(_note('NOT SAFE YET: peak so far 142 F, needs 145 F.', unsafe=True))}]; "
               "st.events.push({t: new Date(Date.now() - 5 * 60000).toISOString(), phase: 'rest', oven_setpoint_f: null, note: ''})")
     page = _open_state(browser, site, "phone.html", 390, 844, pork, "#coreS")
     _change(page, "st.phase = 'rest'; " + unsafe)
     assert page.inner_text("#coreS").startswith("must reach 145°F") and "152.2" in page.inner_text("#coreS")
     _change(page, "st.phase = 'done'; st.events.push({t: new Date().toISOString(), phase: 'done', oven_setpoint_f: null, note: ''})")
     assert "Check for 145°F before carving" in page.inner_text("body") and "Carve and serve" not in page.inner_text("body")
-    _change(page, "st.prediction.notes = ['Reached 145 F at the probe.']")             # safe now: the peak may lead
+    _change(page, f"st.prediction.safety = 'reached'; st.prediction.notes = [{json.dumps(_note('Reached 145 F at the probe.', 'info'))}]")   # safe now: the peak may lead
     assert page.inner_text("#coreS") == "expected peak 152.2°F"
     page.close()
     page = _open_state(browser, site, "index.html", 1512, 860, pork, "#pullat")
@@ -932,7 +942,7 @@ def test_an_overdue_pull_says_so_and_never_on_track(browser, site, page_name, st
     page, problems = _open(browser, site, page_name, 1280 if page_name == "index.html" else 390, 844)
     page.evaluate("""async () => {
       const s = await import('/js/state.js'), P = s.store.view.state.prediction;
-      Object.assign(P, { status: 'behind', minutes_vs_target: null, recommendation: null, notes: ['CHECK NOW: no meat reading for 20 min.'] });
+      Object.assign(P, { status: 'behind', minutes_vs_target: null, recommendation: null, notes: [{ code: 'pull-estimate', level: 'alarm', unsafe: false, text: 'CHECK NOW: no meat reading for 20 min.' }] });
       P.fitted_params.pull_due = { reading: false, estimated: true, past_f: 7.6, estimate_f: 125.6, read_f: 112, read_min: 20, since: P.computed_at, well_past: true };
       s.localNotice('info', 'poke');
     }""")
@@ -1104,7 +1114,8 @@ def _done_chicken(st, unsafe=True):
     st["phase"] = "done"
     st["events"].append({"t": "2026-12-24T16:00:00-08:00", "phase": "done", "oven_setpoint_f": None, "note": ""})
     st["profile"]["safe_temp_f"] = 165
-    st["prediction"]["notes"] = (["NOT SAFE YET: peak so far 150 F, needs 165 F."] if unsafe else []) + st["prediction"]["notes"]
+    st["prediction"]["safety"] = "not_yet" if unsafe else "reached"
+    st["prediction"]["notes"] = ([_note("NOT SAFE YET: peak so far 150 F, needs 165 F.", unsafe=True)] if unsafe else []) + st["prediction"]["notes"]
 
 
 def test_done_cook_that_is_not_safe_does_not_say_carve_and_enjoy(browser, site):
@@ -1120,8 +1131,42 @@ def test_done_cook_that_is_not_safe_does_not_say_carve_and_enjoy(browser, site):
     page.close()
 
 
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+@pytest.mark.parametrize("old", [False, True])
+def test_the_safety_examples_say_the_same_from_a_server_older_than_the_fields(browser, site, page_name, w, h, old):
+    """#608 review: a state with plain-string notes and no `safety` must not hide NOT SAFE, on any part of the page."""
+    states = json.loads((ROOT / "web/fixtures/state_safety.json").read_text(encoding="utf-8"))
+    for name, unsafe in (("not_yet", True), ("reached", False)):
+        st = states[name]
+        note = st["prediction"]["notes"][0]["text"]
+        if old:
+            del st["prediction"]["safety"]
+            st["prediction"]["notes"] = [n["text"] for n in st["prediction"]["notes"]]
+        page = _open_state(browser, site, page_name, w, h, st, ".planline")
+        shown = page.locator("#notes .note span").all_inner_texts()
+        assert (note in shown) == unsafe and "undefined" not in page.inner_text("body")
+        page.click(".planline")
+        assert (note in page.locator(".planalarms div").all_inner_texts()) == unsafe
+        page.close()
+        st["phase"] = "done"
+        st["events"].append({"t": st["now"], "phase": "done", "oven_setpoint_f": None, "note": ""})
+        page = _open_state(browser, site, page_name, w, h, st, ".banners .banner")
+        body = page.inner_text("body")
+        assert ("Check for 145°F before carving" in body) == unsafe
+        assert ("Cook marked done, but not safe yet" in body) == unsafe and ("Cook complete" in body) != unsafe
+        page.close()
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+def test_an_old_safety_note_is_never_dropped_by_the_cap(browser, site, page_name, w, h):
+    notes = [f"NOT SAFE: reason {i}." for i in range(5)] + ["Not in the oven yet."]
+    page = _open_state(browser, site, page_name, w, h, _state(prediction={"notes": notes}), "#notes .note")
+    assert page.locator("#notes .note span").all_inner_texts() == notes[:5]
+    page.close()
+
+
 def _alarm_cook(st):
-    st["prediction"]["notes"] = ["PULL NOW: the coolest probe reached 118 F.", "NOT SAFE: pulling at 118 F is below 165 F."]
+    st["prediction"]["notes"] = [_note("PULL NOW: the coolest probe reached 118 F.", "alarm"), _note("NOT SAFE: pulling at 118 F is below 165 F.", unsafe=True)]
 
 
 @pytest.mark.parametrize("w,h", [(1512, 860), (1280, 720)])
@@ -1241,7 +1286,7 @@ def test_the_not_safe_banner_changes_in_place_as_the_peak_moves(browser, site):
       let f;
       initBanners({ subscribe: g => { f = g; } }, { overlay: true });
       const st = JSON.parse(JSON.stringify(store.view.state));
-      st.prediction.notes[0] = 'NOT SAFE YET: peak so far 153 F, needs 165 F.';
+      st.prediction.notes[0].text = 'NOT SAFE YET: peak so far 153 F, needs 165 F.';
       f({ notices: [], state: st }, 'state');
     }""")
     assert "peak so far 153 F" in page.inner_text(".banner-warn")
@@ -2097,6 +2142,8 @@ def test_silence_stops_a_pull_alarm_that_is_ringing_on_another_screen(browser, l
     for page, _ in screens:
         page.wait_for_function("document.querySelector('#alarm').textContent.includes('Is the roast still in?')", timeout=10000)
         assert page.locator(".banner-alarm").count() == 0
+    with s.lock:   # a new alarm, known to the server too: its next State takes down one that it does not know
+        s.pull_alarms["check"] = replace(alarm, id="another", silenced=False)
     s.notice("Pull roast now", "alarm", pull_alarm="another")
     for page, _ in screens:
         _rings(page, "Pull roast now")
@@ -3290,8 +3337,8 @@ def test_pages_say_radio_silent_instead_of_lost_for_probes_that_went_quiet_with_
 
 def test_a_warning_chip_does_not_push_a_food_safety_note_out_of_the_countdown_card(browser, site):
     """#161 review: with a wider font the chip wraps the header to a second row; the note must still be in sight."""
-    note = "NOT SAFE to serve yet: the coolest probe reads 150 F"
-    page = _open_state(browser, site, "index.html", 1280, 720, _state(prediction={"notes": [note]}), "#planLine")
+    note = NOT_SAFE
+    page = _open_state(browser, site, "index.html", 1280, 720, _state(prediction={"notes": [NOTE[note]]}), "#planLine")
     page.add_style_tag(content="*{font-family:'DejaVu Sans',Verdana,sans-serif !important}")
     page.wait_for_timeout(300)
     assert page.locator("#ann span.w").count() >= 1            # the fixture's weak probe is showing
@@ -4819,7 +4866,7 @@ def test_chart_button_grows_with_a_large_screen(browser, site, w, h, least, icon
 def test_larger_chart_never_hides_an_alarm(browser, site, note, shown):
     page = _open_state(browser, site, "index.html", 1512, 860, _state(), "#bigBtn")
     page.click("#bigBtn")
-    _change(page, f"st.prediction.notes = [{note!r}]")
+    _change(page, f"st.prediction.notes = [{json.dumps(NOTE[note])}]")
     assert note in page.locator(shown).all_inner_texts() and _in_sight(page, shown), _why_hidden(page, shown)
     # Escape closes what is on top first, and only that
     for opener, top in (("#ctlBtn", ".drawer.open"), ("#planLine", "dialog.plan[open]")):
@@ -5440,7 +5487,7 @@ def test_the_probe_pages_leave_out_the_switch_off_advice_while_the_receiver_has_
 
 def test_the_probes_page_says_why_the_radio_did_not_start(browser, site):
     """#584: a missing probe map used to leave only "restart the server" with no reason."""
-    reason = "can't load probe map data/probes.json: there is no such file."
+    reason = "the probe list is missing. Correct the --probes path or create the list (the server log says how), then restart the server."
     page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx.update(running=False) or fx["summary"].update(start_error=reason))
     assert f"The radio did not start: {reason}" in page.inner_text("#ours")
     page.close()
@@ -5541,11 +5588,11 @@ LONG_PULL_NOW = "PULL NOW: coolest meat probe reads 118 F (target 118 F)."   # t
 def _short_state(name) -> dict:
     st = _state()
     if name == "unsafe_alarm":
-        st["prediction"]["notes"] = [LONG_PULL_NOW, "NOT SAFE: pulling at 118 F may never reach 165 F. Raise the pull temp to at least 155 F."]
+        st["prediction"]["notes"] = [_note(LONG_PULL_NOW, "alarm"), _note("NOT SAFE: pulling at 118 F may never reach 165 F. Raise the pull temp to at least 155 F.", unsafe=True)]
     if name == "setup":
         st.update(phase="setup", events=[])
     if name in ("alarm", "relink_alarm"):
-        st["prediction"]["notes"] = [PULL_NOW] + st["prediction"]["notes"]
+        st["prediction"]["notes"] = [NOTE[PULL_NOW]] + st["prediction"]["notes"]
     if name.startswith("relink"):
         st["radio"] = {**(st.get("radio") or {}), "relink": [{"model": "Probe", "old_id": "1", "new_id": "2",
                        "text": "Meat 1 went quiet and a new probe appeared. Same probe after a battery change?"}]}
@@ -5616,7 +5663,7 @@ def test_a_short_window_follows_alarms_large_text_and_the_larger_chart(browser, 
     page.wait_for_timeout(300)
     size = "[...document.querySelectorAll('.p')].map(e => Math.round(e.getBoundingClientRect().height))"
     before = page.evaluate(size)
-    _change(page, f"st.prediction.notes.unshift({PULL_NOW!r})")
+    _change(page, f"st.prediction.notes.unshift({json.dumps(NOTE[PULL_NOW])})")
     grown = page.evaluate(size)
     page.wait_for_timeout(500)
     assert page.evaluate(size) == grown, "a card keeps growing"
@@ -7474,6 +7521,82 @@ def test_cook_this_again_copies_a_serving_temperature_and_checks_it(browser, liv
     page.close()
 
 
+def _pulled_prime_rib(hub):
+    from roastcmd.models import Phase, PhaseEvent, Roast
+    from roastcmd.profiles import plan_for
+    t = datetime.now().astimezone() - timedelta(days=3)
+    cid = hub.store.create(Roast(9.6, 9.5, 23, ribs=4), plan_for("prime-rib-cold-start", low_oven_f=230), t, "rib")
+    for m, phase, sp in [(0, Phase.LOW_ROAST, 230), (90, Phase.REST, None), (110, Phase.DONE, None)]:
+        hub.store.append_event(cid, PhaseEvent(t + timedelta(minutes=m), phase, sp, ""))
+    return cid
+
+
+def _ribs_and_length(page):
+    return page.get_attribute("#ribs [aria-checked=true]", "data-v"), page.input_value("#length")
+
+
+@pytest.mark.parametrize("weight", ["14", None])
+def test_setup_keeps_the_length_of_the_chosen_ribs(browser, live_one_oven, weight):   # #652
+    base, hub, _ = live_one_oven
+    cid = _pulled_prime_rib(hub)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#copyFrom:not([disabled])")
+    page.select_option("#profile", "prime-rib-rare")
+    assert _ribs_and_length(page) == ("4", "9.5")                   # no ribs chosen: the example
+    page.select_option("#profile", "prime-rib-cold-start")
+    if weight:
+        page.fill("#weight", weight)
+    page.click("#ribs [data-v='6']")
+    assert _ribs_and_length(page) == ("6", "14.5")
+    page.select_option("#copyFrom", cid)
+    assert page.input_value("#oven") == "230" and _ribs_and_length(page) == ("6", "14.5")
+    page.select_option("#copyFrom", "")
+    assert page.input_value("#oven") != "230" and _ribs_and_length(page) == ("6", "14.5")
+    page.select_option("#profile", "prime-rib-rare")
+    assert _ribs_and_length(page) == ("6", "14.5")
+    page.select_option("#profile", "pork-loin")                     # no ribs: its own example, not the ribs' length
+    assert page.is_hidden("#ribs") and page.input_value("#length") == "10"
+    page.select_option("#profile", "prime-rib-cold-start")
+    assert _ribs_and_length(page) == ("6", "14.5")
+    with page.expect_request(lambda r: "/api/plan_preview" in r.url and "length_in=14.5" in r.url and "ribs=6" in r.url):
+        page.fill("#dinner", "18:00")                               # the plan uses what the page shows
+    page.close()
+
+
+def test_debrief_cook_this_again_keeps_ribs_and_length_together(browser, live_one_oven):   # #652
+    base, hub, _ = live_one_oven
+    cid = _pulled_prime_rib(hub)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/setup.html?from={cid}&key={LIVE_KEY}")
+    page.wait_for_function("id => document.getElementById('copyFrom')?.value === id", arg=cid)
+    assert _ribs_and_length(page) == ("4", "9.5")
+    page.click("#ribs [data-v='3']")
+    assert _ribs_and_length(page) == ("3", "8")
+    page.select_option("#copyFrom", "")
+    assert _ribs_and_length(page) == ("3", "8")
+    page.close()
+
+
+@pytest.mark.parametrize("ribs_first", [True, False])
+def test_setup_keeps_a_typed_length_whatever_the_ribs(browser, site, ribs_first):   # #652
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    steps = [lambda: page.click("#ribs [data-v='6']"), lambda: page.fill("#length", "13")]
+    for step in steps if ribs_first else steps[::-1]:
+        step()
+    assert _ribs_and_length(page) == ("6", "13")
+    for profile in ("prime-rib-rare", "pork-loin", "prime-rib-cold-start"):
+        page.select_option("#profile", profile)
+        assert page.input_value("#length") == "13", profile
+    page.fill("#length", "")                                        # an emptied box takes the length of the ribs again
+    page.click("#ribs [data-v='5']")
+    assert _ribs_and_length(page) == ("5", "12.5")
+    page.select_option("#profile", "pork-loin")
+    assert page.input_value("#length") == "10"
+    assert not problems, problems
+    page.close()
+
+
 def test_debrief_cook_this_again_opens_setup_with_its_settings(browser, live_one_oven):
     base, hub, _ = live_one_oven
     cid = _past_cook(hub, "good one", pull_temp_f=145, low_oven_f=310)
@@ -7907,7 +8030,7 @@ def test_the_confirm_button_is_in_reach_while_the_pull_alarm_is_up(browser, site
     st["prediction"]["status"] = "insufficient_data"
     st["prediction"]["fitted_params"]["pull_due"] = {"reading": True, "estimated": False, "doubt": True, "past_f": -20, "estimate_f": 98, "read_f": 119,
                                                      "read_min": 0, "read_at": st["now"], "since": None, "well_past": False}
-    st["prediction"]["notes"] = ["CHECK NOW: pull temperature reached, but probe move suspected."]
+    st["prediction"]["notes"] = [_note("CHECK NOW: pull temperature reached, but probe move suspected.", "alarm", code="pull-doubt")]
     page.evaluate("st => tell({ type: 'state', state: st })", st)
     page.evaluate("n => tell(n)", {"type": "notice", "id": "c/n3", "level": "alarm", "t": st["now"],
                                    "text": "Check center with another thermometer before you pull. Probe move suspected.",
@@ -7942,22 +8065,24 @@ def test_the_banner_button_confirms_and_the_banner_goes_when_settled(browser, si
         page.close()
 
 
-def test_a_probe_label_does_not_make_a_note_a_warning(browser, site):
-    page = browser.new_page()
-    page.goto(f"{site}/phone.html?fixture=1")
-    level = lambda n: page.evaluate("async n => (await import('./js/util.js')).noteLevel(n)", n)  # noqa: E731
-    assert level("Off-center is the slower spot (120 F, hot side 131 F): the pull waits for it.") == "info"
-    assert level("Check that hot side is in center. It reads 9 F hotter than off-center.") == "warn"
-    assert level("NOT SAFE YET: hot side jumped 22 F at 5:31 PM and may have moved, so it does not count.") == "warn"
+@pytest.mark.parametrize("page_name,w,h,cap", [("index.html", 1512, 860, 3), ("phone.html", 390, 844, 2)])
+def test_a_note_shows_by_its_fields_whatever_its_words(browser, site, page_name, w, h, cap):
+    """#561: a reworded safety note stays on the page, and words such as "hot" or a probe's name do not make a warning."""
+    safety = [_note(f"Not yet safe, reworded {i}.", unsafe=True) for i in range(cap + 1)]
+    plain = _note("Off-center is the slower spot (120 F, hot side 131 F): the pull waits for it.", "info")
+    alarm = _note("Take the roast out.", "alarm")
+    page = _open_state(browser, site, page_name, w, h, _state(prediction={"notes": [plain, _note("Check something."), alarm, *safety]}), "#notes .note")
+    assert page.locator("#notes .note span").all_inner_texts() == [n["text"] for n in safety]     # all of them, past the cap
+    assert page.locator("#alarm").inner_text().strip() == alarm["text"]
     page.close()
 
 
 def test_an_oven_that_is_ready_early_is_not_a_warning(browser, site):   # #398
     page = _open_state(browser, site, "phone.html", 390, 844, _state(), "#rec")
-    ready = ["Resting: 35 min left. Oven is hot. Sear at 6:50 PM.", "Oven is hot. Sear at 6:50 PM."]
-    unsafe = "NOT SAFE YET: coolest meat probe reads 138 F, needs 145 F."
+    ready = [_note("Resting: 35 min left. Oven is hot. Sear at 6:50 PM.", "info", code="rest-oven"), _note("Oven is hot. Sear at 6:50 PM.", "info", code="sear-at")]
+    unsafe = _note("NOT SAFE YET: coolest meat probe reads 138 F, needs 145 F.", unsafe=True, code="not-safe-yet")
     _change(page, _resting(18, step="in", rest_over=False, oven_f=495) + f"st.prediction.notes = {json.dumps([unsafe] + ready)};")
-    assert page.locator("#notes .note").all_inner_texts() == [unsafe]
+    assert page.locator("#notes .note").all_inner_texts() == [unsafe["text"]]
     page.close()
 
 
@@ -8443,7 +8568,8 @@ _FEED = """async () => {
     st.phase = phase; st.profile.safe_temp_f = 165;
     st.events = st.events.filter(e => e.phase !== 'done');
     if (phase === 'done') st.events.push({ t: new Date(now - agoMin * 60000).toISOString(), phase: 'done', oven_setpoint_f: null, note: '' });
-    st.prediction.notes = (unsafe ? ['NOT SAFE YET: peak so far 150 F, needs 165 F.'] : []).concat(st.prediction.notes.filter(n => !/^NOT SAFE/i.test(n)));
+    st.prediction.notes = (unsafe ? [{ code: 'not-safe-yet', level: 'warn', unsafe: true, text: 'NOT SAFE YET: peak so far 150 F, needs 165 F.' }] : []).concat(st.prediction.notes.filter(n => !n.unsafe));
+    st.prediction.safety = unsafe ? 'not_yet' : phase === 'done' ? 'reached' : 'unknown';
     f({ notices: [], state: st }, why);
   };
 }"""
@@ -9378,6 +9504,30 @@ def test_earlier_backdates_the_pull_and_marks_the_preheat_now(browser, live):   
     rest, pre = s.eng.events[-2:]
     assert (rest.phase.value, pre.phase.value) == ("rest", "sear_preheat")
     assert 4.5 <= (pre.t - rest.t).total_seconds() / 60 <= 5.5                           # the oven was not on 5 min ago
+    _close(control)
+
+
+@pytest.mark.parametrize("tap", ["Yes", "Earlier"])
+@pytest.mark.parametrize("shown", [True, False])
+def test_an_answer_starts_what_this_screens_question_said(browser, live, tap, shown):   # #644
+    """The server's own answer at the tap is the other one: what the cook read on the screen counts."""
+    base, hub, post = live
+    a, s, control, _ = _pull_question(browser, live, plan=NOW_ROAST, view_only=False)
+    real = s.pull_next()
+    assert real["preheat"] is True
+    page = control[0][0]
+    if not shown:
+        later = {**real, "ask": "Pull roast? Rest until 7:47 PM. Turn oven to 550 F at 7:32 PM.", "preheat": False}
+        s.notice("Pull roast now. 151 F", "alarm", pull_alarm=s.pull_alarms["pull-now"].id, pull_next=later)
+        page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('at 7:32 PM')", timeout=10000)
+    else:
+        s.eng.pull_next = lambda *_a, **_k: {**real, "preheat": False}
+    page.locator(".banner-alarm button", has_text=tap).click()
+    if tap == "Earlier":
+        page.locator(".banner-alarm button", has_text="5 min").click()
+    for p, _ in control:
+        _stopped(p)
+    assert [e.phase.value for e in s.eng.events[1:]] == (["rest", "sear_preheat"] if shown else ["rest"])
     _close(control)
 
 

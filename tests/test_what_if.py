@@ -124,11 +124,10 @@ def test_a_rule_of_thumb_is_not_a_center_temperature():
 
 
 def test_a_forecast_that_never_gets_there_has_no_time():
-    """Pins the engine's words: `what_if.NEVER` goes by them."""
     e, now = at()
     side = compare(e, now, Changes(oven_f=100))["changed"]
     p = side["prediction"]
-    assert any(what_if.NEVER in n for n in p["notes"]) and side["end_of_rest"] == {"why_not": "never_reaches_pull"}
+    assert any(n.code == what_if.NEVER for n in p["notes"]) and side["end_of_rest"] == {"why_not": "never_reaches_pull"}
     assert p["pull_time"] is p["pull_time_hi"] is p["dinner_ready_time"] is p["minutes_vs_target"] is side["gray_band_in"] is None
 
 

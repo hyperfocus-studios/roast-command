@@ -316,7 +316,7 @@ Send-Api '/api/command' @{ cmd = 'in'; t = (Get-Ago 60) }
 Send-Api '/api/command' @{ cmd = 'reading'; args = @{ probe = 'm'; temp_f = 112 }; t = (Get-Ago 15) }
 Send-Api '/api/command' @{ cmd = 'reading'; args = @{ probe = 'm'; temp_f = 130 } }
 Start-Sleep 3   # the prediction is updated shortly after the command
-(Invoke-RestMethod "$base/api/state").prediction.notes
+(Invoke-RestMethod "$base/api/state").prediction.notes.text
 ```
 
 Continue with `pull`, a reading below and one above the safe temperature, and `done`

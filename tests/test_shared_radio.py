@@ -538,7 +538,7 @@ def test_a_radio_that_failed_to_start_starts_with_the_next_cook(tmp_path):
             ws.receive_json()
             r = c.post("/api/cook", json=RIB, headers=H).json()
             assert r["ok"] and r["probe_ids"] == []
-            assert "can't load probe map" in wait_notice(ws, lambda m: m["level"] == "alarm")["text"]
+            assert "the probe list is missing" in wait_notice(ws, lambda m: m["level"] == "alarm")["text"]
         pfile.write_text(json.dumps(SIX), encoding="utf-8")
         cid = start(c, LOIN, probes=["loin-1", "air-b"])
         assert hub.radio.running and hub.assignments.probes_of(cid) == ["loin-1", "air-b"]
@@ -999,13 +999,14 @@ def test_a_transmitter_nothing_was_heard_from_is_not_blamed_on_its_battery_while
 @pytest.mark.parametrize("raw", [b"[]", b'["probes"]', b'{"probes": {}}', b'{"probes": [1]}', b'{"probes": [[]]}',
                                  b"null", b'{"probes": [', b"", b"\xff\xfe\x00bad",
                                  b'{"probes": [{"model": "m", "probe": Infinity, "probe_id": "a", "role": "meat"}]}'])
-def test_a_damaged_probe_map_is_a_notice_and_the_server_starts(tmp_path, raw):
-    """A probes.json that is the wrong shape fails like a broken one: a notice naming the file (#326)."""
+def test_a_damaged_probe_map_is_a_notice_and_the_server_starts(tmp_path, caplog, raw):
+    """A probes.json that is the wrong shape fails like a broken one: a notice (#326), and the log names the file (#627)."""
     hub = radio_hub(tmp_path)
     (tmp_path / "probes.json").write_bytes(raw)
     hub.start_radio()
     texts = [n["text"] for n in hub._notices]
-    assert any("probes.json" in t and t.startswith("radio:") for t in texts), texts
+    assert any(t.startswith("radio: the probe list can't be read: ") and "probes.json" not in t for t in texts), texts
+    assert str((tmp_path / "probes.json").resolve()) in caplog.text
     assert not hub.radio.running
 
 

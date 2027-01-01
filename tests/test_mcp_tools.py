@@ -21,7 +21,7 @@ from roastcmd.alerts import STEP_PHASES
 from roastcmd.mcp import __main__ as entry
 from roastcmd.mcp import helptext, tools
 from roastcmd.mcp.api import Api, ToolProblem, base_url
-from roastcmd.models import ProbeRole, Reading
+from roastcmd.models import Note, ProbeRole, Reading
 from roastcmd.server.app import Hub, create_app
 from roastcmd.store import CookStore
 
@@ -453,11 +453,30 @@ def test_a_forecast_has_its_range_and_its_age():
     assert "versus_dinner_time" not in early
 
 
+def test_safety_notes_go_by_the_fields_not_the_words():
+    """#561: a reworded safety note is still one, and a note with no fields (from an older app) is kept on the safe side."""
+    notes = [Note("Not yet safe.", "not-safe-yet", "warn", unsafe=True).to_dict(), Note("Take it out.", "pull-now", "alarm").to_dict(),
+             Note("PULL NOW is what the alarm will say.", "resting").to_dict(), Note("Check the oven.", "oven-offset", "warn").to_dict(),
+             "NOT SAFE YET: an older app.", {"text": "No fields."}, None, 7]
+    assert tools._split_notes(notes) == (["Not yet safe.", "Take it out.", "NOT SAFE YET: an older app.", "No fields."],
+                                         ["PULL NOW is what the alarm will say.", "Check the oven."])
+    assert tools._unsafe_notes(notes) == ["NOT SAFE YET: an older app.", "Not yet safe."]
+
+
+def test_what_if_still_warns_with_an_older_app_whose_notes_are_plain_text():
+    f, note = Fake(), "NOT SAFE: pulling at 125 F may never reach 145 F. Raise the pull temp to at least 140 F."
+    f.what_if["changed"]["prediction"]["notes"] = [note, "Expected rise in the rest: 5 F."]
+    f.what_if["current"]["prediction"] = {**f.what_if["current"]["prediction"], "notes": []}
+    out = tools.what_if(f, oven_f=220)
+    assert out["warning"] == f"The changed plan is NOT SAFE. Do not suggest it. The app says: {note}"
+
+
 @pytest.mark.parametrize("reading, note", [(True, "PULL NOW: coolest meat probe reads 119 F (target 118 F)."),
                                            (False, "CHECK NOW: no meat reading for 9 min. By the model's estimate it is past.")])
 def test_when_the_pull_is_due_there_is_no_countdown(reading, note):
     due = {"reading": reading, "estimated": not reading, "doubt": False, "past_f": 1.2}
-    out = tools.get_cook(Fake(prediction=prediction(notes=["Something else.", note], fitted_params={"pull_due": due})))
+    out = tools.get_cook(Fake(prediction=prediction(notes=[Note("Something else.", "resting").to_dict(), Note(note, "pull-now", "alarm").to_dict()],
+                                                fitted_params={"pull_due": due})))
     assert out["safety_notes"] == [note] and out["app_notes"] == ["Something else."]
     assert "pull_time" not in out["forecast"] and ("reading" if reading else "estimate only") in out["forecast"]["pull"]
     assert out["forecast"]["past_pull_f"]["kind"] == ("measured" if reading else "estimated")
