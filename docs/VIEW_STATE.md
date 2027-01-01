@@ -29,7 +29,7 @@ Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones ca
 
 Every page also works with `?fixture=1`, which loads `web/fixtures/state.json` instead of
 connecting, and with `?fixture=1&play=1`, which reads `web/fixtures/cook_timeline.json` when that file exists: the dashboard opens on one frame of it and a demo slider moves through it (`web/js/scrub.js`), and the phone page steps through it. The overview (and the cook count on the other pages) reads
-`web/fixtures/overview.json` in fixture mode. The fixtures hold one cook's replay (`state.json`'s cook): a page opened with `?cook=<id>` for any other cook shows no cook running, not that replay. `web/fixtures/debrief.json` holds every cook the Record fixture links to, so each link on the Record page opens a debrief (`make_debrief_fixture.py` builds them, with the ids `awards.json` uses).
+`web/fixtures/overview.json` in fixture mode. The fixtures hold one cook's replay (`state.json`'s cook): a page opened with `?cook=<id>` for any other cook shows no cook running, not that replay. `web/fixtures/debrief.json` holds every cook the Record fixture links to, so each link on the Record page opens a debrief (`make_debrief_fixture.py` builds them, with the ids `awards.json` uses). Its `20261114-1410-simulated-stop` has a skipped event line in `problems`.
 
 The dashboard and phone pages take `?cook=<cook_id>`: they open `WS /ws?cook=` and send commands to
 `/api/cooks/{cook_id}/command`. Without it they use the bare paths, as before. When the server answers
@@ -114,7 +114,8 @@ A cook busy with a slow forecast answers with the numbers from its last overview
 
 * `GET /api/state` returns a full `State` snapshot (see Several cooks for which cook).
 * `WS /ws` (append `?key=` to get control, `&cook=<id>` for one cook) sends:
-  * on connect: `{"type": "snapshot", "state": State}`, including the full reading history;
+  * on connect, and after an `undo`: `{"type": "snapshot", "state": State}`, including the full reading history. After an
+    undo it goes to every page of that cook, before the new forecast, and readings that came meanwhile follow it (#649);
   * `{"type": "readings", "readings": [Reading, ...]}`, batched, at most once a second;
   * `{"type": "state", "state": State}`, the same as a snapshot but with
     `readings` omitted. It is sent whenever the prediction, events, plan, phase or probe health
@@ -207,8 +208,8 @@ A cook busy with a slow forecast answers with the numbers from its last overview
   `readings` and `state` go only to sockets of their cook, and to bare sockets while it is the
   only active cook.
 * Clients keep the reading history themselves: the snapshot, then appended `readings`
-  batches. On reconnect they replace it with the new snapshot. Countdowns tick locally from
-  `now` plus the local time elapsed × `speed`.
+  batches. Every later snapshot replaces it (a reconnect, or an undo: an undone reading must
+  not stay on screen). Countdowns tick locally from `now` plus the local time elapsed × `speed`.
 
 ## State
 
@@ -548,7 +549,7 @@ Other endpoints:
   for a cook that is not active.
 * `GET /api/profiles` returns `profiles.catalog()`: `{default: id, profiles: [...]}`. Each profile has
   `id`, `name`, `description`, `cut`, `cut_name`, `has_ribs`, `bone_in`, `visual`,
-  `safe_temp_f`, `safe_spot`, `probe_hint`, `probe2_hint` (null, or the other muscle for a second probe),
+  `safe_temp_f`, `safe_spot`, `safe_two_spots` (true when `safe_spot` names two spots that must both reach `safe_temp_f`, as for chicken), `probe_hint`, `probe2_hint` (null, or the other muscle for a second probe),
   `length_hint` and `girth_hint` (null, or how to measure this cut), `example: [weight_lb, length_in, girth_in]`,
   `pull_options: [[temp_f, text], ...]`, `serve_rise_share` (null = no serving temperature for this cut) and the default for each `CookPlan` field it sets. No key needed.
   Fixture mode reads the same object from `web/fixtures/profiles.json`.
@@ -573,7 +574,8 @@ Other endpoints:
   machine. An imported cook is resumed only by its id. The response has `probe_notes`: probes the cook does
   not get back because another active cook holds them now (a meat probe is never in two cooks); the cook
   gets the same as `warn` notices. An unknown id, or nothing to resume, is a 404. A cook whose files are there but damaged (not JSON, the wrong shape, a time or phase that makes no sense)
-  is a 400 with `{ok, message}`, and the traceback goes in the server log.
+  is a 400 with `{ok, message}`, and the traceback goes in the server log. A damaged line of `readings.jsonl`, or one of `events.jsonl`
+  that is not JSON, is skipped instead, with a `warn` notice.
 * `GET /api/cooks/{cook_id}/export` returns the cook as a zip (`application/zip`). `?raw=1` adds the raw radio
   log: every nearby thermometer heard during the cook, not only yours, with their ids. Names are included by default; `?names=0` leaves out the names of the cook's crew (`roast.crew`). Names in the notes (`notes.txt`, timed notes, event notes) and in the cook's name (the cook id and the zip's file name) stay. Any other value of `names` is a 400. Needs the control key. Errors are `{ok, message}`: 404 for an
   unknown cook, 413 if it is too big.
@@ -638,7 +640,7 @@ missing or can't be read is a 400 (and listed with a `problem`).
 | `profile`, `roast`, `plan` | As in State |
 | `stale_after_min`, `radio_probes`, `manual_readings`, `door_openings` | The stale limit in minutes, and counts: radio probes with readings, typed-in readings, logged door openings |
 | `readings_received` | How many readings the radio gave this cook (every reading that was not typed in). The completed-cook screen shows it |
-| `notes`, `problems`, `can_control` | The free-text note; files that could not be read; whether this request had the control key |
+| `notes`, `problems`, `can_control` | The free-text note; files that could not be read, and damaged lines of `events.jsonl` that were skipped; whether this request had the control key |
 
   `setup` is what a new cook can copy: `profile` (its id), `bone_in`, `pull_temp_f`, `serve_temp_f`, `cold_start`, `low_oven_f`,
   `rest_min`, `rest_uncovered`, `sear_oven_f`, `sear_preheat_min`, `sear_min`, `buffer_min` and `convection`, named as in

@@ -2736,7 +2736,9 @@
      "last_t": "2026-11-14T16:40:00-08:00"
     }
    ],
-   "problems": [],
+   "problems": [
+    "Skipped line 2 of events.jsonl: damaged entry."
+   ],
    "crew_names": [
     "Alex",
     "Sam"

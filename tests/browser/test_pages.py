@@ -2036,6 +2036,88 @@ def _press_silence(page, text=""):
     page.locator(".banner-alarm", has_text=text).locator("button", has_text="SILENCE").click()
 
 
+def _until(page, js, what, arg=None, timeout=20):
+    """Wait until js is true, also when it gives a promise, as import() does: wait_for_function takes the promise itself
+    for true and does not wait."""
+    end = time.monotonic() + timeout
+    while not page.evaluate(js, arg):
+        assert time.monotonic() < end, what
+        page.wait_for_timeout(50)
+
+
+def _shows(page, temp, width=None):
+    """The page has this as its newest center temperature (None: it has none), on the roast, and the phone in its bar and chart."""
+    _until(page, """([temp, width]) => import('/js/state.js').then(s => {
+        const v = s.store.view, r = Object.values(v.series).flat(), last = r[r.length - 1], phone = document.querySelector('#core');
+        if (temp == null ? r.length || v.lastReadingAt : !last || last[1] !== temp || v.lastReadingAt !== last[0]) return false;
+        const text = phone ? phone.textContent : document.querySelector('#roastSvg').textContent;
+        if (temp == null ? /\\d\\.\\d°/.test(text) : !text.includes(temp.toFixed(1))) return false;
+        if (!phone) return true;
+        const chart = document.querySelector('#csvg').textContent;
+        return document.querySelector('#coreM').style.width === width
+            && (temp == null ? !chart.includes('Now') : chart.includes('Now ' + temp.toFixed(1)));
+    })""", f"the page does not show {temp}", [temp, width])
+
+
+@pytest.mark.parametrize("before, width", [(60, "27.5%"), (None, "0%")])
+def test_undo_of_a_typed_reading_takes_it_off_every_open_page(browser, live, before, width):   # #649
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    b = post("/api/cook", {**LOIN, "probes": []})["cook_id"]
+    say = lambda cook, cmd, **args: post(f"/api/cooks/{cook}/command", {"cmd": cmd, "args": args})   # noqa: E731
+    say(a, "in")
+    say(b, "in")
+    say(b, "reading", probe="m", temp_f=71)
+    if before:
+        say(a, "reading", probe="m", temp_f=before)
+    screens = _two_screens(browser, base, a, names=("", "phone.html", ""))
+    other = _two_screens(browser, base, b, names=("phone.html",))
+    for page, _ in screens:
+        page.evaluate("window.__same = true")   # gone after a reload
+    say(a, "reading", probe="m", temp_f=160)
+    for page, _ in screens:
+        _shows(page, 160, "100%")
+    assert say(a, "undo")["message"].startswith("removed reading")
+    for page, _ in screens:
+        _shows(page, before, width)
+        # nowhere else either: the other texts, the alarm it raised, and the labels drawn in the charts ("160°" is on an axis)
+        page.wait_for_function("""!/160(\\.0| ?°?F)/.test(document.body.innerText + [...document.querySelectorAll('svg text')].map(t => t.textContent).join(' '))""",
+                               timeout=20000)
+        assert page.evaluate("window.__same") is True
+    # a phase can be undone as before, and keeps the readings; the next reading shows
+    say(a, "reading", probe="m", temp_f=64)
+    say(a, "pull")
+    for page, _ in screens:
+        _until(page, "import('/js/state.js').then(s => s.store.view.state.phase === 'rest')", "the page is not in rest")
+    say(a, "undo")
+    for page, _ in screens:
+        _until(page, "import('/js/state.js').then(s => s.store.view.state.phase === 'low_roast')", "the page is not in low_roast")
+        _shows(page, 64, "32.5%")
+        assert page.evaluate("import('/js/state.js').then(s => Object.values(s.store.view.series).flat().map(r => r[1]))") == ([before] if before else []) + [64]
+    assert "71.0" in other[0][0].inner_text("#core")
+    _close(screens + other)
+
+
+def test_an_undo_does_not_make_old_readings_look_new(browser, live):   # #649
+    from roastcmd.models import Phase, ProbeRole, Reading
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    s = hub.find(a)
+    now = s.now()
+    s.add_event(Phase.LOW_ROAST, now - timedelta(minutes=30))
+    s.ingest_reading(Reading(now - timedelta(minutes=10), "rib-1", ProbeRole.MEAT, 60, "sim"))
+    (page, problems), = _two_screens(browser, base, a, names=("",))
+    stale = "document.querySelector('#ann').textContent.includes('DATA STALE')"
+    post(f"/api/cooks/{a}/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 160}})
+    _shows(page, 160)
+    assert not page.evaluate(stale)
+    post(f"/api/cooks/{a}/command", {"cmd": "undo", "args": {}})
+    _shows(page, 60)
+    page.wait_for_function(stale, timeout=20000)
+    assert page.evaluate("import('/js/state.js').then(s => Date.now() - s.store.view.lastReadingRx)") > 9 * 60000
+    _close([(page, problems)])
+
+
 def test_silence_stops_a_step_alarm_on_every_screen(browser, live):   # #487
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
@@ -3339,7 +3421,7 @@ def test_the_menu_is_on_every_page_and_marks_where_you_are(browser, site, page_n
     page, problems = _open(browser, site, page_name, 1280, 900)
     links = _rail(page)
     texts = [t for t, _, _ in links]
-    assert texts[0] == "Home" and "Start a cook" in texts and texts[-5:] == ["Record", "Notifications", "Probes", "Cookers", "FAQ"]
+    assert texts[0] == "Home" and "Start a cook" in texts and texts[-6:] == ["Record", "Notifications", "Probes", "Cookers", "Cuts", "FAQ"]
     assert [t for t, _, c in links if c == "page"] == [here]
     assert all("fixture=1" in h for _, h, _ in links)        # the fixture mode rides along, like the key
     page.close()
@@ -3863,7 +3945,7 @@ def test_menu_flags_a_cook_with_an_unseen_warning_until_you_open_it(browser, sit
     page.close()
 
 
-@pytest.mark.parametrize("w,h", [(1920, 540), (1366, 600), (1280, 480), (2560, 1440)])
+@pytest.mark.parametrize("w,h", [(1920, 540), (1366, 600), (1280, 520), (2560, 1440)])
 def test_menu_scrolls_only_when_it_cannot_fit(browser, site, w, h):
     page = browser.new_page(viewport={"width": w, "height": h})
     page.goto(f"{site}/cooks.html?fixture=1")
@@ -7455,6 +7537,82 @@ def test_cook_this_again_copies_a_serving_temperature_and_checks_it(browser, liv
     page.close()
 
 
+def _pulled_prime_rib(hub):
+    from roastcmd.models import Phase, PhaseEvent, Roast
+    from roastcmd.profiles import plan_for
+    t = datetime.now().astimezone() - timedelta(days=3)
+    cid = hub.store.create(Roast(9.6, 9.5, 23, ribs=4), plan_for("prime-rib-cold-start", low_oven_f=230), t, "rib")
+    for m, phase, sp in [(0, Phase.LOW_ROAST, 230), (90, Phase.REST, None), (110, Phase.DONE, None)]:
+        hub.store.append_event(cid, PhaseEvent(t + timedelta(minutes=m), phase, sp, ""))
+    return cid
+
+
+def _ribs_and_length(page):
+    return page.get_attribute("#ribs [aria-checked=true]", "data-v"), page.input_value("#length")
+
+
+@pytest.mark.parametrize("weight", ["14", None])
+def test_setup_keeps_the_length_of_the_chosen_ribs(browser, live_one_oven, weight):   # #652
+    base, hub, _ = live_one_oven
+    cid = _pulled_prime_rib(hub)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#copyFrom:not([disabled])")
+    page.select_option("#profile", "prime-rib-rare")
+    assert _ribs_and_length(page) == ("4", "9.5")                   # no ribs chosen: the example
+    page.select_option("#profile", "prime-rib-cold-start")
+    if weight:
+        page.fill("#weight", weight)
+    page.click("#ribs [data-v='6']")
+    assert _ribs_and_length(page) == ("6", "14.5")
+    page.select_option("#copyFrom", cid)
+    assert page.input_value("#oven") == "230" and _ribs_and_length(page) == ("6", "14.5")
+    page.select_option("#copyFrom", "")
+    assert page.input_value("#oven") != "230" and _ribs_and_length(page) == ("6", "14.5")
+    page.select_option("#profile", "prime-rib-rare")
+    assert _ribs_and_length(page) == ("6", "14.5")
+    page.select_option("#profile", "pork-loin")                     # no ribs: its own example, not the ribs' length
+    assert page.is_hidden("#ribs") and page.input_value("#length") == "10"
+    page.select_option("#profile", "prime-rib-cold-start")
+    assert _ribs_and_length(page) == ("6", "14.5")
+    with page.expect_request(lambda r: "/api/plan_preview" in r.url and "length_in=14.5" in r.url and "ribs=6" in r.url):
+        page.fill("#dinner", "18:00")                               # the plan uses what the page shows
+    page.close()
+
+
+def test_debrief_cook_this_again_keeps_ribs_and_length_together(browser, live_one_oven):   # #652
+    base, hub, _ = live_one_oven
+    cid = _pulled_prime_rib(hub)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/setup.html?from={cid}&key={LIVE_KEY}")
+    page.wait_for_function("id => document.getElementById('copyFrom')?.value === id", arg=cid)
+    assert _ribs_and_length(page) == ("4", "9.5")
+    page.click("#ribs [data-v='3']")
+    assert _ribs_and_length(page) == ("3", "8")
+    page.select_option("#copyFrom", "")
+    assert _ribs_and_length(page) == ("3", "8")
+    page.close()
+
+
+@pytest.mark.parametrize("ribs_first", [True, False])
+def test_setup_keeps_a_typed_length_whatever_the_ribs(browser, site, ribs_first):   # #652
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    steps = [lambda: page.click("#ribs [data-v='6']"), lambda: page.fill("#length", "13")]
+    for step in steps if ribs_first else steps[::-1]:
+        step()
+    assert _ribs_and_length(page) == ("6", "13")
+    for profile in ("prime-rib-rare", "pork-loin", "prime-rib-cold-start"):
+        page.select_option("#profile", profile)
+        assert page.input_value("#length") == "13", profile
+    page.fill("#length", "")                                        # an emptied box takes the length of the ribs again
+    page.click("#ribs [data-v='5']")
+    assert _ribs_and_length(page) == ("5", "12.5")
+    page.select_option("#profile", "pork-loin")
+    assert page.input_value("#length") == "10"
+    assert not problems, problems
+    page.close()
+
+
 def test_debrief_cook_this_again_opens_setup_with_its_settings(browser, live_one_oven):
     base, hub, _ = live_one_oven
     cid = _past_cook(hub, "good one", pull_temp_f=145, low_oven_f=310)
@@ -9080,6 +9238,9 @@ def test_a_past_cook_downloads_as_a_zip_without_its_crew(browser, live):
         assert "rtl433_raw.jsonl" not in z.namelist()
     page.wait_for_function("document.getElementById('exportMsg').textContent === 'Download started'")
     assert page.locator("#exportBtn").is_enabled()
+    page.get_by_role("link", name="How to share this cook").click()
+    page.wait_for_selector("#share-cook[open]")
+    assert re.fullmatch(r"mailto:[\w.+-]+@[\w-]+(\.[\w-]+)+", page.get_attribute("#share-cook a[href^=mailto]", "href"))   # a real address
     page.close()
     assert not problems, problems
 

@@ -165,7 +165,7 @@ def reading_from_dict(d: dict[str, Any]) -> Reading:
 
 @dataclass(frozen=True)
 class BadLine:
-    """A line of `readings.jsonl` that is not a usable reading."""
+    """A line of `readings.jsonl` that is not a usable reading, or one of `events.jsonl` that is not JSON."""
     line: int       # as an editor counts them, from 1: blank and bad lines count too
     raw: bytes      # without its line break
     why: str
@@ -196,6 +196,30 @@ def event_to_dict(e: PhaseEvent) -> dict[str, Any]:
 def event_from_dict(d: dict[str, Any]) -> PhaseEvent:
     return PhaseEvent(t=datetime.fromisoformat(d["t"]), phase=Phase(d["phase"]),
                       oven_setpoint_f=d.get("oven_setpoint_f"), note="" if d.get("note") is None else str(d["note"]))
+
+
+def parse_events(data: bytes) -> tuple[list[dict[str, Any]], list[BadLine]]:
+    """(the events in an `events.jsonl` as dicts, the lines that are not JSON, such as one cut short by a power cut: #650).
+    A line that is JSON but no event is not judged here: `event_from_dict` raises on it, and that refuses the cook."""
+    good, bad = [], []
+    for n, raw in enumerate(data.splitlines(), 1):
+        if not raw.strip():
+            continue
+        try:
+            good.append(json.loads(raw.decode("utf-8")))
+        except (ValueError, RecursionError) as e:
+            bad.append(BadLine(n, raw, str(e)[:200]))
+    return good, bad
+
+
+def append_lines(path: Path, objs: list[dict[str, Any]]) -> None:
+    """Add a JSON line for each of `objs`. A last line cut short by a crash does not take the next one with it."""
+    with open(path, "a+b") as f:   # every write goes to the end
+        if f.seek(0, os.SEEK_END):
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                f.write(b"\n")
+        f.write("".join(json.dumps(o) + "\n" for o in objs).encode("utf-8"))
 
 
 def _slug(s: str) -> str:
@@ -312,18 +336,10 @@ class CookStore:
         return sorted(out, key=lambda c: c.t)   # stable: changes in the same moment stay in the order they were made
 
     def append_plan_changes(self, cid: str, changes: list[dict[str, Any]]) -> None:
-        """Add lines to plans.jsonl. A last line cut short by a crash does not take the next one with it."""
-        with open(self.path(cid) / PLANS_FILE, "a+b") as f:   # every write goes to the end
-            if f.seek(0, os.SEEK_END):
-                f.seek(-1, os.SEEK_END)
-                if f.read(1) != b"\n":
-                    f.write(b"\n")
-            f.write("".join(json.dumps(c) + "\n" for c in changes).encode("utf-8"))
+        append_lines(self.path(cid) / PLANS_FILE, changes)
 
     def _append(self, cid: str, name: str, obj: dict[str, Any]) -> None:
-        with open(self.path(cid) / name, "a", encoding="utf-8") as f:
-            f.write(json.dumps(obj) + "\n")
-            f.flush()
+        append_lines(self.path(cid) / name, [obj])
 
     def append_reading(self, cid: str, r: Reading) -> None:
         self._append(cid, "readings.jsonl", reading_to_dict(r))
@@ -335,18 +351,19 @@ class CookStore:
         self._append(cid, "predictions.jsonl", p.to_dict())
 
     def rewrite_readings(self, cid: str, readings: list[Reading]) -> None:
-        """Replace the readings. Lines that could not be read stay in the file, at the same line number where the
-        file is still long enough: they are the user's data, and a warning may have named them."""
-        lines = [json.dumps(reading_to_dict(r)) for r in readings]
-        for b in self.bad_readings(cid):
-            lines.insert(b.line - 1, b.raw.decode("utf-8", errors="surrogateescape"))
-        with open(self.path(cid) / "readings.jsonl", "w", encoding="utf-8", errors="surrogateescape") as f:
-            f.writelines(line + "\n" for line in lines)
+        self._rewrite(cid, "readings.jsonl", [reading_to_dict(r) for r in readings], self.bad_readings(cid))
 
     def rewrite_events(self, cid: str, events: list[PhaseEvent]) -> None:
-        with open(self.path(cid) / "events.jsonl", "w", encoding="utf-8") as f:
-            for e in events:
-                f.write(json.dumps(event_to_dict(e)) + "\n")
+        self._rewrite(cid, "events.jsonl", [event_to_dict(e) for e in events], self.bad_events(cid))
+
+    def _rewrite(self, cid: str, name: str, objs: list[dict[str, Any]], bad: list[BadLine]) -> None:
+        """Replace the lines of a log. Lines that could not be read stay in the file, at the same line number where the
+        file is still long enough: they are the user's data, and a warning may have named them."""
+        lines = [json.dumps(o) for o in objs]
+        for b in bad:
+            lines.insert(b.line - 1, b.raw.decode("utf-8", errors="surrogateescape"))
+        with open(self.path(cid) / name, "w", encoding="utf-8", errors="surrogateescape") as f:
+            f.writelines(line + "\n" for line in lines)
 
     @staticmethod
     def _read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -370,8 +387,21 @@ class CookStore:
         """The lines of `readings.jsonl` that `load` skips. `load` itself says nothing: the pages call it all the time."""
         return self._read_readings(cid)[1]
 
+    def _read_events(self, cid: str) -> tuple[list[dict[str, Any]], list[BadLine]]:
+        path = self.path(cid) / "events.jsonl"
+        return parse_events(path.read_bytes()) if path.exists() else ([], [])
+
+    def events(self, cid: str) -> list[PhaseEvent]:
+        """The cook's events. Raises on a line that is JSON but no event; `bad_events` lists the lines it skips."""
+        return [event_from_dict(x) for x in self._read_events(cid)[0]]
+
+    def bad_events(self, cid: str) -> list[BadLine]:
+        """The lines of `events.jsonl` that `load` skips. One may be a pull or another phase, so a resume must say so."""
+        return self._read_events(cid)[1]
+
     def load(self, cid: str) -> tuple[Roast, CookPlan, list[Reading], list[PhaseEvent]]:
-        """The cook. Damaged readings are skipped (`bad_readings` lists them); any other damage raises."""
+        """The cook. Damaged readings (`bad_readings` lists them) and event lines that are not JSON (`bad_events`) are
+        skipped; any other damage raises."""
         d = self.path(cid)
         if not d.exists():
             raise FileNotFoundError(f"No cook {cid!r} in {self.root}")
@@ -382,7 +412,7 @@ class CookStore:
         plan = self.load_plan(cid)
         # cooks logged before the live filter existed can hold spikes
         readings = drop_spikes(self._read_readings(cid)[0])
-        events = [event_from_dict(x) for x in self._read_jsonl(d / "events.jsonl")]
+        events = self.events(cid)
         return roast, plan, readings, events
 
     def load_predictions(self, cid: str) -> list[dict[str, Any]]:

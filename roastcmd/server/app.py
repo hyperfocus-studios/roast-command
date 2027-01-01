@@ -39,7 +39,7 @@ from ..probe_names import first_word
 from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, NameRefused, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict, roast_to_dict
-from ..words import skipped_readings
+from ..words import CHECK_PHASE, MARK_IN, skipped_events, skipped_readings
 from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
 from .guard import BodyTooLarge, Guard, read_json
@@ -172,6 +172,10 @@ class Slot:
         self.predicting = False
         self.steps_failed = False
         self.pushing = False
+        # after an undo the pages need the whole reading history again: nothing else takes a reading off them (#649)
+        self.resend = False      # the next push is a snapshot, not a state
+        self.resending = False   # it is being made: new readings and the next forecast wait for it
+        self.last_undo = 0.0
         self.last_pred_real = 0.0
         self.last_pred_virtual: datetime | None = None
         self.last_state = 0.0
@@ -594,6 +598,9 @@ class Hub:
                 sl.dirty = True
                 if ev.get("reason") in ("event", "plan", "undo"):
                     sl.predict_now = True
+                if ev.get("reason") == "undo":
+                    sl.dirty = sl.resend = True
+                    sl.last_undo = time.monotonic()
 
     def heard(self, full: bool = False) -> dict[str, Any]:
         """The devices the radio hears that send a temperature, ours first (#114). Without the control key only our own
@@ -956,21 +963,36 @@ class Hub:
             self._empty_state = 0.0  # push the no-cook State to bare sockets now
 
     async def _push_state(self, sl: Slot) -> None:
+        """Send a cook's State to its pages: after an undo as a snapshot, with every reading, so that the undone one goes."""
+        full = sl.resending
         try:
-            sl.dirty = False
+            sl.dirty = sl.resend and not full   # an undo since this push was planned: a snapshot follows it
             sl.last_state = time.monotonic()
-            st = await asyncio.to_thread(self.state, False, sl.cid)
+            if full:
+                with self._mx:   # those waiting to be sent will be in the snapshot, or are undone; later ones follow it (one may be in both)
+                    sl.resend, sl.readings = False, []
+            st = await asyncio.to_thread(self.state, full, sl.cid)
             if self.slots.get(sl.cid) is not sl:
                 return
             out = {}
             for ctl in (False, True):
                 st["can_control"] = ctl
-                out[ctl] = dumps({"type": "state", "state": st})
+                out[ctl] = dumps({"type": "snapshot" if full else "state", "state": st})
             self.broadcast(out, cook=sl.cid)
+            full = False
         except CookLookupError:
             pass
         finally:
-            sl.pushing = False
+            sl.resend = sl.resend or full   # not sent: the next push tries again
+            sl.pushing = sl.resending = False
+
+    def resend_if_undone(self, cook_id: str | None, since: float) -> None:
+        """An undo while a page was connecting: its snapshot may have the undone reading, and the one sent for the undo may
+        have missed it. Send another."""
+        with self._mx:
+            sl = self.slots.get(cook_id) if cook_id else None
+            if sl is not None and sl.last_undo >= since:
+                sl.resend = sl.dirty = True
 
     def _push_empty(self) -> None:
         self._empty_state = time.monotonic()
@@ -1020,19 +1042,24 @@ class Hub:
         if not slots and time.monotonic() - self._empty_state >= STATE_HEARTBEAT_S:
             self._push_empty()
         for sl in slots:
-            if sl.readings and time.monotonic() - sl.last_readings >= READINGS_EVERY_S:
+            if sl.readings and not sl.resending and time.monotonic() - sl.last_readings >= READINGS_EVERY_S:
                 sl.last_readings = time.monotonic()
                 with self._mx:
                     rs, sl.readings = sl.readings, []
-                m = dumps({"type": "readings", "readings": [reading_to_dict(r) for r in rs]})
-                self.broadcast({False: m, True: m}, cook=sl.cid)
+                kept = {id(r) for r in list(sl.session.eng.readings)}   # an undo can come before its reading was sent
+                if rs := [r for r in rs if id(r) in kept]:
+                    m = dumps({"type": "readings", "readings": [reading_to_dict(r) for r in rs]})
+                    self.broadcast({False: m, True: m}, cook=sl.cid)
             self._check_steps(sl)
-            if self._predict_due(sl):
+            if sl.resend and sl.dirty and not sl.pushing:   # before the forecast, which can hold the cook's lock for seconds
+                sl.pushing = sl.resending = True
+                asyncio.create_task(self._push_state(sl))
+            if not (sl.resending or sl.resend and sl.dirty) and self._predict_due(sl):   # not dirty: the snapshot failed, go on
                 sl.predicting, sl.predict_now = True, False
                 sl.last_pred_real, sl.last_pred_virtual = time.monotonic(), sl.session.now()
                 asyncio.create_task(self._predict(sl))
             if not sl.pushing and (sl.dirty or time.monotonic() - sl.last_state >= STATE_HEARTBEAT_S):
-                sl.pushing = True
+                sl.pushing, sl.resending = True, sl.resend
                 asyncio.create_task(self._push_state(sl))
 
     def _check_steps(self, sl: Slot) -> None:
@@ -1251,7 +1278,7 @@ class Hub:
             return cid, []
         with _load_errors(cid):
             eng = self.store.load_engine(cid)
-            bad = self.store.bad_readings(cid)
+            bad, lost = self.store.bad_readings(cid), self.store.bad_events(cid)
         notes: dict[str, str] = {}   # probe id -> note
         with self._mx:
             with _load_errors(cid):   # before a probe is given: a cook that does not load must not hold any
@@ -1281,9 +1308,14 @@ class Hub:
             s.notice(text, "warn", about=("lost", pid))
         if bad:
             s.notice(skipped_readings([b.line for b in bad]), "warn")
-            logging.getLogger("roastcmd.server").warning(
-                "cook %s: skipped %d damaged line(s) of readings.jsonl: %s%s", cid, len(bad),
-                "; ".join(f"line {b.line}: {b.why}" for b in bad[:5]), "; ..." if len(bad) > 5 else "")
+        if lost:
+            todo = MARK_IN if eng.phase_at(now) == Phase.SETUP else CHECK_PHASE
+            s.notice(f"{todo} {skipped_events([b.line for b in lost])}", "warn")
+        for name, lines in (("readings.jsonl", bad), ("events.jsonl", lost)):
+            if lines:
+                logging.getLogger("roastcmd.server").warning(
+                    "cook %s: skipped %d damaged line(s) of %s: %s%s", cid, len(lines), name,
+                    "; ".join(f"line {b.line}: {b.why}" for b in lines[:5]), "; ..." if len(lines) > 5 else "")
         return cid, list(notes.values())
 
     def shutdown(self) -> None:
@@ -1727,6 +1759,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         hub.tell_silences(c)
         hub.tell_overs(c)
         hub.send_recent(c, st, since)
+        hub.resend_if_undone(st["cook_id"], since)
         hub._roster_changed = True  # a cook may have started or closed since the snapshot
 
         async def sender():

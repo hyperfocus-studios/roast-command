@@ -65,7 +65,7 @@ fillSeg('ribs', [2, 3, 4, 5, 6, 7]);
 ['ribs', 'bone', 'conv', 'cold', 'uncovered'].forEach(id => $(id).addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   st[id] = parseFloat(b.dataset.v); press(id);
-  if (id === 'ribs') { st.length = Math.round(st.ribs * 2.25 * 2 + 2) / 2; $('length').value = st.length; }
+  if (id === 'ribs' && prof) { typed.add('ribs'); fillLength(prof); }
   changed();
 }));
 
@@ -164,14 +164,20 @@ function useMethod(from) {
   $('pullIn').value = custom ? st.pull : '';
   showPull();
 }
+// The length, until the cook types one: from the ribs they chose, on a cut that has them, else the cut's example. An emptied box is filled again.
+function fillLength(p) {
+  if ($('length').value === '') typed.delete('length');
+  if (typed.has('length')) return;
+  st.length = p.has_ribs && typed.has('ribs') ? Math.round(st.ribs * 2.25 * 2 + 2) / 2 : p.example[1];
+  $('length').value = st.length;
+}
 function useProfile(p) {
   prof = p;
   fillSeg('pull', p.pull_options.map(o => o[0]), '°');
   $('pull').insertAdjacentHTML('beforeend', '<button type="button" data-v="custom">Custom</button>');
   serving = false; st.serve = null; $('serveIn').value = ''; $('serveIn').min = Math.max(90, Math.ceil(p.safe_temp_f || 0)); showBy();
   useMethod(p);   // a custom pull belongs to the cut it was typed for: this clears it
-  SIZE.forEach((k, i) => { if (!typed.has(k)) { st[k] = p.example[i]; if (k === 'weight') { entered = { lb: String(st.weight), oz: '', unit: 'lb' }; showWeight(); } else $(k).value = st[k]; } });
-  if (p.has_ribs && !typed.has('weight')) { st.ribs = 4; press('ribs'); }
+  SIZE.forEach((k, i) => { if (k === 'length') fillLength(p); else if (!typed.has(k)) { st[k] = p.example[i]; if (k === 'weight') { entered = { lb: String(st.weight), oz: '', unit: 'lb' }; showWeight(); } else $(k).value = st[k]; } });
   $('probeHint').textContent = `Insert it ${p.probe_hint}.`;
   $('ovenLabel').textContent = hasSear(p) ? 'Low oven set point' : 'Oven set point';
   document.querySelectorAll('[data-sear]').forEach(el => el.toggleAttribute('hidden', !hasSear(p)));
@@ -252,7 +258,8 @@ async function loadProfiles() {
     const c = await getProfiles();
     profiles = c.profiles;
     $('profile').innerHTML = profiles.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
-    useProfile(profiles.find(p => p.id === c.default) || profiles[0]);
+    const asked = new URLSearchParams(location.search).get('profile');   // "Plan this cut" on the Cuts page (#577)
+    useProfile(profiles.find(p => p.id === asked) || profiles.find(p => p.id === c.default) || profiles[0]);
     $('profile').disabled = false;
     if (loadFailed) { loadFailed = false; msg(''); }
     render(null); fetchPreview(); copyWanted();
@@ -415,10 +422,10 @@ function drawPic() {
   <rect x="64" y="${144 - H}" width="${L - 8}" height="${H * .35}" rx="${H / 5}" fill="#a5673d" opacity=".6"/>`;
   if (st.bone) for (let i = 0; i < ribs; i++) { const x = 60 + (i + .5) * L / ribs; s += `<path d="M${x - 5},${140 - H * .2} q2,30 -4,34 q-6,2 -6,-4 q1,-14 -2,-28z" fill="#efe4cc" stroke="#8a7656" transform="translate(6,0)"/>`; }
   s += `<g stroke="var(--ink2)" fill="var(--ink2)" font-size="14"><line x1="60" y1="${top}" x2="${60 + L}" y2="${top}"/><path d="M60,${top} l7,-4 v8z M${60 + L},${top} l-7,-4 v8z"/></g>
-  <text x="${60 + L / 2}" y="${top - 8}" text-anchor="middle" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${st.length} in${ribs ? ` · ${ribs} ribs` : ''}</text>
+  <text x="${60 + L / 2}" y="${top - 8}" text-anchor="middle" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${Number(st.length)} in${ribs ? ` · ${ribs} ribs` : ''}</text>
   <ellipse cx="${60 + L * .55}" cy="${140 - H / 2}" rx="7" ry="${H / 2 + 6}" fill="none" stroke="var(--rc-status-warn)" stroke-width="2.5" stroke-dasharray="6 4"/>
-  <text x="${70 + L}" y="${140 - H / 2 + 24}" fill="var(--rc-status-warn)" font-size="15" font-weight="600">girth ${st.girth} in</text>
-  <text x="${70 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${weightText()}</text>`;
+  <text x="${70 + L}" y="${140 - H / 2 + 24}" fill="var(--rc-status-warn)" font-size="15" font-weight="600">girth ${Number(st.girth)} in</text>
+  <text x="${70 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${esc(weightText())}</text>`;
   $('pic').innerHTML = prof && prof.cut === 'chicken' ? chickenPic(L, H) : rack ? rackPic(L) + s : s;
 }
 
@@ -436,10 +443,10 @@ function chickenPic(L, H) {
   <path d="M${X(.5)},${Y(.52)} C${X(.56)},${Y(.86)} ${X(.3)},${Y(.98)} ${X(.18)},${Y(.74)} L${X(-.1)},${Y(.5)} q-9,2 -9,-6 q0,-7 8,-6 q1,-9 8,-6 q5,3 2,9 L${X(.22)},${Y(.46)} C${X(.34)},${Y(.34)} ${X(.46)},${Y(.36)} ${X(.5)},${Y(.52)}Z" fill="#8f4f26"/>
   <path d="M${X(.86)},${Y(.48)} C${X(.8)},${Y(.36)} ${X(.64)},${Y(.46)} ${X(.6)},${Y(.6)} C${X(.66)},${Y(.74)} ${X(.84)},${Y(.72)} ${X(.86)},${Y(.48)}Z" fill="#9b5a2c"/>
   <g stroke="var(--ink2)" fill="var(--ink2)"><line x1="${x0}" y1="${y0 - 10}" x2="${x0 + L}" y2="${y0 - 10}"/><path d="M${x0},${y0 - 10} l7,-4 v8z M${x0 + L},${y0 - 10} l-7,-4 v8z"/></g>
-  <text x="${x0 + L / 2}" y="${y0 - 18}" text-anchor="middle" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${st.length} in, neck to tail</text>
+  <text x="${x0 + L / 2}" y="${y0 - 18}" text-anchor="middle" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${Number(st.length)} in, neck to tail</text>
   <ellipse cx="${x0 + L * .55}" cy="${140 - H / 2}" rx="7" ry="${H / 2 + 6}" fill="none" stroke="var(--rc-status-warn)" stroke-width="2.5" stroke-dasharray="6 4"/>
-  <text x="${80 + L}" y="${140 - H / 2 + 24}" fill="var(--rc-status-warn)" font-size="15" font-weight="600">girth ${st.girth} in</text>
-  <text x="${80 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${weightText()}</text>`;
+  <text x="${80 + L}" y="${140 - H / 2 + 24}" fill="var(--rc-status-warn)" font-size="15" font-weight="600">girth ${Number(st.girth)} in</text>
+  <text x="${80 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${esc(weightText())}</text>`;
 }
 
 // ---------------------------------------------------------------- the cooker (#22, #432)

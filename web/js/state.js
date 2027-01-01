@@ -77,8 +77,11 @@ function setState(st, withReadings) {
   view.state = st;
   view._now0 = T(st.now); view._recv = performance.now();
   if (withReadings) {
-    view.series = {}; view.roles = {};
+    const again = view.lastReadingAt > 0;
+    view.series = {}; view.roles = {}; view.lastReadingAt = 0;   // nothing of a reading that was undone stays (#649)
     addReadings(st.readings || []);
+    // sent again, not new: it came as long ago as it was taken, so old data is still called stale
+    if (again) view.lastReadingRx = view.lastReadingAt && Date.now() - Math.max(0, view._now0 - view.lastReadingAt) / (st.speed || 1);
   }
   delete st.readings;
 }
