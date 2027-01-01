@@ -49,8 +49,8 @@ If a release turns out bad, run **Release yank** (see below). The fix is always 
 5. **Recommended: a GitHub App for the release workflows** (instead of `RELEASE_TOKEN`). The App is private: install it
    only on this repository, and it is not listed anywhere. Tokens it makes last about an hour and are made per run.
    - Create it under the organization (Organization settings > Developer settings > GitHub Apps > New). Name
-     for the organization, not this repository (say `Roast Mess Sergeant`; names are unique across GitHub and become the bot's
-     login, `roast-mess-sergeant[bot]`). The App can serve other repositories of the organization, but each one needs its own
+     for the organization, not this repository (say `Roast Command Mess Sergeant`; names are unique across GitHub and become the
+     bot's login, `roast-command-mess-sergeant[bot]`). The App can serve other repositories of the organization, but each one needs its own
      install, its own `release-app` environment and its own ruleset bypass. The key is the same everywhere, so rotate it
      in every repository. Homepage the organization or this repository, **untick Webhook > Active**, "Where can this be installed":
      **Only on this account**.
