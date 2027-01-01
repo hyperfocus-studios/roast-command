@@ -18,6 +18,9 @@ nav.rail a,nav.rail .item,nav.rail .fold,nav.rail button{display:flex;align-item
   background:none;border:0;font:600 15px var(--font);cursor:pointer;white-space:nowrap;text-decoration:none;position:relative;flex:none}
 nav.rail svg{width:24px;height:24px}   /* also the cog, which settings.css draws smaller elsewhere */
 nav.rail .t{overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* the name of a cook that shares its profile with another one is never cut: its end may be what tells them apart */
+html:not(.rail-icons) nav.rail a.tagged{height:auto;min-height:var(--row);padding-block:6px}
+html:not(.rail-icons) nav.rail a.tagged .t{white-space:normal;overflow-wrap:anywhere;line-height:1.25}
 html.rail-icons nav.rail .t,html.rail-icons nav.rail .grp{opacity:0;pointer-events:none}
 nav.rail a:hover,nav.rail .fold:hover{color:var(--ink);background:var(--panel2)}
 nav.rail a[aria-current="page"]{color:var(--ink);background:var(--panel2);box-shadow:inset 3px 0 0 var(--p1)}

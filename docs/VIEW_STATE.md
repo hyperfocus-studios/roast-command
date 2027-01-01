@@ -89,6 +89,7 @@ closed. A page that gets either should let the person pick a cook (the overview)
   ],
   "cooks": [                          // active cooks, in the order they were started
     { "cook_id": "20261224-1340-rib", "name": "Prime rib, medium-rare",  // name: as State.cook_name
+      "tag": null,                    // what the name starts with while another active cook has the same one ("Rib 1"), else null
       "phase": "low_roast",           // null only while the cook has been busy since it started
       "profile": { /* as State.profile */ },
       "meat_f": 92.7,                 // coolest meat probe heard within 3 min, or null
@@ -121,7 +122,7 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     `readings` omitted. It is sent whenever the prediction, events, plan, phase or probe health
     change, and at least every 60 s;
   * `{"type": "notice", "id": str, "level": "info"|"warn"|"alarm", "text": str, "t": iso,
-    "cook_id": str|null, "cook_name": str|null}`
+    "cook_id": str|null, "cook_name": str|null, "cook_tag"?: str}`
     for radio relinks, dropouts, a stopped radio, command errors and similar, and the pull
     alerts from `roastcmd/alerts.py` (warn about 15 and 5 min before the forecast pull, alarm
     when the coolest meat probe reaches the pull temperature; and, at most twice, a `warn` that asks for a first meat
@@ -133,7 +134,8 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     holds it, and so is a radio notice about probes (the battery-change question and its answer):
     it goes once to each active cook holding one of those probes, so a shared air probe's question
     comes twice, once per cook; with no cook holding them it has a null `cook_id`. The text does not name the cook; with several cooks, pages should show
-    `cook_name` with it. `id` is unique across cooks.
+    `cook_name` with it. `cook_tag` ("Rib 1") is there only while another active cook has the same name: the cook's own
+    pages then start the text with it. `id` is unique across cooks.
     A page that connects later gets the `warn` notices of its cook from the last 15 minutes right after its snapshot, the
     time a warning's banner stays on a page (#470). They are the same notices, with the same `id` and `t`, and also
     `"age_s": number`, how long ago in real seconds they were sent. A page shows the banner for the time that is left,
@@ -224,7 +226,9 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "can_control": true,
   "cook_id": "20261224-1340-xmas",       // null = no active cook: pages show the setup prompt
   "cook_name": "Prime rib, medium-rare", // short name for this cook: the profile's name without
-                                         // " (changed)", else the cut's; null with no cook
+                                         // " (changed)", else the cut's; null with no cook. While another
+                                         // active cook has the same name, both start with what differs: the
+                                         // label, else the weight, else the id: "Rib 1 (Prime rib, medium-rare)"
   "phase": "low_roast",                  // setup|low_roast|rest|sear_preheat|sear|done
   "oven_setpoint_f": 250,
   "roast": { /* models.Roast as a dict */ },
@@ -703,7 +707,7 @@ A cook's notices are appended to `notices.jsonl` in its folder; notices that bel
 stopped, a question about a probe id) go to `app-notices.jsonl` in the cooks folder. One JSON object per line:
 `{id, level: "info"|"warn"|"alarm", text, t, cook_id, cook_name}` (`text` cut to 500 characters). A pull alarm also has
 `pull_alarm`: each repeat is kept as its own alert with the same `pull_alarm`, so a page can group them by `cook_id`
-and `pull_alarm` (the debrief's `log` does). `step_alert` is not kept. It is otherwise the
+and `pull_alarm` (the debrief's `log` does). `step_alert` and `cook_tag` are not kept. It is otherwise the
 notice as it was sent; nothing is added to `models.py`.
 
 Only that a notice **happened** is kept. Silencing or dismissing one is not recorded, and neither is `alarm_over` or `silenced`.

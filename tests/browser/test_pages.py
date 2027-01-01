@@ -1613,6 +1613,72 @@ def test_a_notice_from_another_cook_names_it(browser, live):
     page.close()
 
 
+@pytest.mark.parametrize("page_name, w", [("", 1512), ("phone.html", 390)])
+def test_two_cooks_with_one_profile_are_told_apart_on_every_page(browser, live, page_name, w):   # #651
+    base, hub, post = live
+    name, long = "Prime rib, medium-rare", "Christmas dinner for the 2"   # labels that differ only at the end
+    a = post("/api/cook", {**RIB, "label": long + "1", "probes": ["rib-1", "air-a"]})["cook_id"]
+    page, problems = _live_page(browser, w, 844)
+    page.goto(f"{base}/{page_name}?cook={a}&key={LIVE_KEY}")
+    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    hub.notice("Probe 1 silent", "warn", a)
+    page.locator(".banner-warn", has_text="Probe 1 silent").wait_for()
+    assert page.inner_text(".banner-warn .banner-text") == "Probe 1 silent"   # one cook: nothing added
+    b = post("/api/cook", {**RIB, "label": long + "2", "probes": ["rib-2", "loin-1"]})["cook_id"]
+    head = "#mission" if not page_name else "#cookName"
+    page.wait_for_function("([h, t]) => document.querySelector(h).textContent.includes(t)", arg=[head, f"{long}1 ({name})"], timeout=10000)
+    assert page.inner_text(head).count(long + "1") == 1
+    t = (datetime.now().astimezone() - timedelta(hours=3)).isoformat()
+    for cook in (a, b):
+        assert post(f"/api/cooks/{cook}/command", {"cmd": "in", "args": {"setpoint_f": 250}, "t": t})["ok"]
+        assert post(f"/api/cooks/{cook}/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 119}})["ok"]
+    page.wait_for_function("document.querySelectorAll('.banner-alarm').length === 2", timeout=20000)
+    said = sorted(page.locator(".banner-alarm .banner-text").all_inner_texts())
+    assert said[0].startswith(f"{long}1: Pull roast now") and said[1].startswith(f"{long}2 ({name}): Pull roast now"), said
+    assert f"{long}1: Pull roast now" in page.inner_text("#alarm") and page.inner_text("#alarm a.othercook") == f"{long}2 ({name})"
+    page.locator(".banner-alarm", has_text=f"{long}2 (").locator("button", has_text="Earlier").click()
+    page.locator(".banner-alarm", has_text=f"{long}2 ({name}): Pulled how long ago?").wait_for()
+    if page_name:   # the whole name is on the page, not cut at its end
+        assert page.evaluate("(e => e.scrollWidth <= e.clientWidth)(document.querySelector('#cookName'))")
+    assert page.evaluate("document.documentElement.scrollWidth") <= w
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")   # a third cook: the picker and the menu
+    page.wait_for_selector("#picker input[data-pick]")
+    assert f"{long}1 ({name}) and {long}2 ({name}) are running" in page.inner_text("#probeSub")
+    assert f"in {long}1 ({name})" in page.inner_text("#picker") and f"in {long}2 ({name})" in page.inner_text("#picker")
+    page.check('#picker input[data-pick="rib-2"]')
+    assert f"Moves here from {long}2 ({name})" in page.inner_text("#picker")
+    menu = page.locator("nav.rail a[data-section^='cook:'] .t")
+    assert menu.evaluate_all("es => es.map(e => e.textContent)") == [f"{long}1 ({name})", f"{long}2 ({name})"]
+    if w > 760:
+        assert menu.evaluate_all("es => es.every(e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight + 1)")
+    assert not problems, problems
+    page.close()
+
+
+def test_a_notice_from_before_the_second_cook_gets_the_new_name(browser, site):   # #651
+    page, problems = _open(browser, site, "index.html", 1280, 720)
+    got = page.evaluate("""async () => {
+      const s = await import('/js/state.js'), u = await import('/js/util.js'), v = s.store.view;
+      const n = { cook_id: 'b', cook_name: 'Rib', text: '<i>x</i>', other: true, rx: 1000 }, own = { ...n, other: false }, out = [];
+      const both = () => out.push(s.noticeText(n), s.noticeText(own));
+      v.overview = { cooks: [{ cook_id: 'b', name: 'Rib', tag: null }] }; v.overviewAsked = 2000; both();
+      v.overview = { cooks: [{ cook_id: 'b', name: 'Rib 1 (Rib)', tag: 'Rib 1' }] }; both();
+      Object.assign(n, { cook_tag: '9 lb roast', cook_name: '9 lb roast (Rib)' }); Object.assign(own, { cook_tag: '9 lb roast' }); both();
+      v.overviewAsked = 500; both();                      // an overview from before the notice
+      v.overview = { cooks: [] }; both();                  // the cook was closed
+      n.cook_name = '<b>1</b>'; own.cook_tag = '<b>1</b>';
+      return { out, html: [s.noticeHtml(n), s.noticeHtml(own)],
+        labels: ['20261224-1340-rib-1', '20261224-1340-rib-2', '2026-12-24_1340_xmas', '20261224-1340', '20261224-1340-2', '20261224-1340-5-rib-roast'].map(u.cookLabel) };
+    }""")
+    nine = ["9 lb roast (Rib): <i>x</i>", "9 lb roast: <i>x</i>"]
+    one = ["Rib 1 (Rib): <i>x</i>", "Rib 1: <i>x</i>"]
+    assert got["out"] == ["Rib: <i>x</i>", "<i>x</i>", *one, *one, *nine, *nine]
+    assert got["labels"] == ["Rib 1", "Rib 2", "Xmas", "", "", "5 rib roast"]
+    assert all("<b>1" not in h and "<i>" not in h and "&lt;b&gt;1" in h for h in got["html"]), got["html"]
+    assert not problems, problems
+    page.close()
+
+
 def _overdue(post, cook_id, hours=9):
     """In the oven for hours with nothing typed: the model alone says that the pull is due, and the alarm asks for a check."""
     t = (datetime.now().astimezone() - timedelta(hours=hours)).isoformat()

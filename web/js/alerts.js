@@ -161,7 +161,7 @@ function pullPrompt(id, n, error = '') {
   const notYet = () => { silence(id); hushed.add(nid(n)); if (!FIXTURE) snoozeAlarm(n, SNOOZE_MIN); };
   showBanner({ id, level: 'alarm', text: noticeText(n), facts: [n.pull_next.ask, ...(error ? [`Not sent: ${error}`] : [])], actions: [
     { label: 'Yes', run: () => answer(0) },
-    { label: 'Earlier', run: () => { earlierOpen.add(id); showBanner({ id, level: 'alarm', text: 'Pulled how long ago?', facts: [n.pull_next.ask],
+    { label: 'Earlier', run: () => { earlierOpen.add(id); showBanner({ id, level: 'alarm', text: noticeText({ ...n, text: 'Pulled how long ago?' }), facts: [n.pull_next.ask],
       actions: [...EARLIER_MIN.map(m => ({ label: m + ' min', run: () => answer(m) })), { label: 'Back', run: () => pullPrompt(id, n) }] }); } },
     { label: 'Not yet', run: notYet },
   ] });

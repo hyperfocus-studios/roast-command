@@ -362,7 +362,7 @@ def overview(st: dict) -> dict:
     p, probes = st["prediction"] or {}, st["probes"]
     meat = [x["last_temp_f"] for x in probes if x["role"] == "meat" and not x["stale"]]
     air = [x["last_temp_f"] for x in probes if x["role"] == "ambient" and not x["stale"]]
-    rib = {"cook_id": st["cook_id"], "name": st["cook_name"], "phase": st["phase"], "profile": st["profile"],
+    rib = {"cook_id": st["cook_id"], "name": st["cook_name"], "tag": None, "phase": st["phase"], "profile": st["profile"],
            "meat_f": min(meat) if meat else None, "oven_f": air[-1] if air else None,
            "oven_setpoint_f": st["oven_setpoint_f"], "pull_temp_f": st["plan"]["pull_temp_f"],
            "serve_temp_f": st["plan"].get("serve_temp_f"),
@@ -371,7 +371,7 @@ def overview(st: dict) -> dict:
            "probe_ids": [x["probe_id"] for x in probes], "attention": None}
     now = datetime.fromisoformat(st["now"])
     loin_id = "2026-12-24_1455_loin"
-    loin = {"cook_id": loin_id, "name": "Top loin, low and slow", "phase": "low_roast",
+    loin = {"cook_id": loin_id, "name": "Top loin, low and slow", "tag": None, "phase": "low_roast",
             "profile": display_info(Roast(weight_lb=4.0, length_in=10.0, girth_in=13.0, bone_in=False, cut="top_loin"),
                                     plan_for("top-loin-low-slow")),
             "meat_f": 104.3, "oven_f": 226.0, "oven_setpoint_f": 225.0, "pull_temp_f": 125.0, "serve_temp_f": None, "status": "behind",

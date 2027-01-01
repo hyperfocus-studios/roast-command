@@ -5,7 +5,7 @@
 // The panel is a non-modal <dialog>, so the page behind it keeps working. On the dashboard it covers part of the
 // right column and the countdown card stays in view. On a narrow screen it does cover the page, so it repeats
 // the alarms, "NOT SAFE" notes and countdown at its top, outside the part that scrolls.
-import { store } from './state.js';
+import { store, noticeText } from './state.js';
 import { getProfiles } from './commands.js';
 import { T, $, ampm, f0, f1, hasSear, pullTemp, restStyle, alarmNotes, warnNotes, linkStatus } from './util.js';
 
@@ -84,7 +84,7 @@ function render() {
   if (!st || !st.cook_id) { if (st) trigger.hidden = true; shut(); return; }
   if (!dlg.open) return;
   const notes = (st.prediction || {}).notes || [];
-  const alarmTexts = alarmNotes(notes).concat(V.notices.filter(n => n.level === 'alarm' && Date.now() - n.rx < 15 * 60000).map(n => n.text));
+  const alarmTexts = alarmNotes(notes).concat(V.notices.filter(n => n.level === 'alarm' && Date.now() - n.rx < 15 * 60000).map(noticeText));
   const warn = [...(V.conn === 'lost' ? ['CONNECTION LOST · RECONNECTING'] : []), ...alarmTexts, ...warnNotes(notes, 0)];   // 0: only the unsafe notes
   fill(alarms, [...new Set(warn)], t => el('div', '', t));
   const last = p => { const s = V.series[p.probe_id]; return s && s.length ? s[s.length - 1][1] : p.last_temp_f; };

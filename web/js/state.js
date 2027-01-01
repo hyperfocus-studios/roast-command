@@ -149,13 +149,23 @@ export function cookHref(cookId) {
   const page = /phone\.html$/.test(location.pathname) ? 'phone.html' : './';
   return withKey(page + '?cook=' + encodeURIComponent(cookId));
 }
+// Which cook a notice starts with: another cook's name, or this page's own cook's tag while another cook has the same
+// name ("Rib 1"). '' when the page already says it. The server makes names and tags (Hub.tag_of). A cook with the same name
+// may have started after the notice came, so a tag in a newer overview wins over what the notice says.
+function noticeWho(n) {
+  const c = n.cook_id && (view.overview?.cooks || []).find(x => x.cook_id === n.cook_id);
+  const now = c && c.tag && (!n.cook_tag || view.overviewAsked >= n.rx);
+  if (n.other) return (now ? c.name : n.cook_name) || n.cook_id;
+  return (now ? c.tag : n.cook_tag) || '';
+}
 // Notice text as HTML; a notice about another cook starts with that cook's name, linked to its page.
 export function noticeHtml(n) {
-  if (!n.other) return esc(n.text);
-  return `<a class="othercook" href="${esc(cookHref(n.cook_id))}">${esc(n.cook_name || n.cook_id)}</a>: ${esc(n.text)}`;
+  const who = noticeWho(n);
+  if (!who) return esc(n.text);
+  return `${n.other ? `<a class="othercook" href="${esc(cookHref(n.cook_id))}">${esc(who)}</a>` : esc(who)}: ${esc(n.text)}`;
 }
 // The same as plain text, for places that cannot hold a link.
-export const noticeText = n => (n.other ? (n.cook_name || n.cook_id) + ': ' : '') + n.text;
+export const noticeText = n => { const who = noticeWho(n); return (who ? who + ': ' : '') + n.text; };
 
 // The overview page lists every cook. Pages go there when the server says they must pick one.
 export function toOverview() { location.href = withKey('cooks.html'); }
@@ -219,7 +229,8 @@ let watching = false;
 export function watchCooks(everyMs = 30000) {
   if (watching) return; watching = true;
   const once = async () => {
-    try { view.overview = await getOverview(); emit('cooks'); } catch (e) { /* server busy or gone: try later */ }
+    const asked = Date.now();
+    try { view.overview = await getOverview(); view.overviewAsked = asked; emit('cooks'); } catch (e) { /* server busy or gone: try later */ }
   };
   once();
   if (!FIXTURE) setInterval(once, everyMs);
