@@ -1131,6 +1131,29 @@ def test_done_cook_that_is_not_safe_does_not_say_carve_and_enjoy(browser, site):
     page.close()
 
 
+@pytest.mark.parametrize("page_name,w,h,done", [("index.html", 1512, 860, "Carve and enjoy"), ("phone.html", 390, 844, "Carve and serve")])
+def test_a_done_bird_read_at_one_spot_says_so(browser, site, page_name, w, h, done):   # #647
+    one, maybe = "Only one spot was checked.", "Only one spot may have been checked."
+    st = json.loads((ROOT / "web/fixtures/state_safety.json").read_text(encoding="utf-8"))["one_spot"]   # as the server sends it
+    page = _open_state(browser, site, page_name, w, h, st, "#pullat" if page_name == "index.html" else "#rec .a")
+    said = lambda: " ".join(page.inner_text("#pullat" if page_name == "index.html" else "#rec").split())
+    assert "Ready to carve" in said() and one in said()
+    _change(page, "delete st.prediction.fitted_params.one_spot")         # an older server
+    assert done in said() and "spot" not in said()
+    for value, line in (("one", one), ("maybe", maybe)):
+        _change(page, f"st.prediction.fitted_params.one_spot = '{value}'")
+        text = said()
+        assert "Ready to carve" in text and line in text and done not in text and "thermometer" not in text
+        if page_name == "phone.html":   # the top card does not say "enjoy" above it
+            assert page.inner_text("#pa") == "Ready to carve"
+        assert page.evaluate("document.documentElement.scrollWidth") <= w
+    _change(page, "st.prediction.fitted_params.one_spot = null")
+    assert done in said() and "spot" not in said()
+    _change(page, "st.prediction.fitted_params.one_spot = 'one'; st.prediction.safety = 'not_yet'")   # the warning wins
+    assert "Check for 165°F before carving" in said() and "Ready to carve" not in said() and one not in said()
+    page.close()
+
+
 @pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
 @pytest.mark.parametrize("old", [False, True])
 def test_the_safety_examples_say_the_same_from_a_server_older_than_the_fields(browser, site, page_name, w, h, old):
@@ -8561,6 +8584,25 @@ def test_results_do_not_celebrate_a_cook_that_is_not_safe_yet(browser, site, rea
     assert ("NOT SAFE YET" if reached is False else "Safe temperature not confirmed") in text
     assert "165°F or higher" in text and "thermometer you trust" in text
     assert "Cook complete" not in text and "Steady Month" not in text and page.locator("#doneSound").count() == 0
+    page.context.close()
+
+
+@pytest.mark.parametrize("field,reached,line", [
+    ("one", True, "Only one spot was checked."), ("maybe", True, "Only one spot may have been checked."), (None, True, None),
+    ("absent", True, None), ("one", False, None), ("one", None, None)])
+def test_results_say_if_only_one_spot_of_a_bird_was_checked(browser, site, field, reached, line):   # #647
+    def chicken(d):
+        d["temps"].update(safe_temp_f=165.0, reached_safe=reached, one_spot=field)
+        if field == "absent":   # an older server
+            del d["temps"]["one_spot"]
+    page, problems = _results_fixture(browser, site, chicken, w=390, h=844)
+    text = page.text_content("#doneRoot")
+    assert ("Only one spot" in text) == (line is not None) and (line or "") in text
+    assert (page.locator(".warnbox").count() == 0) == (reached is True)   # a plain line, not the warning box
+    if reached:
+        page.wait_for_selector("#doneAcc .earned")
+        assert "Cook complete" in page.text_content("#doneRoot")
+    assert not problems, problems
     page.context.close()
 
 

@@ -142,6 +142,19 @@ def still_settling(readings: Iterable[Reading], probe_id: str, confirmed: Iterab
     return max(steps) <= 0 and steps[-1] < -COOLING_F
 
 
+def dipped(readings: Iterable[Reading]) -> bool:
+    """Did one probe's readings fall by more than SAME_SPOT_F and then climb by more than that again? Meat does not, so the probe was
+    out of it or in another spot in between (#647). `moved_probes` leaves this alone: it ends no higher than it was."""
+    top = low = None
+    for r in readings:
+        if top is None or r.temp_f > top:
+            top = low = r.temp_f
+        low = min(low, r.temp_f)
+        if top - low > SAME_SPOT_F and r.temp_f - low > SAME_SPOT_F:
+            return True
+    return False
+
+
 def moved_probes(readings: Iterable[Reading], confirmed: Iterable[tuple[datetime, str]] = (),
                  slips: list[tuple[ProbeMove, datetime]] | None = None) -> tuple[list[Reading], dict[str, ProbeMove]]:
     """(meat readings that can be trusted, probe_id -> its move while it is in doubt).

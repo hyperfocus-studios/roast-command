@@ -1,5 +1,5 @@
 // Phone status view (mock-up mobile.html) on the shared data layer. Read-only unless the key grants control.
-import { LEAVE_PROBE, STALLED, carveCheck } from './words.js';
+import { LEAVE_PROBE, STALLED, carveCheck, oneSpot } from './words.js';
 import { store, COOK, noticeHtml, watchCooks } from './state.js';
 import { command, relinkButtons, bindRelinkButtons, relinkQuestions, drawMoved, bindMoved } from './commands.js';
 import { initAlerts } from './alerts.js';
@@ -63,7 +63,7 @@ function render() {
   $('chip').textContent = phaseName(st) + (st.oven_setpoint_f != null ? ' · ' + f0(st.oven_setpoint_f) + '°F' : '');
   $('countL').textContent = target(d)[0];
   const final = finalRest(st, d.pt), peak = final ? null : st.peak_temp_f, noSear = peakLeavesOut(st);   // the peak of the first rest no longer applies after the sear
-  $('pa').innerHTML = d.phase === 'low_roast' && pullDue(P)?.since ? `Due since ${ampm(T(pullDue(P).since))} <span>(estimated) at ${pullTemp(plan)}</span>` : d.phase === 'low_roast' || d.phase === 'setup' ? `Pull at ${ampm(d.pull)} <span>at ${pullTemp(plan)}</span>` : d.phase === 'done' ? 'Carve and enjoy' : `Pulled ${ampm(d.pt.actual.rest)}${peak != null ? ` <span>· expected peak ${f1(peak)}°F${noSear}</span>` : ''}`;
+  $('pa').innerHTML = d.phase === 'low_roast' && pullDue(P)?.since ? `Due since ${ampm(T(pullDue(P).since))} <span>(estimated) at ${pullTemp(plan)}</span>` : d.phase === 'low_roast' || d.phase === 'setup' ? `Pull at ${ampm(d.pull)} <span>at ${pullTemp(plan)}</span>` : d.phase === 'done' ? (!notYetSafe(st) && oneSpot(P.fitted_params?.one_spot) ? 'Ready to carve' : 'Carve and enjoy') : `Pulled ${ampm(d.pt.actual.rest)}${peak != null ? ` <span>· expected peak ${f1(peak)}°F${noSear}</span>` : ''}`;
   if (d.lo != null && d.hi != null && ['low_roast', 'setup'].includes(d.phase)) {
     const a = Math.min(d.lo, d.latest ?? d.lo) - 20 * MIN, b = Math.max(d.hi, d.latest ?? d.hi) + 20 * MIN, x = v => ((v - a) / (b - a) * 100).toFixed(1) + '%';
     $('rng').hidden = false;
@@ -137,8 +137,9 @@ function renderNext(d) {
     else { a = `Out at ${ampm(end)}`; why = `${f0(plan.sear_min)} min sear for the crust.`; }
   }
   else if (d.phase === 'done') {
-    a = notYetSafe(st) ? `Check for ${f0(safe)}°F before carving` : 'Carve and serve';
-    why = (notYetSafe(st) ? `${carveCheck(spot, safe, both)} ${STALLED} ` : '') + (st.peak_temp_f != null ? `Expected peak if left to rest: ${f1(st.peak_temp_f)}°F${peakLeavesOut(st)}.` : '');
+    const one = oneSpot(P.fitted_params?.one_spot);
+    a = notYetSafe(st) ? `Check for ${f0(safe)}°F before carving` : one ? 'Ready to carve' : 'Carve and serve';
+    why = (notYetSafe(st) ? `${carveCheck(spot, safe, both)} ${STALLED} ` : one ? one + ' ' : '') + (st.peak_temp_f != null ? `Expected peak if left to rest: ${f1(st.peak_temp_f)}°F${peakLeavesOut(st)}.` : '');
   }
   if (st.can_control) {
     if (r && d.phase === 'low_roast' && !info) btns += `<button data-act="sp" data-sp="${r.oven_setpoint_f}">Done, oven at ${f0(r.oven_setpoint_f)}°F</button>`;
