@@ -15,7 +15,8 @@ name: Release tag
 # Settings > Environments (see docs/RELEASING.md). A tag cannot be taken back, so it asks once more before it is made.
 #
 # A tag pushed with the workflow's own token does not start other workflows. So this one starts Release itself, unless
-# the secret RELEASE_TOKEN (a token that can push tags) is set: a push with that token starts Release as usual.
+# the App of the repository is set up (variable RELEASE_APP_ID, secret RELEASE_APP_PRIVATE_KEY of the environment
+# `release-app`) or the secret RELEASE_TOKEN (a token that can push tags) is set: a push with either starts Release as usual.
 on:
   workflow_dispatch:
     inputs:
@@ -250,6 +251,8 @@ jobs:
     if: ${{ !cancelled() && needs.check.result == 'success' && (needs.approve.result == 'success' || needs.approve.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # No reviewers here (the approval is the job `approve`). The environment only holds the App's key, and is limited to master.
+    environment: release-app
     permissions:
       contents: write
       actions: write
@@ -259,15 +262,23 @@ jobs:
       BRANCH: ${{ needs.check.outputs.branch }}
       SHA: ${{ needs.check.outputs.sha }}
       GH_TOKEN: ${{ github.token }}
-      RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
     steps:
+      - name: Token of the release App
+        id: app
+        if: ${{ vars.RELEASE_APP_ID != '' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: master
           fetch-depth: 0
-          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+          token: ${{ steps.app.outputs.token || secrets.RELEASE_TOKEN || github.token }}
       - name: The branch has not moved since the checks
         shell: bash
+        env:
+          RELEASE_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_TOKEN }}
         run: |
           set -euo pipefail
           git fetch --no-tags origin "$BRANCH"
@@ -293,6 +304,8 @@ jobs:
           fi
       - name: Start the Release workflow
         shell: bash
+        env:
+          RELEASE_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_TOKEN }}
         run: |
           set -euo pipefail
           if [ -n "$RELEASE_TOKEN" ]; then

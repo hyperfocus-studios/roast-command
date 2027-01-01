@@ -35,6 +35,8 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.display_title, 'Release verify v') && !contains(github.event.workflow_run.display_title, '-rc.')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # No reviewers: the environment only holds the App's key, and is limited to master.
+    environment: release-app
     permissions:
       contents: write
       pull-requests: write
@@ -45,6 +47,13 @@ jobs:
       GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
       WORKFLOW_TOKEN: ${{ github.token }}
     steps:
+      - name: Token of the release App
+        id: app
+        if: ${{ vars.RELEASE_APP_ID != '' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: master
@@ -52,6 +61,8 @@ jobs:
       - name: Work out what master needs
         id: plan
         shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_TOKEN || github.token }}
         run: |
           set -euo pipefail
           if ! [[ "$GIVEN" =~ (^|[[:space:]])v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
@@ -77,6 +88,7 @@ jobs:
         if: steps.plan.outputs.next == '' && steps.plan.outputs.compose == ''
         shell: bash
         env:
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_TOKEN || github.token }}
           VERSION: ${{ steps.plan.outputs.version }}
           NUMBER: ${{ steps.plan.outputs.number }}
         run: |
@@ -96,6 +108,7 @@ jobs:
           NEXT: ${{ steps.plan.outputs.next }}
           COMPOSE: ${{ steps.plan.outputs.compose }}
           NUMBER: ${{ steps.plan.outputs.number }}
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_TOKEN || github.token }}
         run: |
           set -euo pipefail
           r="$GITHUB_REPOSITORY"
@@ -157,7 +170,12 @@ jobs:
           # Merge it by itself once the required checks pass and the ruleset's approval is in. This needs Settings >
           # General > "Allow auto-merge"; without it the pull request is merged by hand, as before.
           merge="Merging it closes this issue."
-          if gh pr merge "$url" --auto --merge; then
+          # Only these two files may change under auto-merge: anything else (a reused branch someone pushed to) is left to a person
+          files="$(gh api "repos/$r/pulls/${url##*/}/files" --paginate --jq '.[].filename')"
+          if [ -n "$(printf '%s\n' "$files" | grep -vxE 'roastcmd/__init__\.py|compose\.yaml' || true)" ]; then
+            echo "::warning::the pull request changes more than roastcmd/__init__.py and compose.yaml: no auto-merge."
+            merge="It changes more than \`roastcmd/__init__.py\` and \`compose.yaml\`, so it is **not** set to merge by itself: read it first."
+          elif gh pr merge "$url" --auto --merge; then
             merge="It is set to merge by itself once the checks pass and it has the approval the ruleset asks for; that approval is the one thing left to do. Merging closes this issue."
           else
             echo "::warning::could not turn on auto-merge (Settings > General > Allow auto-merge?). Merge $url by hand."

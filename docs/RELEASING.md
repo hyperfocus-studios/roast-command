@@ -46,9 +46,29 @@ If a release turns out bad, run **Release yank** (see below). The fix is always 
    Issues and Actions read and write. With it, tags and pull requests are made as a person would make them: the tag push
    starts Release, and the pull request starts its own checks. Set it if step 3 or the checks on the Release after pull
    request give you trouble. Do not give it more than that.
-5. **The image must be public** (Packages > roast-command > Package settings > Visibility). Release verify pulls it
+5. **Recommended: a GitHub App for the release workflows** (instead of `RELEASE_TOKEN`). The App is private: install it
+   only on this repository, and it is not listed anywhere. Tokens it makes last about an hour and are made per run.
+   - Create it under the organization (Organization settings > Developer settings > GitHub Apps > New). Name
+     `roast-command-release`, homepage the repository, **untick Webhook > Active**, "Where can this be installed":
+     **Only on this account**.
+   - Repository permissions: **Contents** read and write, **Pull requests** read and write, **Issues** read and write,
+     **Actions** read and write, **Metadata** read. Nothing else.
+   - Generate a private key (it downloads a `.pem`), then install the App on this repository only.
+   - Settings > Environments > New environment `release-app`: no reviewers, Deployment branches "Selected branches and
+     tags": `master`. Add the secret `RELEASE_APP_PRIVATE_KEY` (the whole `.pem`) to that environment. Add the **variable**
+     `RELEASE_APP_ID` (the App ID, not secret) under Settings > Secrets and variables > Actions > Variables.
+   - Rulesets: in **Protect master** add the App under Bypass list with "**For pull requests only**". Not "always": it
+     must not push to master. Leave **Protect release tags** as it is, unless its tag push is refused (then add the App there).
+   - Delete the `.pem` from your machine once it is stored. If a person who had the key leaves, generate a new key and
+     remove the old one (the App's settings page).
+   Without `RELEASE_APP_ID` the workflows use `RELEASE_TOKEN`, then the workflow's own token, as before. With the App: Release
+   tag pushes the tag as the App (which starts Release), Release after opens the bump pull request as the App (which starts
+   its checks and lets auto-merge go ahead without a person's approval), and it turns on auto-merge only when the pull
+   request changes nothing but `roastcmd/__init__.py` and `compose.yaml`. The explicit starts of Release verify and Release
+   after stay as a safety net.
+6. **The image must be public** (Packages > roast-command > Package settings > Visibility). Release verify pulls it
    with no login, on purpose.
-6. **The four required checks** named in `release.yml` and `release-tag.yml` (`pytest (windows-latest)`,
+7. **The four required checks** named in `release.yml` and `release-tag.yml` (`pytest (windows-latest)`,
    `pytest (ubuntu-latest)`, `unused and undefined names`, `browser smoke test`) must match the "Protect master" ruleset.
 
 ## Rulesets
