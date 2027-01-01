@@ -9238,6 +9238,9 @@ def test_a_past_cook_downloads_as_a_zip_without_its_crew(browser, live):
         assert "rtl433_raw.jsonl" not in z.namelist()
     page.wait_for_function("document.getElementById('exportMsg').textContent === 'Download started'")
     assert page.locator("#exportBtn").is_enabled()
+    page.get_by_role("link", name="How to share this cook").click()
+    page.wait_for_selector("#share-cook[open]")
+    assert re.fullmatch(r"mailto:[\w.+-]+@[\w-]+(\.[\w-]+)+", page.get_attribute("#share-cook a[href^=mailto]", "href"))   # a real address
     page.close()
     assert not problems, problems
 
