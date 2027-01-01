@@ -1,7 +1,7 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY, SCRUB, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions, drawMoved, bindMoved } from './commands.js';
-import { pullTemp, atServe, peakLeavesOut, MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, allOvens, hm, ampm, hms, clock, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pullNow, pullCount, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, finalRest, searEnd, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName, PHASE_NAME, isMarker } from './util.js';
+import { pullTemp, atServe, peakLeavesOut, MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, allOvens, hm, ampm, hms, clock, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, alarmNotes, noteList, pullDue, pullNow, pullCount, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, finalRest, searEnd, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName, PHASE_NAME, isMarker } from './util.js';
 import { lookFor } from './looks.js';
 import { restOvenText } from './rest-oven.js';
 import { initAlerts, soundKey, placeKey } from './alerts.js';
@@ -138,7 +138,7 @@ function recentNotices() { return V.notices.filter(n => Date.now() - n.rx < 15 *
 // and warn/alarm notes as one-line annunciators; info notes only go to the log ticker
 function renderAdvice(d) {
   const { P, st } = d;
-  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(a => `<b>${esc(a)}</b>`)
+  const alarms = alarmNotes(P.notes).map(a => `<b>${esc(a)}</b>`)
     .concat(recentNotices().filter(n => n.level === 'alarm' && !n.relink).map(n => `<b>${noticeHtml(n)}</b>`))
     .concat(relinkQuestions(st).map(q => `<b class="ask">${esc(q.text)}${relinkButtons(q, st.can_control)}</b>`));
   $('alarm').innerHTML = alarms.length ? `<div class="alarmcard">${alarms.join('')}</div>` : '';
@@ -501,7 +501,7 @@ function renderLog(d) {
     E.push([T(P.computed_at), 'ENGINE', `fit updated · status ${P.status}${f.chi2_red != null ? ' · chi2 ' + f.chi2_red : ''}${P.pull_time ? ' · pull p50 ' + hm(T(P.pull_time)) : ''}`]);
     if (P.pull_time_lo && P.pull_time_hi && d.phase === 'low_roast') E.push([T(P.computed_at) - 1000, 'ENGINE', `pull window ±${Math.round((T(P.pull_time_hi) - T(P.pull_time_lo)) / 2 / MIN)} min`]);
     if (P.recommendation) E.push([T(P.computed_at) - 2000, 'PLANNER', (/^keep/i.test(P.recommendation.action) ? '' : 'w:') + P.recommendation.action.toLowerCase()]);
-    (P.notes || []).forEach((n, i) => E.push([T(P.computed_at) - 3000 - i, 'PROBES', (noteLevel(n) === 'info' ? '' : 'w:') + n]));
+    noteList(P.notes).forEach((n, i) => E.push([T(P.computed_at) - 3000 - i, 'PROBES', (n.level === 'info' ? '' : 'w:') + n.text]));
   }
   for (const p of d.probes) {
     const s = V.series[p.probe_id], e = s && s[s.length - 1];

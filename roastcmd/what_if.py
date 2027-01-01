@@ -13,13 +13,13 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from . import planner
-from .engine import STALE_AFTER, CookEngine, unsafe_pull_note
+from .engine import STALE_AFTER, CookEngine, safety_of, unsafe_pull_note
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number, check_serve_temp
 from .models import Phase, PhaseEvent, Prediction, ProbeRole
 from .profiles import fixed_carryover_f
 
 MAX_DINNER_AHEAD = timedelta(days=7)
-NEVER = "never reaches pull temperature"      # in the engine's note; the pull time beside it is only where the model stops
+NEVER = "never-reaches-pull"      # the code of the engine's note; the pull time beside it is only where the model stops
 
 
 @dataclass(frozen=True)
@@ -105,7 +105,7 @@ def compare(eng: CookEngine, now: datetime, ch: Changes) -> dict[str, Any]:
 def _side(eng: CookEngine, now: datetime) -> dict[str, Any]:
     p, phase = eng.predict(now), eng.phase_at(now)
     plan, cut, fitted, notes = eng.plan, eng.roast.cut, p.fitted_params, list(p.notes)
-    never = phase == Phase.LOW_ROAST and any(NEVER in n for n in notes)
+    never = phase == Phase.LOW_ROAST and any(n.code == NEVER for n in notes)
     # the engine checks a typed pull temperature only once the roast is in
     if phase == Phase.SETUP and planner.serve_target_f(plan, cut) is None and (unsafe := unsafe_pull_note(cut, plan.pull_temp_f)):
         notes.insert(0, unsafe)
@@ -123,7 +123,8 @@ def _side(eng: CookEngine, now: datetime) -> dict[str, Any]:
             # the reason counts the minutes to where the model stops, which mean nothing
             "recommendation": rec and {"oven_setpoint_f": rec.oven_setpoint_f, "action": rec.action,
                                        "reason": "" if never else rec.reason, "gray_band_note": rec.gray_band_note},
-            "fitted_params": {k: fitted.get(k) for k in ("phase", "pull_due", "peak_temp_f", "coolest_f")}, "notes": notes},
+            "fitted_params": {k: fitted.get(k) for k in ("phase", "pull_due", "peak_temp_f", "coolest_f")}, "notes": notes,
+            "safety": safety_of(cut, notes, reached=p.safety == "reached")},
         "end_of_rest": _end_of_rest(eng, now, p, never) if phase == Phase.LOW_ROAST else {"why_not": "after_pull" if phase != Phase.SETUP
                                                                                    else "not_in_oven"},
         "gray_band_in": _gray_band(eng, now) if phase == Phase.LOW_ROAST and not never else None,

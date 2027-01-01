@@ -2,7 +2,7 @@
 import { loadFailed as couldNotLoad } from './words.js';
 import { store, KEY, FIXTURE, getOverview } from './state.js';
 import { startCook, resumeCook, planPreview, getProfiles, getCookers, addCooker, cookerError, getPastCooks, dataFolder } from './commands.js';
-import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel } from './util.js';
+import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel, noteList } from './util.js';
 import { prefs, save } from './prefs.js';
 import { mountSimulations } from './simulations.js';
 import { choice } from './choice.js';
@@ -106,7 +106,7 @@ const servePull = pv => (pv && pv.pullKey === pullKey() && pv.pull_temp_f != nul
 const pullText = pv => (!serving ? `${st.pull}°F` : servePull(pv) != null ? `${servePull(pv)}°F` : 'the pull temperature');
 function serveWords(pv) {
   const el = $('serveIn'), safe = prof && prof.safe_temp_f, bad = st.serve == null && (el.value !== '' || el.validity.badInput);
-  const pull = servePull(pv), warn = bad ? [`Enter ${serveRange()}.${safe && Number(el.value) < safe ? ` This cut must reach ${safe}°F.` : ''}`] : pull != null ? [...(pv.notes || [])] : [];
+  const pull = servePull(pv), warn = bad ? [`Enter ${serveRange()}.${safe && Number(el.value) < safe ? ` This cut must reach ${safe}°F.` : ''}`] : pull != null ? noteList(pv.notes).map(n => n.text) : [];
   if (st.serve != null && st.serve >= st.oven) warn.push(`The oven is set to ${st.oven}°F, so the center can't reach ${st.serve}°F.`);
   el.setAttribute('aria-invalid', bad);
   $('serveHint').textContent = bad ? '' : st.serve == null ? `Enter ${serveRange()}.`
@@ -135,7 +135,7 @@ $('pullIn').addEventListener('input', () => {
 // unsafe pull look fine. The NOT SAFE warning is the server's, shown only for the pull and profile it was made for.
 function pullWords(pv) {
   const el = $('pullIn'), safe = prof && prof.safe_temp_f, bad = custom && st.pull == null && (el.value !== '' || el.validity.badInput);
-  const checked = pv && pv.pullKey === pullKey() ? pv.notes : null, warn = bad ? [`Enter ${PULL_RANGE}.`] : [...(checked || [])];
+  const checked = pv && pv.pullKey === pullKey() ? pv.notes : null, warn = bad ? [`Enter ${PULL_RANGE}.`] : noteList(checked).map(n => n.text);
   if (custom && st.pull != null && st.pull >= st.oven) warn.push(`The oven is set to ${st.oven}°F, so the center can't reach ${st.pull}°F.`);
   let hint = doneness();
   if (custom && st.pull == null) hint = bad ? '' : `Enter ${PULL_RANGE}.`;

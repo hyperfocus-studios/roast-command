@@ -529,7 +529,7 @@ and one that does not reach its pull temperature in 16 hours.
   is killed. A stop ends the run first (`launch.make_server`), so it does not wait for the cooks that are left.
 
 It streams one JSON object a line: first `{n, can_start_earlier_min, t_in, starts_now, dinner, post_pull_min, pull_temp_f,
-temp_off_f, safe_temp_f, notes}`, then each cook as it finishes: `{run, seed, story, response, start_min, dinner, delay_min, oven_off_f,
+temp_off_f, safe_temp_f, notes}` (`notes` as in `prediction.notes`), then each cook as it finishes: `{run, seed, story, response, start_min, dinner, delay_min, oven_off_f,
 door_min, pull_min, pull_f, early_min, not_safe, off_plan, finished, sets: [[min, set point]], out: [from, power back, on again] | null, did:
 [[min, "oven" | "oven_found_off" | "turned_up" | "check" | "own_check" | "slip" | "dies" | "dinner", value]], curve: [[min, temp]]}`, with minutes
 from the roast going in. `notes` holds the NOT SAFE warning of a pull that is too low. `response` is what the person does

@@ -223,6 +223,9 @@ docker compose up -d --build
 In a checkout, always add `--build`. Once an image is published, plain `docker compose up -d` runs the published
 image named in `compose.yaml`, not the code in your folder.
 
+Do not update during a cook. After an update, reload every open page (TV, laptop and phone): a page from before the update may
+leave out notes and warnings, food-safety ones included.
+
 The volume stays. After the update the key stays the same only if `ROAST_KEY` is set.
 
 ## Network and TLS

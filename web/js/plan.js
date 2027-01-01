@@ -7,7 +7,7 @@
 // the alarms, "NOT SAFE" notes and countdown at its top, outside the part that scrolls.
 import { store } from './state.js';
 import { getProfiles } from './commands.js';
-import { T, $, ampm, f0, f1, hasSear, pullTemp, restStyle, noteLevel, warnNotes, linkStatus } from './util.js';
+import { T, $, ampm, f0, f1, hasSear, pullTemp, restStyle, alarmNotes, warnNotes, linkStatus } from './util.js';
 
 const V = store.view, trigger = document.querySelector('.planline');
 const el = (tag, cls, text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = text; return e; };
@@ -84,8 +84,8 @@ function render() {
   if (!st || !st.cook_id) { if (st) trigger.hidden = true; shut(); return; }
   if (!dlg.open) return;
   const notes = (st.prediction || {}).notes || [];
-  const alarmTexts = notes.filter(n => noteLevel(n) === 'alarm').concat(V.notices.filter(n => n.level === 'alarm' && Date.now() - n.rx < 15 * 60000).map(n => n.text));
-  const warn = [...(V.conn === 'lost' ? ['CONNECTION LOST · RECONNECTING'] : []), ...alarmTexts, ...warnNotes(notes, 0)];   // 0: only the NOT SAFE notes
+  const alarmTexts = alarmNotes(notes).concat(V.notices.filter(n => n.level === 'alarm' && Date.now() - n.rx < 15 * 60000).map(n => n.text));
+  const warn = [...(V.conn === 'lost' ? ['CONNECTION LOST · RECONNECTING'] : []), ...alarmTexts, ...warnNotes(notes, 0)];   // 0: only the unsafe notes
   fill(alarms, [...new Set(warn)], t => el('div', '', t));
   const last = p => { const s = V.series[p.probe_id]; return s && s.length ? s[s.length - 1][1] : p.last_temp_f; };
   fill(temps, (st.probes || []).map(p => [cap(String(p.label || p.probe_id)), f1(last(p)) + '°', (l => l.state === 'ok' || l.state === 'typed' ? '' : ' ' + l.text)(linkStatus(st, p, V.now(), V.series[p.probe_id])) ]),

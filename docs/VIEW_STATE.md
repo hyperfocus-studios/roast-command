@@ -4,6 +4,7 @@ The server owns the cook. That means the engine, the cook store, the radio and t
 Browsers only render what the server sends and post commands back. This document is the
 interface between `roastcmd/server/` (server agent) and `web/` (dashboard and 3D agents). Change
 it only deliberately, and update the example fixture (`web/fixtures/state.json`) with it.
+`web/fixtures/state_safety.json` has the same object for a pork loin before and after it reaches its safe temperature.
 
 Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones can connect.
 
@@ -346,10 +347,53 @@ Notes for page builders:
 * `prediction.core_forecast` is `[[iso, temp_f], ...]`. There is no per-point
   uncertainty yet, so draw the cone from `pull_time_lo` and `pull_time_hi` only, and
   label it as the pull-time range.
-* `prediction.notes` are plain strings. A note starting with "PULL NOW" (a meat reading is at the pull
-  temperature) or "CHECK NOW" (only the model says so with no fresh meat reading, or the reading is from a probe that may have
-  moved) is an alarm. To tell these apart, use `pull_due` below, not the words. Notes starting with "NOT SAFE" (poultry or pork below
-  its safe temperature), "Check " or "Oven probe reads ", and ones that mention "hot" or "cold", are warnings (`noteLevel` in `web/js/util.js`). "Oven is hot. Sear at 6:20 PM." is not one: the oven is ready early and the rest goes on. Pages must always show a "NOT SAFE" note, whatever else they cap.
+* `prediction.notes` are `{code, level, unsafe, text}` (`models.Note`, #561). Show `text`, and go by the other fields, never by the
+  words: a reworded note must not change what a page does. `level` is `info`, `warn` or `alarm`. `unsafe` true is a food-safety
+  warning ("NOT SAFE ..."): pages must always show it, whatever else they cap (`warnNotes` in `web/js/util.js`). To tell the
+  alarms apart, use `code` or `pull_due` below. For one release the pages also take a plain string from an older server, and count one that
+  starts with "NOT SAFE" as `unsafe` (`noteList` in `web/js/util.js`). Forecasts saved before this change (`predictions.jsonl`) have plain strings; nothing reads them.
+
+| Note `code` | `level` | When |
+|---|---|---|
+| `pull-now` | alarm | A meat reading is at the pull temperature |
+| `pull-doubt` | alarm | The same, from a probe that may have moved |
+| `pull-estimate` | alarm | Only the model says so, with no fresh meat reading |
+| `unsafe-plan` | warn, `unsafe` | The planned pull or serving temperature may never reach the cut's safe temperature |
+| `not-safe-yet` | warn, `unsafe` | After the pull: the readings do not show the safe temperature |
+| `safe-temp-reached` | info | After the pull: they do |
+| `one-spot-reached` | info | The same for a cut with two spots, but only one of them was read: the note asks to check both |
+| `oven-start` | warn or info | In setup: the oven against the start the plan assumes. A warning when it is already hot for a cold start, or holds the wrong temperature |
+| `never-reaches-pull` | warn | The forecast never gets to the pull temperature |
+| `silent-probe` | warn | A meat probe the pull no longer waits for |
+| `probes-disagree` | warn | One meat probe reads much hotter than another |
+| `pull-too-low` | warn | The roast will rise less than the pull temperature counts on |
+| `readings-mismatch` | warn | The readings do not match the forecast |
+| `heating-fast` | warn | The roast heats faster than expected |
+| `oven-offset` | warn | The oven probe reads away from the set point |
+| `serve-plan` | info or warn | The pull worked out from a serving temperature. During the cook, a warning when it is held at its lowest, so the roast may be served hotter |
+| `setup-estimate` | info | The estimate before the roast is in |
+| `slower-spot` | info | For a cut with two spots: which one the pull waits for |
+| `expected-rise` | info | The expected rise in the rest |
+| `early-forecast` | info | Too early to trust the forecast |
+| `surely-late` | info | Early, but even the early end misses the target |
+| `resting` | info | The rest of a cook with no sear |
+| `rest-uncovered` | info | How to rest before a sear |
+| `rest-tent` | info | The planned rest is over and the roast waits for a later dinner: keep it under foil |
+| `cool-by-dinner` | info | The rest is stretched so long that the roast will be cool at dinner (`rest_oven.cool`) |
+| `rest-oven` | info | What the oven should do in the rest and the preheat |
+| `carve-now` | info | At the serving temperature |
+| `sear-at` | info | When the sear starts |
+| `searing` | info | When the sear ends |
+| `sear-done` | info | The final rest |
+| `peak-since-pull` | info | The highest meat reading since the pull |
+| `expected-peak` | info | The expected peak in the rest |
+| `done` | info | The cook is marked done |
+| `uneven-oven` | info | Only in `plan_preview`: a tapered cut in a hotter oven than its profile's |
+
+* `prediction.safety` is the check against the cut's safe temperature: `null` for a cut without one (no check, which does not mean
+  that it is safe), `"unknown"` before the pull, `"not_yet"` while an `unsafe` note is up, and `"reached"` when the readings after the
+  pull show it. It is `"not_yet"` before the pull too when the plan may never get there. Only readings make it `"reached"`, never
+  the forecast. Treat anything but `"reached"` as not confirmed.
 * The oven probe note, "Oven probe reads 15 F hot. Forecast allows for it.", uses the oven probe's own reading alone (its
   median offset from the set point's air over the last 45 min). It does not match `fitted_params.oven_offset_f`, which adds
   the fit's own term. It says nothing about the dial: the forecast already counts the offset, so a dial instruction would
@@ -552,7 +596,7 @@ Other endpoints:
 * `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&...` takes any `Roast` or `CookPlan` field, with the
   same defaults as `POST /api/cook`, and returns the setup screen's numbers:
   `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}],
-  pull_temp_f, notes: [str]}`. `pull_temp_f` is worked out with a `serve_temp_f`, else the one asked for. `p10` to `p90` is the 80% range to show. With a dinner time it assumes the cook follows the app's oven
+  pull_temp_f, notes: [{code, level, unsafe, text}]}`. `pull_temp_f` is worked out with a `serve_temp_f`, else the one asked for. `p10` to `p90` is the 80% range to show. With a dinner time it assumes the cook follows the app's oven
   advice within the plan's oven limits; without one, that the oven is left alone. `put_in_by` is planned from a wider,
   more cautious range, so it can't be worked out from these. `notes` has the engine's "NOT SAFE" warning when the
   pull temperature may never reach the cut's safe minimum, in the same words as `prediction.notes` once the cook runs. With a
