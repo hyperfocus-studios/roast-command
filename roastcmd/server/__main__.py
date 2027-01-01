@@ -17,7 +17,7 @@ from ..store import CookStore
 from .app import Hub, create_app
 from .debrief_routes import data_folder
 from .guard import allowed_from_env, parse_allowed
-from .launch import base_url, in_container, keep_awake, open_when_ready, port_in_use, serve, unfinished_cooks
+from .launch import base_url, bind_names, in_container, keep_awake, open_when_ready, port_in_use, serve, unfinished_cooks
 from .sim_rtl433 import SCENARIOS as SIM_SCENARIOS
 from .sim_rtl433 import main as sim_main
 
@@ -87,7 +87,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--allow-host", action="append", default=[], metavar="NAME",
                     help="also answer to this host name (repeatable; a leading *. matches a domain). IP addresses, "
                          "localhost and local names (.local, .lan, .home, .internal) always work. Also ROAST_ALLOWED_HOSTS")
-    ap.add_argument("--key", default=os.environ.get("ROAST_KEY"), help=argparse.SUPPRESS)
+    # Trimmed like the page trims it; argparse does the same to the default. Blank is empty: Hub makes a random key.
+    ap.add_argument("--key", type=str.strip, default=os.environ.get("ROAST_KEY"), help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.cooks != 1 and not a.demo:
         ap.error("--cooks is for --demo")
@@ -165,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
             except (ValueError, FileNotFoundError) as e:
                 print(f"  ! resume: {e}")
                 return 1
-    app = create_app(hub, allow_hosts=parse_allowed(*a.allow_host) + allowed_from_env())
+    app = create_app(hub, allow_hosts=bind_names(a.host) + parse_allowed(*a.allow_host) + allowed_from_env())
     container = in_container()
     base = base_url(a.host, a.port, lan_ip() if a.host in ("0.0.0.0", "::") and not container else "", container,
                     os.environ.get("ROAST_PUBLIC_URL", ""))

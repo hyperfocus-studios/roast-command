@@ -12,7 +12,7 @@
 //   initBanners(store, { overlay: true });    // or float over the top of the page, so they never move the page's content
 import { esc, hm, ampm, T, isMarker, noteList } from './util.js';
 import { noticeHtml, noticeText, alertKey } from './state.js';
-import { confirmProbe } from './commands.js';
+import { confirmProbe, logDoorAt } from './commands.js';
 
 const MAX_SHOWN = 2;
 const EXPIRE_MS = { info: 15000, warn: 15 * 60000 };
@@ -165,6 +165,7 @@ function noticeBanner(n, canControl) {
     b.moved = { cook: n.cook_id, probe: n.moved_probe, at: T(n.moved_at) };
     if (canControl) b.actions = [{ label: 'Confirm probe position', run: () => confirmProbe(n.cook_id, n.moved_probe) }, dismiss];
   }
+  if (n.door_dip && canControl) b.actions = [{ label: 'Yes, door opened', run: () => logDoorAt(n.cook_id, n.door_dip.at) }, { label: 'No', run: () => markDismissed(id) }];
   showBanner(b);
 }
 // Take down the warnings about moved probes for which settled(moved) is true.

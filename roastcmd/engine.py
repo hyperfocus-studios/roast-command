@@ -33,7 +33,7 @@ from .models import (CookPlan, Note, Phase, PhaseEvent, Prediction, ProbeRole, R
 from .oven import OvenSchedule, air_series, dial_note, nominal_air, oven_check, sear_oven_state
 from .probe_names import first_word, typed_name
 from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, serve_rise_share, two_spots
-from .words import SEAR, STALLED, after, carve_check, clock, cool_by, preheat, preheat_at, tent
+from .words import SEAR, STALLED, after, carve_check, clock, cool_by, preheat, preheat_at, pull_ask, tent
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in, roast_geometry, simulate, temp_at)
 from .safecheck import safe_result, silent_probes
 from .spikes import CONFIRMED, HAND_OLD, SETTLE_FOR, ProbeMove, confirmations, moved_probes, still_settling
@@ -190,6 +190,7 @@ def start_reading_f(meat: list[Reading], t_in: datetime, now: datetime, entered_
 # rest) before the app says that it is at the serving temperature.
 SAFE_HOLD = timedelta(minutes=3)
 OVEN_START_WARNS = ("warm", "off_target")   # the states of `oven.oven_check` that ask for something
+PREHEAT_WITH_PULL_MIN = 15   # a Yes at the pull temp also marks the preheat when the oven is due within this long of the pull (#586)
 SERVE_CLEAR_F = 1.0   # a probe that got to the serving temperature is there until it reads this much below it
 
 
@@ -973,18 +974,19 @@ class CookEngine:
             since = pull
         return *sear_oven_state(self.readings, since, target, now), target
 
-    def rest_end(self, pull: datetime) -> datetime:
+    def rest_end(self, pull: datetime, assume_pulled: bool = False) -> datetime:
         """When the rest ends: the one answer behind the notes, the alerts, the pages and the schedule (#398).
 
         The planned rest. When dinner is later than that rest, the sear preheat and the sear need, the rest is stretched so that the sear
         ends at dinner, up to planner.MAX_STRETCHED_REST_MIN after the pull. It is never shorter than planned, so with no
         dinner time, or on a late cook, nothing changes. Nor does it for a cook with no sear or one that is done, or before a
         pull is logged: the forecast then counts the planned rest (planner.dinner_ready_from_pull).
+        `assume_pulled`: the answer for a pull that is about to be logged at `pull`, for the question at the pull temp.
         """
         plan = self.plan
         planned = pull + timedelta(minutes=plan.rest_min)
         logged = self.phase_start(Phase.REST) or self.phase_start(Phase.SEAR_PREHEAT)
-        if plan.dinner_time is None or logged is None or not planner.has_sear(plan) or self.phase_start(Phase.DONE):
+        if plan.dinner_time is None or (logged is None and not assume_pulled) or not planner.has_sear(plan) or self.phase_start(Phase.DONE):
             return planned
         limit = pull + timedelta(minutes=planner.MAX_STRETCHED_REST_MIN)
         if plan.dinner_time <= pull + timedelta(minutes=planner.post_pull_minutes(plan)):   # a preheat can outlast the rest
@@ -998,6 +1000,27 @@ class CookEngine:
         if end <= pull + timedelta(minutes=self.plan.rest_min):
             return None
         return max(pull, end - timedelta(minutes=self.plan.sear_preheat_min))
+
+    def pull_next(self, pull: datetime, roasting: tuple[str, ...] = ()) -> dict[str, str | float | bool | None]:
+        """What a Yes at the question at the pull temp starts, for a pull logged at `pull` (#586).
+
+        The rest, and for a cook with a sear the sear oven too, but only when it is due soon: the oven is due at the
+        end of the rest less the planned preheat (the same time as the "preheat" alert, and `heat_oven_at` in a rest
+        stretched for dinner), and `PREHEAT_WITH_PULL_MIN` after the pull is soon. Later, Yes starts only the rest and
+        the question says when to heat the oven. `roasting`: other roasts that may be in that oven.
+        `preheat` is whether Yes marks the preheat, `heat_at` when to heat the oven when it does not, as local ISO text.
+        """
+        plan = self.plan
+        planned = pull + timedelta(minutes=plan.rest_min)
+        if not planner.has_sear(plan):
+            return {"ask": pull_ask(f"{plan.rest_min:.0f} min", None, False, None), "rest_min": plan.rest_min,
+                    "preheat_f": None, "preheat": False, "heat_at": None}
+        end = self.rest_end(pull, assume_pulled=True)
+        heat_at = max(pull, end - timedelta(minutes=plan.sear_preheat_min))
+        now_ = heat_at - pull <= timedelta(minutes=PREHEAT_WITH_PULL_MIN)
+        rest = f"until {clock(end)}" if end > planned else f"{plan.rest_min:.0f} min"
+        return {"ask": pull_ask(rest, plan.sear_oven_f, now_, heat_at, roasting), "rest_min": plan.rest_min,
+                "preheat_f": plan.sear_oven_f, "preheat": now_, "heat_at": None if now_ else heat_at.isoformat()}
 
     def rest_oven(self, now: datetime) -> dict[str, str | bool | float | datetime | None] | None:
         """What to do about the sear oven in the rest and the preheat, or None in any other phase, in the final rest
@@ -1323,8 +1346,11 @@ class CookEngine:
             if note := self._rest_oven_note(now, pull):
                 notes.append(Note(note, "rest-oven"))
         elif phase == Phase.SEAR_PREHEAT:
-            if (ro := self.rest_oven(now)) and ro["tent"]:
+            ro = self.rest_oven(now)
+            if ro and ro["tent"]:
                 notes.append(Note(tent(plan.rest_uncovered, ro["cool"]), "rest-tent"))
+            elif ro and not ro["rest_over"] and plan.rest_uncovered:   # the rest goes on beside the preheat (#586)
+                notes.append(Note("Rest roast uncovered in a warm spot. Leave meat probe in until the sear.", "rest-uncovered"))
             if ro and ro["cool"]:
                 notes.append(Note(cool_by(plan.dinner_time), "cool-by-dinner"))
             oven = self.sear_oven(now)[0]

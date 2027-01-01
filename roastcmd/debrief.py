@@ -3,10 +3,11 @@
     debrief(CookStore(), "20261224-1340-xmas")    # one cook
     list_cooks(CookStore())                       # a line per cook, newest first
 
-Computed each time it is opened and never saved, so a fix here also applies to old cooks. It only
-reports what was recorded: the forecasts are the ones in predictions.jsonl, as shown on the day, not
-a re-run of today's engine (`roastcmd.backtest --cook` does that). A value that was not recorded is
-None, with a short reason in the `why` beside it where that helps.
+Never saved, so a fix here also applies to old cooks: a debrief is computed each time it is opened, and the
+list keeps its entries in memory until a cook's files change. It only reports what was recorded: the
+forecasts are the ones in predictions.jsonl, as shown on the day, not a re-run of today's engine
+(`roastcmd.backtest --cook` does that). A value that was not recorded is None, with a short reason in the
+`why` beside it where that helps.
 
 Signs: `error_min` is forecast minus actual, as in the backtest (+ = the forecast was too late).
 `late_min` is actual minus target (+ = it happened late).
@@ -609,7 +610,9 @@ def crew_names(store: CookStore) -> list[str]:
     return sorted(seen.values(), key=str.casefold)
 
 
-def _list_entry(store: CookStore, cid: str) -> dict[str, Any]:
+def _list_entry(store: CookStore, cid: str) -> tuple[dict[str, Any], bool]:
+    """(entry, whether to keep it). An entry whose forecast log could not be read is not kept: the cause may pass (a file
+    lock on Windows), and the files of a finished cook do not change again, so a kept one would never be corrected."""
     # no readings: they are by far the longest file and nothing in the list needs them
     d = store.path(cid)
     eng = CookEngine(roast_from_dict(json.loads((d / "roast.json").read_text(encoding="utf-8"))),
@@ -617,8 +620,9 @@ def _list_entry(store: CookStore, cid: str) -> dict[str, Any]:
     for x in store._read_jsonl(d / "events.jsonl"):
         eng.add_event(event_from_dict(x))
     pull = _logged_pull(eng)
-    fs = _cook_forecasts(eng, _predictions(store, cid)[0], None) if eng.t_in and pull else []
-    return {**_summary(cid, eng), "error_min": _accuracy(fs, eng.t_in, pull)["error_min"], "problem": None}
+    records, problems = _predictions(store, cid) if eng.t_in and pull else ([], [])
+    fs = _cook_forecasts(eng, records, None)
+    return {**_summary(cid, eng), "error_min": _accuracy(fs, eng.t_in, pull)["error_min"], "problem": None}, not problems
 
 
 # The list reads every cook's forecasts, which takes time that grows with the number and length of cooks (#138).
@@ -655,9 +659,10 @@ def list_cooks(store: CookStore) -> list[dict[str, Any]]:
             if hit is not None and hit[0] == key:
                 out.append(dict(hit[1]))
                 continue
-            entry = _list_entry(store, cid)
-            with _list_lock:
-                _list_cache[(root, cid)] = (key, entry)
+            entry, keep = _list_entry(store, cid)
+            if keep:
+                with _list_lock:
+                    _list_cache[(root, cid)] = (key, entry)
             out.append(dict(entry))
         except Exception as e:  # whatever is wrong with one folder, the others must still show
             out.append({"id": cid, "label": cook_label(cid), "created": _created(cid), "start": None, "cut_name": None,
