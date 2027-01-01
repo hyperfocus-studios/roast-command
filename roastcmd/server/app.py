@@ -39,7 +39,7 @@ from ..probe_names import first_word
 from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, NameRefused, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict, roast_to_dict
-from ..words import skipped_readings
+from ..words import CHECK_PHASE, MARK_IN, skipped_events, skipped_readings
 from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
 from .guard import BodyTooLarge, Guard, read_json
@@ -1278,7 +1278,7 @@ class Hub:
             return cid, []
         with _load_errors(cid):
             eng = self.store.load_engine(cid)
-            bad = self.store.bad_readings(cid)
+            bad, lost = self.store.bad_readings(cid), self.store.bad_events(cid)
         notes: dict[str, str] = {}   # probe id -> note
         with self._mx:
             with _load_errors(cid):   # before a probe is given: a cook that does not load must not hold any
@@ -1308,9 +1308,14 @@ class Hub:
             s.notice(text, "warn", about=("lost", pid))
         if bad:
             s.notice(skipped_readings([b.line for b in bad]), "warn")
-            logging.getLogger("roastcmd.server").warning(
-                "cook %s: skipped %d damaged line(s) of readings.jsonl: %s%s", cid, len(bad),
-                "; ".join(f"line {b.line}: {b.why}" for b in bad[:5]), "; ..." if len(bad) > 5 else "")
+        if lost:
+            todo = MARK_IN if eng.phase_at(now) == Phase.SETUP else CHECK_PHASE
+            s.notice(f"{todo} {skipped_events([b.line for b in lost])}", "warn")
+        for name, lines in (("readings.jsonl", bad), ("events.jsonl", lost)):
+            if lines:
+                logging.getLogger("roastcmd.server").warning(
+                    "cook %s: skipped %d damaged line(s) of %s: %s%s", cid, len(lines), name,
+                    "; ".join(f"line {b.line}: {b.why}" for b in lines[:5]), "; ..." if len(lines) > 5 else "")
         return cid, list(notes.values())
 
     def shutdown(self) -> None:
