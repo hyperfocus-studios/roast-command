@@ -117,3 +117,8 @@ def carve_check(cut: str) -> str:
 def carve_check_text(spot: str, safe_f: float, both: bool) -> str:
     return (f"Before carving, check {spot} with a thermometer you trust. "
             f"{'Both' if both else 'It'} must read {safe_f:.0f} F or higher.")
+
+
+def silent_settled(name: str, last_f: float, check_f: float, check_at: datetime) -> str:
+    """A meat probe that went silent cold, and the hand check in the rest that settled it (#606)."""
+    return f"{name} went silent at {last_f:.0f} F. A hand check of {check_f:.0f} F at {clock(check_at)} settled it."
