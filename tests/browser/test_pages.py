@@ -9468,12 +9468,13 @@ def _stopped(page):
     _until(page, "import('/js/alerts.js').then(a => !a.isSounding())", "an alarm still sounds", timeout=60)
 
 
-def _answer(page, label):
+def _answer_pull(page, label):
     """Tap an answer to the pull question and wait until the server has carried it out. The screen does not tell: the question goes
     away at the tap, and the sound can end by itself after 3 min (#684)."""
     with page.expect_response(lambda r: r.url.endswith("/command") and r.request.post_data_json["cmd"] == "pull", timeout=60000) as reply:
         page.locator(".banner-alarm button", has_text=label).click()
-    assert reply.value.ok, reply.value.status
+    body = reply.value.json()   # a refused command is a 200 too, with ok: false
+    assert body["ok"], body
 
 
 def _buttons(page):
@@ -9488,7 +9489,7 @@ def test_yes_at_the_pull_question_pulls_and_marks_the_preheat_on_every_screen(br
         assert "Pull roast? Rest 30 min. Turn oven to 550 F now." in page.inner_text(".banner-alarm")
     assert _buttons(only[0][0]) == ["SILENCE"] and "Turn oven to 550 F now." in only[0][0].inner_text(".banner-alarm")   # no key: no Yes
     assert s.eng.phase_at(s.now()).value == "low_roast"                                  # nothing starts before the tap
-    _answer(control[0][0], "Yes")
+    _answer_pull(control[0][0], "Yes")
     for page, _ in control + only:
         _stopped(page)
     assert [e.phase.value for e in s.eng.events[-2:]] == ["rest", "sear_preheat"]
@@ -9508,7 +9509,7 @@ def test_a_yes_that_does_not_get_through_keeps_the_question_and_says_why(browser
     assert _buttons(page) == ["Yes", "Earlier", "Not yet"] and page.evaluate(SOUNDING) is True
     assert s.eng.phase_at(s.now()).value == "low_roast"
     page.unroute("**/api/cooks/*/command")
-    _answer(page, "Yes")                                                                  # the same question, answered again
+    _answer_pull(page, "Yes")                                                             # the same question, answered again
     _stopped(page)
     assert [e.phase.value for e in s.eng.events[-2:]] == ["rest", "sear_preheat"]
     for _, problems in control:
@@ -9525,7 +9526,7 @@ def test_earlier_backdates_the_pull_and_marks_the_preheat_now(browser, live):   
     s.notice("Pull roast now. 151 F", "alarm", pull_alarm=s.pull_alarms["pull-now"].id, pull_next=s.pull_next())   # a repeat arrives
     page.wait_for_timeout(500)
     assert "Pulled how long ago?" in page.inner_text(".banner-alarm")                      # the choices stay open
-    _answer(page, "5 min")
+    _answer_pull(page, "5 min")
     for p, _ in control:
         _stopped(p)
     rest, pre = s.eng.events[-2:]
@@ -9551,7 +9552,7 @@ def test_an_answer_starts_what_this_screens_question_said(browser, live, tap, sh
         s.eng.pull_next = lambda *_a, **_k: {**real, "preheat": False}
     if tap == "Earlier":
         page.locator(".banner-alarm button", has_text="Earlier").click()
-    _answer(page, "5 min" if tap == "Earlier" else "Yes")
+    _answer_pull(page, "5 min" if tap == "Earlier" else "Yes")
     for p, _ in control:
         _stopped(p)
     assert [e.phase.value for e in s.eng.events[1:]] == (["rest", "sear_preheat"] if shown else ["rest"])
