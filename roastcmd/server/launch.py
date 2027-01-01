@@ -3,6 +3,7 @@ server that is already running, find an unfinished cook, open the browser."""
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import os
 import sys
@@ -18,6 +19,7 @@ from pathlib import Path
 from ..archive import own_cooks
 from ..models import Phase
 from ..store import CookStore
+from .guard import hostname_of
 
 log = logging.getLogger(__name__)
 
@@ -140,6 +142,21 @@ def open_when_ready(url: str, port: int, timeout_s: float = 20) -> None:
 def in_container() -> bool:
     """True inside the project's Docker image (it sets ROAST_IN_CONTAINER) or any Docker container."""
     return bool(os.environ.get("ROAST_IN_CONTAINER")) or Path("/.dockerenv").exists()
+
+
+def bind_names(bind_host: str) -> list[str]:
+    """The name given to `--host`, for the Host check: the printed links use it, so the server must answer to it.
+
+    An address needs no entry (every IP address is allowed), and a wildcard or a list is never taken from here:
+    only `--allow-host` and `ROAST_ALLOWED_HOSTS` may allow more than one name."""
+    name = hostname_of(bind_host)
+    if not name or "*" in name or "," in name:
+        return []
+    try:
+        ipaddress.ip_address(name)
+        return []
+    except ValueError:
+        return [name]
 
 
 def base_url(bind_host: str, port: int, lan: str, container: bool, public: str = "") -> str:

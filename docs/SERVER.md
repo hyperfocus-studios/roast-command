@@ -15,7 +15,7 @@ Install once: `pip install -r requirements.txt` (FastAPI + uvicorn).
 | Demo with a year of simulated past cooks (below) | `python -m roastcmd.server --demo --history` |
 | Replay a recorded cook | `python -m roastcmd.server --replay COOK_ID [--speed 60]` |
 
-Other options: `--host` (default `0.0.0.0`, all interfaces), `--port` (8433), `--exe` (rtl_433
+Other options: `--host` (default `0.0.0.0`, all interfaces; a name given here is also answered to), `--port` (8433), `--exe` (rtl_433
 path), `--probes` (`data/probes.json`), `--data` (cooks directory; replay reads from it, demo
 writes to a temp dir unless given), `--gain`, `--radio-args` and `--radio-sim`/`--sim-speed` (a stand-in or simulated
 radio, see below), `--seed` and `--loop`, `--ask-resume` (offer to resume the unfinished cooks from the last 24 h),
@@ -397,7 +397,7 @@ browser's history keeps the full link, as it does for `?key=`. On a phone, **Ope
 the cook. It is not shown in full screen (the page's own or the browser window's). A view-only viewer's code has no key. The pages also accept the key as `#key=`
 where they accept `?key=`. Anyone
 with the view URL sees everything but cannot change the cook. The key is new each run; pass
-`--key` to fix it, or set `ROAST_KEY` (`--key` wins; empty means a new key each run). Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
+`--key` to fix it, or set `ROAST_KEY` (`--key` wins; spaces at either end are dropped, and empty or blank means a new key each run). Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
 `/debrief.html` (past cooks), `/record.html`, `/notifications.html`, `/probes.html`, `/cookers.html`, `/settings.html`, `/faq.html`, `/assets/...`.
 
 ### What the server refuses
@@ -406,7 +406,7 @@ The server is plain HTTP for a home network, with two checks against a web page 
 
 * **Host.** A request is answered only if its `Host` is an IP address, `localhost`, a name with no dots
   (`brianserver`, a Docker service name), a name ending in `.local`, `.lan`, `.home`, `.home.arpa` or
-  `.internal`, or a name you list. Anything else gets a 421 with this text (the name is the one that was asked for):
+  `.internal`, the name given to `--host`, or a name you list. Anything else gets a 421 with this text (the name is the one that was asked for):
   `Roast Command does not answer to the name 'roast.example.com'. Open it by its IP address or local name, or, if this
   is your own address (a reverse proxy, a domain), start the server with --allow-host roast.example.com (or set
   ROAST_ALLOWED_HOSTS=roast.example.com).` This stops DNS rebinding, where
@@ -419,10 +419,13 @@ The server is plain HTTP for a home network, with two checks against a web page 
   so pages load, but if a proxy sends `Host: roast`, commands and live updates get a 403: pass the public name through.
 * **Origin.** A WebSocket, or a POST, PUT, PATCH or DELETE, that carries an `Origin` header is refused (403) unless
   that origin is the request's own `Host`. Requests with no `Origin` (curl, scripts) are not affected. If a proxy
-  rewrites `Host`, pass it through unchanged. The refusal is a 403 with "Roast Command: this request came from another
-  site, so it was refused." (for a WebSocket, the browser never sees a close code: the handshake fails with a 403, also when the host name is wrong).
+  rewrites `Host`, pass it through unchanged. The refusal is a 403 with the JSON
+  `{"ok": false, "message": "Roast Command: this request came from another site, so it was refused."}` (for a WebSocket, the browser never sees a close code: the handshake fails with a 403, also when the host name is wrong).
 
-Every response carries `Referrer-Policy: no-referrer` (the key in a control URL is not sent on to other sites) and
+The server's window shows one warning for each refused name or origin (the first 100 since it started), because a refused
+page can only say that it is reconnecting.
+
+Every response carries `Referrer-Policy: same-origin` (the key in a control URL is not sent on to other sites) and
 `X-Content-Type-Options: nosniff`. A JSON request body over 256 KB is refused with 413 (cook notes: 64 KB; a cook
 import: 32 MB).
 
