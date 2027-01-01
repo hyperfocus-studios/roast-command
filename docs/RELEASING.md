@@ -49,6 +49,16 @@ If a release turns out bad, run **Release yank** (see below). The fix is always 
 6. **The four required checks** named in `release.yml` and `release-tag.yml` (`pytest (windows-latest)`,
    `pytest (ubuntu-latest)`, `unused and undefined names`, `browser smoke test`) must match the "Protect master" ruleset.
 
+## Rulesets
+
+Rulesets (not the older branch protection rules) hold the branch rules. **Protect master** needs a reviewed pull request
+and the four required checks. **Protect release branches** (`release/**`) blocks deleting and force-pushing, and does
+not require a pull request, because Release start and Release hotfix start push to it. **Protect release tags**
+(`v*`) blocks deleting, moving and updating a tag. **Reserved hotfix and roll-forward branches** (`hotfix/**`,
+`rollforward/**`) blocks force-pushing only, and is for branch names nothing creates yet: a hotfix and a roll-forward
+both happen on `release/X.Y`. It does not block deleting, so an ordinary fix branch that happens to be named
+`hotfix/...` can still be cleaned up.
+
 ## When a step stops
 
 - **Release tag says a check is red or missing.** Start CI on the tip of the branch (Actions > Tests > Run workflow, ref
