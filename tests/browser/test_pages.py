@@ -1991,6 +1991,59 @@ def _press_silence(page, text=""):
     page.locator(".banner-alarm", has_text=text).locator("button", has_text="SILENCE").click()
 
 
+def _shows(page, temp, width=None):
+    """The page has this as its newest center temperature (None: it has none), on the roast, and the phone in its bar and chart."""
+    page.wait_for_function("""([temp, width]) => import('/js/state.js').then(s => {
+        const v = s.store.view, r = Object.values(v.series).flat(), last = r[r.length - 1], phone = document.querySelector('#core');
+        if (temp == null ? r.length || v.lastReadingAt : !last || last[1] !== temp || v.lastReadingAt !== last[0]) return false;
+        const text = phone ? phone.textContent : document.querySelector('#roastSvg').textContent;
+        if (temp == null ? /\\d\\.\\d°/.test(text) : !text.includes(temp.toFixed(1))) return false;
+        if (!phone) return true;
+        const chart = document.querySelector('#csvg').textContent;
+        return document.querySelector('#coreM').style.width === width
+            && (temp == null ? !chart.includes('Now') : chart.includes('Now ' + temp.toFixed(1)));
+    })""", arg=[temp, width], timeout=20000)
+
+
+@pytest.mark.parametrize("before, width", [(60, "27.5%"), (None, "0%")])
+def test_undo_of_a_typed_reading_takes_it_off_every_open_page(browser, live, before, width):   # #649
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    b = post("/api/cook", {**LOIN, "probes": []})["cook_id"]
+    say = lambda cook, cmd, **args: post(f"/api/cooks/{cook}/command", {"cmd": cmd, "args": args})   # noqa: E731
+    say(a, "in")
+    say(b, "in")
+    say(b, "reading", probe="m", temp_f=71)
+    if before:
+        say(a, "reading", probe="m", temp_f=before)
+    screens = _two_screens(browser, base, a, names=("", "phone.html", ""))
+    other = _two_screens(browser, base, b, names=("phone.html",))
+    for page, _ in screens:
+        page.evaluate("window.__same = true")   # gone after a reload
+    say(a, "reading", probe="m", temp_f=160)
+    for page, _ in screens:
+        _shows(page, 160, "100%")
+    assert say(a, "undo")["message"].startswith("removed reading")
+    for page, _ in screens:
+        _shows(page, before, width)
+        # nowhere else either: the other texts, the alarm it raised, and the labels drawn in the charts ("160°" is on an axis)
+        page.wait_for_function("""!/160(\\.0| ?°?F)/.test(document.body.innerText + [...document.querySelectorAll('svg text')].map(t => t.textContent).join(' '))""",
+                               timeout=20000)
+        assert page.evaluate("window.__same") is True
+    # a phase can be undone as before, and keeps the readings; the next reading shows
+    say(a, "reading", probe="m", temp_f=64)
+    say(a, "pull")
+    for page, _ in screens:
+        page.wait_for_function("import('/js/state.js').then(s => s.store.view.state.phase === 'rest')", timeout=20000)
+    say(a, "undo")
+    for page, _ in screens:
+        page.wait_for_function("import('/js/state.js').then(s => s.store.view.state.phase === 'low_roast')", timeout=20000)
+        _shows(page, 64, "32.5%")
+        assert page.evaluate("import('/js/state.js').then(s => Object.values(s.store.view.series).flat().map(r => r[1]))") == ([before] if before else []) + [64]
+    assert "71.0" in other[0][0].inner_text("#core")
+    _close(screens + other)
+
+
 def test_silence_stops_a_step_alarm_on_every_screen(browser, live):   # #487
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]

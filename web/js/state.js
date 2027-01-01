@@ -77,7 +77,7 @@ function setState(st, withReadings) {
   view.state = st;
   view._now0 = T(st.now); view._recv = performance.now();
   if (withReadings) {
-    view.series = {}; view.roles = {};
+    view.series = {}; view.roles = {}; view.lastReadingAt = 0;   // nothing of a reading that was undone stays (#649)
     addReadings(st.readings || []);
   }
   delete st.readings;
