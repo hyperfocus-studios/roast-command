@@ -8,14 +8,15 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.optimize import brentq
 
 from roastcmd import planner, profiles
 from roastcmd.cli import Session, create_interactive, fmt_hm, format_prediction, parse_clock, split_when
 from roastcmd.engine import CookEngine
-from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast, Status
+from roastcmd.models import CookPlan, Note, Phase, PhaseEvent, ProbeRole, Reading, Roast, Status
 from roastcmd.oven import OvenSchedule, ambient_offset, nominal_air
 from roastcmd.physics import (c2f, default_params, estimate_cook_minutes, f2c, first_crossing,
-                              simulate, simulate_cn, temp_at, with_fit)
+                              simulate, simulate_cn, temp_at, with_fit, roast_geometry)
 from roastcmd.profiles import CUTS, DEFAULT_PROFILE, PROFILES, Cut, display_info, get_profile, plan_for
 from roastcmd.session import CookSession
 from roastcmd.sim import make_cook
@@ -134,7 +135,7 @@ def test_two_probe_disagreement_flagged():
         eng.add_reading(Reading(t, "m1", ProbeRole.MEAT, a, "manual"))
         eng.add_reading(Reading(t, "m2", ProbeRole.MEAT, b, "manual"))
     p = eng.predict(T0 + timedelta(minutes=60))
-    assert any("off-center" in n for n in p.notes)
+    assert any(n.startswith("Check that") and "is in center. It reads" in n for n in p.notes)
 
 
 @pytest.mark.scenario(168)
@@ -167,6 +168,59 @@ def _notes(eng, minute):
     return eng.predict(T0 + timedelta(minutes=minute)).notes
 
 
+def _near_the_pull(rate, ends):
+    """A roast on the radio (every 12 s, steps of 0.18 F) that climbs `rate` F/min over its last 25 min and reaches the pull at `ends`."""
+    eng = _engine()
+    pull_f = eng.plan.pull_temp_f
+    first = pull_f - 25 * rate
+    _readings(eng, "tp08s-1", [(m, 40 + (first - 40) * m / (ends - 25)) for m in range(0, int(ends - 25), 3)])
+    _readings(eng, "tp08s-1", [(ends - k / 5, round((pull_f - rate * k / 5) / 0.18) * 0.18) for k in range(125, -1, -1)])
+    return eng
+
+
+@pytest.mark.parametrize("rate,ends", [(0.3, 120), (0.9, 120), (0.3, 200), (0.9, 200)])   # the model is early in some and late in others
+def test_the_forecast_ends_when_the_probe_reaches_the_pull(rate, ends):
+    eng = _near_the_pull(rate, ends)
+    for left in (4, 3, 2, 1):
+        now = T0 + timedelta(minutes=ends - left)
+        assert (eng.predict(now).pull_time - now).total_seconds() / 60 == pytest.approx(left, abs=0.5)
+
+
+@pytest.mark.parametrize("rate,ends", [(0.3, 120), (0.9, 120), (0.3, 200), (0.9, 200)])
+def test_a_radio_gap_near_the_pull_does_not_bring_the_model_back(rate, ends):
+    eng = _near_the_pull(rate, ends)
+    eng.readings = [r for r in eng.readings if not 1.6 < ends - (r.t - T0).total_seconds() / 60 < 4.6]
+    now = T0 + timedelta(minutes=ends - 1.5)
+    assert (eng.predict(now).pull_time - now).total_seconds() / 60 == pytest.approx(1.5, abs=0.5)
+
+
+def test_a_probe_that_may_have_moved_does_not_lead_the_forecast(monkeypatch):
+    eng = _engine()
+    pull_f = eng.plan.pull_temp_f
+    _readings(eng, "tp08s-1", [(m, 40 + 40 * m / 89) for m in range(90)])
+    _readings(eng, "tp08s-1", [(90 + k / 5, pull_f - 8 + 0.2 * k) for k in range(35)])   # slipped, and now heating fast
+    now = T0 + timedelta(minutes=96.8)
+    assert "tp08s-1" in eng.probe_moves(now)[1]
+    pull = eng.predict(now).pull_time
+    monkeypatch.setattr(CookEngine, "_near_shift", lambda *a: 0.0)
+    assert abs((pull - eng.predict(now).pull_time).total_seconds()) < 1
+
+
+def test_pull_reached_goes_by_the_coolest_probe_in_the_low_roast():
+    eng = _engine()
+    pull_f = eng.plan.pull_temp_f
+    at = T0 + timedelta(minutes=100)
+    assert not eng.pull_reached(at)
+    _readings(eng, "tp08s-1", [(100, pull_f)])
+    assert eng.pull_reached(at)
+    _readings(eng, "tp08s-2", [(100, pull_f - 0.1)])
+    assert not eng.pull_reached(at)
+    _readings(eng, "tp08s-2", [(100.2, pull_f)])
+    assert eng.pull_reached(T0 + timedelta(minutes=100.2))
+    eng.add_event(PhaseEvent(T0 + timedelta(minutes=101), Phase.REST))
+    assert not eng.pull_reached(T0 + timedelta(minutes=101))
+
+
 def test_old_typed_reading_does_not_hold_back_the_pull():   # #80
     eng = _engine()
     _readings(eng, "m1", [(20, 45)], "manual")
@@ -174,9 +228,9 @@ def test_old_typed_reading_does_not_hold_back_the_pull():   # #80
     assert not any("m1" in n for n in _notes(eng, 175))   # one check by hand: nothing to nag about
     _readings(eng, "tp08s-1", [(180, 120)])
     p = eng.predict(T0 + timedelta(minutes=180))
-    assert p.notes[0].startswith("PULL NOW: coolest meat probe reads 120 F")
+    assert p.notes[0] == "CHECK NOW: pull temperature reached, but probe move suspected."   # 20 F in 5 min
     assert p.pull_time == T0 + timedelta(minutes=180)
-    assert p.notes[1].startswith("m1 last read 45 F 160 min ago") and "colder" in p.notes[1]
+    assert p.notes[1] == "Check the meat at m1 with a thermometer and enter reading. No reading for 160 min."
 
 
 @pytest.mark.parametrize("age,pulls", [(3, False), (3.5, True)])
@@ -186,9 +240,9 @@ def test_pull_waits_three_minutes_for_a_silent_cooler_probe(age, pulls):
     _readings(eng, "tp08s-2", [(0, 40), (100, 75), (200 - age, 112)])
     notes = _notes(eng, 200)
     assert any(n.startswith("PULL NOW") for n in notes) == pulls
-    assert any(n.startswith("tp08s-2 last read 112 F") and "colder" in n for n in notes) == pulls
+    assert any(n.startswith("Check the meat at tp08s-2 with a thermometer and enter reading.") for n in notes) == pulls
     _readings(eng, "tp08s-2", [(201, 113)])   # heard again: it decides again
-    assert not any("PULL NOW" in n or "last read" in n for n in _notes(eng, 201))
+    assert not any("PULL NOW" in n or "Check the meat at" in n for n in _notes(eng, 201))
 
 
 @pytest.mark.parametrize("age,pulls", [(3.5, False), (10, False), (10.5, True)])
@@ -199,7 +253,7 @@ def test_pull_waits_ten_minutes_for_a_hand_check(age, pulls):
     _readings(eng, "manual-meat-1", [(200 - age, 110)], "manual")
     notes = _notes(eng, 200)
     assert any(n.startswith("PULL NOW") for n in notes) == pulls
-    assert any(n.startswith("manual-meat-1 last read 110 F") for n in notes) == pulls
+    assert any(n.startswith("Check the meat at Meat 1 with") for n in notes) == pulls
     _readings(eng, "manual-meat-1", [(201, 118)], "manual")   # checked again at temperature: pull
     assert _notes(eng, 201)[0].startswith("PULL NOW")
 
@@ -209,7 +263,7 @@ def test_alarm_stays_on_when_every_probe_goes_silent():
     eng = _engine()
     _readings(eng, "tp08s-1", [(0, 40), (199, 119)])
     _readings(eng, "tp08s-2", [(0, 40), (200, 120)])
-    assert _notes(eng, 230)[0].startswith("PULL NOW: coolest meat probe reads 119 F")
+    assert _notes(eng, 230)[0] == "PULL NOW: pull temperature reached."
 
 
 # ---- the pull is due by the model, with no fresh reading (#195), or the roast is well past it (#196)
@@ -239,7 +293,7 @@ def test_a_dead_probe_asks_for_a_check_when_the_model_is_due():
     m = _first_due(eng, range(181, 240))
     p, due = _due(eng, m)
     assert m > 183 and due["reading"] is False and due["estimated"] and due["read_min"] == m - 180
-    assert any(n.startswith("CHECK NOW: no meat reading for") and "estimate" in n for n in p.notes)
+    assert "CHECK NOW: pull temperature reached, by estimate only." in p.notes
     assert not any("PULL NOW" in n for n in p.notes)
     assert p.pull_time == p.computed_at and p.recommendation is None
     later, due2 = _due(eng, m + 30)
@@ -265,10 +319,20 @@ def test_one_fresh_probe_is_enough_and_a_released_one_is_not():
     assert _due(eng, m)[1]["read_f"] < 117
 
 
+def test_forecast_survives_releasing_the_only_meat_probe():
+    eng = CookEngine(ROAST, plan_for("prime-rib-cold-start"))
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, 250.0))
+    _readings(eng, "m", [(m, 40 + m / 4) for m in range(0, 61, 5)])
+    eng.released = {"m": T0 + timedelta(minutes=60)}
+    p = eng.predict(T0 + timedelta(minutes=61))
+    assert p.pull_time is not None
+    assert any(n.startswith("Early forecast until coolest meat probe reads") for n in p.notes)
+
+
 def test_a_check_is_asked_for_with_no_reading_at_all():
     eng = _engine()
     p, due = _due(eng, 600)
-    assert due["read_f"] is None and any(n.startswith("CHECK NOW: no meat reading yet") for n in p.notes)
+    assert due["read_f"] is None and "CHECK NOW: pull temperature reached, by estimate only." in p.notes
 
 
 def test_a_serving_temperature_plan_asks_for_a_check_too():
@@ -351,7 +415,7 @@ def test_a_probe_that_may_have_moved_is_not_called_past_the_pull(dinner_h):
     eng.plan.dinner_time = dinner_h and T0 + timedelta(hours=dinner_h)
     _readings(eng, "m1", [(m, 40 + 40 * m / 120) for m in range(0, 121, 5)] + [(121, 150)])
     p, due = _due(eng, 121)
-    assert p.notes[0].startswith("PULL NOW") and due["doubt"] and due["read_f"] == 150 and due["past_f"] < 0
+    assert p.notes[0] == "CHECK NOW: pull temperature reached, but probe move suspected." and due["doubt"] and due["read_f"] == 150 and due["past_f"] < 0
     assert p.status == Status.INSUFFICIENT_DATA and p.minutes_vs_target is None
 
 
@@ -359,12 +423,13 @@ def test_a_probe_that_may_have_moved_is_not_called_past_the_pull(dinner_h):
 def test_dont_pull_early_is_not_said_once_the_pull_is_due(due):
     plan = CookPlan(sear_min=0, sear_preheat_min=0, dinner_time=T0)
     rec = planner.recommend(plan, T0, 275, T0, 0.0, lambda sp: None, None, True, pull_due=due)
-    assert ("don't pull early" in rec.reason) != due
+    assert ("Don't pull early" in rec.reason) != due
 
 
 def test_phases_after_pull():
     eng = _engine()
     pull = T0 + timedelta(hours=4)
+    eng.plan.dinner_time = pull   # late: the rest does not wait for it (#398)
     eng.add_event(PhaseEvent(pull, Phase.REST))
     p = eng.predict(pull + timedelta(minutes=10))
     assert p.pull_time == pull
@@ -440,6 +505,30 @@ def test_peak_temp_rises_with_the_probe_but_not_another_one():
     assert _peak(e, _PULL + 13) > rest + 3
 
 
+def test_the_expected_peak_note_leaves_out_a_sear_still_ahead():   # #302
+    def notes(sear_min, *marks):
+        """The expected peak note 26 min into the rest, or 1 min after the last of `marks` ((minute, phase))."""
+        e = _pulled(_LOGGED, _PULL)
+        e.plan.sear_min = sear_min
+        pull = T0 + timedelta(minutes=_PULL)
+        _, fitted, rise = e._rest_model(pull)
+        for m in (6, 12, 25):
+            e.add_reading(Reading(pull + timedelta(minutes=m), "m1", ProbeRole.MEAT, round(fitted + float(rise[m]), 1), "manual"))
+        for m, phase in marks:
+            e.add_event(PhaseEvent(pull + timedelta(minutes=m), phase))
+        now = pull + timedelta(minutes=marks[-1][0] + 1 if marks else 26)
+        return [n for n in e.predict(now).notes if n.startswith("Expected peak")]
+    said = r"Expected peak without the sear: \d+ F at \d+:\d\d PM\."
+    for marks in ([], [(27, Phase.SEAR_PREHEAT)]):
+        (note,) = notes(8.0, *marks)
+        assert re.fullmatch(said, note), note
+    assert notes(8.0, (27, Phase.SEAR_PREHEAT), (40, Phase.SEAR)) == []
+    # no sear in the plan, or served without one: nothing is left out
+    for sear_min, marks in ((0.0, []), (8.0, [(27, Phase.DONE)])):
+        (note,) = notes(sear_min, *marks)
+        assert note.startswith("Expected peak: "), note
+
+
 def test_peak_temp_survives_resume_and_follows_undo(tmp_path):
     st = CookStore(tmp_path)
     cid = st.create(ROAST, CookPlan(), T0)
@@ -487,6 +576,7 @@ def test_sear_preheat_overlaps_rest():
     eng = _engine()
     eng.plan.rest_min, eng.plan.sear_preheat_min, eng.plan.sear_min = 30, 15, 8
     pull = T0 + timedelta(hours=4)
+    eng.plan.dinner_time = pull   # late: the rest does not wait for it (#398)
     eng.add_event(PhaseEvent(pull, Phase.REST))
     assert eng.predict(pull + mins(10)).dinner_ready_time == pull + mins(38)
     # rest nearly over and the oven still isn't on: dinner slips
@@ -496,8 +586,8 @@ def test_sear_preheat_overlaps_rest():
     eng.add_reading(Reading(pull + mins(14), "a1", ProbeRole.AMBIENT, 500, "manual"))
     p = eng.predict(pull + mins(15))
     assert p.dinner_ready_time == pull + mins(38)
-    assert any("when the rest ends" in n for n in p.notes)
-    assert any("roast in!" in n for n in eng.predict(pull + mins(31)).notes)
+    assert any(n.startswith("Sear at ") for n in p.notes)
+    assert not any("sear" in n.lower() for n in eng.predict(pull + mins(31)).notes)   # the alarm gives the step
 
 
 # ---------------------------------------------------------------- planner
@@ -513,7 +603,7 @@ def test_recommendation_raises_when_behind_and_respects_limits():
     assert r is not None and r.oven_setpoint_f > 200
     assert eng.plan.oven_min_f <= r.oven_setpoint_f <= eng.plan.oven_max_f
     assert r.oven_setpoint_f % 5 == 0
-    assert "gray" in r.gray_band_note.lower()
+    assert r.gray_band_note == "Expect a thicker overcooked edge."
     # hysteresis: same state again -> same recommendation
     p2 = eng.predict(T0 + timedelta(minutes=121))
     assert p2.recommendation.oven_setpoint_f == r.oven_setpoint_f
@@ -528,7 +618,7 @@ def test_no_oven_advice_until_the_forecast_settles():
         t = T0 + timedelta(minutes=m)
         eng.add_reading(Reading(t, "m1", ProbeRole.MEAT, round(cen[m], 1), "manual"))
         p = eng.predict(t)
-        waiting = any("Oven advice starts when" in n for n in p.notes)
+        waiting = any(n.startswith("Early forecast until coolest meat probe reads") for n in p.notes)
         if cen[m] < 40 + 0.15 * 78:
             assert p.recommendation is None and p.status == Status.INSUFFICIENT_DATA, m
             assert waiting == (m >= 20), m
@@ -555,14 +645,18 @@ def test_a_clearly_late_cook_is_behind_before_the_forecast_settles():
     assert p.status == Status.BEHIND
     assert p.recommendation is not None and p.recommendation.oven_setpoint_f > 200
     assert any("even the early end" in n for n in p.notes)
-    assert not any("Oven advice starts when" in n for n in p.notes)
+    assert not any(n.startswith("Early forecast until coolest meat probe reads") for n in p.notes)
 
 
-def test_an_early_behind_call_does_not_come_and_go():
+@pytest.mark.parametrize("buffer", [0, 20])
+def test_an_early_behind_call_does_not_come_and_go(buffer):
     eng, p = _early_cook(dinner_h=3.0)
-    now, after = p.computed_at, timedelta(minutes=planner.post_pull_minutes(eng.plan) + eng.plan.buffer_min)
+    eng.plan.buffer_min = buffer
+    now, after = p.computed_at, timedelta(minutes=planner.post_pull_minutes(eng.plan) + buffer)
     eng.plan.dinner_time = p.pull_time_lo + after - timedelta(minutes=3)   # inside the band: the call holds
-    assert eng.predict(now).status == Status.BEHIND
+    q = eng.predict(now)
+    assert q.status == planner.classify(q.minutes_vs_target, (q.pull_time - now).total_seconds() / 60, True) != Status.INSUFFICIENT_DATA
+    assert q.recommendation is not None
     eng.plan.dinner_time = p.pull_time_lo + after + timedelta(minutes=3)   # the early end makes it: call dropped
     assert eng.predict(now).status == Status.INSUFFICIENT_DATA
     eng.plan.dinner_time = p.pull_time_lo + after - timedelta(minutes=3)   # and not made again by a hair
@@ -587,39 +681,158 @@ def test_after_the_pull_the_status_goes_by_the_dinner_time_alone(buffer, sear_mi
         plan.dinner_time = None
         p = eng.predict(now)
         assert p.minutes_vs_target is None and p.status == Status.ON_TRACK
-        for early, status in ((36, Status.AHEAD), (15, Status.AHEAD), (9, Status.ON_TRACK), (0, Status.ON_TRACK),
-                              (-9, Status.ON_TRACK), (-15, Status.BEHIND)):
+        for early, status in ((buffer + 36, Status.AHEAD), (buffer + 15, Status.AHEAD), (buffer + 9, Status.ON_TRACK),
+                              (buffer, Status.ON_TRACK), (0, Status.ON_TRACK), (-9, Status.ON_TRACK), (-15, Status.BEHIND)):
             plan.dinner_time = p.dinner_ready_time + timedelta(minutes=early)
             q = eng.predict(now)
+            if early > 0 and sear_min and phase in (Phase.REST, Phase.SEAR_PREHEAT):   # the rest waits for dinner (#398)
+                early, status = 0, Status.ON_TRACK
             assert (q.minutes_vs_target, q.status) == (early, status), (phase, early)
             assert "buffer" not in format_prediction(q, eng, now)
 
 
-def test_the_buffer_counts_until_the_pull():
+def _cook_at(now_min, early, buffer, sear_min=8, profile=None, serve=None):
+    """A cook `now_min` in, with the dinner `early` min after the forecast has it ready."""
     cen, _ = _truth_curve()
-    for buffer in (0, 20):
-        eng = _engine(dinner_h=7)
-        eng.plan.buffer_min = buffer
-        for m in range(0, 121, 10):
-            eng.add_reading(Reading(T0 + timedelta(minutes=m), "m1", ProbeRole.MEAT, float(cen[m]), "manual"))
-        now = T0 + timedelta(minutes=120)
-        p = eng.predict(now)
-        early = (eng.plan.dinner_time - p.dinner_ready_time).total_seconds() / 60
-        assert p.minutes_vs_target == pytest.approx(early - buffer, abs=0.1)
+    eng = _engine()
+    if profile:
+        eng.plan = plan_for(profile, pull_temp_f=118)
+    eng.plan.buffer_min = eng.plan.buffer_min if buffer is None else buffer
+    eng.plan.sear_min, eng.plan.serve_temp_f = sear_min, serve
+    for m in range(0, now_min + 1, 10):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "m1", ProbeRole.MEAT, float(cen[m]), "manual"))
+    now = T0 + timedelta(minutes=now_min)
+    eng.plan.dinner_time = None
+    if early is not None:
+        eng.plan.dinner_time = eng.predict(now).dinner_ready_time + timedelta(minutes=early)
+    return eng, now, eng.predict(now)
+
+
+@pytest.mark.parametrize("cook", [dict(buffer=0), dict(buffer=20), dict(buffer=20, sear_min=0), dict(buffer=20, serve=130.0),
+                                  dict(buffer=None, profile="tri-tip")])
+def test_before_the_pull_the_status_goes_by_the_dinner_time_alone(cook):   # #262
+    for early in (90, 8, -8, -60):
+        eng, now, p = _cook_at(120, early, **cook)
+        assert eng.plan.buffer_min == (10 if cook["buffer"] is None else cook["buffer"])
+        assert p.minutes_vs_target == pytest.approx(early, abs=0.1)
+        assert p.status == (Status.AHEAD if early == 90 else Status.BEHIND if early == -60 else Status.ON_TRACK), early
+        side = f"{abs(early)} min {'ahead of' if early > 0 else 'behind'} the dinner target"
+        assert p.recommendation.reason.startswith("Projected " + side)
         text = format_prediction(p, eng, now)
-        assert "min vs target" in text and ("incl. 20 min buffer" in text) == (buffer == 20)
+        assert f"({early:+d} min vs target)" in text
+    assert _cook_at(120, None, **cook)[2].minutes_vs_target is None
+
+
+# late: min late for the plan. `waits`: how much of the time to spare a rest before a sear takes up, by waiting for dinner (#398).
+@pytest.mark.parametrize("sear_min,buffer,late,before,after,waits", [
+    (8, 20, 0, Status.ON_TRACK, Status.ON_TRACK, 20), (8, 45, 0, Status.ON_TRACK, Status.ON_TRACK, 45),
+    (8, 45, 15, Status.ON_TRACK, Status.ON_TRACK, 30),
+    (8, 20, -25, Status.AHEAD, Status.ON_TRACK, 45),     # the rest takes up all of it, so dinner is ready on time
+    (8, 20, -100, Status.AHEAD, Status.AHEAD, 60),       # stopped by the 90 min limit: dinner is still far too early
+    (8, 20, 50, Status.BEHIND, Status.BEHIND, 0),        # late for dinner: nothing to wait for
+    (0, 20, 0, Status.ON_TRACK, Status.ON_TRACK, 0), (0, 45, 15, Status.ON_TRACK, Status.ON_TRACK, 0),   # no sear: no waiting
+    (0, 20, -25, Status.AHEAD, Status.AHEAD, 0)])
+def test_the_status_does_not_jump_at_the_pull(sear_min, buffer, late, before, after, waits):   # #262
+    """The minutes are of dinner itself. Marking the pull moves them only by what the rest waits, and never makes a cook late."""
+    early = buffer - late
+    eng, now, p = _cook_at(170, early, buffer=buffer, sear_min=sear_min)
+    assert eng.plan.rest_min == 30 and eng.plan.sear_preheat_min <= 30     # so the 90 min limit leaves 60 min to wait
+    assert p.status == before and p.minutes_vs_target == pytest.approx(early, abs=0.1)
+    assert p.recommendation.action.startswith("Keep") or before == Status.BEHIND
+    eng.add_reading(Reading(p.pull_time, "m1", ProbeRole.MEAT, 118.0, "manual"))
+    due = eng.predict(p.pull_time)
+    # the pull is due: no minutes until it is logged, unless dinner is late
+    assert (due.status, due.minutes_vs_target) == (Status.ON_TRACK, None) or before == Status.BEHIND
+    eng.add_event(PhaseEvent(p.pull_time, Phase.REST))
+    q = eng.predict(p.pull_time)
+    assert q.status == after and q.minutes_vs_target == pytest.approx(early - waits, abs=0.1)
+
+
+@pytest.mark.parametrize("pull_due,care", [(False, "Don't pull early."), (True, "The pull is about due, so go by the thermometer.")])
+@pytest.mark.parametrize("buffer", [0, 10, 45])
+def test_a_late_roast_without_a_sear_is_always_told_not_to_pull_early(buffer, pull_due, care):   # food safety (#262)
+    plan = plan_for("roast-chicken", dinner_time=T0 + timedelta(hours=8), buffer_min=buffer)
+    planned = planner.target_pull_time(plan)
+    for late in (11, 17, 19, 25, 60):      # min late for the plan
+        for left, oven, gain in ((20, plan.oven_max_f - 50, 0.0), (90, plan.oven_max_f, 0.0), (90, plan.oven_max_f - 50, 0.1)):
+            def out(sp):
+                return planner.SetpointOutcome(sp, planned + timedelta(minutes=late - gain * (sp - oven)), 0.5)
+            r = planner.recommend(plan, T0, oven, out(oven).pull, left, out, None, True, pull_due=pull_due)
+            hottest = out(r.oven_setpoint_f).pull - planned     # what the advice leads to
+            if hottest > timedelta(minutes=planner.status_tolerance_min(left)):
+                assert r.reason.count(care) == 1, (late, left, r.reason)
+
+
+def test_before_put_in_the_minutes_are_of_the_dinner_time():   # #262
+    for buffer in (0, 20):
+        p = CookEngine(ROAST, CookPlan(buffer_min=buffer, dinner_time=T0 + timedelta(hours=9))).predict(T0)
+        assert p.minutes_vs_target == pytest.approx((T0 + timedelta(hours=9) - p.dinner_ready_time).total_seconds() / 60)
+        assert p.status == Status.INSUFFICIENT_DATA
+
+
+@pytest.mark.parametrize("sear_min", [8, 0])
+@pytest.mark.parametrize("buffer", [0, 10, 20, 45])
+@pytest.mark.parametrize("left", [30, 60, 150, 300])
+def test_status_and_oven_advice_agree_and_the_buffer_still_guides_the_oven(left, buffer, sear_min):   # #262
+    plan = CookPlan(dinner_time=T0 + timedelta(hours=8), oven_min_f=200, oven_max_f=300, buffer_min=buffer, sear_min=sear_min)
+    planned = planner.target_pull_time(plan)
+    tol = planner.status_tolerance_min(left)
+    for diff in [x / 2 for x in range(-160, 161)] + [-tol, -tol - 0.01, tol, tol + 0.01]:     # + = ahead of the plan
+        def out(sp):
+            return planner.SetpointOutcome(sp, planned - timedelta(minutes=diff + 0.3 * (sp - 250)), 0.5)
+        r = planner.recommend(plan, T0, 250.0, out(250.0).pull, left, out, None, True)
+        early = diff + buffer
+        status = planner.classify(early, left, True, buffer)
+        way = r.action.split()[0]
+        # the oven goes by the plan, whatever the status says
+        if left >= planner.MIN_REMAINING_FOR_CHANGE_MIN:
+            assert way == ("Raise" if diff < -tol else "Lower" if diff > tol + planner.AHEAD_SLACK_MIN else "Keep"), diff
+        assert not (status == Status.AHEAD and way == "Raise" or status == Status.BEHIND and way == "Lower")
+        assert (status == Status.BEHIND) == (early < -tol) and (status == Status.AHEAD) == (early > buffer + tol)
+        # what to do about a late dinner is only said when it is late
+        assert status == Status.BEHIND or not ("shorten the rest" in r.reason or "a little late" in r.reason)
+        assert ("short of your" in r.reason) == (diff < -tol and early > -1)
+        if "Projected" in r.reason and abs(early) >= 1:
+            assert r.reason.startswith(f"Projected {abs(early):.0f} min {'ahead of' if early > 0 else 'behind'} the dinner target")
+
+
+def test_a_hotter_oven_on_a_cook_that_makes_dinner_names_the_buffer():   # #262
+    plan = CookPlan(dinner_time=T0 + timedelta(hours=8), oven_min_f=200, oven_max_f=300, buffer_min=20)
+    planned = planner.target_pull_time(plan)
+
+    def reason(late, oven=250.0, left=60, gain=0.5):
+        def out(sp):
+            return planner.SetpointOutcome(sp, planned + timedelta(minutes=late - gain * (sp - oven)), 0.5)
+        return planner.recommend(plan, T0, oven, out(oven).pull, left, out, None, True).reason
+    short = "Projected 5 min ahead of the dinner target, short of your 20 min buffer"
+    assert reason(15) == short + "; at 280 F: 20 min ahead of the dinner target."
+    assert reason(15, left=30) == short + ". Too late for an oven change to help."
+    assert reason(15, oven=300.0) == short + ". The oven is already as hot as the plan allows."
+    assert reason(45, oven=300.0).endswith("shorten the rest.") and reason(45, oven=300.0).startswith("Projected 25 min behind")
+
+
+def test_an_early_call_on_the_buffer_alone_does_not_say_dinner_is_missed():   # #262
+    eng, p = _early_cook(dinner_h=3.0)
+    now, after = p.computed_at, timedelta(minutes=planner.post_pull_minutes(eng.plan))
+    eng.plan.buffer_min = 90
+    for lo_early, status, said in ((50, Status.ON_TRACK, "cuts into your 90 min buffer."), (-30, Status.BEHIND, "misses the dinner target.")):
+        eng.plan.dinner_time = p.pull_time_lo + after + timedelta(minutes=lo_early)
+        q = eng.predict(now)
+        assert q.status == status and q.recommendation.oven_setpoint_f > 200
+        assert [n for n in q.notes if "early end" in n][0].endswith(said)
 
 
 def test_a_maybe_late_or_early_cook_still_waits_to_settle():
     _, p = _early_cook(dinner_h=3.0)
-    into = lambda t: (t - T0).total_seconds() / 3600 + (planner.post_pull_minutes(CookPlan()) + CookPlan().buffer_min) / 60
-    # the middle of the forecast 20+ min late, but not its early end; then a cook far ahead
+    buffer = CookPlan().buffer_min
+    into = lambda t: (t - T0).total_seconds() / 3600 + (planner.post_pull_minutes(CookPlan()) + buffer) / 60
+    # the middle of the forecast 20+ min late for the plan, but not its early end; then a cook far ahead
     maybe = into(p.pull_time_lo + (p.pull_time - p.pull_time_lo) * 0.05)
     for dinner_h in (maybe, 14.0):
         _, q = _early_cook(dinner_h=dinner_h)
-        assert abs(q.minutes_vs_target) > 20
+        assert abs(q.minutes_vs_target - buffer) > 20
         assert q.status == Status.INSUFFICIENT_DATA and q.recommendation is None
-        assert any("Oven advice starts when" in n for n in q.notes)
+        assert any(n.startswith("Early forecast until coolest meat probe reads") for n in q.notes)
 
 
 def test_settling_waits_for_the_coolest_probe():
@@ -642,6 +855,73 @@ def test_advice_never_goes_the_wrong_way_outside_the_plan_limits(current, late):
     r = planner.recommend(plan, T0, current, pull, 200.0, out, None, True)
     assert r.oven_setpoint_f == current and r.action.startswith("Keep")
     assert ("already as hot as the plan allows" in r.reason) == late
+
+
+def _advice(pulls_at, minutes_left, last=None):
+    """The advice for a cook at 250 F whose pull, in minutes from the target, at each oven is `pulls_at(sp)`."""
+    plan = CookPlan(dinner_time=T0 + timedelta(hours=8), oven_min_f=200, oven_max_f=300)
+    target = planner.target_pull_time(plan)
+    out = lambda sp: planner.SetpointOutcome(sp, target + timedelta(minutes=pulls_at(sp)), 0.5)
+    return planner.recommend(plan, T0, 250.0, out(250.0).pull, minutes_left, out, last, True)
+
+
+@pytest.mark.scenario(163, 166)
+def test_oven_advice_holds_then_says_it_is_too_late():
+    """#198: as an early roast nears its pull, the oven moves it less. The advice went 200, 210, 220, 230, 240, Keep."""
+    last, said = None, []
+    for left, gain in [(86, 7), (75, 5), (66, 3), (62, 2.2), (58, 1.5), (55, 0.8), (51, 1.2), (47, 0.4)]:
+        r = _advice(lambda sp: -68 + gain * (250 - sp) / 50, left, last)
+        last = None if r.action.startswith("Keep") else r.oven_setpoint_f
+        said.append(r.oven_setpoint_f)
+    assert said == [200] * 5 + [250] * 3   # and a gain that wobbles back over a minute does not bring it back
+    assert "Too late for an oven change to help." in r.reason and "Rest roast longer" in r.reason
+
+
+@pytest.mark.scenario(163)
+def test_standing_oven_advice_gives_way_to_one_that_is_clearly_better():
+    late = lambda sp: 30 - 0.5 * (sp - 250)
+    assert _advice(late, 200, last=270.0).oven_setpoint_f == 300          # 20 min late at 270 F, 5 at 300 F
+    assert _advice(late, 200, last=300.0).oven_setpoint_f == 300
+    assert _advice(late, 200, last=200.0).oven_setpoint_f == 300          # advice for an early cook, now late
+    # standing advice short of the limit is judged by its own gain, not by what a bigger change would gain
+    r = _advice(lambda sp: -68 + 0.03 * (250 - sp), 60, last=240.0)       # 0.3 min at 240 F, 1.5 at 200 F
+    assert r.action.startswith("Keep") and "Too late for an oven change" in r.reason
+    assert _advice(lambda sp: -68 + 0.05 * (250 - sp), 60, last=225.0).oven_setpoint_f == 225
+    r = _advice(lambda sp: 30 - 0.02 * (sp - 250), 200)
+    assert r.action.startswith("Keep") and "Too late for an oven change" in r.reason
+
+
+LOW_PULL = "Check pull temperature or set a serving temperature"
+
+
+@pytest.mark.scenario(163)
+@pytest.mark.parametrize("oven, serve, warned", [(200, None, True), (None, None, False), (245, None, False),
+                                                 (300, None, False), (200, 130.0, False)])
+def test_a_typed_pull_is_questioned_after_the_oven_is_turned_well_down(oven, serve, warned):
+    """#198: 118 F was picked for a 250 F oven. At 200 F the roast rises less after the pull. The pull itself stays."""
+    plan = CookPlan(pull_temp_f=118, low_oven_f=250, sear_min=0, sear_preheat_min=0, rest_min=30, serve_temp_f=serve,
+                    dinner_time=T0 + timedelta(hours=4))
+    eng = CookEngine(ROAST, plan)
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=250))
+    _readings(eng, "m1", [(m, 40 + 45 * (m / 120) ** 1.5) for m in range(0, 121, 5)])
+    now = T0 + timedelta(minutes=121)
+    if oven:
+        eng.add_event(PhaseEvent(T0 + timedelta(minutes=120), Phase.LOW_ROAST, oven_setpoint_f=oven, note="setpoint"))
+    p = eng.predict(now)
+    assert any(n.startswith(LOW_PULL) for n in p.notes) == warned
+    assert serve or plan.pull_temp_f == 118
+
+
+def test_a_pull_below_a_cuts_safe_minimum_is_not_blamed_on_the_oven():
+    """Pork pulled at 135 F is too low in any oven: that has its own note, and 10 F less in the oven hardly matters."""
+    plan = CookPlan(pull_temp_f=135, low_oven_f=250, sear_min=0, sear_preheat_min=0, rest_min=30,
+                    dinner_time=T0 + timedelta(hours=4))
+    eng = CookEngine(replace(ROAST, cut="pork_loin"), plan)
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=250))
+    _readings(eng, "m1", [(m, 40 + 45 * (m / 120) ** 1.5) for m in range(0, 121, 5)])
+    eng.add_event(PhaseEvent(T0 + timedelta(minutes=120), Phase.LOW_ROAST, oven_setpoint_f=240, note="setpoint"))
+    notes = eng.predict(T0 + timedelta(minutes=121)).notes
+    assert any(n.startswith("NOT SAFE") for n in notes) and not any(n.startswith(LOW_PULL) for n in notes)
 
 
 def test_status_classification():
@@ -685,9 +965,9 @@ def test_range_before_the_roast_is_in_counts_on_advice_only_while_there_is_time(
     assert "oven advice" not in p.notes[0]
     early, p = predict(8)
     assert early < no_dinner and "if you follow the oven advice" in p.notes[0]
-    assert "allowing" in p.recommendation.reason
+    assert p.recommendation.reason.startswith("Planned to pull by ")
     late, p = predict(3)                                  # past the put-in time
-    assert "Running late" in p.recommendation.action
+    assert "Put the roast in" in p.recommendation.action and " now" in p.recommendation.action
     assert late == no_dinner and "oven advice" not in p.notes[0]
 
 
@@ -725,7 +1005,7 @@ LATE_START_CASES = {
 @pytest.mark.scenario(163)
 @pytest.mark.parametrize("case", LATE_START_CASES)
 def test_past_the_put_in_time_the_oven_goes_up_only_when_the_median_misses_dinner(case):
-    """#199: a cook past the cautious put-in time was told "Running late", and to use a cooler oven than planned."""
+    """#199: a cook past the cautious put-in time was told it was running late, and to use a cooler oven than planned."""
     roast, kw = LATE_START_CASES[case]
     plan = plan_for("prime-rib-cold-start", dinner_time=T0 + timedelta(hours=8), **kw)
     planned, put = plan.low_oven_f, planner.put_in_time(roast, plan)["put_in_at"]
@@ -734,19 +1014,19 @@ def test_past_the_put_in_time_the_oven_goes_up_only_when_the_median_misses_dinne
         p = CookEngine(roast, plan).predict(put + timedelta(minutes=minutes))
         rec, makes_dinner = p.recommendation, p.dinner_ready_time <= plan.dinner_time
         ovens.append(rec.oven_setpoint_f)
-        late = "Running late" in rec.action
+        late = "it most likely had to go in by" in rec.reason
         said.add(late)
         assert late != makes_dinner, rec.action
         if makes_dinner:
             assert rec.oven_setpoint_f == planned and "still makes dinner" in rec.reason and not rec.gray_band_note
             assert ("cold oven" in rec.action) == plan.cold_start
         elif rec.oven_setpoint_f == planned:             # no hotter oven to offer
-            assert planned == plan.oven_max_f and "cannot fully make up" in rec.action
+            assert planned == plan.oven_max_f and rec.action.endswith(". Expect a late dinner.")
         else:
             assert planned < rec.oven_setpoint_f <= plan.oven_max_f and rec.gray_band_note
     assert said == {False, True}
     assert ovens == sorted(ovens)                         # never back down as time passes
-    assert ovens[-1] == plan.oven_max_f and "cannot fully make up" in rec.action
+    assert ovens[-1] == plan.oven_max_f and rec.action.endswith(". Expect a late dinner.")
 
 
 @pytest.mark.scenario(163)
@@ -774,11 +1054,11 @@ def test_a_probe_in_room_air_does_not_make_a_late_start_look_on_time():
         rec = eng.predict(now).recommendation
         # said only when a warmer reading is left out, because the forecast shown does count it
         assert ("counting from the planned 40 F start" in rec.reason) == (reading_f > 40)
-        return rec.action
-    assert "Running late" in action(latest + timedelta(minutes=5), 70.0)
-    assert "Running late" not in action(latest - timedelta(minutes=2), 40.0)
-    assert "Running late" in action(latest - timedelta(minutes=2), 32.0)      # colder than planned: slower
-    assert "Running late" not in action(latest - timedelta(minutes=2), 70.0)
+        return rec.reason
+    assert "it most likely had to go in by" in action(latest + timedelta(minutes=5), 70.0)
+    assert "it most likely had to go in by" not in action(latest - timedelta(minutes=2), 40.0)
+    assert "it most likely had to go in by" in action(latest - timedelta(minutes=2), 32.0)      # colder than planned: slower
+    assert "it most likely had to go in by" not in action(latest - timedelta(minutes=2), 70.0)
 
 
 def test_a_late_start_that_uses_the_buffer_says_how_much():
@@ -801,9 +1081,9 @@ def test_a_late_start_minute_by_minute_goes_calm_then_no_margin_then_late(buffer
     for minutes in range(-20, 6):                         # the latest start is inside minute 0
         p = CookEngine(ROAST, plan).predict(latest + timedelta(minutes=minutes))
         rec = p.recommendation
-        late, no_margin = "Running late" in rec.action, "almost no margin left" in rec.action
+        late, no_margin = "it most likely had to go in by" in rec.reason, "almost no margin left" in rec.action
         assert late == (minutes > 0) == (p.dinner_ready_time > plan.dinner_time)
-        assert no_margin == ("About an even chance dinner is late if the oven stays at 250 F. " in rec.reason)
+        assert no_margin == ("50/50 chance of a late dinner at 250 F. " in rec.reason)
         assert not (late and no_margin)
         assert rec.oven_setpoint_f == 250 or late
         seen.append("late" if late else "no margin" if no_margin else "calm")
@@ -830,12 +1110,12 @@ def test_no_margin_is_about_an_even_chance_of_a_late_dinner(roast, profile):
 
 
 def test_no_margin_says_so_when_the_plan_has_no_hotter_oven():
-    for oven_max_f, said in ((250.0, True), (300.0, False)):
+    for oven_max_f in (250.0, 300.0):
         plan = plan_for("prime-rib-cold-start", dinner_time=T0 + timedelta(hours=8), oven_max_f=oven_max_f)
         latest = planner.oven_for_start(ROAST, plan, T0)["latest_start"]
         rec = CookEngine(ROAST, plan).predict(latest - timedelta(minutes=1)).recommendation
         assert "almost no margin left" in rec.action
-        assert ("no hotter oven to catch up with" in rec.reason) == said
+        assert rec.reason.startswith("50/50 chance of a late dinner")
 
 
 @pytest.mark.parametrize("cold_start", [True, False])
@@ -870,6 +1150,10 @@ def test_cli_parsing():
     assert parse_clock("6p", now).hour == 18
     body, t = split_when("m 87 @14:35", now)
     assert body == "m 87" and t.minute == 35
+    for line in ("m 87 @2:35 PM", "m 87 @2:35pm", "@ 2:35 pm m 87", "m 87 @2:35 p", "m 87 @2:35 p.m."):   # as the replies write it: never 2:35 in the morning
+        body, t = split_when(line, now)
+        assert body == "m 87" and (t.hour, t.minute) == (14, 35), line
+    assert split_when("in @2:35 preheated", now)[0] == "in  preheated"   # not a "p"
     body, t = split_when("m2 80 @-10", now)
     assert t == now - timedelta(minutes=10)
     with pytest.raises(ValueError):
@@ -889,6 +1173,9 @@ def test_cli_session_commands(tmp_path, capsys):
     assert {r.probe_id for r in rs} == {"manual-meat-1", "manual-meat-2", "manual-ambient-1"}
     assert [r.temp_f for r in rs if r.probe_id == "manual-meat-1"] == [40, 45, 60]
     assert any(e.note == "setpoint" and e.oven_setpoint_f == 225 for e in es)
+    assert s.handle("hist")
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) > 5 and all(re.match(r" +(1[0-2]|[1-9]):\d\d [AP]M  \S", x) for x in lines), lines
     assert s.handle("q") is False
 
 
@@ -992,13 +1279,13 @@ def test_rest_style_independent_of_cold_start(tmp_path, cold, uncovered):
     s.add_reading("m", 40, T0)
     s.add_reading("m", 70, T0 + timedelta(minutes=100))
     notes = s.eng.predict(T0 + timedelta(minutes=100)).notes
-    carryover = next(n for n in notes if "carryover" in n)
-    assert ("uncovered rest" in carryover) is uncovered
+    carryover = next(n for n in notes if n.startswith("Expected rise in the rest"))
+    assert carryover.endswith(" F.")
     pull = T0 + timedelta(hours=4)
     advice = " ".join(s.core.phase_change(Phase.REST, pull))
-    assert ("UNCOVERED" in advice, "Tent loosely" in advice) == (uncovered, not uncovered)
+    assert ("Rest roast uncovered" in advice, "Tent loosely" in advice) == (uncovered, not uncovered)
     notes = s.eng.predict(pull + timedelta(minutes=1)).notes
-    assert any("Rest uncovered" in n for n in notes) is uncovered
+    assert any("Rest roast uncovered" in n for n in notes) is uncovered
 
 
 def test_old_plan_rest_style_follows_cold_start():
@@ -1034,6 +1321,18 @@ def test_new_cook_defaults(tmp_path, monkeypatch, capsys):
     assert roast == Roast(9.2, 8, 22, bone_in=True, ribs=4, start_temp_f=38, cut="prime_rib")
     out = capsys.readouterr().out
     assert DEFAULT_PROFILE.name in out and "4 ribs" in out
+
+
+def test_new_cook_dinner_earlier_than_now_is_tomorrow(tmp_path, monkeypatch, capsys):
+    now = datetime(2026, 12, 13, 15, 0).astimezone()
+    monkeypatch.setattr("roastcmd.cli.PROFILES", (DEFAULT_PROFILE,))
+    monkeypatch.setattr("roastcmd.cli.now_local", lambda: now)
+    _, plan = _new_cook(
+        tmp_path, monkeypatch, ("Weight", "9.2"), ("Number of ribs", ""), ("Length", "8"), ("Girth", "22"),
+        ("Bone-in", ""), ("Core temp", ""), ("Pull temp", ""), ("Cold oven", ""), ("Low-oven", ""),
+        ("Dinner", "2:05 PM"), ("Convection", ""), ("Rest uncovered", ""), ("Rest 30 min", ""), ("Label", ""))
+    assert plan.dinner_time == datetime(2026, 12, 14, 14, 5).astimezone()
+    assert "note: 2:05 PM is earlier than now; using tomorrow" in capsys.readouterr().out
 
 
 def test_new_cook_changed_values(tmp_path, monkeypatch):
@@ -1095,7 +1394,7 @@ def test_top_loin_advice_has_no_rib_or_poultry_text():
     eng.add_event(PhaseEvent(T0 + timedelta(minutes=140), Phase.REST))
     notes += eng.predict(T0 + timedelta(minutes=141)).notes
     text = " ".join(notes).lower()
-    assert "sear ~5 min" in text
+    assert "heat oven to 500 f for the sear" in text
     assert not any(w in text for w in ("rib", "bone", "breast", "thigh", "not safe"))
 
 
@@ -1142,7 +1441,28 @@ def test_uncovered_rest_rise_is_closer_to_the_logged_tri_tips():
 
 def test_chicken_keeps_its_own_surface_heat():
     assert default_params(CHICKEN).h == 14.0 and default_params(replace(CHICKEN, cut="prime_rib")).h == 10.0
-    assert default_params(CHICKEN, convection=True).h == default_params(ROAST, convection=True).h
+    assert default_params(CHICKEN, convection=True).h > default_params(ROAST, convection=True).h
+
+
+def test_convection_matches_the_published_comparison():
+    # Funk 1965: strip loin halves at 300 F to 52 C in the center: 141 min without the fan, 119 with it. They thawed at
+    # 5 C. The thesis gives no girth, so the size is the one that takes 141 min without the fan.
+    def minutes(radius_m, fan):
+        p = replace(default_params(ROAST, convection=fan), radius_m=radius_m, end_factor=1.1)
+        core = simulate(p, f2c(41.0), np.full(400, f2c(300.0)))[:, 0]
+        return first_crossing(np.arange(len(core)) * 60.0, core, 52.0) / 60
+    radius = brentq(lambda r: minutes(r, False) - 141, 0.03, 0.09)
+    assert minutes(radius, True) == pytest.approx(119, abs=4)
+
+
+@pytest.mark.parametrize("profile_id", ["tri-tip", "top-loin-low-slow", "prime-rib-rare", "roast-chicken"])
+def test_convection_takes_about_a_fifth_off_the_first_estimate(profile_id):
+    # #653: it took 27-43% off. A fan may not promise more than the evidence supports: dinner would be late.
+    plan = plan_for(profile_id)
+    prof = get_profile(profile_id)
+    roast = Roast(*CUTS[prof.cut].example, bone_in=prof.bone_in, start_temp_f=38, cut=prof.cut)
+    still, fan = (planner.prior_cook_minutes(roast, replace(plan, convection=on), plan.low_oven_f)[1] for on in (False, True))
+    assert 0.77 < fan / still < 0.88
 
 
 def test_chicken_cook_time_is_realistic():
@@ -1174,7 +1494,18 @@ def test_chicken_low_roast_advice_has_no_beef_or_sear_text():
         p = eng.predict(T0 + timedelta(minutes=45))
         text = " ".join([p.recommendation.action, p.recommendation.reason, p.recommendation.gray_band_note, *p.notes])
         assert "sear" not in text and "gray" not in text and "60-90" not in text
-        assert "+5 F" in text and p.fitted_params["carryover_f"] == 5
+        assert "Expected rise in the rest: 5 F." in text and p.fitted_params["carryover_f"] == 5
+
+
+def test_the_expected_rise_is_the_peak_not_the_end_of_a_long_rest():
+    """A small roast is cooler at the end of a long rest than at the pull: the note must not say "-9 F"."""
+    eng = CookEngine(ROAST, plan_for("prime-rib-cold-start", rest_min=120.0))
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, 250.0))
+    for m in range(0, 121, 20):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "m", ProbeRole.MEAT, 38 + m / 3, "manual"))
+    p = eng.predict(T0 + timedelta(minutes=120))
+    rise = next(n for n in p.notes if n.startswith("Expected rise in the rest: "))
+    assert p.fitted_params["carryover_f"] < 0 < float(rise.split(": ")[1].split(" ")[0])
 
 
 @pytest.mark.parametrize("pull_f, warned", [(150, True), (159, True), (160, False), (165, False)])
@@ -1192,10 +1523,12 @@ def test_chicken_rest_waits_for_165_on_the_coolest_probe():
 
     def note(minutes):
         return next(n for n in eng.predict(pull + timedelta(minutes=minutes)).notes if "165" in n)
-    assert note(1).startswith("NOT SAFE YET: no reading")
+    check = ("Before carving, check the thickest breast and thigh with a thermometer you trust. Both must read 165 F or higher. "
+             "If the temperature stops rising before that, put the roast back in the oven.")
+    assert note(1) == f"NOT SAFE YET: no reading since the pull, needs 165 F. {check}"
     eng.add_reading(Reading(pull + timedelta(minutes=5), "m1", ProbeRole.MEAT, 168, "manual"))
     eng.add_reading(Reading(pull + timedelta(minutes=5), "m2", ProbeRole.MEAT, 162, "manual"))
-    assert note(6).startswith("NOT SAFE YET: peak so far 162")
+    assert note(6) == f"NOT SAFE YET: peak so far 162 F, needs 165 F. {check}"
     eng.add_reading(Reading(pull + timedelta(minutes=12), "m2", ProbeRole.MEAT, 165.2, "manual"))
     assert note(13) == "Reached 165 F at all 2 meat probes."
 
@@ -1205,7 +1538,16 @@ def test_chicken_with_one_probe_is_told_to_check_the_thigh():
     pull = T0 + timedelta(minutes=80)
     eng.add_event(PhaseEvent(pull, Phase.REST))
     eng.add_reading(Reading(pull + timedelta(minutes=5), "m1", ProbeRole.MEAT, 168, "manual"))
-    assert any("Reached 165" in n and "Check the thigh" in n for n in eng.predict(pull + timedelta(minutes=6)).notes)
+    assert any(n == "One spot reached 165 F. Before carving, check the thickest breast and thigh with a thermometer you trust. "
+               "Both must read 165 F or higher." for n in eng.predict(pull + timedelta(minutes=6)).notes)
+
+
+@pytest.mark.parametrize("cut", [c.id for c in CUTS.values() if c.safe_temp_f])
+def test_the_check_before_carving_says_both_only_for_a_cut_with_two_spots(cut):
+    """`two_spots` decides it, so it has to agree with the words in `safe_spot`."""
+    two = cut == "chicken"
+    assert profiles.two_spots(cut) is two and (" and " in profiles.safe_spot(cut)) is two
+    assert display_info(replace(CHICKEN, cut=cut), plan_for(None))["safe_two_spots"] is two
 
 
 def test_chicken_has_no_expected_peak():
@@ -1327,12 +1669,12 @@ def test_pork_rest_waits_for_145_then_sears():
 
     def notes(minutes):
         return " ".join(eng.predict(pull + timedelta(minutes=minutes)).notes)
-    assert "NOT SAFE YET: no reading" in notes(1) and "Check the thickest part before carving" in notes(1)
+    assert "NOT SAFE YET: no reading" in notes(1) and "Before carving, check the thickest part with a thermometer you trust. It must read 145 F or higher." in notes(1)
     eng.add_reading(Reading(pull + timedelta(minutes=3), "m", ProbeRole.MEAT, 142, "manual"))
     assert "NOT SAFE YET: peak so far 142" in notes(4)
     eng.add_reading(Reading(pull + timedelta(minutes=12), "m", ProbeRole.MEAT, 147, "manual"))
     text = notes(13)
-    assert "Reached 145 F at the probe." in text and "NOT SAFE" not in text and "sear ~8 min" in text
+    assert "Reached 145 F at the probe." in text and "NOT SAFE" not in text and "for the sear" in text
     assert not any(w in text for w in ("breast", "thigh"))
     assert eng.predict(pull + timedelta(minutes=13)).dinner_ready_time == pull + timedelta(minutes=38)
 
@@ -1367,8 +1709,8 @@ def test_pork_expected_peak_follows_the_rest_readings():
     assert early.fitted_params["peak_temp_f"] is None            # rule of thumb until it has rested and risen
     p = eng.predict(pull + timedelta(minutes=12))
     assert p.fitted_params["peak_temp_f"] == pytest.approx(140 + 0.7 * rise.max(), abs=0.6)
-    peak_t = (pull + timedelta(minutes=int(np.argmax(rise)))).strftime("%H:%M")
-    assert any(n.startswith("Expected peak ~") and peak_t in n for n in p.notes)
+    peak_t = (pull + timedelta(minutes=int(np.argmax(rise)))).strftime("%I:%M %p").lstrip("0")
+    assert any(n.startswith("Expected peak without the sear: ") and peak_t in n for n in p.notes)
     # a predicted peak past 145 never clears the safety warning while the readings are under it
     eng2, pull2, _ = _pork_pulled(scale=0.7, upto=6)
     p2 = eng2.predict(pull2 + timedelta(minutes=6))
@@ -1539,12 +1881,12 @@ def test_pork_loin_rest_waits_for_145_then_sears():
 
     def notes(minutes):
         return " ".join(eng.predict(pull + timedelta(minutes=minutes)).notes)
-    assert "NOT SAFE YET: no reading" in notes(1) and "Check the thickest part before carving" in notes(1)
+    assert "NOT SAFE YET: no reading" in notes(1) and "Before carving, check the thickest part with a thermometer you trust. It must read 145 F or higher." in notes(1)
     eng.add_reading(Reading(pull + timedelta(minutes=3), "m", ProbeRole.MEAT, 143, "manual"))
     assert "NOT SAFE YET: peak so far 143" in notes(4)
     eng.add_reading(Reading(pull + timedelta(minutes=8), "m", ProbeRole.MEAT, 146, "manual"))
     text = notes(9)
-    assert "Reached 145 F at the probe." in text and "NOT SAFE" not in text and "sear ~8 min" in text
+    assert "Reached 145 F at the probe." in text and "NOT SAFE" not in text and "for the sear" in text
     # 25 min rest, then the 8 min sear; the 15 min preheat still fits inside the rest
     assert eng.predict(pull + timedelta(minutes=9)).dinner_ready_time == pull + timedelta(minutes=33)
 
@@ -1573,11 +1915,94 @@ def _tri_tip(**changes):
 @pytest.mark.scenario(175)
 def test_tri_tip_estimate_range_covers_published_times():
     # at 250 F, pulled at 110-115 F: about 40-55 min for a typical tri-tip (BBQGuys, Running to the Kitchen). The p50
-    # (about 70 min) is slower than that, outside the guide's rule: the piece is flatter than the model's cylinder
-    # (roundness 0.42), so the engine sizes it from the girth alone. The 80% range only reaches the slow end of the
-    # published times. Two real ones (3 and 3.25 lb, 2026-12-22) took 77-79 min to 115 F, at 220 F and then 300 F.
+    # (about 65 min) is slower than that, outside the guide's rule: the default surface heat follows logged roasts. The
+    # 80% range only reaches the slow end of the published times.
+    # Two real ones (3 and 3.25 lb, 2026-12-22) took 77-79 min to 115 F, at 220 F and then 300 F.
     p10, _, p90 = planner.prior_cook_minutes(TRI_TIP, plan_for("tri-tip"), 250)
     assert p10 <= 55 <= p90
+
+
+# (size, minutes to the pull in profile_check's 3D simulation at 250 F, 2026-12-29)
+@pytest.mark.parametrize("size, simulated_min", [((2.0, 11.0, 12.0), 54), ((2.5, 11.0, 13.5), 62), ((3.25, 13.0, 13.0), 74)])
+def test_tri_tip_time_is_near_the_simulated_time(size, simulated_min):
+    # sized from the girth alone these gave 60, 70 and 67 min: 12% late, 14% late and 9% early (#158).
+    # This checks the cylinder against the 3D shape. Both use Cut.taper, so only the logged roasts (below) back its value.
+    roast = Roast(*size, bone_in=False, start_temp_f=38, cut="tri_tip")
+    _, p50, _ = planner.prior_cook_minutes(roast, plan_for("tri-tip"), 250)
+    assert p50 == pytest.approx(simulated_min, rel=0.08)
+
+
+def test_tri_tip_with_the_same_girth_takes_longer_when_it_is_heavier():
+    light, heavy = (planner.prior_cook_minutes(replace(TRI_TIP, weight_lb=w), plan_for("tri-tip"), 250)[1] for w in (2.0, 3.0))
+    assert heavy > light + 10
+
+
+def _known_oven_minutes(roast, start_f, air_f, pull_f):
+    """Minutes to the pull from the default model and an oven whose air was measured."""
+    core = c2f(simulate(default_params(roast), f2c(start_f), f2c(np.asarray(air_f, float)))[:, 0])
+    return float(np.argmax(core >= pull_f))
+
+
+def test_logged_tri_tips_are_timed_by_their_thickness():
+    # The oven air of each cook in steps, not its log. Two pairs, thick and thin for their girth. From the girth alone
+    # these steps put the thick pair 8-10 min early and the thin one 5-9 min late. The Dec 22 pull is the cook's corrected
+    # time, 77 min; Rest was tapped later, so the log shows a later one.
+    dec22 = np.r_[np.full(42, 231.0), np.full(200, 306.0)]   # in at 220 F, 300 F after 42 min
+    dec27 = np.full(300, 235.0)
+    late = [_known_oven_minutes(Roast(w, n, g, bone_in=False, cut="tri_tip"), start, air, pull) - real
+            for w, n, g, start, air, pull, real in (
+                (3.25, 13, 13, 44, dec22, 116.2, 77), (3.0, 13, 13, 44, dec22, 113.5, 77),
+                (2.44, 13, 12, 38, dec27, 115.7, 64), (2.06, 12, 12, 38, dec27, 116.6, 61))]
+    assert max(map(abs, late)) < 11 and np.mean(np.abs(late)) < 6
+
+
+def test_only_a_tapered_cut_is_sized_flatter_than_the_floor():
+    flat = Roast(2.0, 13.0, 14.0, bone_in=False, cut="top_loin")
+    def share(roast):
+        g = roast_geometry(roast)
+        return g.radius_m / g.girth_radius_m
+    assert share(flat) == pytest.approx(0.62)
+    assert 0.4 < share(replace(flat, cut="tri_tip")) < 0.62
+    assert share(replace(flat, cut="tri_tip", weight_lb=0.5)) == pytest.approx(0.4)     # a wrong weight stays sane
+    assert share(replace(flat, cut="tri_tip", weight_lb=20.0)) == pytest.approx(1.0)
+    assert {c.id for c in CUTS.values() if c.taper != 1} == {"tri_tip"}
+
+
+UNEVEN = "Thin end will be more done."
+
+
+@pytest.mark.parametrize("dinner_min, raised", [(85, True), (240, False)])
+def test_hotter_oven_advice_says_a_tapered_roast_ends_up_uneven(dinner_min, raised):
+    # #158: the trade-off is said when the oven goes up, not when it goes down
+    roast = Roast(3.25, 13.0, 13.0, bone_in=False, start_temp_f=38, cut="tri_tip")
+    eng = CookEngine(roast, plan_for("tri-tip", dinner_time=T0 + timedelta(minutes=dinner_min)))
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=250))
+    for m, f in ((0, 38), (10, 39), (20, 46), (30, 56)):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "m1", ProbeRole.MEAT, f, "manual"))
+    rec = eng.predict(T0 + timedelta(minutes=30)).recommendation
+    assert (rec.oven_setpoint_f > 250) is raised and rec.oven_setpoint_f != 250
+    assert rec.gray_band_note == (f"Expect a thicker overcooked edge. {UNEVEN}" if raised else "Expect a thinner overcooked edge.")
+
+
+@pytest.mark.parametrize("roast, profile, tapered", [(TRI_TIP, "tri-tip", True), (ROAST, "prime-rib-preheated", False)])
+def test_a_late_start_in_a_hotter_oven_says_a_tapered_roast_ends_up_uneven(roast, profile, tapered):
+    plan = plan_for(profile, dinner_time=T0 + timedelta(hours=8))
+    put = planner.put_in_time(roast, plan)["put_in_at"]
+    on_time = CookEngine(roast, plan).predict(put - timedelta(minutes=5)).recommendation
+    late = CookEngine(roast, plan).predict(put + timedelta(minutes=120)).recommendation
+    assert on_time.oven_setpoint_f == plan.low_oven_f and not on_time.gray_band_note
+    assert late.oven_setpoint_f > plan.low_oven_f
+    assert late.gray_band_note == "Expect a thicker overcooked edge." + (f" {UNEVEN}" if tapered else "")
+
+
+def test_the_uneven_note_changes_no_other_part_of_the_advice_and_goes_by_the_taper(monkeypatch):
+    rec = planner.Recommendation(280.0, "Raise oven to 280 F now", "Late.")
+    out = planner.with_uneven_note(rec, 250.0, "tri_tip")
+    assert replace(out, gray_band_note="") == rec and out.gray_band_note == UNEVEN
+    assert planner.with_uneven_note(rec, 280.0, "tri_tip") is rec        # keep the oven
+    assert planner.with_uneven_note(rec, 250.0, "pork_loin") is rec
+    monkeypatch.setitem(CUTS, "pork_loin", replace(CUTS["pork_loin"], taper=1.2))
+    assert planner.with_uneven_note(rec, 250.0, "pork_loin").gray_band_note == UNEVEN
 
 
 def test_tri_tip_is_experimental_and_not_changed_by_default():
@@ -1598,7 +2023,7 @@ def test_tri_tip_advice_has_no_rib_poultry_or_safety_text():
     eng.add_event(PhaseEvent(pull, Phase.REST))
     p = eng.predict(pull)
     text = " ".join([*notes, *p.notes]).lower()
-    assert "sear ~3 min" in text
+    assert "heat oven to 500 f for the sear" in text
     assert not any(w in text for w in ("rib", "bone", "breast", "thigh", "not safe"))
     # 15 min rest while the oven heats for the sear, then the 3 min sear. The preheat counts from now, so this is
     # checked at the pull.
@@ -1652,3 +2077,78 @@ def test_radio_readings_do_not_change_the_simulated_cook():
     assert (a.truth_pull, a.roast, a.plan) == (b.truth_pull, b.roast, b.plan)
     amb = [r.t for r in b.readings if r.role == ProbeRole.AMBIENT]
     assert max(y - x for x, y in zip(amb, amb[1:])) <= timedelta(seconds=13)
+
+
+def _silent_chicken_cook():
+    """Probe 2 stops at 112 F; probe 1 is at 150 at the pull and 168 in the rest (#579)."""
+    eng = _chicken()
+    pull = T0 + timedelta(minutes=80)
+    for m in range(10, 61, 5):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "tp08s-2", ProbeRole.MEAT, 60 + m, "rtl_433"))
+    for m in range(70, 91, 2):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "tp08s-1", ProbeRole.MEAT, 140 + (m - 70) * 1.4, "rtl_433"))
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+    return eng, pull
+
+
+def test_a_probe_that_went_silent_below_safe_keeps_the_cook_not_safe_until_a_check_after_it(monkeypatch):
+    eng, pull = _silent_chicken_cook()
+
+    def note(m):
+        return next(n for n in eng.predict(pull + timedelta(minutes=m)).notes if "165" in n)
+    n = note(8)
+    assert n.startswith("NOT SAFE YET: ") and "tp08s-2 last read 120 F" in n and "went silent" in n and "Reached" not in n
+    # a check from before the pull, or one that read low, settles nothing
+    eng.add_reading(Reading(pull - timedelta(minutes=3), "manual-meat-1", ProbeRole.MEAT, 170, "manual"))
+    assert note(8).startswith("NOT SAFE YET: tp08s-2 last read")
+    eng.add_reading(Reading(pull + timedelta(minutes=9), "manual-meat-1", ProbeRole.MEAT, 168, "manual"))
+    assert note(10) == ("Reached 165 F at every probe that reported. tp08s-2 went silent at 120 F. "
+                        "A hand check of 168 F at " + (T0 + timedelta(minutes=89)).strftime("%I:%M %p").lstrip("0") + " settled it. "
+                        "Before carving, check the thickest breast and thigh with a thermometer you trust. Both must read 165 F or higher.")
+
+
+def test_a_typed_oven_temperature_does_not_settle_a_silent_meat_probe():
+    """#604: the check has to be of the meat."""
+    eng, pull = _silent_chicken_cook()
+    eng.add_reading(Reading(pull + timedelta(minutes=2), "manual-ambient", ProbeRole.AMBIENT, 300, "manual"))
+    n = next(n for n in eng.predict(pull + timedelta(minutes=8)).notes if "165" in n)
+    assert n.startswith("NOT SAFE YET: tp08s-2 last read 120 F")
+
+
+def test_poultry_says_that_both_spots_must_read_safe_after_a_silent_probe():
+    """#605: a check does not say which spot it read."""
+    eng, pull = _silent_chicken_cook()
+    note = lambda: next(n for n in eng.predict(pull + timedelta(minutes=10)).notes if "165" in n)
+    assert "Both spots must read 165 F: enter the lower reading." in note()
+    eng.add_reading(Reading(pull + timedelta(minutes=9), "manual-meat-1", ProbeRole.MEAT, 168, "manual"))
+    n = note()
+    assert n.startswith("Reached 165 F at every probe that reported. tp08s-2 went silent at 120 F.")
+    assert n.endswith("Both must read 165 F or higher.")
+
+
+def test_the_settled_note_names_the_latest_check_not_one_that_did_not_count():
+    """#646: 150 F at 82, 168 F at 84 (too fast to be meat), 166 F at 96: the 166 F one settled it"""
+    eng, pull = _silent_chicken_cook()
+    for m, f in ((82, 150), (84, 168), (96, 166)):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "manual-meat-1", ProbeRole.MEAT, f, "manual"))
+    n = next(n for n in eng.predict(T0 + timedelta(minutes=97)).notes if "165" in n)
+    assert "A hand check of 166 F at " in n and "168 F" not in n
+
+
+def test_the_settled_note_says_hand_check_when_no_radio_probe_read_at_the_pull_or_in_the_rest():
+    """#646: the probe that reported is the silent one, so "every probe that reported" would be wrong"""
+    eng = _chicken()
+    pull = T0 + timedelta(minutes=80)
+    for m in range(10, 61, 5):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "tp08s-2", ProbeRole.MEAT, 60 + m, "rtl_433"))
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+    eng.add_reading(Reading(pull + timedelta(minutes=9), "manual-meat-1", ProbeRole.MEAT, 168, "manual"))
+    n = next(n for n in eng.predict(pull + timedelta(minutes=10)).notes if "165" in n)
+    assert n.startswith("Reached 165 F by hand check. tp08s-2 went silent at 120 F. ") and "every probe" not in n
+    assert isinstance(n, Note) and n.code == "one-spot-reached"
+
+
+def test_a_silent_probe_is_not_held_against_a_cook_that_had_a_safe_check_before_the_probe_stopped():
+    eng, pull = _silent_chicken_cook()
+    eng.readings = [replace(r, temp_f=166.0) if r.probe_id == "tp08s-2" else r for r in eng.readings]   # its last reading was safe
+    assert not any(n.startswith("NOT SAFE") for n in eng.predict(pull + timedelta(minutes=8)).notes)

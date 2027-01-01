@@ -20,7 +20,6 @@ export const nextClock = (hhmm, now) => { const [h, m] = hhmm.split(':').map(Num
 export const isoLocal = ms => { const d = new Date(ms), o = -d.getTimezoneOffset(), s = o >= 0 ? '+' : '-'; return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:00${s}${p2(Math.floor(Math.abs(o) / 60))}:${p2(Math.abs(o) % 60)}`; };
 // '' for today, 'tomorrow' or a weekday otherwise (local dates)
 export const dayWord = (ms, now) => { const a = new Date(ms), b = new Date(now); a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0); const n = Math.round((a - b) / 86400000); return n === 0 ? '' : n === 1 ? 'tomorrow' : a.toLocaleDateString(undefined, { weekday: 'long' }); };
-export const hhmmss = ms => { const d = new Date(ms); return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()); };
 export const f1 = v => (v == null || isNaN(v) ? '--' : Number(v).toFixed(1));
 export const f0 = v => (v == null || isNaN(v) ? '--' : Math.round(v).toString());
 export const durHM = m => { if (m == null || isNaN(m)) return '--'; m = Math.round(m); return Math.floor(m / 60) + 'h ' + p2(m % 60) + 'm'; };
@@ -55,46 +54,87 @@ export function profileAt(prof, d) {
 export const line = (pts, x, y) => pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join('');
 export const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
-// Note severity per docs/VIEW_STATE.md: "PULL NOW..." / "CHECK NOW..." = alarm; "NOT SAFE..." / off-center / hot / cold = warn.
-// ("cold oven" / "cold start" are method words, not a temperature warning.)
-export function noteLevel(n) {
-  const s = String(n);
-  if (/^(PULL|CHECK) NOW/i.test(s)) return 'alarm';
-  if (/^NOT SAFE|off-center|\bhot(ter)?\b|\bcold(er)?\b(?!\s*(oven|start))/i.test(s)) return 'warn';
-  return 'info';
-}
+// The notes as { code, level, unsafe, text } (docs/VIEW_STATE.md): go by the fields, never the words. For one release, a plain
+// string from a server older than the fields is read too, and one that starts with "NOT SAFE" is a food-safety warning (#561).
+// Remove this and the fallback in `notYetSafe` in the release after the one that has the fields.
+const OLD_UNSAFE = 'NOT SAFE';
+export const noteList = notes => (notes || []).map(n => {
+  if (typeof n !== 'string') return n;
+  const unsafe = n.toUpperCase().startsWith(OLD_UNSAFE);
+  return { code: null, level: unsafe ? 'warn' : 'info', unsafe, text: n };
+});
+
+// The texts of the alarm notes.
+export const alarmNotes = notes => noteList(notes).filter(n => n.level === 'alarm').map(n => n.text);
 
 // The pull is due and the roast is still in (VIEW_STATE pull_due), or null.
 export const pullDue = P => (P && P.fitted_params && P.fitted_params.pull_due) || null;
+// A meat reading has reached the pull temperature, from a probe that can be trusted: this is when the alarm sounds.
+export const pullNow = P => { const due = pullDue(P); return !!due && due.reading && !due.doubt; };
+// The clock on the way to the pull, in seconds down to zero, where it meets the alarm. The alarm waits for a reading and the
+// forecast is some seconds off, so in the last 5 minutes the clock never jumps: it runs a little fast or slow to end with the
+// forecast, slows through the last 15 seconds, and waits at 1 for the alarm, which takes it to zero. A forecast that moves by
+// more than a minute is shown at once. `now` is the cook's clock in ms; `again` redraws while the last seconds run off.
+const SLEW_S = 300, JUMP_S = 60, EASE_S = 15, RUN_OFF_S = 20, RUN_OFF_RATE = 12;
+let pc = null;   // {cook, left, now, off}: what the clock showed last; off is when the alarm came, on the browser's clock
+export function pullCount(cookId, P, seconds, now, again) {
+  if (pc && pc.cook !== cookId) pc = null;
+  if (pullNow(P)) {
+    if (!pc || pc.left > RUN_OFF_S) return hms(0);
+    if (pc.off == null) pc.off = performance.now();
+    const s = Math.max(0, pc.left - (performance.now() - pc.off) / 1000 * RUN_OFF_RATE);
+    if (s > 0 && again) setTimeout(again, 80);
+    return hms(s);
+  }
+  if (seconds == null || isNaN(seconds) || pullDue(P)) { pc = null; return hms(seconds); }
+  const dt = pc && pc.off == null ? (now - pc.now) / 1000 : -1;
+  let left = seconds;
+  if (dt >= 0 && dt < 5 && pc.left <= SLEW_S && Math.abs(seconds - pc.left + dt) <= JUMP_S) {
+    const rate = pc.left < EASE_S ? Math.max(0.3, pc.left / EASE_S) : Math.min(2, Math.max(0.5, pc.left / Math.max(1, seconds + dt)));
+    left = pc.left - dt * rate;
+  }
+  pc = { cook: cookId, left: Math.max(1, left), now, off: null };
+  return hms(pc.left);
+}
 // The status in words when the roast is well past its pull: how far, not how many minutes behind dinner. A probe that may
 // have moved is no proof of that, so then it goes by the model, or says to check the probe. Else ''.
 export function pastPull(d) {
   if (!d) return '';
-  if (d.well_past) return `Past the pull by ${d.estimated || d.doubt ? 'about ' : ''}${Math.round(d.past_f)}°F`;
+  if (d.well_past) return `Past the pull by ${d.estimated || d.doubt ? 'an estimated ' : ''}${Math.round(d.past_f)}°F`;
   return d.doubt ? 'Check the probe' : '';
 }
 
-// Warn notes to show, at most `max`. "NOT SAFE" notes come first and are never dropped by the cap.
+// The texts of the warning notes to show, at most `max`. The unsafe ones come first and are never dropped by the cap.
 export function warnNotes(notes, max) {
-  const warn = (notes || []).filter(n => noteLevel(n) === 'warn'), unsafe = warn.filter(n => /^NOT SAFE/i.test(n));
-  return unsafe.concat(warn.filter(n => !unsafe.includes(n)).slice(0, Math.max(0, max - unsafe.length)));
+  const all = noteList(notes), unsafe = all.filter(n => n.unsafe), warn = all.filter(n => n.level === 'warn' && !n.unsafe);
+  return unsafe.concat(warn.slice(0, Math.max(0, max - unsafe.length))).map(n => n.text);
 }
 
-// A cut with a safe minimum whose readings have not reached it (the server's "NOT SAFE" note, which goes by
-// readings only). An expected peak never replaces the safe temperature while this is true.
-export const notYetSafe = st => !!st.profile?.safe_temp_f && ((st.prediction || {}).notes || []).some(n => /^NOT SAFE/i.test(n));
+// A cut with a safe minimum whose readings have not reached it (`prediction.safety`, which goes by
+// readings only), or whose plan may never get there. An expected peak never replaces the safe temperature while this is true.
+// A state from a server older than `safety` has only its "NOT SAFE" note.
+export const notYetSafe = st => st.prediction?.safety === 'not_yet'
+  || (st.prediction?.safety === undefined && !!st.profile?.safe_temp_f && noteList(st.prediction?.notes).some(n => n.unsafe));
 
 // How the roast rests, for use after "rest" or "resting" (plans without the field rest uncovered).
 export const restStyle = plan => plan.rest_uncovered === false ? 'tented with foil' : 'uncovered';
+// In the rest, every meat probe reads the serving temperature now (the server's call): words for it, else ''.
+export const atServe = st => (st.phase === 'rest' && st.prediction?.fitted_params?.at_serve_temp ? `at the serving temperature (${Math.round(st.plan.serve_temp_f)}°F)` : '');
+// The pull temperature in words. With a serving temperature the server works it out again all through the cook, so show the latest.
+export const pullTemp = plan => (plan.pull_temp_f == null ? '--' : Math.round(plan.pull_temp_f)) + '°F';
+// Is every cooker the cook names an oven? By its saved kind, or by its id when this server has no record of it.
+export const allOvens = st => Object.values(st.plan?.cookers || {}).every(id => (st.cookers?.[id] ? st.cookers[id].kind === 'oven' : /oven/i.test(id)));
 // One-line description of what kind of cook this is, from the plan alone (#61): the oven start, the low roast
 // and its pull temperature, the rest, and the sear with where it happens. Pieces are short so a phone can wrap them.
 export function planPieces(st) {
   const plan = st?.plan || {};
   if (plan.pull_temp_f == null) return [];
-  const cooker = ph => (plan.cookers && plan.cookers[ph] ? String(plan.cookers[ph]).replace(/[-_]+/g, ' ') : null);
+  // the saved cooker's name; its id when this server has no record of it (a cook from another computer)
+  const cooker = ph => { const id = plan.cookers?.[ph]; return id ? st.cookers?.[id]?.name || String(id).replace(/[-_]+/g, ' ') : null; };
   const out = [plan.cold_start ? 'Cold start' : 'Preheated oven'];
   const lowIn = cooker('low_roast');
-  out.push(`${roastName(plan).toLowerCase()} ${Math.round(plan.low_oven_f)}°F to ${Math.round(plan.pull_temp_f)}°F${lowIn ? ' in ' + lowIn : ''}`);
+  out.push(`${roastName(plan).toLowerCase()} ${Math.round(plan.low_oven_f)}°F to ${pullTemp(plan)}${lowIn ? ' in ' + lowIn : ''}`);
+  if (plan.serve_temp_f != null) out.push(`serve at ${Math.round(plan.serve_temp_f)}°F`);
   out.push(`rest ${Math.round(plan.rest_min ?? 30)} min, ${restStyle(plan)}`);
   const searIn = cooker('sear');
   out.push(hasSear(plan) ? `sear ${Math.round(plan.sear_oven_f)}°F for ${Math.round(plan.sear_min)} min${searIn ? ' in ' + searIn : ''}` : 'no sear');
@@ -105,18 +145,21 @@ export function planPieces(st) {
 // Minutes from pull to dinner: the oven preheats for the sear during the rest (planner.post_pull_minutes).
 export const postPullMin = plan => (hasSear(plan) ? Math.max(plan.rest_min ?? 30, plan.sear_preheat_min ?? 15) + (plan.sear_min ?? 10) : plan.rest_min ?? 30);
 
+// An event logged during a phase that does not start one: a door, a set point change, a confirmed probe (engine.MARKERS).
+export const isMarker = e => /^(door|setpoint|probe_confirmed)(\s|$)/i.test((e.note || '').trim());
+
 // Current phase's start + next targets, from events (actual) then schedule (planned) then plan math.
 export function phaseTimes(st) {
   const ev = st.events || [], plan = st.plan || {}, P = st.prediction || {};
   const actual = {};
   for (const e of ev) {
-    if (/^(door|setpoint)$/i.test(e.note || '')) continue;
+    if (isMarker(e)) continue;
     if (actual[e.phase] == null) actual[e.phase] = T(e.t);
   }
   const sched = {};
   for (const s of st.schedule || []) sched[s.phase] = T(s.start);
-  // The sear began at the first sear mark after the latest preheat or rest mark (#299): marking one of those again takes
-  // the roast back out. The server worked that out, so the schedule's sear wins over the first sear event, and with it
+  // Marking the preheat or the rest again takes the roast back out of the sear (#299), except for the final rest (#361).
+  // The server worked that out, so the schedule's sear wins over the first sear event, and with it
   // an estimate (estimated: true) means no sear yet.
   const sc = (st.schedule || []).find(s => s.phase === 'sear');
   if (sc) { if (sc.estimated) delete actual.sear; else actual.sear = T(sc.start); }
@@ -132,26 +175,38 @@ export function phaseTimes(st) {
   if (t.done == null && t.sear != null) t.done = t.sear + (plan.sear_min ?? 10) * MIN;
   return { t, actual };
 }
+// The roast is on its final rest: it is resting and the server says the sear stands (CookEngine.final_rest).
+export const finalRest = (st, pt) => st.phase === 'rest' && hasSear(st.plan || {}) && pt.actual.sear != null
+  && pt.actual.sear <= T(st.now);   // not a sear marked a few minutes ahead
+// Words to put after an expected peak: it covers the rest only, so a cook with a sear ends hotter (#302). Not for a
+// cook marked done with no sear logged: it had none.
+export const peakLeavesOut = st => (hasSear(st.plan || {}) && (st.phase !== 'done' || phaseTimes(st).actual.sear != null) ? ' without the sear' : '');
+// The planned end of the sear. The schedule's done entry moves with the clock once the sear runs over (#387).
+export const searEnd = (st, pt) => (pt.t.sear == null ? null : pt.t.sear + ((st.plan || {}).sear_min ?? 10) * MIN);
 // When dinner is ready: the schedule's done entry (the actual time once served), else
 // prediction.dinner_ready_time. The server computes both the same way.
 export function readyTime(st) {
   const d = (st.schedule || []).find(s => s.phase === 'done');
   return d ? T(d.start) : T((st.prediction || {}).dinner_ready_time);
 }
-// The line under the status word: the dinner time the cook set, or when it was served. The forecast time is left
-// out because the two times together were misread; it is in the cook plan row and the phone's steps.
+// The line under the status word: the dinner time the cook set, with the plan's buffer until the pull, or when it was
+// served. The forecast time is left out because the two times together were misread; it is in the cook plan row and the
+// phone's steps.
 export function dinnerLine(st, dinner) {
   if (st.phase === 'done') return `Served ${ampm(readyTime(st))}`;
-  return dinner != null ? `Dinner at ${ampm(dinner)}` : 'No dinner time set';
+  if (dinner == null) return 'No dinner time set';
+  const buffer = ['setup', 'low_roast'].includes(st.phase) ? Math.round((st.plan || {}).buffer_min || 0) : 0;
+  return `Dinner at ${ampm(dinner)}` + (buffer ? ` · ${buffer} min buffer` : '');
 }
-// Rest end = pull + rest_min (the sear preheat may overlap the rest).
+// Rest end: the server's answer, which waits for a later dinner (CookEngine.rest_end), else pull + rest_min (the sear
+// preheat may overlap the rest).
 export function restEnd(st, pt) {
   const r = pt.t.rest; if (r == null) return null;
-  const e = r + ((st.plan || {}).rest_min ?? 30) * MIN;
+  const e = T(st.rest_oven?.rest_end) ?? r + ((st.plan || {}).rest_min ?? 30) * MIN;
   return pt.t.sear != null ? Math.min(e, pt.t.sear) : e;
 }
 // Meat probes are pulled before the sear: silence then is expected, not a fault.
-export const probeOutExpected = (st, p) => p.role === 'meat' && ['sear', 'done'].includes(st.phase);
+export const probeOutExpected = (st, p) => p.role === 'meat' && (['sear', 'done'].includes(st.phase) || finalRest(st, phaseTimes(st)));
 // Link status of one probe: 'ok', 'weak', 'lost', 'none' (never heard), 'typed' (manual), 'old' (manual, past
 // manualOldS) or 'out' (silence expected).
 // Measured on the 2026-12-19 cook (rtl_433, about 1,370 readings per probe): the normal gap is 12 s, the longest gap
@@ -179,11 +234,16 @@ export function linkStatus(st, p, nowMs, series) {
   if (age >= LINK.weakGapS || (snr != null && snr < LINK.weakSnrDb)) return { state: 'weak', text: 'weak', age };
   return { state: 'ok', text: 'connected', age };
 }
+// A probe's own age: when the device was last heard, minus how long before that this probe was read. A probe unplugged
+// from a working transmitter keeps its last number but stops being read.
+// Without a timestamp for the probe, the device's own age is the best that is known (never "no age", which would look fresh).
+export const probeBase = (d, p) => p.read_at && d.last_heard ? Math.max(0, d.seconds_since + (Date.parse(d.last_heard) - Date.parse(p.read_at)) / 1000) : d.seconds_since;
 export const ageText = a => { if (a == null) return 'no data'; a = Math.max(0, a); return a < 120 ? a + 's ago' : Math.round(a / 60) + ' min ago'; };
-// Short cook label from the cook id ("2026-12-24_1340_xmas" / "20261213-1230-demo").
+// Short cook label from the cook id ("2026-12-24_1340_xmas" / "20261213-1230-rib-1"): what follows the date and time, numbers
+// included. Keep it in step with cook_label on the server, which reads only the second form. A number alone is not a label: it tells apart two ids of the same minute.
 export function cookLabel(id) {
-  const parts = String(id || '').split(/[_-]/).filter(x => x && !/^\d+$/.test(x));
-  return parts.length ? parts.join(' ').replace(/^\w/, c => c.toUpperCase()) : '';
+  const label = String(id || '').replace(/^\d{4}-?\d{2}-?\d{2}[_-]\d{4}(?=[_-]|$)/, '').split(/[_-]/).filter(Boolean).join(' ');
+  return /^\d*$/.test(label) ? '' : label.replace(/^\w/, c => c.toUpperCase());
 }
 
 // Links between pages keep fixture/play params (the control key rides in sessionStorage, same tab).
@@ -191,5 +251,5 @@ export function withKey(href) {
   const u = new URL(href, location.href);
   const q = new URLSearchParams(location.search);
   for (const p of ['fixture', 'play', 'speed']) if (q.has(p)) u.searchParams.set(p, q.get(p));
-  return u.pathname + u.search;
+  return u.pathname + u.search + u.hash;   // a link to a part of a page (faq.html#weight, settings.html#sound) keeps it
 }

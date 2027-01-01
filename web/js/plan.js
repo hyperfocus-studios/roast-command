@@ -5,9 +5,9 @@
 // The panel is a non-modal <dialog>, so the page behind it keeps working. On the dashboard it covers part of the
 // right column and the countdown card stays in view. On a narrow screen it does cover the page, so it repeats
 // the alarms, "NOT SAFE" notes and countdown at its top, outside the part that scrolls.
-import { store } from './state.js';
+import { store, noticeText } from './state.js';
 import { getProfiles } from './commands.js';
-import { T, $, ampm, f0, f1, hasSear, restStyle, noteLevel, warnNotes, linkStatus } from './util.js';
+import { T, $, ampm, f0, f1, hasSear, pullTemp, restStyle, alarmNotes, warnNotes, linkStatus } from './util.js';
 
 const V = store.view, trigger = document.querySelector('.planline');
 const el = (tag, cls, text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = text; return e; };
@@ -23,8 +23,9 @@ async function loadCatalog() {
 }
 // What the pull temperature gives, in the profile's own words, as on the setup page. Only for temperatures the profile lists.
 function doneness(st, plan) {
+  if (plan.serve_temp_f != null) return null;   // those words are for a pull temperature that was chosen
   const p = (catalog || []).find(x => x.id === st.profile?.id), o = p && p.pull_options.find(x => x[0] === plan.pull_temp_f);
-  return o ? o[1].replace(/ \(recommended\)$/, '') : null;
+  return o ? o[1].replace(/ \(recommended\)$/, '').replace(/^Recommended pull\. /, '') : null;
 }
 // The set point is the last one logged, so it belongs to the roast or the sear only while the cook is in that phase.
 function ovenTemp(st, planned, phases) {
@@ -39,6 +40,7 @@ function rows(st) {
   return [
     ['Profile', st.profile?.name || '--'],
     ['Cut', cap([st.profile?.cut_name || '--', ribs, bone].filter(Boolean).join(', '))],
+    ['Cut quality', { budget: 'Budget or tough', typical: 'Typical', premium: 'Premium' }[roast.cut_quality] || null],
     ['Weight', num(roast.weight_lb, 'lb')],
     ['Size', `${num(roast.length_in, 'in')} long, ${num(roast.girth_in, 'in')} around`],
     ['Start temperature', roast.start_temp_f == null ? null : deg(roast.start_temp_f)],
@@ -46,7 +48,8 @@ function rows(st) {
     ['Oven type', plan.convection ? 'Convection' : null],
     ['Method', seared ? 'Low roast, rest, then sear' : 'Roast, then rest'],
     ['Oven temperature', ovenTemp(st, plan.low_oven_f, ['low_roast'])],
-    ['Pull at', deg(plan.pull_temp_f)],
+    ['Serve at', plan.serve_temp_f == null ? null : deg(plan.serve_temp_f)],
+    ['Pull at', pullTemp(plan)],
     ['Doneness', doneness(st, plan)],
     ['Rest', `${f0(plan.rest_min)} min, ${restStyle(plan)}`],
     ['Sear', seared ? `${ovenTemp(st, plan.sear_oven_f, ['sear_preheat', 'sear'])}, for ${f0(plan.sear_min)} min` : 'No sear'],
@@ -81,8 +84,8 @@ function render() {
   if (!st || !st.cook_id) { if (st) trigger.hidden = true; shut(); return; }
   if (!dlg.open) return;
   const notes = (st.prediction || {}).notes || [];
-  const alarmTexts = notes.filter(n => noteLevel(n) === 'alarm').concat(V.notices.filter(n => n.level === 'alarm' && Date.now() - n.rx < 15 * 60000).map(n => n.text));
-  const warn = [...(V.conn === 'lost' ? ['CONNECTION LOST · RECONNECTING'] : []), ...alarmTexts, ...warnNotes(notes, 0)];   // 0: only the NOT SAFE notes
+  const alarmTexts = alarmNotes(notes).concat(V.notices.filter(n => n.level === 'alarm' && Date.now() - n.rx < 15 * 60000).map(noticeText));
+  const warn = [...(V.conn === 'lost' ? ['CONNECTION LOST · RECONNECTING'] : []), ...alarmTexts, ...warnNotes(notes, 0)];   // 0: only the unsafe notes
   fill(alarms, [...new Set(warn)], t => el('div', '', t));
   const last = p => { const s = V.series[p.probe_id]; return s && s.length ? s[s.length - 1][1] : p.last_temp_f; };
   fill(temps, (st.probes || []).map(p => [cap(String(p.label || p.probe_id)), f1(last(p)) + '°', (l => l.state === 'ok' || l.state === 'typed' ? '' : ' ' + l.text)(linkStatus(st, p, V.now(), V.series[p.probe_id])) ]),

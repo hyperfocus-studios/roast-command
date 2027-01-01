@@ -1,5 +1,6 @@
 // Notifications (notifications.html): the kept alerts of every cook and of the app, newest first
 // (GET /api/notices; fixture: fixtures/notices.json). Texts are untrusted: they go in as text nodes, never as HTML.
+import { loadFailed } from './words.js';
 import { KEY, FIXTURE, getOverview } from './state.js';
 import { $, withKey } from './util.js';
 
@@ -37,7 +38,7 @@ function row(n) {
 function list(box, items, none) {
   box.replaceChildren();
   const shown = items.filter(n => showInfo || n.level !== 'info');
-  if (!shown.length) { box.append(h('p', { class: 'empty-note' }, items.length ? `Only info messages (${items.length}). Turn on "Show info messages" to see them.` : none)); return; }
+  if (!shown.length) { box.append(h('p', { class: 'rc-empty' }, items.length ? `Only info messages (${items.length}). Turn on "Show info messages" to see them.` : none)); return; }
   let last = '', ul = null;
   for (const n of shown) {
     const d = n.t ? dayOf(n.t) : 'Time unknown';
@@ -83,7 +84,7 @@ const refresh = () => Promise.all([load(), getOverview().catch(() => null)]).the
   data = d;
   if (ov) running = new Map((ov.cooks || []).map(c => [c.cook_id, c.name || c.cook_id]));   // a failed overview keeps what was known
   render();
-}, e => { if (!data) $('msg').textContent = 'The notifications could not be read (' + e.message + ').'; });
+}, e => { if (!data) $('msg').textContent = loadFailed('the notifications'); });
 
 $('showInfo').addEventListener('change', e => {
   showInfo = e.target.checked;

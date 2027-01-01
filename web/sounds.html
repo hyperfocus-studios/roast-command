@@ -7,10 +7,12 @@
 <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="icons/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
 <script src="js/theme-boot.js"></script>
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/look.css">
+<link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/command.css">
 <style>
   body{padding:2em;max-width:52em;margin:0 auto;overflow:auto}
@@ -44,7 +46,7 @@ function render() {
   const cur = currentSet();
   document.getElementById('sets').innerHTML = Object.entries(SETS).map(([k, s]) => `
     <div class="set${k === cur ? ' on' : ''}"><h2>${s.name}<small>${NOTES[k] || ''}</small></h2>
-      <button data-k="${k}" data-l="info">Info</button><button data-k="${k}" data-l="warn">Warn</button><button data-k="${k}" data-l="alarm">Alarm</button>
+      <button data-k="${k}" data-l="info">Info</button><button data-k="${k}" data-l="warn">Warn</button><button data-k="${k}" data-l="alarm">Alarm</button><button data-k="${k}" data-l="complete">Complete</button>
       <button class="use" data-use="${k}">${k === cur ? 'In use' : 'Use this set'}</button></div>`).join('');
 }
 document.addEventListener('click', e => {

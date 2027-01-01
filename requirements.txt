@@ -1,9 +1,10 @@
 # Exact versions: the ones CI last passed with on Windows and Linux (tests and backtest).
 # Fit results have changed with a scipy version before, so upgrades come as Dependabot
 # pull requests that CI checks, not as whatever is newest on the day of the cook.
-numpy==2.5.5
+numpy==2.6.0
 scipy==1.18.1
 pytest==9.2.0
-fastapi==0.168.4
+pytest-xdist==3.9.0
+fastapi==0.170.1
 uvicorn[standard]==0.58.0
 httpx==0.29.0

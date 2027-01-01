@@ -1,5 +1,4 @@
 /* Record page (record.html): rank, latest, trophies and recurring ribbons. Shape and text carry the meaning, never color alone. */
-.lede{color:var(--ink2);margin:0 0 6px;max-width:60ch}
 main h2 small{color:var(--ink3);font-weight:400;font-size:14px;margin-left:8px}
 .rankcard{display:flex;gap:18px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 20px;flex-wrap:wrap}
 .rankcard svg{width:84px;height:84px;flex:none}
@@ -27,10 +26,9 @@ main h2 small{color:var(--ink3);font-weight:400;font-size:14px;margin-left:8px}
 .rank-mark{fill:var(--ink)}
 .rec .period{color:var(--ink2);font-size:14px}
 .rec .hist{color:var(--ink3);font-size:13px}
-#skipped{margin-top:10px;color:var(--ink2)}
-#skipped ul{margin:8px 0 0;padding-left:20px}
-#skipped li{margin:3px 0}
-.empty-note{color:var(--ink2);background:var(--panel);border:1px dashed var(--line);border-radius:6px;padding:16px 18px}
+#skipped,#customPull{margin-top:10px;color:var(--ink2)}
+#skipped ul,#customPull ul{margin:8px 0 0;padding-left:20px}
+#skipped li,#customPull li{margin:3px 0}
 .tag{font-style:normal;font-weight:600;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;margin-left:4px;white-space:nowrap}
 .keylist{margin:8px 0 0;padding-left:20px;color:var(--ink2)}
 .keylist li{margin:3px 0}
@@ -51,6 +49,12 @@ main h2 small{color:var(--ink3);font-weight:400;font-size:14px;margin-left:8px}
 .streakline{margin:10px 0 0;color:var(--ink2)}
 #byCut li{grid-template-columns:minmax(0,1fr) auto}
 #byCut .cut-d{grid-column:1/-1;text-align:left;font-size:14px}
+.gstand{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.gstand li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+.gstand .gn{color:var(--ink2);font-variant-numeric:tabular-nums;text-align:right}
+.gstand .meter{grid-column:1/-1;margin-top:2px;max-width:none}
+.gstand .gnext{grid-column:1/-1;color:var(--ink3);font-size:13px}
+.platline{margin:10px 0 0;color:var(--ink2)}
 .latestlist li.withbadge{grid-template-columns:64px minmax(0,1.4fr) minmax(0,1fr) 9em;align-items:center}
 .withbadge svg{width:64px;height:71px}
 @media (max-width:560px){.latestlist li.withbadge{grid-template-columns:64px minmax(0,1fr)}.withbadge svg{grid-row:1/span 3}}

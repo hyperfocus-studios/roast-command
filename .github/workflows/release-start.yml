@@ -1,0 +1,105 @@
+name: Release start
+
+# One click: work out the next version, cut `release/X.Y` from master, set `__version__` on it, run CI on it and open
+# a checklist issue that says how the version was chosen. It does not tag anything: the checklist has the commands
+# for the candidate tag. See CONTRIBUTING.md, "Release candidates and release branches".
+#
+# The version comes from the milestones (the lowest open one above the newest stable tag), or from the labels on the
+# pull requests merged since that tag when there is no such milestone. Leave the inputs alone unless that is wrong.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "How to count up from the newest stable tag. auto uses the milestones, then the PR labels"
+        required: false
+        default: auto
+        type: choice
+        options: [auto, patch, minor, major]
+      version:
+        description: "Only to override: a version like 0.3.0 (no v, no -rc). Leave empty to work it out"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BUMP: ${{ inputs.bump }}
+      GIVEN_VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          fetch-depth: 0
+      - name: Work out the version
+        shell: bash
+        run: |
+          git tag --list 'v*' > "$RUNNER_TEMP/tags.txt"
+          last="$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' "$RUNNER_TEMP/tags.txt" | sort -V | tail -n 1)"
+          : > "$RUNNER_TEMP/labels.txt"
+          # Merge commits say "Merge pull request #12"; squash merges end the title with "(#12)"
+          for n in $(git log --first-parent --format=%s "$last..HEAD" | grep -oE 'Merge pull request #[0-9]+|\(#[0-9]+\)$' | grep -oE '[0-9]+' || true); do
+            gh api "repos/$GITHUB_REPOSITORY/issues/$n" --jq '[.labels[].name] | join(",")' >> "$RUNNER_TEMP/labels.txt"
+          done
+          gh api "repos/$GITHUB_REPOSITORY/milestones?state=open&per_page=100" --jq '.[].title' > "$RUNNER_TEMP/milestones.txt"
+          python3 scripts/release_branch.py next-version --tags "$RUNNER_TEMP/tags.txt" --milestones "$RUNNER_TEMP/milestones.txt" \
+            --labels "$RUNNER_TEMP/labels.txt" --bump "$BUMP" --version "$GIVEN_VERSION" > "$RUNNER_TEMP/chosen.txt"
+          echo "VERSION=$(sed -n 1p "$RUNNER_TEMP/chosen.txt")" >> "$GITHUB_ENV"
+          sed -n '2,$p' "$RUNNER_TEMP/chosen.txt" > "$RUNNER_TEMP/why.txt"
+          { echo "Version $(sed -n 1p "$RUNNER_TEMP/chosen.txt"), because:"; cat "$RUNNER_TEMP/why.txt"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the version and the branch
+        shell: bash
+        run: |
+          branch="$(python3 scripts/release_branch.py branch "$VERSION")"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
+            echo "::error::v$VERSION is already tagged"
+            exit 1
+          fi
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            git fetch --no-tags origin "$branch"
+            git show FETCH_HEAD:roastcmd/__init__.py > "$RUNNER_TEMP/branch_init.py"
+            have="$(python3 scripts/release_branch.py version-of "$RUNNER_TEMP/branch_init.py")"
+            if [ "$have" != "$VERSION" ]; then
+              echo "::error::$branch already exists and has version $have. Once a release branch exists, later patches are cherry-picks only (so they cannot pick up unreleased work from master): run 'Release hotfix start' instead."
+              exit 1
+            fi
+            # An earlier run made the branch and stopped part-way: carry on with the steps after it
+            echo "RESUME=1" >> "$GITHUB_ENV"
+            echo "::notice::$branch already has version $VERSION and no tag: carrying on from there."
+          fi
+          echo "BRANCH=$branch" >> "$GITHUB_ENV"
+      - name: Create the branch and set the version
+        if: env.RESUME != '1'
+        shell: bash
+        run: |
+          git switch -c "$BRANCH"
+          python3 scripts/release_branch.py set-version "$VERSION"
+          if ! git diff --quiet; then
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -am "Set the version to $VERSION"
+          fi
+          git push origin "$BRANCH"
+      - name: Run CI on the branch
+        shell: bash
+        run: |
+          # A push made with the workflow token does not start other workflows, but a manual run does.
+          gh workflow run tests.yml --ref "$BRANCH"
+          gh workflow run lint.yml --ref "$BRANCH"
+      - name: Open the checklist
+        shell: bash
+        run: |
+          python3 scripts/release_branch.py checklist "$VERSION" --why "$RUNNER_TEMP/why.txt" > checklist.md
+          if gh issue list --state open --search "\"Release $VERSION\" in:title" --json title --jq '.[].title' | grep -qFx "Release $VERSION"; then
+            echo "The checklist issue for $VERSION is already open."
+          else
+            gh issue create --title "Release $VERSION" --body-file checklist.md
+          fi
+          echo "Created $BRANCH. Next: wait for CI, then tag v$VERSION-rc.1 (see the issue)." >> "$GITHUB_STEP_SUMMARY"

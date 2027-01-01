@@ -9,9 +9,15 @@ Writes
   web/fixtures/cook_timeline.json  {"messages": [{"at": iso, "msg": <ws message>}, ...]}
                                    a whole cook from "no cook" through done, as the WebSocket
                                    would send it: snapshot, then readings / state / notice messages.
+  web/fixtures/state_safety.json   {"not_yet": State, "reached": State}: a pork loin 4 and 25 minutes into its rest, before and
+                                   after its readings show 145 F. The cook in state.json is beef, with no safe
+                                   temperature, so its `prediction.safety` is null. Written by the server's own code.
   web/fixtures/overview.json       GET /api/overview with two cooks: the state.json cook and a made-up
                                    top loin in a second oven, one resumable cook, and a spare probe
-                                   that no cook holds. The loin's numbers are typed in, not computed.
+                                   that no cook holds. The loin's numbers and its warning are typed in, not computed.
+
+tests/test_state_fixtures.py fails when state.json, state_safety.json or overview.json no longer matches this script or the server, when
+profiles.json is not the server's list, or when an expected peak in cook_timeline.json is not the engine's.
 
 Readings are synthetic (cold-start oven at 250 F, two meat probes + oven air, one reading a
 minute); predictions come from `CookEngine.predict()`, so `prediction` is exactly
@@ -22,6 +28,7 @@ from __future__ import annotations
 import json
 import math
 import sys
+import tempfile
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -32,7 +39,10 @@ sys.path.insert(0, str(ROOT))
 from roastcmd.engine import CookEngine  # noqa: E402
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast  # noqa: E402
 from roastcmd.profiles import catalog, display_info, plan_for  # noqa: E402
-from roastcmd.store import plan_to_dict, reading_to_dict  # noqa: E402
+from roastcmd.server.app import Hub, jsonable  # noqa: E402
+from roastcmd.server.demo import SimRadio  # noqa: E402
+from roastcmd.session import CookSession  # noqa: E402
+from roastcmd.store import CookStore, plan_to_dict, reading_to_dict, roast_to_dict  # noqa: E402
 
 TZ = timezone(timedelta(hours=-8))
 DAY = datetime(2026, 12, 24, tzinfo=TZ)
@@ -52,6 +62,9 @@ COOK_ID = "2026-12-24_1340_xmas"
 SP_CHANGE = at(16, 20)   # user acknowledges "raise to 275" recommendation (exercise setpoint events)
 
 
+OVEN_HOT_F = 15.0   # this oven's air probe reads hot: the oven probe note on the dashboard
+
+
 def oven_air(t: datetime, phase_sp: float) -> float:
     m = (t - IN_T).total_seconds() / 60
     if m < 0:
@@ -60,7 +73,7 @@ def oven_air(t: datetime, phase_sp: float) -> float:
     ms = (t - SP_CHANGE).total_seconds() / 60
     if ms > 0:
         base += (phase_sp - 250) * (1 - math.exp(-ms / 8))
-    return base + 7 * math.sin(m / 13 * 2 * math.pi)
+    return base + OVEN_HOT_F + 7 * math.sin(m / 13 * 2 * math.pi)
 
 
 def jit(i, k):
@@ -86,7 +99,9 @@ while core_f(t) < plan.pull_temp_f:
 PULL_T = t.replace(second=0) + timedelta(minutes=1)
 REST_END = PULL_T + timedelta(minutes=plan.rest_min)
 SEAR_T = REST_END + timedelta(minutes=16)
-DONE_T = SEAR_T + timedelta(minutes=plan.sear_min)
+SEAR_END = SEAR_T + timedelta(minutes=plan.sear_min)
+OUT_T = SEAR_END + timedelta(minutes=2)    # the sear runs over (#387)
+DONE_T = OUT_T + timedelta(minutes=6)      # and a final rest is marked before it is served (#361)
 END_T = DONE_T + timedelta(minutes=5)
 CORE_AT_PULL = core_f(PULL_T)
 
@@ -109,8 +124,10 @@ def phase_at(t: datetime) -> Phase:
         return Phase.REST
     if t < SEAR_T:
         return Phase.SEAR_PREHEAT
-    if t < DONE_T:
+    if t < OUT_T:
         return Phase.SEAR
+    if t < DONE_T:
+        return Phase.REST
     return Phase.DONE
 
 
@@ -167,6 +184,7 @@ events_all = [
     PhaseEvent(PULL_T, Phase.REST, None, "Pulled, resting uncovered"),
     PhaseEvent(REST_END, Phase.SEAR_PREHEAT, plan.sear_oven_f, ""),
     PhaseEvent(SEAR_T, Phase.SEAR, plan.sear_oven_f, ""),
+    PhaseEvent(OUT_T, Phase.REST, None, "Out of the sear"),
     PhaseEvent(DONE_T, Phase.DONE, None, "Served"),
 ]
 
@@ -185,6 +203,7 @@ PREDICT_CACHE: dict[datetime, dict] = {}
 
 def engine_at(now: datetime) -> CookEngine:
     eng = CookEngine(roast, plan)
+    eng.probe_name = lambda pid: LABELS.get(pid, pid)   # as a cook session does
     for e in events_all:
         if e.t <= now:
             eng.add_event(e)
@@ -218,6 +237,12 @@ def history(now: datetime) -> list[dict]:
 LABELS = {"tp08s-1": "Meat 1", "tp08s-2": "Meat 2", "tp07s-1": "Oven air"}
 
 
+# Sample signal strengths for state.json: a good one, one under the weak limit, and a Bluetooth one read a while ago
+SIGNALS = {"tp08s-1": {"scale": "dbfs", "rssi_db": -12.0, "snr_db": 22.4, "noise_db": -31.5},
+           "tp08s-2": {"scale": "dbfs", "rssi_db": -12.0, "snr_db": 6.3, "noise_db": -31.5},
+           "tp07s-1": {"scale": "dbm", "rssi_db": -61.0, "age_s": 90.0}}
+
+
 def probes(now: datetime) -> list[dict]:
     out = []
     for pid, role in (("tp08s-1", "meat"), ("tp08s-2", "meat"), ("tp07s-1", "ambient")):
@@ -237,8 +262,8 @@ def schedule(now: datetime, pred: dict | None) -> list[dict]:
     rows = [{"phase": "low_roast", "start": iso(IN_T), "estimated": False}]
     if pull is None:
         return rows
-    # like the server: the sear preheat overlaps the rest (starts at the pull)
-    pre = pull if now < REST_END else REST_END
+    # the engine's own times, like the server: the sear preheat overlaps the rest, which waits for a later dinner
+    pre = engine_at(now).post_pull_times(pull, now)[0] if now < REST_END else REST_END
     done = datetime.fromisoformat(pred["dinner_ready_time"]) if now < DONE_T else DONE_T
     sear = done - timedelta(minutes=plan.sear_min) if now < SEAR_T else SEAR_T
     rows += [{"phase": "rest", "start": iso(pull), "estimated": now < PULL_T},
@@ -248,37 +273,35 @@ def schedule(now: datetime, pred: dict | None) -> list[dict]:
     return rows
 
 
+def radio(running: bool, last_packet: str | None) -> dict:
+    return {"enabled": True, "running": running, "gain": 30, "last_packet": last_packet, "silent_since": None, "relink": []}
+
+
 def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
     if not cook:
         s = {"now": iso(now), "speed": 1, "mode": "demo", "can_control": True, "cook_id": None,
              "cook_name": None, "phase": None, "oven_setpoint_f": None, "roast": None, "plan": None, "profile": None, "events": [],
              "prediction": None, "prediction_history": [], "probes": [], "schedule": [],
-             "radio": {"enabled": True, "running": False, "gain": 30, "last_packet": None},
-             "peak_temp_f": None, "pull_alarm": None, "step_alerts": [], "rest_oven": None}
+             "radio": radio(False, None),
+             "peak_temp_f": None, "pull_alarm": None, "step_alerts": [], "moved_probes": [], "rest_oven": None, "cookers": {}}
         if with_readings:
             s["readings"] = []
         return s
     pred = predict(now)
     ph = phase_at(now)
-    meat_since_pull = [r.temp_f for r in ALL_READ if r.role == ProbeRole.MEAT and PULL_T <= r.t <= now and r.probe_id == "tp08s-1"]
-    peak = None
-    if ph in (Phase.REST, Phase.SEAR_PREHEAT, Phase.SEAR, Phase.DONE):
-        peak = round(max(meat_since_pull), 1) if meat_since_pull else None
-    elif ph == Phase.LOW_ROAST and now > IN_T + timedelta(hours=1):
-        peak = None
     last_pkt = [r for r in ALL_READ if r.t <= now]
+    oven = engine_at(now).rest_oven(now)
     s = {
         "now": iso(now), "speed": 1, "mode": "demo", "can_control": True, "cook_id": COOK_ID,
         "cook_name": display_info(roast, plan)["name"], "phase": ph.value, "oven_setpoint_f": sp_at(now),
-        "roast": dc(roast), "plan": plan_to_dict(plan), "profile": display_info(roast, plan),
+        "roast": roast_to_dict(roast), "plan": plan_to_dict(plan), "profile": display_info(roast, plan),
         "events": [dc(e) for e in events_all if e.t <= now],
         "prediction": pred,
         "prediction_history": history(now),
         "probes": probes(now),
         "schedule": schedule(now, pred),
-        "radio": {"enabled": True, "running": ph != Phase.SETUP, "gain": 30,
-                  "last_packet": iso(last_pkt[-1].t) if last_pkt else None},
-        "peak_temp_f": peak, "pull_alarm": None, "step_alerts": [], "rest_oven": engine_at(now).rest_oven(now),
+        "radio": radio(ph != Phase.SETUP, iso(last_pkt[-1].t) if last_pkt else None),
+        "peak_temp_f": pred["fitted_params"].get("peak_temp_f") if pred else None, "pull_alarm": None, "step_alerts": [], "moved_probes": [], "rest_oven": oven and {k: iso(v) for k, v in oven.items()}, "cookers": {},
     }
     if with_readings:
         s["readings"] = [reading_to_dict(r) for r in ALL_READ if r.t <= now]
@@ -286,25 +309,75 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
     return s
 
 
+def mid_cook() -> dict:
+    """The State in state.json. Only this one has signal strengths: the timeline's probes have none."""
+    st = state(at(16, 12))
+    for p in st["probes"]:
+        p["signal"] = SIGNALS[p["probe_id"]]
+    return st
+
+
+PORK_IN, PORK_PULL = at(16, 0), at(17, 30)
+
+
+def pork_f(t: datetime) -> float:
+    m, rest = (t - PORK_IN).total_seconds() / 60, (t - PORK_PULL).total_seconds() / 60
+    return 40 + m * 95 / 90 if rest <= 0 else 135 + 14 * (1 - math.exp(-rest / 12))   # 40 F to 135 F, then the rise in the rest
+
+
+def safety_states() -> dict[str, dict]:
+    """The States in state_safety.json, as `Hub.state` answers them for a pork loin in its rest."""
+    return {name: _pork_state(PORK_PULL + timedelta(minutes=m)) for name, m in (("not_yet", 4), ("reached", 25))}
+
+
+def _pork_state(now: datetime) -> dict:
+    class Stopped:
+        speed = 1.0
+
+        def now(self):
+            return now
+
+    loin = Roast(weight_lb=4.5, length_in=9.0, girth_in=13.0, bone_in=False, cut="pork_loin", start_temp_f=40.0)
+    loin_plan = plan_for("pork-loin", sear_min=0.0, dinner_time=at(18, 0))
+    with tempfile.TemporaryDirectory() as tmp:
+        hub = Hub(CookStore(Path(tmp) / "cooks"), mode="demo", clock=Stopped())
+        hub.radio = SimRadio({"tp08s-1": "meat", "tp07s-1": "ambient"}, {"tp08s-1": "Meat 1", "tp07s-1": "Oven air"})
+        s = CookSession(hub.store, hub.store.create(loin, loin_plan, PORK_IN, "pork"), CookEngine(loin, loin_plan), clock=hub.clock)
+        hub.add_session(s)
+        s.eng.add_event(PhaseEvent(PORK_IN, Phase.LOW_ROAST, loin_plan.low_oven_f, "In the oven"))
+        s.eng.add_event(PhaseEvent(PORK_PULL, Phase.REST, None, "Pulled"))
+        t = PORK_IN
+        while t <= now:
+            s.ingest_reading(Reading(t, "tp08s-1", ProbeRole.MEAT, round(pork_f(t), 1), "rtl_433"))
+            s.ingest_reading(Reading(t, "tp07s-1", ProbeRole.AMBIENT, loin_plan.low_oven_f if t < PORK_PULL else 200.0, "rtl_433"))
+            t += timedelta(minutes=1)
+        s.predict(now)
+        st = jsonable(hub.state())
+        hub.set_session(None)
+    return st
+
+
 def overview(st: dict) -> dict:
     """GET /api/overview for the overview page's fixture: the cook in `st`, plus a second, synthetic cook."""
     p, probes = st["prediction"] or {}, st["probes"]
     meat = [x["last_temp_f"] for x in probes if x["role"] == "meat" and not x["stale"]]
     air = [x["last_temp_f"] for x in probes if x["role"] == "ambient" and not x["stale"]]
-    rib = {"cook_id": st["cook_id"], "name": st["cook_name"], "phase": st["phase"], "profile": st["profile"],
+    rib = {"cook_id": st["cook_id"], "name": st["cook_name"], "tag": None, "phase": st["phase"], "profile": st["profile"],
            "meat_f": min(meat) if meat else None, "oven_f": air[-1] if air else None,
            "oven_setpoint_f": st["oven_setpoint_f"], "pull_temp_f": st["plan"]["pull_temp_f"],
+           "serve_temp_f": st["plan"].get("serve_temp_f"),
            "status": p.get("status"), "pull_time": p.get("pull_time"), "pull_due": None,
            "dinner_ready_time": p.get("dinner_ready_time"),
-           "probe_ids": [x["probe_id"] for x in probes]}
+           "probe_ids": [x["probe_id"] for x in probes], "attention": None}
     now = datetime.fromisoformat(st["now"])
     loin_id = "2026-12-24_1455_loin"
-    loin = {"cook_id": loin_id, "name": "Top loin, low and slow", "phase": "low_roast",
-            "profile": {"id": "top-loin-low-slow", "name": "Top loin, low and slow", "cut": "top_loin",
-                        "cut_name": "top loin roast", "safe_temp_f": None, "visual": "top_loin"},
-            "meat_f": 104.3, "oven_f": 226.0, "oven_setpoint_f": 225.0, "pull_temp_f": 125.0, "status": "behind",
+    loin = {"cook_id": loin_id, "name": "Top loin, low and slow", "tag": None, "phase": "low_roast",
+            "profile": display_info(Roast(weight_lb=4.0, length_in=10.0, girth_in=13.0, bone_in=False, cut="top_loin"),
+                                    plan_for("top-loin-low-slow")),
+            "meat_f": 104.3, "oven_f": 226.0, "oven_setpoint_f": 225.0, "pull_temp_f": 125.0, "serve_temp_f": None, "status": "behind",
             "pull_time": iso(now + timedelta(minutes=118)), "pull_due": None, "dinner_ready_time": iso(now + timedelta(minutes=148)),
-            "probe_ids": ["tp08s-3", "tp08s-4", "tp07s-2"]}
+            "probe_ids": ["tp08s-3", "tp08s-4", "tp07s-2"],
+            "attention": {"level": "warn", "id": f"{loin_id}/n7", "t": iso(now - timedelta(minutes=7))}}
     seen = {x["probe_id"]: x for x in probes}
     out_probes = [{"probe_id": x["probe_id"], "role": x["role"], "label": x["label"], "cook_ids": [st["cook_id"]],
                    "last_seen": x["last_seen"], "last_temp_f": x["last_temp_f"]} for x in seen.values()]
@@ -330,9 +403,9 @@ def main():
         write_overview(json.loads((OUT / "state.json").read_text(encoding="utf-8")))
         return
     (OUT / "profiles.json").write_text(json.dumps(catalog(), indent=1), encoding="utf-8")
-    mid = at(16, 12)
-    st = state(mid)
+    st = mid_cook()
     (OUT / "state.json").write_text(json.dumps(st, indent=1), encoding="utf-8")
+    (OUT / "state_safety.json").write_text(json.dumps(safety_states(), indent=1), encoding="utf-8")
     write_overview(st)
 
     frames = [at(13, 15), SETUP_T + timedelta(minutes=2), IN_T + timedelta(minutes=5)]
@@ -341,7 +414,8 @@ def main():
         frames.append(t)
         t += timedelta(minutes=17)
     frames += [PULL_T - timedelta(minutes=3), PULL_T + timedelta(minutes=2), PULL_T + timedelta(minutes=18),
-               REST_END + timedelta(minutes=5), SEAR_T + timedelta(minutes=3), DONE_T + timedelta(minutes=3)]
+               REST_END + timedelta(minutes=5), SEAR_T + timedelta(minutes=3),
+               SEAR_END + timedelta(minutes=1), OUT_T + timedelta(minutes=3), DONE_T + timedelta(minutes=3)]
     msgs = []
     prev = None
     for i, f in enumerate(frames):
@@ -359,10 +433,15 @@ def main():
     stale_t = DROP_A + timedelta(minutes=5)
     idx = next(i for i, m in enumerate(msgs) if datetime.fromisoformat(m["at"]) > stale_t)
     msgs.insert(idx, {"at": iso(stale_t), "msg": {"type": "state", "state": state(stale_t, with_readings=False)}})
-    for nt, nid, lvl, txt in ((DROP_A + timedelta(minutes=3), "drop", "warn", "tp08s-2 silent for 3 min (radio dropout?)"),
-                              (DROP_B + timedelta(seconds=30), "relink", "info", "Radio relinked tp08s-2 after a channel hop")):
+    for nt, nid, lvl, txt in ((DROP_A + timedelta(minutes=3), "drop", "warn", "Meat 2 silent for 3 min (radio dropout?)"),
+                              (DROP_B + timedelta(seconds=30), "relink", "info", "Radio relinked Meat 2 after a channel hop")):
         msgs.append({"at": iso(nt), "msg": {"type": "notice", "id": nid, "level": lvl, "text": txt, "t": iso(nt),
                                             "cook_id": COOK_ID, "cook_name": display_info(roast, plan)["name"]}})
+    # the question at the pull temp (#586): the engine says what Yes starts, as the server sends it with the alarm
+    msgs.append({"at": iso(PULL_T), "msg": {"type": "notice", "id": "pull-now", "level": "alarm",
+                 "text": "Pull roast now and confirm meat temperature with a thermometer you trust.", "t": iso(PULL_T),
+                 "cook_id": COOK_ID, "cook_name": display_info(roast, plan)["name"], "pull_alarm": f"pull-now-{iso(PULL_T)}",
+                 "pull_next": engine_at(PULL_T - timedelta(seconds=1)).pull_next(PULL_T)}})
     msgs.append({"at": iso(DONE_T + timedelta(minutes=3)), "msg": {"type": "notice", "id": "radio-stop", "level": "alarm",
                  "text": "Radio stopped: rtl_433 exited (dongle unplugged?)", "t": iso(DONE_T + timedelta(minutes=3)),
                  "cook_id": None, "cook_name": None}})

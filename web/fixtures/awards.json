@@ -1,5 +1,5 @@
 {
- "rules_version": 6,
+ "rules_version": 10,
  "counted_cooks": 13,
  "skipped": [
   {
@@ -8,9 +8,16 @@
    "why": "The safe temperature was not confirmed on every probe. This cook earns nothing."
   },
   {
-   "cook_id": "20261222-1100-prime_rib-15",
+   "cook_id": "20261222-1100-prime-rib-15",
    "label": "prime rib 15",
    "why": "Simulated readings only."
+  }
+ ],
+ "custom_pull": [
+  {
+   "cook_id": "20261205-0900-prime_rib-11",
+   "label": "prime rib 11",
+   "why": "This cook counts, but its pull temperature was typed in. Full-method trophies need a listed pull temperature or a serving temperature."
   }
  ],
  "rank": {
@@ -36,13 +43,13 @@
    "level": 1,
    "levels": 1,
    "earned_on": "2026-12-20",
-   "cook_id": "20261220-1300-pork_rib_roast-13",
+   "cook_id": "20261220-1300-pork-rib-roast-13",
    "period": "December 2026"
   },
   {
    "level": 1,
    "earned_on": "2026-12-20",
-   "cook_id": "20261220-1300-pork_rib_roast-13",
+   "cook_id": "20261220-1300-pork-rib-roast-13",
    "id": "campaign-pork-rib-roast",
    "name": "Pork Rib Roast Campaign Medal",
    "group": "craft",
@@ -55,13 +62,13 @@
    "level": 2,
    "levels": 2,
    "earned_on": "2026-12-12",
-   "cook_id": "20261212-1000-prime_rib-12",
+   "cook_id": "20261212-1000-prime-rib-12",
    "period": "2026"
   },
   {
    "level": 2,
    "earned_on": "2026-12-05",
-   "cook_id": "20261205-0900-prime_rib-11",
+   "cook_id": "20261205-0900-prime-rib-11",
    "id": "second-opinion",
    "name": "Second Opinion",
    "group": "completion",
@@ -70,13 +77,250 @@
   {
    "level": 2,
    "earned_on": "2026-12-05",
-   "cook_id": "20261205-0900-prime_rib-11",
+   "cook_id": "20261205-0900-prime-rib-11",
    "id": "full-record",
    "name": "Complete Record",
    "group": "completion",
    "levels": 2
   }
  ],
+ "groups": [
+  {
+   "id": "service",
+   "name": "Service",
+   "levels_earned": 8,
+   "levels_total": 18,
+   "percent": 44,
+   "tier": {
+    "id": "bronze",
+    "name": "Bronze"
+   },
+   "next": {
+    "id": "silver",
+    "name": "Silver",
+    "need": 9,
+    "left": 1
+   },
+   "tiers": [
+    {
+     "id": "bronze",
+     "name": "Bronze",
+     "percent": 25,
+     "need": 5,
+     "earned": true,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    },
+    {
+     "id": "silver",
+     "name": "Silver",
+     "percent": 50,
+     "need": 9,
+     "earned": false,
+     "earned_on": null,
+     "cook_id": null
+    },
+    {
+     "id": "gold",
+     "name": "Gold",
+     "percent": 75,
+     "need": 14,
+     "earned": false,
+     "earned_on": null,
+     "cook_id": null
+    }
+   ]
+  },
+  {
+   "id": "accuracy",
+   "name": "Accuracy",
+   "levels_earned": 17,
+   "levels_total": 27,
+   "percent": 63,
+   "tier": {
+    "id": "silver",
+    "name": "Silver"
+   },
+   "next": {
+    "id": "gold",
+    "name": "Gold",
+    "need": 21,
+    "left": 4
+   },
+   "tiers": [
+    {
+     "id": "bronze",
+     "name": "Bronze",
+     "percent": 25,
+     "need": 7,
+     "earned": true,
+     "earned_on": "2026-03-20",
+     "cook_id": "20260320-1100-prime_rib-2"
+    },
+    {
+     "id": "silver",
+     "name": "Silver",
+     "percent": 50,
+     "need": 14,
+     "earned": true,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    },
+    {
+     "id": "gold",
+     "name": "Gold",
+     "percent": 75,
+     "need": 21,
+     "earned": false,
+     "earned_on": null,
+     "cook_id": null
+    }
+   ]
+  },
+  {
+   "id": "completion",
+   "name": "Completion",
+   "levels_earned": 6,
+   "levels_total": 7,
+   "percent": 86,
+   "tier": {
+    "id": "gold",
+    "name": "Gold"
+   },
+   "next": null,
+   "tiers": [
+    {
+     "id": "bronze",
+     "name": "Bronze",
+     "percent": 25,
+     "need": 2,
+     "earned": true,
+     "earned_on": "2026-03-20",
+     "cook_id": "20260320-1100-prime_rib-2"
+    },
+    {
+     "id": "silver",
+     "name": "Silver",
+     "percent": 50,
+     "need": 4,
+     "earned": true,
+     "earned_on": "2026-11-26",
+     "cook_id": "20261126-1100-prime_rib-10"
+    },
+    {
+     "id": "gold",
+     "name": "Gold",
+     "percent": 75,
+     "need": 6,
+     "earned": true,
+     "earned_on": "2026-12-05",
+     "cook_id": "20261205-0900-prime_rib-11"
+    }
+   ]
+  },
+  {
+   "id": "craft",
+   "name": "Craft",
+   "levels_earned": 10,
+   "levels_total": 30,
+   "percent": 33,
+   "tier": {
+    "id": "bronze",
+    "name": "Bronze"
+   },
+   "next": {
+    "id": "silver",
+    "name": "Silver",
+    "need": 15,
+    "left": 5
+   },
+   "tiers": [
+    {
+     "id": "bronze",
+     "name": "Bronze",
+     "percent": 25,
+     "need": 8,
+     "earned": true,
+     "earned_on": "2026-10-10",
+     "cook_id": "20261010-1100-prime_rib-7"
+    },
+    {
+     "id": "silver",
+     "name": "Silver",
+     "percent": 50,
+     "need": 15,
+     "earned": false,
+     "earned_on": null,
+     "cook_id": null
+    },
+    {
+     "id": "gold",
+     "name": "Gold",
+     "percent": 75,
+     "need": 23,
+     "earned": false,
+     "earned_on": null,
+     "cook_id": null
+    }
+   ]
+  },
+  {
+   "id": "discipline",
+   "name": "Discipline",
+   "levels_earned": 4,
+   "levels_total": 11,
+   "percent": 36,
+   "tier": {
+    "id": "bronze",
+    "name": "Bronze"
+   },
+   "next": {
+    "id": "silver",
+    "name": "Silver",
+    "need": 6,
+    "left": 2
+   },
+   "tiers": [
+    {
+     "id": "bronze",
+     "name": "Bronze",
+     "percent": 25,
+     "need": 3,
+     "earned": true,
+     "earned_on": "2026-05-10",
+     "cook_id": "20260510-1100-pork_loin-4"
+    },
+    {
+     "id": "silver",
+     "name": "Silver",
+     "percent": 50,
+     "need": 6,
+     "earned": false,
+     "earned_on": null,
+     "cook_id": null
+    },
+    {
+     "id": "gold",
+     "name": "Gold",
+     "percent": 75,
+     "need": 9,
+     "earned": false,
+     "earned_on": null,
+     "cook_id": null
+    }
+   ]
+  }
+ ],
+ "platinum": {
+  "id": "platinum",
+  "name": "Platinum",
+  "earned": false,
+  "groups_gold": 1,
+  "groups_total": 5,
+  "rule_text": "Gold in all five groups: three quarters of the levels of every trophy that is not hidden, not counting Wireless Duty.",
+  "earned_on": null,
+  "cook_id": null
+ },
  "trophies": [
   {
    "id": "first-service",
@@ -94,7 +338,7 @@
     {
      "level": 1,
      "earned_on": "2026-02-14",
-     "cook_id": "20260214-1100-prime_rib-1"
+     "cook_id": "20260214-1100-prime-rib-1"
     }
    ],
    "progress": null,
@@ -135,7 +379,7 @@
     {
      "level": 2,
      "earned_on": "2026-11-26",
-     "cook_id": "20261126-1100-prime_rib-10"
+     "cook_id": "20261126-1100-prime-rib-10"
     }
    ],
    "progress": {
@@ -173,12 +417,12 @@
     {
      "level": 1,
      "earned_on": "2026-04-04",
-     "cook_id": "20260404-1100-prime_rib-3"
+     "cook_id": "20260404-1100-prime-rib-3"
     },
     {
      "level": 2,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": {
@@ -228,12 +472,12 @@
     {
      "level": 1,
      "earned_on": "2026-11-26",
-     "cook_id": "20261126-1100-prime_rib-10"
+     "cook_id": "20261126-1100-prime-rib-10"
     },
     {
      "level": 2,
      "earned_on": "2026-12-12",
-     "cook_id": "20261212-1000-prime_rib-12"
+     "cook_id": "20261212-1000-prime-rib-12"
     }
    ],
    "progress": {
@@ -242,6 +486,34 @@
     "need": 8,
     "unit": "weeks",
     "detail": "5 of 8 weeks"
+   },
+   "provisional": false,
+   "hidden": false,
+   "veiled": false
+  },
+  {
+   "id": "double-header",
+   "name": "Double Header",
+   "group": "service",
+   "kind": "permanent",
+   "rule_text": "Two counted cooks finished on one day.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    }
+   ],
+   "earned": [],
+   "progress": {
+    "level": 1,
+    "have": 0,
+    "need": 1,
+    "unit": "days",
+    "detail": "0 of 1 days"
    },
    "provisional": false,
    "hidden": false,
@@ -267,7 +539,7 @@
     {
      "level": 1,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": {
@@ -305,12 +577,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": {
@@ -348,12 +620,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": {
@@ -391,12 +663,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": {
@@ -430,12 +702,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": null,
@@ -463,12 +735,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": null,
@@ -496,12 +768,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-10-10",
-     "cook_id": "20261010-1100-prime_rib-7"
+     "cook_id": "20261010-1100-prime-rib-7"
     }
    ],
    "progress": null,
@@ -533,12 +805,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": {
@@ -547,6 +819,38 @@
     "need": 15,
     "unit": "cooks",
     "detail": "11 of 15 cooks"
+   },
+   "provisional": false,
+   "hidden": false,
+   "veiled": false
+  },
+  {
+   "id": "two-ways-agree",
+   "name": "Two Ways Agree",
+   "group": "accuracy",
+   "kind": "permanent",
+   "rule_text": "A hand check within 3°F of the probe at the pull, in a full-method cook.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    },
+    {
+     "level": 3,
+     "need": 15
+    }
+   ],
+   "earned": [],
+   "progress": {
+    "level": 1,
+    "have": 0,
+    "need": 1,
+    "unit": "cooks",
+    "detail": "0 of 1 cooks"
    },
    "provisional": false,
    "hidden": false,
@@ -576,7 +880,7 @@
     {
      "level": 1,
      "earned_on": "2026-10-10",
-     "cook_id": "20261010-1100-prime_rib-7"
+     "cook_id": "20261010-1100-prime-rib-7"
     }
    ],
    "progress": {
@@ -614,12 +918,12 @@
     {
      "level": 1,
      "earned_on": "2026-05-10",
-     "cook_id": "20260510-1100-pork_loin-4"
+     "cook_id": "20260510-1100-pork-loin-4"
     },
     {
      "level": 2,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": {
@@ -653,7 +957,7 @@
     {
      "level": 1,
      "earned_on": "2026-10-10",
-     "cook_id": "20261010-1100-prime_rib-7"
+     "cook_id": "20261010-1100-prime-rib-7"
     }
    ],
    "progress": {
@@ -687,12 +991,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-12-05",
-     "cook_id": "20261205-0900-prime_rib-11"
+     "cook_id": "20261205-0900-prime-rib-11"
     }
    ],
    "progress": null,
@@ -724,12 +1028,12 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-11-26",
-     "cook_id": "20261126-1100-prime_rib-10"
+     "cook_id": "20261126-1100-prime-rib-10"
     }
    ],
    "progress": {
@@ -763,15 +1067,53 @@
     {
      "level": 1,
      "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
+     "cook_id": "20260320-1100-prime-rib-2"
     },
     {
      "level": 2,
      "earned_on": "2026-12-05",
-     "cook_id": "20261205-0900-prime_rib-11"
+     "cook_id": "20261205-0900-prime-rib-11"
     }
    ],
    "progress": null,
+   "provisional": false,
+   "hidden": false,
+   "veiled": false
+  },
+  {
+   "id": "wireless-duty",
+   "name": "Wireless Duty",
+   "group": "completion",
+   "kind": "permanent",
+   "rule_text": "A counted cook with a Bluetooth meat probe heard.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    },
+    {
+     "level": 3,
+     "need": 15
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-12-20",
+     "cook_id": "20261220-1300-pork_rib_roast-13"
+    }
+   ],
+   "progress": {
+    "level": 2,
+    "have": 1,
+    "need": 5,
+    "unit": "cooks",
+    "detail": "1 of 5 cooks"
+   },
    "provisional": false,
    "hidden": false,
    "veiled": false
@@ -800,17 +1142,17 @@
     {
      "level": 1,
      "earned_on": "2026-02-14",
-     "cook_id": "20260214-1100-prime_rib-1"
+     "cook_id": "20260214-1100-prime-rib-1"
     },
     {
      "level": 2,
      "earned_on": "2026-04-04",
-     "cook_id": "20260404-1100-prime_rib-3"
+     "cook_id": "20260404-1100-prime-rib-3"
     },
     {
      "level": 3,
      "earned_on": "2026-10-24",
-     "cook_id": "20261024-1100-prime_rib-8"
+     "cook_id": "20261024-1100-prime-rib-8"
     }
    ],
    "progress": null,
@@ -912,7 +1254,7 @@
     {
      "level": 1,
      "earned_on": "2026-12-20",
-     "cook_id": "20261220-1300-pork_rib_roast-13"
+     "cook_id": "20261220-1300-pork-rib-roast-13"
     }
    ],
    "progress": {
@@ -950,7 +1292,7 @@
     {
      "level": 1,
      "earned_on": "2026-05-10",
-     "cook_id": "20260510-1100-pork_loin-4"
+     "cook_id": "20260510-1100-pork-loin-4"
     }
    ],
    "progress": {
@@ -1016,12 +1358,12 @@
     {
      "level": 1,
      "earned_on": "2026-02-14",
-     "cook_id": "20260214-1100-prime_rib-1"
+     "cook_id": "20260214-1100-prime-rib-1"
     },
     {
      "level": 2,
      "earned_on": "2026-10-10",
-     "cook_id": "20261010-1100-prime_rib-7"
+     "cook_id": "20261010-1100-prime-rib-7"
     }
    ],
    "progress": null,
@@ -1049,7 +1391,7 @@
     {
      "level": 1,
      "earned_on": "2026-04-04",
-     "cook_id": "20260404-1100-prime_rib-3"
+     "cook_id": "20260404-1100-prime-rib-3"
     }
    ],
    "progress": {
@@ -1083,7 +1425,7 @@
     {
      "level": 1,
      "earned_on": "2026-04-04",
-     "cook_id": "20260404-1100-prime_rib-3"
+     "cook_id": "20260404-1100-prime-rib-3"
     }
    ],
    "progress": {
@@ -1120,6 +1462,62 @@
     "need": 1,
     "unit": "overlaps",
     "detail": "0 of 1 overlaps"
+   },
+   "provisional": false,
+   "hidden": false,
+   "veiled": false
+  },
+  {
+   "id": "sear-discipline",
+   "name": "Sear Discipline",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "A full-method cook with the sear held within 1 minute of the planned sear time.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    }
+   ],
+   "earned": [],
+   "progress": {
+    "level": 1,
+    "have": 0,
+    "need": 1,
+    "unit": "cooks",
+    "detail": "0 of 1 cooks"
+   },
+   "provisional": false,
+   "hidden": false,
+   "veiled": false
+  },
+  {
+   "id": "quiet-door",
+   "name": "Quiet Door",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "A full-method cook with no door opening logged.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    }
+   ],
+   "earned": [],
+   "progress": {
+    "level": 1,
+    "have": 0,
+    "need": 1,
+    "unit": "cooks",
+    "detail": "0 of 1 cooks"
    },
    "provisional": false,
    "hidden": false,
@@ -1296,6 +1694,24 @@
    "veiled": true
   },
   {
+   "id": "made-it-work",
+   "name": "Hidden trophy",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "Found by cooking well and never by rushing. It shows here once earned.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    }
+   ],
+   "earned": [],
+   "progress": null,
+   "provisional": false,
+   "hidden": true,
+   "veiled": true
+  },
+  {
    "id": "safe-confirmed",
    "name": "Safe Temperature Confirmed",
    "group": "discipline",
@@ -1319,7 +1735,7 @@
     {
      "level": 1,
      "earned_on": "2026-05-10",
-     "cook_id": "20260510-1100-pork_loin-4"
+     "cook_id": "20260510-1100-pork-loin-4"
     }
    ],
    "progress": {
@@ -1353,7 +1769,7 @@
     {
      "level": 1,
      "earned_on": "2026-05-10",
-     "cook_id": "20260510-1100-pork_loin-4"
+     "cook_id": "20260510-1100-pork-loin-4"
     }
    ],
    "progress": {
@@ -1391,7 +1807,7 @@
     {
      "level": 1,
      "earned_on": "2026-02-14",
-     "cook_id": "20260214-1100-prime_rib-1"
+     "cook_id": "20260214-1100-prime-rib-1"
     },
     {
      "level": 2,
@@ -1405,6 +1821,38 @@
     "need": 15,
     "unit": "cooks",
     "detail": "13 of 15 cooks"
+   },
+   "provisional": false,
+   "hidden": false,
+   "veiled": false
+  },
+  {
+   "id": "rest-as-planned",
+   "name": "Rest as Planned",
+   "group": "discipline",
+   "kind": "permanent",
+   "rule_text": "A full-method cook with the rest held within 2 minutes of the planned rest.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    },
+    {
+     "level": 3,
+     "need": 15
+    }
+   ],
+   "earned": [],
+   "progress": {
+    "level": 1,
+    "have": 0,
+    "need": 1,
+    "unit": "cooks",
+    "detail": "0 of 1 cooks"
    },
    "provisional": false,
    "hidden": false,
@@ -1434,7 +1882,7 @@
      "label": "December 2026",
      "level": 1,
      "earned_on": "2026-12-20",
-     "cook_id": "20261220-1300-pork_rib_roast-13"
+     "cook_id": "20261220-1300-pork-rib-roast-13"
     }
    ],
    "periods_earned": 1
@@ -1480,14 +1928,14 @@
      "label": "2026 quarter 1",
      "level": 1,
      "earned_on": "2026-02-14",
-     "cook_id": "20260214-1100-prime_rib-1"
+     "cook_id": "20260214-1100-prime-rib-1"
     },
     {
      "key": "2026-Q2",
      "label": "2026 quarter 2",
      "level": 1,
      "earned_on": "2026-04-04",
-     "cook_id": "20260404-1100-prime_rib-3"
+     "cook_id": "20260404-1100-prime-rib-3"
     },
     {
      "key": "2026-Q3",
@@ -1501,7 +1949,7 @@
      "label": "2026 quarter 4",
      "level": 1,
      "earned_on": "2026-10-10",
-     "cook_id": "20261010-1100-prime_rib-7"
+     "cook_id": "20261010-1100-prime-rib-7"
     }
    ],
    "periods_earned": 4
@@ -1528,14 +1976,14 @@
      "label": "2026",
      "level": 1,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     },
     {
      "key": "2026",
      "label": "2026",
      "level": 2,
      "earned_on": "2026-12-12",
-     "cook_id": "20261212-1000-prime_rib-12"
+     "cook_id": "20261212-1000-prime-rib-12"
     }
    ],
    "periods_earned": 1
@@ -1562,7 +2010,7 @@
      "label": "2026",
      "level": 1,
      "earned_on": "2026-10-10",
-     "cook_id": "20261010-1100-prime_rib-7"
+     "cook_id": "20261010-1100-prime-rib-7"
     }
    ],
    "periods_earned": 1
@@ -1600,7 +2048,7 @@
      "label": "2026",
      "year": 2026,
      "earned_on": "2026-02-14",
-     "cook_id": "20260214-1100-prime_rib-1"
+     "cook_id": "20260214-1100-prime-rib-1"
     }
    ]
   },
@@ -1621,7 +2069,7 @@
      "label": "2026",
      "year": 2026,
      "earned_on": "2026-04-04",
-     "cook_id": "20260404-1100-prime_rib-3"
+     "cook_id": "20260404-1100-prime-rib-3"
     }
    ]
   },
@@ -1642,7 +2090,7 @@
      "label": "2026",
      "year": 2026,
      "earned_on": "2026-05-10",
-     "cook_id": "20260510-1100-pork_loin-4"
+     "cook_id": "20260510-1100-pork-loin-4"
     }
    ]
   },
@@ -1712,7 +2160,7 @@
      "label": "2026",
      "year": 2026,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ]
   },
@@ -1733,7 +2181,7 @@
      "label": "2026",
      "year": 2026,
      "earned_on": "2026-11-26",
-     "cook_id": "20261126-1100-prime_rib-10"
+     "cook_id": "20261126-1100-prime-rib-10"
     }
    ]
   },
@@ -1768,7 +2216,7 @@
      "label": "2026 to 2027",
      "year": 2026,
      "earned_on": "2026-02-14",
-     "cook_id": "20260214-1100-prime_rib-1"
+     "cook_id": "20260214-1100-prime-rib-1"
     }
    ]
   }
@@ -1794,7 +2242,7 @@
     {
      "level": 1,
      "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
+     "cook_id": "20260905-0400-prime-rib-6"
     }
    ],
    "progress": {
@@ -1831,7 +2279,7 @@
     {
      "level": 1,
      "earned_on": "2026-10-10",
-     "cook_id": "20261010-1100-prime_rib-7"
+     "cook_id": "20261010-1100-prime-rib-7"
     }
    ],
    "progress": {
@@ -1864,7 +2312,7 @@
     {
      "level": 1,
      "earned_on": "2026-10-10",
-     "cook_id": "20261010-1100-prime_rib-7"
+     "cook_id": "20261010-1100-prime-rib-7"
     }
    ],
    "progress": {
@@ -1973,17 +2421,17 @@
     "unit": "lb",
     "text": "12 lb",
     "earned_on": "2026-09-05",
-    "cook_id": "20260905-0400-prime_rib-6",
+    "cook_id": "20260905-0400-prime-rib-6",
     "label": "prime rib-6"
    },
    {
     "id": "closest-forecast",
     "name": "Closest forecast",
-    "value": 0.8,
+    "value": 0.6,
     "unit": "min",
     "text": "1 min off the forecast",
     "earned_on": "2026-12-12",
-    "cook_id": "20261212-1000-prime_rib-12",
+    "cook_id": "20261212-1000-prime-rib-12",
     "label": "prime rib-12"
    },
    {
@@ -1993,7 +2441,7 @@
     "unit": "min",
     "text": "40 min",
     "earned_on": "2026-11-26",
-    "cook_id": "20261126-1100-prime_rib-10",
+    "cook_id": "20261126-1100-prime-rib-10",
     "label": "prime rib-10"
    },
    {
@@ -2003,7 +2451,7 @@
     "unit": "cooks",
     "text": "3 cooks in December 2026",
     "earned_on": "2026-12-01",
-    "cook_id": "20261205-0900-prime_rib-11",
+    "cook_id": "20261205-0900-prime-rib-11",
     "label": "prime rib-11"
    }
   ],
@@ -2022,6 +2470,62 @@
    "need": 8,
    "left": 0,
    "how": "Reach the rank of Senior Cook: 8 counted cooks."
+  },
+  {
+   "id": "ember",
+   "name": "Ember",
+   "unlocked": false,
+   "rank_id": "roast-officer",
+   "rank_name": "Roast Officer",
+   "need": 15,
+   "left": 7,
+   "how": "Reach the rank of Roast Officer: 15 counted cooks."
   }
- ]
+ ],
+ "this_cook": {
+  "cook_id": "20261220-1300-pork_rib_roast-13",
+  "counted": true,
+  "why": null,
+  "earned": [
+   {
+    "id": "steady-month",
+    "name": "Steady Month",
+    "group": "accuracy",
+    "level": 1,
+    "levels": 1,
+    "earned_on": "2026-12-20",
+    "cook_id": "20261220-1300-pork_rib_roast-13",
+    "period": "December 2026"
+   },
+   {
+    "level": 1,
+    "earned_on": "2026-12-20",
+    "cook_id": "20261220-1300-pork_rib_roast-13",
+    "id": "campaign-pork-rib-roast",
+    "name": "Pork Rib Roast Campaign Medal",
+    "group": "craft",
+    "levels": 3
+   }
+  ],
+  "rank_before": {
+   "id": "senior-cook",
+   "name": "Senior Cook"
+  },
+  "rank": {
+   "id": "senior-cook",
+   "name": "Senior Cook",
+   "insignia": {
+    "kind": "bars",
+    "count": 3
+   },
+   "next": {
+    "id": "roast-officer",
+    "name": "Roast Officer",
+    "need": 15,
+    "have": 13,
+    "left": 2
+   }
+  },
+  "rank_up": false
+ }
 }

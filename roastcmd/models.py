@@ -17,6 +17,9 @@ from enum import Enum
 from typing import Any
 
 
+CUT_QUALITIES = ("unstated", "budget", "typical", "premium")
+
+
 class ProbeRole(str, Enum):
     MEAT = "meat"        # tip in the roast's thermal center (or as close as possible)
     AMBIENT = "ambient"  # oven air, clipped near the roast at its height
@@ -56,6 +59,7 @@ class Signal:
     rssi_db: float | None = None  # received signal strength
     snr_db: float | None = None   # signal over noise
     noise_db: float | None = None  # noise floor, same scale as rssi_db
+    age_s: float | None = None    # how long before this packet the strength was measured (Bluetooth: taken before connecting)
 
 
 @dataclass(frozen=True)
@@ -76,6 +80,12 @@ class PhaseEvent:
     note: str = ""
 
 
+@dataclass(frozen=True)
+class CrewMember:
+    """Someone who took part in a cook (#221). A label typed by the user: no account, login or contact details."""
+    name: str
+
+
 @dataclass
 class Roast:
     weight_lb: float
@@ -85,6 +95,12 @@ class Roast:
     ribs: int | None = None
     start_temp_f: float | None = None  # core temp when it goes in the oven
     cut: str = "prime_rib"
+    # Who took part (#221). Optional: a cook saved before has none, and roast.json leaves the key out when empty.
+    # A tuple so a roast stays hashable.
+    crew: tuple[CrewMember, ...] = ()
+    # What the cook says about the cut: "unstated" (also every cook saved before this), "budget" (budget or tough), "typical" or "premium". The planner, the
+    # engine and every alarm ignore it; only the Record reads it (awards.py).
+    cut_quality: str = "unstated"
 
 
 @dataclass(frozen=True)
@@ -114,7 +130,8 @@ class CookPlan:
     cold_start: bool = False           # roast goes into a cold oven, then it is switched on
     rest_uncovered: bool = False       # rest bare in a warm spot instead of tented with foil
     profile: str | None = None         # profiles.Profile id the plan started from (values are copied, not linked)
-    # The coolest meat probe's temperature at the end of the rest, before any sear. None = pull at pull_temp_f as
+    # The coolest meat probe's spot when it is carved: after the sear and planner.STAND_MIN, or with no sear at the end
+    # of the rest. None = pull at pull_temp_f as
     # entered. Which cuts can have one, and the rise counted on: profiles.Cut.serve_rise_share.
     serve_temp_f: float | None = None
     # Cooker.id for each phase spent in a cooker, e.g. ((Phase.LOW_ROAST, "smoker"), (Phase.SEAR, "kitchen-oven")).
@@ -128,6 +145,35 @@ class Recommendation:
     action: str            # short human text, e.g. "Raise oven to 225 F now"
     reason: str            # why, e.g. "Projected 18 min behind dinner target"
     gray_band_note: str = ""  # doneness cost of the change, if any
+
+
+class Note(str):
+    """A sentence for the cook, with what it means in fields. It is a string, so it prints and compares as its text, but
+    code must go by the fields and never search the words: rewording a note must not change what it does (#561).
+
+    code: what the note is about, e.g. "pull-now". The list is in docs/VIEW_STATE.md.
+    level: "info", "warn" or "alarm", as for alerts.
+    unsafe: a food-safety warning. Pages always show it, whatever else they leave out.
+    """
+    code: str
+    level: str
+    unsafe: bool
+
+    def __new__(cls, text: str, code: str, level: str = "info", unsafe: bool = False) -> Note:
+        if level not in ("info", "warn", "alarm"):
+            raise ValueError(f"not a note level: {level!r}")
+        note = super().__new__(cls, text)
+        note.code, note.level, note.unsafe = code, level, unsafe
+        return note
+
+    def __getnewargs__(self) -> tuple[str, str, str, bool]:   # for copy and pickle
+        return str(self), self.code, self.level, self.unsafe
+
+    def __str__(self) -> str:
+        return "".join(self)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"code": self.code, "level": self.level, "unsafe": self.unsafe, "text": str(self)}
 
 
 @dataclass
@@ -146,10 +192,15 @@ class Prediction:
     # (depth_fraction 0=surface .. 1=center, temp_f)
     profile: list[tuple[float, float]] = field(default_factory=list)
     fitted_params: dict[str, Any] = field(default_factory=dict)
-    notes: list[str] = field(default_factory=list)  # e.g. "meat probe 2 reads 6 F hotter: likely off-center"
+    notes: list[Note] = field(default_factory=list)
+    # The check against the cut's safe temperature: None for a cut without one, "unknown" before the pull, "not_yet" while an
+    # `unsafe` note is up (also before the pull, for a plan that may never get there), "reached" when the readings show it.
+    safety: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         def conv(v: Any) -> Any:
+            if isinstance(v, Note):
+                return v.to_dict()
             if isinstance(v, datetime):
                 return v.isoformat()
             if isinstance(v, Enum):

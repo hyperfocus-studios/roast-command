@@ -12,15 +12,16 @@ Probe and radio problems are already raised as notices by the session's radio wa
 """
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from .models import Phase, Prediction, ProbeRole
 from .planner import has_sear
-from .profiles import safe_spot, safe_temp_f
+from .probe_names import typed_name
 from .spikes import ProbeMove
+from .words import CHECK_BEFORE_PULL, CHECK_CENTER, MOVED, PULL, SEAR, after, carve_check, no_reading, preheat, sear_when
 
 if TYPE_CHECKING:
     from .engine import CookEngine
@@ -55,10 +56,6 @@ BY_CLOCK = "sear-in by the clock"   # in ``fired`` with "sear-in" when that went
 _ORDER = {p: i for i, p in enumerate(Phase)}
 
 
-def _hm(t: datetime) -> str:
-    return t.strftime("%I:%M %p").lstrip("0")
-
-
 @dataclass
 class PullAlarm:
     """A pull alarm that has sounded, and repeats until the roast is logged as out or the cook silences it."""
@@ -66,6 +63,7 @@ class PullAlarm:
     last: datetime                  # when it last sounded
     pull_f: float
     silenced: bool = False
+    snooze_until: datetime | None = None   # Not yet at the pull question: quiet until then, then it asks again (#586)
     gone: datetime | None = None    # its reason went away then
     fell: bool = False              # and the coolest reading was clearly below the pull: more than a wobble
     read_at: str | None = None      # "check": the newest meat reading when it last sounded
@@ -78,6 +76,7 @@ def _sound(alarms: dict[str, PullAlarm], kind: str, now: datetime, pull_f: float
 
     No silence outlasts what the cook silenced: a silence is for one id, and what ends it gives the next alarm a new one.
     The server may not know of a silence (a view-only screen keeps its own), so the id never depends on `silenced`.
+    A snooze (`snooze_until`) is a silence that ends by itself: a real pull alarm then sounds again with the same id.
     A "check" ends with a newer meat reading: if the readings stop again, it asks again, but never within `every_min` of
     the last time, so a probe that comes and goes does not nag. A pull alarm ends when the reading has been clearly
     below the pull, or below it at all for a while. A changed pull temp ends either.
@@ -92,7 +91,10 @@ def _sound(alarms: dict[str, PullAlarm], kind: str, now: datetime, pull_f: float
             wait = soon or (a.silenced and not over)
         else:   # a real pull alarm that comes back, or is for a new pull temp, sounds at once
             over = over or a.fell or (a.gone is not None and now - a.gone >= timedelta(minutes=SAME_ALARM_MIN))
-            wait = not over and (a.silenced or (soon and a.gone is None))
+            snoozed = a.snooze_until is not None and now < a.snooze_until
+            if not snoozed:
+                a.snooze_until = None   # over: it asks again
+            wait = not over and (snoozed or a.silenced or (soon and a.gone is None))
         back, a.gone = a.gone is not None, None
         if wait:
             return None
@@ -108,28 +110,16 @@ def active_alarm(alarms: dict[str, PullAlarm]) -> str | None:
     return next((a.id for a in alarms.values() if a.gone is None), None)
 
 
-def _still_in(due: dict, pull_f: float, doubt: bool) -> str:
+def _still_in(due: dict, doubt: bool) -> str:
     """The pull alarm again: with the reading now, or with what is known when the readings have stopped."""
     if due["estimated"]:
-        guess = (f" By the model's estimate it is probably at about {due['estimate_f']:.0f} F by now."
-                 if due["estimate_f"] > due["read_f"] else "")
-        moved = " That probe may have moved, so use another thermometer." if doubt else ""
-        return (f"Is the roast still in? The last reading was {due['read_f']:.0f} F, {due['read_min']:.0f} min ago, and your pull "
-                f"is {pull_f:.0f} F.{guess}{moved} Check it now, or mark it pulled.")
-    if doubt:
-        return (f"Time to pull? The probe reads {due['read_f']:.0f} F now, but it may have moved. Check the middle with "
-                "another thermometer before you pull.")
-    past = round(due["past_f"])
-    now_f = f"Now {due['read_f']:.0f} F, " + (f"{past} F past your pull" if past >= 1 else "at your pull temperature")
-    return f"Pull the roast now. {now_f}. If it is already out, mark it pulled."
+        return f"Confirm roast still in oven. {no_reading(due['read_min'])}"
+    return f"{CHECK_BEFORE_PULL} {MOVED}" if doubt else PULL
 
 
-def _check_text(due: dict, pull_f: float) -> str:
+def _check_text(due: dict) -> str:
     """Asks for a reading. It must never read as one, nor say that the food is safe."""
-    seen = ("there is no meat reading yet" if due["read_min"] is None else
-            f"there has been no meat reading for {due['read_min']:.0f} min")
-    return (f"The roast is probably at about {due['estimate_f']:.0f} F. Check it now with a thermometer and enter the reading. "
-            f"This is an estimate: {seen}. Your pull is {pull_f:.0f} F.")
+    return f"{CHECK_CENTER} {no_reading(due.get('unread_min') or due['read_min'] or 0)}"
 
 
 @dataclass
@@ -149,16 +139,13 @@ def no_meat_reading(eng: CookEngine, now: datetime) -> str | None:
     t_in = eng.t_in
     if t_in is None:
         return None
-    early = False
+    seen = t_in
     for r in eng.readings:
         if r.role == ProbeRole.MEAT and t_in <= r.t <= now:
             if r.source != "manual" or r.t - t_in >= timedelta(minutes=ASK_AFTER_IN_MIN):
                 return None
-            early = True
-    if early:
-        return (f"A meat temperature has been entered only in the first {ASK_AFTER_IN_MIN} min, too early to show how fast the "
-                "roast heats.")
-    return "No meat temperature has been entered since the roast went in."
+            seen = max(seen, r.t)
+    return no_reading((now - seen).total_seconds() / 60)
 
 
 def first_reading_request(now: datetime, t_in: datetime, pull: datetime | None, pull_lo: datetime | None, unread: str | None,
@@ -184,9 +171,7 @@ def first_reading_request(now: datetime, t_in: datetime, pull: datetime | None, 
             or (asks.last is not None and now - asks.last < timedelta(minutes=ASK_GAP_MIN))):
         return None
     asks.over, asks.last = asks.over + 1, now
-    return (f"{unread} Check the middle with a thermometer now and enter "
-            f"the reading. Until then the forecast (pull at about {_hm(pull)}) is only an estimate, and the roast may be "
-            "ready well before it.")
+    return f"{CHECK_CENTER} {unread}"
 
 
 def pull_alerts(p: Prediction, phase: Phase, fired: set[str], alarms: dict[str, PullAlarm],
@@ -204,9 +189,9 @@ def pull_alerts(p: Prediction, phase: Phase, fired: set[str], alarms: dict[str, 
         alarms.clear()
         return []
     out: list[tuple[str, str, str | None]] = []
-    pull_now = next((n for n in p.notes if n.startswith("PULL NOW")), None)
     due = p.fitted_params.get("pull_due")
-    kind = "pull-now" if pull_now is not None else "check" if due else None
+    pull_now = bool(due and due.get("reading"))   # also from a probe that may have moved
+    kind = "pull-now" if pull_now else "check" if due else None
     if kind == "pull-now" and due and due["doubt"] and due["estimate_f"] < pull_f:
         real = alarms.get("pull-now")
         if real is None or real.gone is not None:   # once it is the real alarm it stays so: the estimate wobbles
@@ -228,15 +213,14 @@ def pull_alerts(p: Prediction, phase: Phase, fired: set[str], alarms: dict[str, 
         if turn is None:
             return out
         if kind == "check":
-            text = _check_text(due, pull_f)
+            text = _check_text(due)
         else:
-            why = pull_now.removeprefix("PULL NOW: ").rstrip(".")
             doubt = bool(due and due.get("doubt"))   # the engine's own flag, not its wording (#205)
             if turn == "again":
-                text = _still_in(due, pull_f, doubt)
-            else:   # a probe that may have moved: its note already says what to check, and to do it before pulling
-                text = (f"Time to pull? The {why}." if doubt else
-                        f"Pull the roast now. The {why}. Check it with a thermometer you trust.")
+                text = _still_in(due, doubt)
+            else:
+                text = (f"{CHECK_BEFORE_PULL} {MOVED}" if doubt else
+                        "Pull roast now and confirm meat temperature with a thermometer you trust.")
         return [("alarm", text, alarms[kind].id)]
     if p.pull_time is None:
         return out
@@ -247,29 +231,28 @@ def pull_alerts(p: Prediction, phase: Phase, fired: set[str], alarms: dict[str, 
             fired.discard(key)
         elif left <= m and key not in fired:
             fired.update(f"pull-{x}" for x in PULL_WARN_MIN if x >= m)  # don't play the 15 after the 5
-            ask = f" {unread} It may be ready already: check it with a thermometer now and enter the reading." if unread else ""
-            out = [("warn", f"About {max(1, round(left))} min to the pull (forecast {_hm(p.pull_time)}). "
-                            f"Get ready to take the roast out.{ask}", None)]
+            mins = max(1, round(left))
+            out = [("warn", f"{CHECK_CENTER} Estimated pull in {mins} min." if unread else f"Pull roast in {mins} min.", None)]
     return out
 
 
-def moved_alerts(moves: dict[str, ProbeMove], fired: set[str]) -> list[tuple[str, str]]:
-    """A warning, once per jump, for each meat probe that may have moved. Updates ``fired`` in place."""
+def moved_alerts(moves: dict[str, ProbeMove], fired: set[str],
+                 name: Callable[[str], str] = typed_name) -> list[tuple[str, str, ProbeMove]]:
+    """A warning, once per jump, for each meat probe that may have moved, with the move.
+    `name` gives what the text calls a probe. Updates ``fired`` in place."""
     out = []
     for m in moves.values():
         key = f"moved-{m.probe_id}-{m.t.isoformat()}"
         if key not in fired:
             fired.add(key)
-            out.append(("warn", f"{m.probe_id} jumped from {m.from_f:.0f} to {m.to_f:.0f} F in {max(1, round(m.minutes))} min, "
-                                "faster than meat heats. It may have moved: check that its tip is still in the middle, "
-                                "check the middle with another thermometer, and enter that reading."))
+            out.append(("warn", f"Check center with another thermometer and enter reading. Probe move suspected: {name(m.probe_id)} "
+                                f"jumped {m.to_f - m.from_f:.0f} F in {max(1, round(m.minutes))} min.", m))
     return out
 
 
 @dataclass(frozen=True)
 class Kitchen:
     """What a cook's step alerts need to know about the other active cooks. The server fills it in."""
-    roast: str = ""                  # which roast this is ("2.4 lb roast"), when another cook has the same name
     roasting: tuple[str, ...] = ()   # other cooks still in the low roast, maybe in this oven
 
 
@@ -283,7 +266,7 @@ def step_dues(eng: CookEngine) -> dict[str, datetime]:
     pull = eng.phase_start(Phase.REST) or pre
     if pull is None:
         return due
-    rest_end = pull + timedelta(minutes=plan.rest_min)
+    rest_end = eng.rest_end(pull)   # later than planned when it waits for dinner (#398)
     first = pull + timedelta(minutes=PREHEAT_GRACE_MIN)
     due["rest-over"] = due["sear-in"] = rest_end   # with no oven reading it waits for "heated"
     due["preheat-missed"] = max(rest_end, first)
@@ -296,10 +279,12 @@ def step_dues(eng: CookEngine) -> dict[str, datetime]:
 
 
 def ended_steps(up: Iterable[str], eng: CookEngine, now: datetime, fired: dict[str, datetime]) -> set[str]:
-    """The kinds in ``up`` that no longer hold: a later step is marked, or the due time is now after the alert was raised
-    (it is raised again then). A meat reading ends the request for a first one. An undo of the pull ends all that came after it: the roast is still in the oven. Any other
+    """The kinds in ``up`` that no longer hold: a later step or the final rest is marked, or the due time is now
+    after the alert was raised (it is raised again then). A meat reading ends the request for a first one. An undo of the pull ends all that came after it: the roast is still in the oven. Any other
     undo ends nothing: the mark is usually put back with another time, and an alert that still holds then is not raised a
     second time."""
+    if eng.final_rest(now):   # the roast is out of the sear: every step is done
+        return set(up)
     phase, due = _ORDER[eng.phase_at(now)], step_dues(eng)
     if BY_CLOCK in fired and "heated" in due:   # one raised by a hot oven stays when the preheat is marked late
         due["sear-in"] = due["heated"]
@@ -329,7 +314,7 @@ def step_alerts(eng: CookEngine, now: datetime, fired: dict[str, datetime],
     from ``fired`` when it takes it down (`ended_steps`): if the mark that ended it is undone, it is raised again.
     """
     plan, phase, dues = eng.plan, eng.phase_at(now), step_dues(eng)
-    if phase not in (Phase.REST, Phase.SEAR_PREHEAT, Phase.SEAR):
+    if phase not in (Phase.REST, Phase.SEAR_PREHEAT, Phase.SEAR) or eng.final_rest(now):
         return []
 
     def raise_(key: str, level: str, due: datetime, text: str, again_after: datetime | None = None) -> list[tuple[str, str, str]]:
@@ -337,47 +322,37 @@ def step_alerts(eng: CookEngine, now: datetime, fired: dict[str, datetime],
         if now < due or (last is not None and last >= (again_after or due)):
             return []
         fired[key] = now
-        return [(level, f"{kitchen.roast}: {text}" if kitchen.roast else text, key)]
+        return [(level, text, key)]
 
-    safe = safe_temp_f(eng.roast.cut)
-    check = "" if safe is None else f" Before carving, check that {safe_spot(eng.roast.cut)} reads {safe:.0f} F."
+    check = carve_check(eng.roast.cut)
 
     if phase == Phase.SEAR:
         out_at = dues.get("sear-out")
         if out_at is None:   # the sear mark is before a preheat or rest mark that is still to come: no sear to time yet
             return []
-        return raise_("sear-out", "alarm", out_at, f"Sear time is up: take the roast out now. The planned {plan.sear_min:g} min "
-                                                   f"ended at {_hm(out_at)}.{check}")
+        return raise_("sear-out", "alarm", out_at, f"Take roast out now. Sear time is up. {check}".rstrip())
 
     pre = eng.latest_preheat()
     rest_end = dues["rest-over"]
     if not has_sear(plan):
-        return raise_("rest-over", "warn", rest_end, f"The rest is over: the planned {plan.rest_min:g} min ended at "
-                                                     f"{_hm(rest_end)}.{check or ' Carve when you are ready.'}")
+        return raise_("rest-over", "warn", rest_end, f"Rest is over. {check}" if check else "Carve when you are ready. Rest is over.")
 
     oven, oven_f, target = eng.sear_oven(now)
-    sear_now = f"Roast in for the sear now, for about {plan.sear_min:g} min."
-    then = "Take the meat probe out first, then mark the sear."
     if oven == "hot":
-        out = raise_("sear-in", "alarm", rest_end, f"{sear_now} The rest is over and the oven is hot. {then}")
+        out = raise_("sear-in", "alarm", rest_end, SEAR)
         if out:
             fired.pop(BY_CLOCK, None)
         return out
     if pre is None:
-        reads = "" if oven_f is None else f" The oven probe reads {oven_f:.0f} F."
-        others = "" if not kitchen.roasting else (f" {' and '.join(kitchen.roasting)} may still be in the low roast: "
-                                                  "don't turn up an oven that has another roast in it.")
+        others = "" if not kitchen.roasting else f"If {' or '.join(kitchen.roasting)} is still in this oven, don't turn it up. "
         if now >= dues["preheat-missed"]:
             return raise_("preheat-missed", "alarm", dues["preheat-missed"],
-                          f"The rest is over, but the sear preheat was never marked.{reads} If the oven is at {target:.0f} F, "
-                          f"the roast can go in for the sear now. If not, heat it now and mark the preheat.{others}")
+                          others + preheat(target) + ("" if oven == "low" else " " + after(f"If oven is already at {target:.0f} F", SEAR)))
         return raise_("preheat", "warn", dues["preheat"],
-                      f"Start the sear preheat: heat the oven to {target:.0f} F and mark the preheat. It takes about "
-                      f"{plan.sear_preheat_min:g} min, and the rest ends at {_hm(rest_end)}.{others}")
+                      others + preheat(target))
     if oven == "unknown":
         out = raise_("sear-in", "alarm", dues["heated"],
-                     f"{sear_now} The rest and the planned preheat are over. There is no recent "
-                     f"oven probe reading, so first check that the oven is at {target:.0f} F. {then}",
+                     sear_when(f"{target:.0f} F"),
                      again_after=max(rest_end, pre))
         if out:
             fired[BY_CLOCK] = now
@@ -385,5 +360,4 @@ def step_alerts(eng: CookEngine, now: datetime, fired: dict[str, datetime],
     if "sear-in" in fired and fired["sear-in"] >= rest_end:
         return []   # already told to sear; the probe came back, or the oven has cooled since
     return raise_("oven-late", "alarm", dues["oven-late"],
-                  f"The rest and the planned preheat are over, but the oven probe reads only {oven_f:.0f} F of {target:.0f} F. "
-                  "Check the oven. Sear now if it is as hot as it gets, or wait for the alarm at sear temperature.")
+                  f"Check oven. It reads {oven_f:.0f} F and should be at {target:.0f} F. {after('If it has stopped climbing', SEAR)}")

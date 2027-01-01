@@ -9,12 +9,12 @@
 Inside a cook, type `help` for commands. Quick reference:
     m 87        meat probe 1 reads 87 F           m2 84    meat probe 2
     o 205       oven (ambient probe) reads 205 F
-    ... @14:35  backdate any entry to 14:35       ... @-10  10 minutes ago
+    ... @14:35  backdate any entry (or @2:35 pm)  ... @-10  10 minutes ago
     in [250]    roast goes into the oven [at set point]. Cold start (Alton Brown):
                 type `in` when you TURN THE OVEN ON with the roast already inside
     sp 225      you changed the oven set point    door     you opened the oven door
     pull | preheat | sear | done                 phase changes
-    dinner 18:30 | pulltemp 120                  change the plan
+    dinner 18:30 | pulltemp 120 | servetemp 130  change the plan
     <Enter>     reprint the prediction           undo | hist | plan | help | q
     radio       live probe readings (with --radio; probe readings then arrive on their own)
     relink yes | relink no [id]   answer "a new transmitter ... Is it yours?" after a battery change
@@ -39,6 +39,7 @@ from .physics import roast_geometry
 from .profiles import CUTS, DEFAULT_PROFILE, PROFILES, Profile, display_info, plan_for
 from .session import PROBES, CookSession, RadioError, fmt_t, now_local
 from .store import CookStore
+from .words import CHECK_PHASE, MARK_IN, skipped_events, skipped_readings
 from .ingest.rtl433 import setup_logging
 
 DEFAULT_RTL433_EXE = r"C:\rtl_433\rtl_433.exe" if Path(r"C:\rtl_433\rtl_433.exe").exists() else "rtl_433"
@@ -56,7 +57,7 @@ def parse_clock(s: str, ref: datetime) -> datetime:
         d = datetime.fromisoformat(m.group(1))
         return ref.replace(year=d.year, month=d.month, day=d.day, hour=int(m.group(2)),
                            minute=int(m.group(3)), second=0, microsecond=0)
-    m = re.fullmatch(r"(\d{1,2})(?::?(\d{2}))?(am|pm|a|p)?", s)
+    m = re.fullmatch(r"(\d{1,2})(?::?(\d{2}))?([ap](?:\.?m\.?)?)?", s)
     if not m:
         raise ValueError(f"can't read time {s!r} (try 14:35 or 2:35pm)")
     h, mi, ap = int(m.group(1)), int(m.group(2) or 0), m.group(3)
@@ -71,8 +72,8 @@ def parse_clock(s: str, ref: datetime) -> datetime:
 
 
 def split_when(line: str, now: datetime) -> tuple[str, datetime]:
-    """Pull an '@14:35' / '@-10' token out of a command line."""
-    m = re.search(r"@\s*(\S+)", line)
+    """Pull an '@14:35' / '@2:35 pm' / '@-10' token out of a command line."""
+    m = re.search(r"@\s*(\S+(?:\s+[ap](?:\.?m\.?)?(?!\S))?)", line, re.IGNORECASE)
     if not m:
         return line.strip(), now
     tok = m.group(1)
@@ -137,7 +138,7 @@ def format_prediction(p: Prediction, eng: CookEngine, now: datetime) -> str:
     L = []
     bar = "-" * 64
     L.append(bar)
-    L.append(f" {now:%H:%M}  phase: {phase.value.upper().replace('_', ' ')}")
+    L.append(f" {fmt_t(now)}  phase: {phase.value.upper().replace('_', ' ')}")
     meat = {}
     amb = None
     for r in eng.readings:
@@ -165,9 +166,7 @@ def format_prediction(p: Prediction, eng: CookEngine, now: datetime) -> str:
           Status.INSUFFICIENT_DATA: "EARLY (not enough data yet)"}[p.status]
     vs = ""
     if p.minutes_vs_target is not None:
-        # the engine counts the buffer only until the pull
-        buffer = f" incl. {plan.buffer_min:.0f} min buffer" if plan.buffer_min and phase in (Phase.SETUP, Phase.LOW_ROAST) else ""
-        vs = f"  ({'+' if p.minutes_vs_target >= 0 else ''}{p.minutes_vs_target:.0f} min vs target{buffer})"
+        vs = f"  ({'+' if p.minutes_vs_target >= 0 else ''}{p.minutes_vs_target:.0f} min vs target)"
     due = p.fitted_params.get("pull_due")
     if due and due["well_past"]:
         guess = due["estimated"] or due["doubt"]
@@ -225,9 +224,15 @@ class Session:
     def start_radio(self, exe: str, probes_path: str, refresh_min: float, gain: float | None = None) -> bool:
         from .radio import RadioService, radio_dir
         radio = RadioService(exe, probes_path, gain, folder=radio_dir(self.store),
-                             notice=lambda text, level, **_: self.core.notice(text, level))
+                             notice=lambda text, level, relink=None, **_: self.core.notice(
+                                 text + (" Answer relink yes or relink no." if relink else ""), level))
         roles, labels = radio.roles(), radio.labels()   # the CLI's one cook holds every probe
         try:
+            if not len(radio.load_map()):   # nothing here can name one, and a cook without probes needs no radio
+                print(f"  ! radio: {probes_path} has no probes. Name them on the server's Probes page, or run: "
+                      "python -m roastcmd.ingest.rtl433 discover")
+                return False
+
             def watch() -> None:
                 radio.check_silence(self.core.radio_started)   # None until the cook holds probes
                 self.core.check_probes()
@@ -298,7 +303,7 @@ class Session:
         items += [(e.t, f"EVENT {e.phase.value}{' sp=' + str(e.oven_setpoint_f) if e.oven_setpoint_f else ''} {e.note}")
                   for e in self.eng.events]
         for t, s in sorted(items, key=lambda x: x[0]):
-            print(f"   {t:%H:%M}  {s}")
+            print(f"   {fmt_t(t):>8}  {s}")
 
     def show_plan(self, now: datetime) -> None:
         roast, plan = self.eng.roast, self.eng.plan
@@ -361,6 +366,8 @@ class Session:
                 print("  " + self.core.door(t))
             elif cmd == "dinner":
                 print("  " + self.core.set_dinner(parse_clock(" ".join(args), now)))
+            elif cmd in ("servetemp", "st"):
+                print("  " + self.core.set_serve_temp(float(args[0])))
             elif cmd in ("pulltemp", "pt"):
                 print("  " + self.core.set_pull_temp(float(args[0])))
             elif cmd == "restmin" and args:
@@ -446,7 +453,7 @@ def create_interactive(store: CookStore) -> Session:
     if dinner_raw:
         dinner = parse_clock(dinner_raw, now)
         if dinner < now:
-            print(f"    note: {dinner:%H:%M} is earlier than now; using tomorrow")
+            print(f"    note: {fmt_t(dinner)} is earlier than now; using tomorrow")
             dinner += timedelta(days=1)
     conv = ask_yes("Convection fan on?", profile.convection)
     uncovered = ask_yes("Rest uncovered (no foil)?", profile.rest_uncovered)
@@ -510,6 +517,12 @@ def main(argv: list[str] | None = None) -> int:
         except FileNotFoundError as e:
             print(e)
             return 1
+        if lost := store.bad_events(cid):
+            todo = MARK_IN if eng.phase_at(now_local()) == Phase.SETUP else CHECK_PHASE
+            print(f"  ! {todo} {skipped_events([b.line for b in lost])}")
+        bad = store.bad_readings(cid)
+        if bad:
+            print(f"  ! {skipped_readings([b.line for b in bad])}")
         run(Session(store, cid, eng))
         return 0
     try:

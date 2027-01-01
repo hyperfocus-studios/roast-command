@@ -21,7 +21,7 @@ const miss = m => (m == null ? 'no forecast score' : Math.abs(m) < 1 ? 'forecast
 
 export function render(cooks) {
   const f = figures(cooks);
-  if (!f.finished) { $('kitchen').innerHTML = '<p class="empty-note">No finished cooks yet. Once a cook is done, how well the forecast did shows here.</p>'; return; }
+  if (!f.finished) { $('kitchen').innerHTML = '<p class="rc-empty">No finished cooks yet. Once a cook is done, how well the forecast did shows here.</p>'; return; }
   const stat = (label, big, small) => `<div class="stat"><span>${label}</span><b>${big}</b><small>${small || ''}</small></div>`;
   $('kitchen').innerHTML =
     `<div class="stats three">${stat('Cooks finished', f.finished)}` +
@@ -42,4 +42,6 @@ async function cooks() {
 
 cooks().then(render, () => { $('kitchen').innerHTML = ''; $('kitchenSec').hidden = true; });
 
+$('cookersLink').href = withKey('cookers.html');
+$('cutsLink').href = withKey('cuts.html');
 $('faqLink').href = withKey('faq.html');   // keeps the fixture parameters, like the menu

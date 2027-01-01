@@ -12,13 +12,15 @@ from pathlib import Path
 import numpy as np
 
 from ..engine import CookEngine
-from ..models import Phase, PhaseEvent, ProbeRole, Reading
+from ..models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading
+from ..planner import has_sear
+from ..probe_names import name_probes
 from ..profiles import get_profile, plan_for
 from ..radio import ProbeAssignments
 from ..session import CookSession, VirtualClock
 from ..sim import make_cook
 from ..spikes import drop_spikes
-from ..store import CookStore
+from ..store import CookStore, PlanChange, plan_at
 
 DEMO_PROBES = {"tp08s-1": ("meat", "probe 1"), "tp08s-2": ("meat", "probe 2"),
                "tp07s-1": ("ambient", "oven air")}
@@ -26,14 +28,15 @@ DEMO_IDS = {"meat1": "tp08s-1", "meat2": "tp08s-2", "air": "tp07s-1"}
 
 
 def demo_timeline(seed: int, start: datetime, profile_id: str | None = None, ribs: int = 4,
-                  probe_ids: dict[str, str] | None = None, air: bool = True, **plan_changes):
+                  probe_ids: dict[str, str] | None = None, air: bool = True, pull_late_min: float = 0.0, **plan_changes):
     """Synthetic cook, simulated by `sim.make_cook`. Returns (roast, plan, items).
 
     The default is the original demo: a 4-rib prime rib, cold start, 250 F reverse sear, with
     probes `tp08s-1`, `tp08s-2` and `tp07s-1`. `profile_id` and `plan_changes` pick another
     plan; a boneless profile turns the simulated roast into that cut (the simulation itself is
     still a rib-shaped cross-section). `probe_ids` renames the probes (keys `meat1`, `meat2`,
-    `air`), and `air=False` leaves out the oven air readings (an oven shared with another cook)."""
+    `air`), and `air=False` leaves out the oven air readings (an oven shared with another cook).
+    `pull_late_min` takes the roast out that long after the coolest probe reaches the pull temperature."""
     ids = {**DEMO_IDS, **(probe_ids or {})}
     m1, m2, a1 = ids["meat1"], ids["meat2"], ids["air"]
     plan = plan_for(profile_id, **plan_changes)
@@ -44,9 +47,11 @@ def demo_timeline(seed: int, start: datetime, profile_id: str | None = None, rib
     p = get_profile(plan.profile)
     if not p.bone_in:
         roast = replace(roast, bone_in=False, ribs=None, cut=p.cut)
+    elif p.cut != roast.cut:   # a rack of pork: bone-in, but not beef ribs
+        roast = replace(roast, ribs=None, cut=p.cut)
     t_in = start + timedelta(minutes=3)
     lag = 10.0 if plan.cold_start else 0.0  # cold oven: the meat sits still while the oven comes up to heat
-    truth = c.info["truth_min"] or 180.0
+    truth = (c.info["truth_min"] or 180.0) + pull_late_min
     pull_min = 3 + lag + truth  # minutes from start
     pull_t = start + timedelta(minutes=pull_min)
     sear_t = pull_t + timedelta(minutes=max(plan.rest_min, plan.sear_preheat_min))
@@ -105,10 +110,11 @@ def demo_timeline(seed: int, start: datetime, profile_id: str | None = None, rib
         s += 15
     items += [(t_in, PhaseEvent(t_in, Phase.LOW_ROAST, oven_setpoint_f=oven_f)),
               (pull_t, PhaseEvent(pull_t, Phase.REST)),
-              (pull_t + timedelta(minutes=2),
-               PhaseEvent(pull_t + timedelta(minutes=2), Phase.SEAR_PREHEAT, oven_setpoint_f=plan.sear_oven_f)),
-              (sear_t, PhaseEvent(sear_t, Phase.SEAR, oven_setpoint_f=plan.sear_oven_f)),
               (done_t, PhaseEvent(done_t, Phase.DONE))]
+    if has_sear(plan):
+        preheat_t = pull_t + timedelta(minutes=2)
+        items += [(preheat_t, PhaseEvent(preheat_t, Phase.SEAR_PREHEAT, oven_setpoint_f=plan.sear_oven_f)),
+                  (sear_t, PhaseEvent(sear_t, Phase.SEAR, oven_setpoint_f=plan.sear_oven_f))]
     items.sort(key=lambda x: x[0])
     return roast, plan, items
 
@@ -128,11 +134,37 @@ def replay_timeline(src: CookStore, cid: str, probes_path: str | None = None):
         readings += drop_spikes(parsed)
     items = [(r.t, r) for r in readings] + [(e.t, e) for e in events]
     items.sort(key=lambda x: x[0])
+    if items:
+        changes, first, last = src.plan_changes(cid), items[0][0], items[-1][0]
+        items += _plan_items(plan, changes, first, last)
+        items.sort(key=lambda x: x[0])
+        plan = plan_at(plan, changes, first)
     return roast, plan, items
 
 
+def _plan_items(plan: CookPlan, changes: list[PlanChange], first: datetime, last: datetime) -> list[tuple[datetime, dict]]:
+    """(t, {field: value}) for each moment someone changed the plan, from just after the first item to the last. A change after
+    the cook is left out: it can be days later. So are the app's own moves of the pull temperature: the replay works them out."""
+    out: dict[datetime, dict] = {}
+    for c in changes:
+        if c.by != "app" and first < c.t <= last:
+            then = plan_at(plan, changes, c.t)
+            out.setdefault(c.t, {})[c.field] = getattr(then, c.field)
+            if c.field == "serve_temp_f" and then.serve_temp_f is None:   # by typing a pull, which has no line if it was the same
+                out[c.t]["pull_temp_f"] = then.pull_temp_f
+    return list(out.items())
+
+
+def play(s: CookSession, t: datetime, it: PhaseEvent | dict) -> None:
+    """Give a session one timeline item that is not a reading: a phase event, or a plan change (_plan_items)."""
+    if isinstance(it, dict):
+        s.use_plan(it, t)
+    else:
+        s.add_event(it.phase, it.t, it.oven_setpoint_f, it.note)
+
+
 class TimelineDriver:
-    """Feeds (t, Reading | PhaseEvent) items into a session when its virtual clock passes t."""
+    """Feeds (t, Reading | PhaseEvent | plan change) items into a session when its virtual clock passes t."""
 
     def __init__(self, hub, store: CookStore, make, speed: float, label: str, loop: bool = False):
         self.hub, self.store, self.make, self.speed, self.label, self.loop = hub, store, make, speed, label, loop
@@ -169,12 +201,12 @@ class TimelineDriver:
             s = self.session
             now = s.clock.now()
             while self.i < len(self.items) and self.items[self.i][0] <= now:
-                _, it = self.items[self.i]
+                t, it = self.items[self.i]
                 self.i += 1
                 if isinstance(it, Reading):
                     s.ingest_reading(it)
                 else:
-                    s.add_event(it.phase, it.t, it.oven_setpoint_f, it.note)
+                    play(s, t, it)
             if self.i >= len(self.items) and self.loop and self.items and \
                     now - self.items[-1][0] > timedelta(minutes=10):
                 self._new()
@@ -206,7 +238,7 @@ def replay_driver(hub, store: CookStore, src: CookStore, cid: str, speed: float 
 
 class SimRadio:
     """Stands in for `radio.RadioService` when the readings are simulated: the same `roles()`,
-    `labels()`, `start()`, `stop()` and (empty) `pending()`, so the hub routes each reading to the cook holding its
+    `labels()`, `names()`, `start()`, `stop()` and (empty) `pending()`, so the hub routes each reading to the cook holding its
     probe exactly as it does for rtl_433. The demo driver hands readings in with `deliver`."""
 
     def __init__(self, roles: dict[str, str], labels: dict[str, str]):
@@ -217,6 +249,7 @@ class SimRadio:
         self.last_packet: datetime | None = None
         self.silent_since: datetime | None = None   # a simulated radio never goes silent
         self.receiver_error: str | None = None      # nor does it lose its receiver
+        self.start_error: str | None = None         # and it always starts
         self._on = None
 
     def check_silence(self, waiting_since) -> None:
@@ -234,6 +267,12 @@ class SimRadio:
     def labels(self) -> dict[str, str]:
         return dict(self._labels)
 
+    def names(self) -> dict[str, str]:
+        return name_probes(self._roles, self._labels, numbered=False)
+
+    def bluetooth_probes(self) -> set[str]:
+        return set()
+
     def start(self, on_reading, on_watch=None, watch_every_s: float = 20.0) -> list[tuple[str, str]]:
         self._on, self.running = on_reading, True
         return list(self._roles.items())
@@ -246,6 +285,12 @@ class SimRadio:
 
     def answer_relink(self, accept: bool, model=None, old_id=None, new_id=None) -> str:
         raise LookupError("no open question about a new transmitter")
+
+    def unnamed(self, model: str, device_id: str) -> list[dict]:
+        return []
+
+    def name_probe(self, model: str, device_id: str, probe: int, **_) -> tuple[str, str]:
+        raise LookupError("The probes are simulated, so they can't be named.")
 
     def stop(self) -> None:
         self.running = False

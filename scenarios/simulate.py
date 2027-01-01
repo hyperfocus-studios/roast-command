@@ -46,20 +46,32 @@ def saturation_pa(t_c):
     return np.minimum(610.94 * np.exp(17.625 * t_c / (t_c + 243.04)), 101325.0)
 
 
+def vapor_excess(t_surface_c, vapour_pa):
+    """Water vapor at the surface beyond what the air holds, in kg per m3. Never below zero."""
+    return np.maximum((saturation_pa(t_surface_c) - vapour_pa) * 0.018015 / (8.314 * (t_surface_c + 273.15)), 0.0)
+
+
+def evaporation_factor(h_conv, wetness):
+    """W per m2 for each kg per m3 of vapor excess, from the heat and mass transfer analogy."""
+    return wetness * (h_conv / (1.0 * 1007.0 * 0.9)) * LATENT  # air rho * cp * Lewis^(2/3)
+
+
 def evaporation_w_m2(t_surface_c, h_conv, wetness, vapour_pa=ROOM_VAPOUR_PA):
-    """Heat carried off by evaporation, from the heat and mass transfer analogy.
+    """Heat carried off by evaporation.
 
     wetness is 1 for a free water surface and 0 for a dry one.
     """
-    density_gap = (saturation_pa(t_surface_c) - vapour_pa) * 0.018015 / (8.314 * (t_surface_c + 273.15))
-    mass_coefficient = h_conv / (1.0 * 1007.0 * 0.9)  # air rho * cp * Lewis^(2/3)
-    return wetness * mass_coefficient * LATENT * np.maximum(density_gap, 0.0)
+    return evaporation_factor(h_conv, wetness) * vapor_excess(t_surface_c, vapour_pa)
 
 
 class Food:
     """A solid or hollow cylinder, solved in radius and length by explicit finite volumes.
 
     The two ends are the same, so only half the length is solved.
+
+    step() runs hundreds of thousands of times on small arrays, where each numpy call costs far more than its
+    arithmetic. So it makes few calls: it works on the cells as one flat row, and on all surfaces as one array. The
+    order of the arithmetic decides the last digits of the committed cooks: do not regroup it.
     """
 
     def __init__(self, r_out, length, t0_c, k, rho, cp, r_in=0.0, emissivity=0.9, wetness=0.0,
@@ -74,43 +86,63 @@ class Food:
         ring = math.pi * (faces[1:] ** 2 - faces[:-1] ** 2)
         self.t = np.full((nr, nz), float(t0_c))
         self.heat_capacity = rho * cp * ring[:, None] * self.dz * np.ones((1, nz))
-        self.g_r = (k * 2 * math.pi * faces[1:-1] * self.dz / self.dr)[:, None]
-        self.g_z = (k * ring / self.dz)[:, None]
-        # Surfaces: name -> (index of the cells behind it, area, half-cell distance, exposure factor)
-        self.surfaces = {
-            "outer": ((-1, slice(None)), 2 * math.pi * r_out * self.dz, self.dr / 2, 1.0),
-            "end": ((slice(None), -1), ring, self.dz / 2, 1.0)}
+        # Conductance from each cell to the next one out, and to the next one along in the flat row of cells. The last
+        # cell of a ring has no next one along: there the flat row goes on to another ring, so nothing may flow.
+        self.g_r = np.repeat(k * 2 * math.pi * faces[1:-1] * self.dz / self.dr, nz)
+        g_z = np.repeat(k * ring / self.dz, nz)
+        g_z[nz - 1::nz] = 0.0
+        self.g_z = g_z[:-1]
+        # Surfaces: (cells behind it in the flat row, area of each, half-cell distance, exposure factor)
+        outer_area = np.full(nz, 2 * math.pi * r_out * self.dz)
+        surfaces = [(slice(-nz, None), outer_area, self.dr / 2, 1.0), (slice(nz - 1, None, nz), ring, self.dz / 2, 1.0)]
         if r_in > 0:
-            self.surfaces["cavity"] = ((0, slice(None)), 2 * math.pi * r_in * self.dz, self.dr / 2, cavity_factor)
-        self.t_surface = {n: self.t[s[0]].copy() for n, s in self.surfaces.items()}
+            surfaces.append((slice(0, nz), np.full(nz, 2 * math.pi * r_in * self.dz), self.dr / 2, cavity_factor))
+        ends = np.cumsum([0] + [len(area) for _, area, _, _ in surfaces]).tolist()
+        # Where each surface is in the arrays below, and the cells behind it.
+        self.surfaces = [(slice(*part), s[0]) for part, s in zip(zip(ends, ends[1:]), surfaces)]
+        self.area = np.concatenate([area for _, area, _, _ in surfaces])
+        self.inside = np.concatenate([np.full(len(area), k / half) for _, area, half, _ in surfaces])
+        self.exposure = np.concatenate([np.full(len(area), exposure) for _, area, _, exposure in surfaces])
+        self.t_surface = np.full(ends[-1], float(t0_c))  # the outer surface comes first, from halfway along
+        self.coefficients = None  # for the last (h_conv, cover, wetness)
+        self.radii = np.append(self.r, r_out)
         self.max_step = 0.4 / (k / (rho * cp) * (1 / self.dr ** 2 + 1 / self.dz ** 2))
 
     def step(self, dt, air_c, walls_c, h_conv, cover=1.0, evaporate=1.0,
              vapour_pa=ROOM_VAPOUR_PA):
         """Advance dt seconds. Returns heat taken from (air, walls) and lost to evaporation, in W."""
-        t = self.t
-        net = np.zeros_like(t)
-        flow = self.g_r * (t[1:] - t[:-1])
+        t = self.t.ravel()
+        nz = self.t.shape[1]
+        flow = self.g_r * (t[nz:] - t[:-nz])
+        net = np.zeros(len(t))
+        net[:-nz] = flow
+        net[nz:] -= flow
+        flow = self.g_z * (t[1:] - t[:-1])
         net[:-1] += flow
         net[1:] -= flow
-        flow = self.g_z * (t[:, 1:] - t[:, :-1])
-        net[:, :-1] += flow
-        net[:, 1:] -= flow
+
+        key = h_conv, cover, self.wetness * evaporate
+        if self.coefficients is None or self.coefficients[0] != key:
+            hc = h_conv * cover * self.exposure
+            self.coefficients = key, hc, evaporation_factor(hc, key[2])
+        _, hc, wet = self.coefficients
+        inside, ts = self.inside, self.t_surface
+        behind = np.concatenate([t[cells] for _, cells in self.surfaces])
+        a, b = ts + 273.15, walls_c + 273.15
+        hr = self.emissivity * SIGMA * (a * a + b * b) * (a + b) * cover * self.exposure
+        q_evap = wet * vapor_excess(ts, vapour_pa)
+        ts = (hc * air_c + hr * walls_c - q_evap + inside * behind) / (hc + hr + inside)
+        inward = inside * (ts - behind) * self.area
+        heat = np.array((hc * (air_c - ts), hr * (walls_c - ts), q_evap)) * self.area
         from_air = from_walls = steam = 0.0
-        for name, (index, area, half, exposure) in self.surfaces.items():
-            ts = self.t_surface[name]
-            hc = h_conv * cover * exposure
-            a, b = ts + 273.15, walls_c + 273.15
-            hr = self.emissivity * SIGMA * (a * a + b * b) * (a + b) * cover * exposure
-            q_evap = evaporation_w_m2(ts, hc, self.wetness * evaporate, vapour_pa)
-            inside = self.k / half
-            ts = (hc * air_c + hr * walls_c - q_evap + inside * t[index]) / (hc + hr + inside)
-            net[index] += inside * (ts - t[index]) * area
-            from_air += 2 * float(np.sum(hc * (air_c - ts) * area))
-            from_walls += 2 * float(np.sum(hr * (walls_c - ts) * area))
-            steam += 2 * float(np.sum(q_evap * area))
-            self.t_surface[name] = ts
-        self.t = t + dt * net / self.heat_capacity
+        for part, cells in self.surfaces:
+            net[cells] += inward[part]
+            air_w, walls_w, steam_w = np.add.reduce(heat[:, part], axis=1).tolist()
+            from_air += 2 * air_w
+            from_walls += 2 * walls_w
+            steam += 2 * steam_w
+        self.t_surface = ts
+        self.t = (t + dt * net / self.heat_capacity.ravel()).reshape(self.t.shape)
         return from_air, from_walls, steam
 
     def pull_towards(self, reference_c, fraction):
@@ -130,12 +162,13 @@ class Food:
 
     def surface_c(self):
         """Outer surface, halfway along."""
-        return float(self.t_surface["outer"][0])
+        return float(self.t_surface[0])
 
     def at_depth_c(self, depth):
         """Temperature this far in from the outer surface, halfway along. Below zero is outside the meat."""
-        radii = np.append(self.r, self.r_out)
-        return float(np.interp(self.r_out - depth, radii, np.append(self.t[:, 0], self.t_surface["outer"][0])))
+        profile = np.empty(len(self.radii))
+        profile[:-1], profile[-1] = self.t[:, 0], self.t_surface[0]
+        return float(np.interp(self.r_out - depth, self.radii, profile))
 
 
 class Oven:
@@ -236,7 +269,7 @@ def simulate(script, version, noise_f=None, seed=None, cell=0.003, max_dt=2.0, p
     for n, spec in enumerate(script["thermometers"]):
         sensor_seed = script["seed"] if seed is None else seed
         sensors[spec["id"]] = {
-            "spec": spec, "depth": spec["depth_in"] * INCH, "lag": spec["lag_s"], "until": -1,
+            "spec": spec, "depth": spec["depth_in"] * INCH, "lag": spec["lag_s"], "until": -1, "place": "food",
             "on": spec["in_use_from_start"], "value": f_to_c(script["food"][0]["start_f"]),
             "noise": np.random.default_rng([sensor_seed, n]).normal(size=end - start + 1)}
     per_minute = max(1, math.ceil(60 / min([max_dt] + [f.max_step for f in foods.values()])))
@@ -250,8 +283,14 @@ def simulate(script, version, noise_f=None, seed=None, cell=0.003, max_dt=2.0, p
               "fields": {i: [] for i in foods}, "unexplained_effects": []}
     rows = []
 
+    def around_tip_c(now, s):
+        """Temperature of whatever the tip is in: the food, the oven's air, or a glass of ice water."""
+        if s["place"] == "oven":
+            return now.oven.air
+        return 0.0 if s["place"] == "ice_water" else now.foods[s["spec"]["food"]].at_depth_c(s["depth"])
+
     def tip_c(now, s):
-        return s["value"] if s["lag"] else now.foods[s["spec"]["food"]].at_depth_c(s["depth"])
+        return s["value"] if s["lag"] else around_tip_c(now, s)
 
     def apply_events(now, minute):
         for event in events:
@@ -270,7 +309,14 @@ def simulate(script, version, noise_f=None, seed=None, cell=0.003, max_dt=2.0, p
                 elif kind == "oven_off":
                     now.oven.on = False
                 elif kind == "move_thermometer":
-                    now.sensors[x["thermometer"]]["depth"] = x["depth_in"] * INCH
+                    s = now.sensors[x["thermometer"]]
+                    s["place"] = x.get("to", "food")
+                    if s["place"] not in ("food", "oven", "ice_water"):
+                        raise ValueError(f"cannot move a thermometer to {s['place']!r}")
+                    if s["place"] == "food":
+                        s["depth"] = x["depth_in"] * INCH
+                    # In air the tip follows slowly. Back in food or water it has its own lag again.
+                    s["lag"] = x.get("lag_s", s["spec"]["lag_s"])
                 elif kind == "thermometer_off":
                     now.sensors[x["thermometer"]]["on"] = False
                 elif kind == "spot_check":
@@ -306,8 +352,7 @@ def simulate(script, version, noise_f=None, seed=None, cell=0.003, max_dt=2.0, p
             now.door_seconds -= dt
             for s in now.sensors.values():
                 if s["lag"]:
-                    target = now.foods[s["spec"]["food"]].at_depth_c(s["depth"])
-                    s["value"] += (target - s["value"]) * (1 - math.exp(-dt / s["lag"]))
+                    s["value"] += (around_tip_c(now, s) - s["value"]) * (1 - math.exp(-dt / s["lag"]))
 
     def start_hidden(now, minute, x):
         """Find the size of an unexplained effect by trying the stretch up to the story's reading."""

@@ -209,6 +209,23 @@ def test_covering_or_keeping_warm_is_not_a_new_pull_or_start():
         assert [(t, what) for t, what, _ in entries] == [("15:45", "in"), ("17:05", "out"), ("18:15", "served")]
 
 
+def test_a_planned_sear_is_entered_step_by_step():
+    script = SCRIPTS["178-the-dinner-that-kept-moving"]
+    plan = run_app.make_cook("178-the-dinner-that-kept-moving", script)[1]
+    assert (plan.sear_min, plan.sear_oven_f, plan.rest_min) == (10, 475, 45)
+    events = sim.merged_events(script, "responds_well")
+    steps = [(t, what) for t, what, _ in run_app.app_entries(events, sear=True) if what != "dinner"]
+    assert steps == [("12:45", "in"), ("15:17", "set"), ("16:52", "out"), ("17:52", "preheat"), ("18:22", "sear"),
+                     ("18:32", "served")]
+    assert not {"preheat", "sear"} & {what for _, what, _ in run_app.app_entries(events)}
+
+
+def test_a_thermometer_out_of_the_food_is_not_entered_as_the_center():
+    script = SCRIPTS["171-the-old-hand"]
+    times = {t for t, _ in run_app.looks(script, sim.merged_events(script, "responds_well"))}
+    assert times == {"17:30", "18:23"}   # not the ice water at 17:35 or the oven's air at 17:50
+
+
 def test_the_probes_go_in_with_the_food():
     r = run_app.run("163-the-late-guests", "does_nothing", "app", every=60)
     assert r["readings"] < 2 * (sim.to_minutes("18:45") - sim.to_minutes("14:00") + 1) + 1
@@ -216,7 +233,7 @@ def test_the_probes_go_in_with_the_food():
 
 def test_a_probe_that_dies_is_reported_as_the_server_would():
     r = run_app.run("177-the-handoff", "does_nothing", "app", every=60)
-    assert [x["at"] for x in r["log"] if x["text"].startswith("nothing from probe")] == ["17:05"]
+    assert [x["at"] for x in r["log"] if "plug, distance, and batteries" in x["text"]] == ["17:05"]
 
 
 def test_the_middle_is_found_after_the_food_goes_in():
@@ -273,8 +290,9 @@ def test_runs_repeat():
 @pytest.mark.scenario(172, 173)
 @pytest.mark.parametrize("name, pull_f", [("172-too-late-to-fix", 140), ("173-the-beep-nobody-heard", 160)])
 def test_a_first_reading_is_asked_for_before_the_meat_passes_its_pull(name, pull_f):   # #231
+    ASK = "Check center with a thermometer and enter reading. No meat reading"
     log = run_app.run(name, "does_nothing", "own")["log"]
-    asks = [x for x in log if x["who"] == "app" and x["text"].startswith("No meat temperature has been entered")]
+    asks = [x for x in log if x["who"] == "app" and x["text"].startswith(ASK) and x["kind"] != "alarm"]
     assert 1 <= len(asks) <= 2 and all(x["true_f"] < pull_f - 10 for x in asks)
     log = run_app.run(name, "does_nothing", "app")["log"]     # a working probe: nothing extra
-    assert not any("No meat temperature has been entered" in x["text"] for x in log)
+    assert not any(x["text"].startswith(ASK) for x in log)

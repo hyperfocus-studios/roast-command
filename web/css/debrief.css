@@ -1,18 +1,15 @@
 :root{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 var(--font);overflow-x:clip}
-header{display:flex;align-items:center;gap:8px 20px;padding:14px max(2vw,16px);border-bottom:1px solid var(--line);flex-wrap:wrap}
-.logo{display:flex;align-items:center;gap:.6em;font-weight:700;font-size:22px}
-.logo svg{width:30px;height:30px}
+.rc-header{gap:8px 20px}
+.rc-logo{white-space:normal}
 .where{color:var(--ink2)}
-header .sp{flex:1}
 a.nav{color:var(--ink2);text-decoration:none;font-weight:600;padding:8px 0}
-a:focus-visible,button:focus-visible,textarea:focus-visible,.chart:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+a:focus-visible,textarea:focus-visible,.chart:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 main{padding:16px max(2vw,16px) 32px;max-width:1400px;margin:0 auto}
 h1{font-size:clamp(28px,3vw,44px);line-height:1.1;margin:0 0 6px;overflow-wrap:anywhere}
-h2{font-size:15px;color:var(--ink2);font-weight:600;margin:0 0 12px}
 .sub{color:var(--ink2);margin:0}
+.sub a,#shareLink{color:var(--ink2);text-decoration:underline}
 .status{max-width:1400px;margin:0 auto;padding:16px max(2vw,16px) 0;color:var(--ink2)}
 .status.err{color:var(--warn)}
 .status:empty{display:none}
@@ -61,17 +58,54 @@ dl .x{grid-column:1/-1;font-weight:400;font-size:14px;color:var(--ink3);text-ali
 .tbl th:first-child,.tbl td:first-child{text-align:left;padding-left:0}
 .tbl tr.half td{color:var(--ink);font-weight:700;background:var(--rc-tint-info)}
 .tbl small{color:var(--ink3);font-size:13px;font-weight:400}
+/* the log: time, what kind of entry, what happened. The kind is a word, never only a color. */
+.logp{grid-column:1/-1}
+.seg{display:flex;flex-wrap:wrap;max-width:640px;border:1px solid var(--line);border-radius:5px;overflow:hidden}
+.seg button{flex:1 1 auto;font:600 15px var(--font);min-height:44px;background:var(--panel2);color:var(--ink2);border:0;border-right:1px solid var(--line);cursor:pointer;padding:0 4px;min-width:max-content}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--rc-tint-info);color:var(--ink);box-shadow:inset 0 -3px 0 var(--p1)}
+.seg button:focus-visible{outline-offset:-3px}
+#log h3{font-size:14px;font-weight:600;color:var(--ink3);margin:16px 0 0}
+#log ol{list-style:none;margin:8px 0 0;padding:0}
+#log li{display:grid;grid-template-columns:5.5em 5.5em minmax(0,1fr);gap:0 14px;padding:8px 0;border-top:1px solid var(--grid);align-items:baseline}
+#log .t{color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap}
+#log .k{color:var(--ink3);font-size:14px}
+#log .k.alarm{color:var(--crit);font-weight:700}#log .k.warn{color:var(--warn);font-weight:700}
+#log .w{overflow-wrap:anywhere}
+#log small{display:block;font-size:14px;color:var(--ink3)}
+#log .n{white-space:pre-wrap}
+#log li button{font:600 15px var(--font);min-height:44px;margin:-10px 0;padding:0 12px;background:none;border:0;color:var(--ink2);text-decoration:underline;cursor:pointer}
+#log li.has-edit{grid-template-columns:5.5em 5.5em minmax(0,1fr) auto}
+#noteForm{max-width:640px;margin-top:14px;padding:14px 16px;border:1px solid var(--line);border-radius:5px}
+#noteForm fieldset{border:0;margin:0;padding:0}
+#noteForm h3{font-size:16px;margin:0 0 10px}
+#noteForm label{display:block;color:var(--ink2);font-size:14px}
+#noteForm .when{display:flex;flex-wrap:wrap;gap:10px 14px;margin-bottom:10px}
+#noteForm .when label{flex:1 1 130px}
+#noteForm input{display:block;width:100%;min-height:44px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:0 10px;font:16px var(--font)}
+#noteForm input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#noteMsg.err{color:var(--warn)}
 textarea{width:100%;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:10px 12px;font:16px/1.45 var(--font);resize:vertical}
 .notes{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
 .notes.none{color:var(--ink3)}
 .go{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:10px;color:var(--ink2)}
 .go button{font:700 17px var(--font);min-height:48px;padding:0 1.3em;border-radius:6px;border:1px solid var(--p1);background:var(--rc-accent-solid);color:var(--rc-text-on-accent);cursor:pointer}
-.go button:disabled{opacity:.45;cursor:not-allowed}
+.go button.plain{font-weight:600;font-size:16px;background:var(--panel2);color:var(--ink);border-color:var(--line)}
+.go button:disabled,fieldset:disabled button{opacity:.45;cursor:not-allowed}
 .err{color:var(--warn)}
+@media (min-width:641px) and (max-width:1000px){#exportBox{grid-column:1/-1}}
 @media (max-width:1000px){.deb{grid-template-columns:repeat(2,minmax(0,1fr))}.big,.chartp{grid-column:1/-1;grid-row:auto}.wide2{grid-column:1/-1}}
 @media (max-width:640px){
   .deb{grid-template-columns:minmax(0,1fr);gap:12px}.title,.big,.chartp,.wide2{grid-column:auto}
   main{padding:12px 12px 28px}.p{padding:16px}
   .cooks a,.cooks .bad{grid-template-columns:minmax(0,1fr) auto}.cooks .e{grid-column:2;grid-row:1/3}
+  #log li{grid-template-columns:5.5em minmax(0,1fr)}#log li.has-edit{grid-template-columns:5.5em minmax(0,1fr) auto}#log .w{grid-column:1/-1;order:1}
   .chart{height:240px}.tbl th,.tbl td{padding-left:4px;padding-right:4px}.tbl td{font-size:15px}.tbl td:last-child{white-space:nowrap}.tbl small{display:block}.tbl th{font-size:13px}
 }
+
+#crewForm{margin:0}
+.crewrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.crewrow input{flex:1 1 10em;min-height:44px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:0 10px;font:16px var(--font)}
+.crewrow input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.crewrow button{min-height:44px;font:600 16px var(--font);padding:0 12px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:6px;cursor:pointer}
+#crewMsg.err{color:var(--warn)}

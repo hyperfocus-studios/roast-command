@@ -1,0 +1,48 @@
+name: Image scan
+
+# Builds the image and scans it with Trivy for known vulnerabilities (high or critical, with a fix available) in the
+# operating system and Python packages. Runs weekly, because new flaws are reported without any change here, and when
+# the image's ingredients change. Not a required check on pull requests.
+#
+# If the new build fails: the base image is pinned by digest, so a rebuild alone does not bring in a Debian fix. Merge
+# Dependabot's monthly pull request with the new digest, or put it in the Dockerfile by hand. For a Python package,
+# raise the version in requirements.txt.
+# The weekly and manual runs also scan the published image (:latest), even when the new build fails, because it is the
+# image people run. A flaw in it stays red until the next release, also after the fix is on master.
+#
+# Accepted findings, each with a reason and an expiry date, are in .trivyignore.yaml.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  pull_request:
+    paths:
+      - Dockerfile
+      - requirements.txt
+      - .trivyignore.yaml
+      - .github/workflows/image-scan.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the image
+        run: docker build -t roast-scan .
+      - name: Scan the new build (Trivy 0.77.0, updated by hand because Dependabot does not see it)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD":/work -w /work \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /work/.trivyignore.yaml --exit-code 1 roast-scan
+      - name: Scan the published image
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        run: |
+          docker pull ghcr.io/hyperfocus-studios/roast-command:latest
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD":/work -w /work \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /work/.trivyignore.yaml --exit-code 1 \
+            ghcr.io/hyperfocus-studios/roast-command:latest

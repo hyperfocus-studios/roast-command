@@ -6,9 +6,11 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from roastcmd import device_models, heard
+from roastcmd.radio import RECEIVER_WORDS
 from roastcmd.heard import MAX_DEVICES, HeardRegistry, Sighting
 from roastcmd.server.app import Hub, create_app
 from roastcmd.store import CookStore
@@ -113,7 +115,11 @@ def test_the_api_lists_ours_and_a_neighbors_with_the_signal(tmp_path):
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         end = time.monotonic() + 15
         body = c.get("/api/radio/heard", headers=KEY).json()
-        while time.monotonic() < end and not (len(body["devices"]) == 2 and all(p["temp_f"] is not None for p in body["devices"][0]["probes"])):
+
+        def heard_it_all(b):   # both devices, our reading, and both of the neighbor's packets (#380)
+            return (len(b["devices"]) == 2 and all(p["temp_f"] is not None for p in b["devices"][0]["probes"])
+                    and b["devices"][1]["packets"] == 2)
+        while time.monotonic() < end and not heard_it_all(body):
             time.sleep(0.1)       # the device is noted a moment before its reading reaches the server
             body = c.get("/api/radio/heard", headers=KEY).json()
         view_only = c.get("/api/radio/heard").json()
@@ -137,7 +143,7 @@ def test_without_a_radio_the_list_is_empty_and_says_so(tmp_path):
         assert c.get("/api/radio/heard").json() == {
             "radio": False, "running": False, "full": False, "others": 0, "devices": [],
             "summary": {"ours": 0, "others": 0, "lost": 0, "weak": 0, "connected": 0, "not_heard": 0,
-                        "radio_silent": False, "receiver_error": None, "worst": None},
+                        "radio_silent": False, "start_error": None, "receiver_error": None, "receiver_message": None, "worst": None},
             "unheard": []}
 
 
@@ -149,6 +155,10 @@ def test_the_summary_carries_the_receiver_error_when_the_radio_has_one(tmp_path)
     hub.radio.receiver_error = "usb_claim_interface error -6"
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         assert c.get("/api/radio/heard", headers=KEY).json()["summary"]["receiver_error"] == "usb_claim_interface error -6"
+        sm = c.get("/api/radio/heard", headers=KEY).json()["summary"]
+        assert sm["receiver_message"] == RECEIVER_WORDS["other"][0]
+        hub.radio.receiver_kind = "busy"
+        assert c.get("/api/radio/heard", headers=KEY).json()["summary"]["receiver_message"] == RECEIVER_WORDS["busy"][0]
 
 
 def test_the_two_cook_demo_answers_instead_of_failing(tmp_path):
@@ -241,8 +251,10 @@ def test_a_few_packets_are_not_enough_for_a_drop():
 def test_the_models_table_says_what_each_is_and_how_well_it_has_been_tried():
     names = {m["model"]: m for m in device_models.catalog()}
     assert names["Thermopro-TP12"]["name"] == "ThermoPro TP-08S" and names["Thermopro-TP12"]["probes"] == 2
-    assert names["Thermopro-TP11"]["probes"] == 1 and not any(m["battery_reported"] for m in names.values())
-    assert {m["tested"] for m in names.values()} <= {device_models.REAL_COOKS, device_models.DECODER_ONLY, device_models.UNTESTED}
+    assert names["Thermopro-TP11"]["probes"] == 1 and not any(m["battery_reported"] for m in names.values() if m["transport"] == "rtl_433")
+    tp930 = names["TP930"]
+    assert (tp930["transport"], tp930["probes"], tp930["battery_reported"], tp930["tested"]) == ("ble", 4, True, device_models.ONE_UNIT)
+    assert {m["tested"] for m in names.values()} <= {device_models.REAL_COOKS, device_models.DECODER_ONLY, device_models.ONE_UNIT, device_models.UNTESTED}
     assert device_models.lookup("rtl_433", "Thermopro-TP12") and device_models.lookup("ble", "Thermopro-TP12") is None
     reg = HeardRegistry()
     reg.observe(Sighting("rtl_433", "Acurite-Tower", "9", T0, -20.0, 15.0, "dbfs"))
@@ -272,7 +284,7 @@ def test_the_api_gives_the_card_its_counts_and_the_worst_probe_and_serves_the_ta
     assert sm["radio_silent"] is False
     other = next(d for d in body["devices"] if not d["ours"])
     assert other["status"] == "weak"                       # an SNR of 8 is under the limit
-    assert [m["model"] for m in models] == ["Thermopro-TP12", "Thermopro-TP11"]
+    assert [m["model"] for m in models] == ["Thermopro-TP12", "TP930", "Thermopro-TP11"]
 
 
 def test_the_worst_probe_among_equals_is_the_one_with_a_hint():
@@ -293,3 +305,35 @@ def test_the_worst_probe_among_equals_is_the_one_with_a_hint():
     assert (w["device_id"], w["status"]) == ("56", "connected") and "weaker than its best" in w["hint"]
     radio.silent_since = now
     assert hub.heard()["summary"]["radio_silent"] is True
+
+
+def test_a_bluetooth_signal_stays_in_dbm_with_its_age_and_never_makes_the_device_weak():
+    reg = HeardRegistry()
+    for i in range(10):
+        reg.observe(Sighting("ble", "TP930", "1", T0 + timedelta(seconds=2 * i), -95.0, None, "dbm", "2.4 GHz", 93.0, 30.0 + 2 * i))
+    d, = reg.snapshot(T0 + timedelta(seconds=40))
+    assert (d["transport"], d["signal_scale"], d["rssi_db"], d["battery_pct"]) == ("ble", "dbm", -95.0, 93.0)
+    assert d["snr_db"] is None and d["rssi_age_s"] == 70.0   # measured 30 s before the first packet, 40 s ago in all... so 70 s
+    assert d["status"] == "connected" and d["signal_drop_db"] is None and d["hint"] is None
+    assert d["name"].startswith("TempPro TP930") and d["tested"] == device_models.ONE_UNIT
+
+
+def test_a_bluetooth_sighting_without_signal_or_battery_says_so_with_nulls():
+    reg = HeardRegistry()
+    reg.observe(Sighting("ble", "TP930", "1", T0, band="2.4 GHz"))
+    d, = reg.snapshot(T0)
+    assert (d["rssi_db"], d["rssi_age_s"], d["battery_pct"], d["signal_scale"], d["battery_reported"]) == (None, None, None, None, True)
+
+
+def test_a_radio_that_could_not_start_says_why_in_the_summary(tmp_path):
+    """#584: a probe map that is missing used to leave "the radio is not running" with no reason."""
+    from roastcmd.radio import RadioError, RadioService
+    r = RadioService("rtl_433", str(tmp_path / "probes.json"))
+    with pytest.raises(RadioError):
+        r.start(lambda _r: None)
+    assert "the probe list is missing" in r.start_error and "server log" in r.start_error
+    hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key="k")
+    hub.radio = r
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        j = c.get("/api/radio/heard", headers=KEY).json()
+    assert j["running"] is False and j["summary"]["start_error"] == r.start_error

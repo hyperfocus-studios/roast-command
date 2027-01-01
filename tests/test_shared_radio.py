@@ -123,7 +123,7 @@ def test_moving_a_probe_mid_cook(two_ovens):
     assert hub.assignments.holders("rib-1") == [cid]
     # remove, and the API's refusals
     r = c.post("/api/probes/assign", json={"probe_id": "air-b", "cook_id": b, "action": "remove"}, headers=H).json()
-    assert r["message"] == "air-b is unassigned"
+    assert r["message"] == "Oven B is unassigned"
     for body, status in (({"probe_id": "nope", "cook_id": a}, 400),
                          ({"probe_id": "air-b", "cook_id": "20300101-0000-x"}, 404),
                          ({"probe_id": "air-b", "cook_id": a, "action": "steal"}, 400),
@@ -193,17 +193,27 @@ def test_assignment_log_skips_a_half_written_line(tmp_path):
 
 
 def test_readings_from_a_replayed_radio_session_are_routed(tmp_path):
-    """rtl_433 stand-in: waits until both cooks exist, then prints tests/fixtures/rtl433_session.jsonl."""
-    code = "import sys, time; time.sleep(1.0); sys.stdout.write(open(sys.argv[1], encoding='utf-8').read())"
+    """rtl_433 stand-in: waits for a file made once both cooks exist, then prints tests/fixtures/rtl433_session.jsonl."""
+    go = tmp_path / "go"
+    code = ("import os, sys, time\nwhile not os.path.exists(sys.argv[2]): time.sleep(0.05)\n"
+            "sys.stdout.write(open(sys.argv[1], encoding='utf-8').read())")
     probes = json.loads((FIX / "probes.json").read_text(encoding="utf-8"))
-    hub = radio_hub(tmp_path, probes, [sys.executable, "-c", code, str(FIX / "rtl433_session.jsonl")])
+    hub = radio_hub(tmp_path, probes, [sys.executable, "-c", code, str(FIX / "rtl433_session.jsonl"), str(go)])
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         a = start(c, RIB, probes=["tp08s-1", "tp07s-1"])
         b = start(c, LOIN, probes=["tp07s-1"], share=["tp07s-1"])
-        end = time.monotonic() + 15
-        while time.monotonic() < end and not (hub.radio_dir / "unassigned.jsonl").exists():
+        go.touch()   # only now does the stand-in print, so cook b never misses a reading
+        # wait for what the test checks (both cooks have their probes), not for a file and a fixed pause: a slow
+        # runner can write unassigned.jsonl well before the last reading is routed (#453)
+        end = time.monotonic() + 30
+        while True:
+            ra, rb = hub.store.load(a)[2], hub.store.load(b)[2]
+            done = ({r.probe_id for r in ra} >= {"tp08s-1", "tp07s-1"} and {r.probe_id for r in rb} >= {"tp07s-1"}
+                    and (hub.radio_dir / "unassigned.jsonl").exists())
+            if done or time.monotonic() > end:
+                break
             time.sleep(0.1)
-        time.sleep(0.3)
+        time.sleep(0.3)   # a moment for any later reading, so the equality checks below see the whole replay
         ra, rb = hub.store.load(a)[2], hub.store.load(b)[2]
         assert {r.probe_id for r in ra} == {"tp08s-1", "tp07s-1"} and {r.probe_id for r in rb} == {"tp07s-1"}
         assert [r.temp_f for r in ra if r.probe_id == "tp07s-1"] == [r.temp_f for r in rb]
@@ -314,6 +324,33 @@ def test_resume_gives_a_cook_exactly_the_probes_it_chose(tmp_path):
             assert set(hub2.find(cid).eng.released) == {"loin-1"}
 
 
+@pytest.mark.parametrize("raw", [b"{broken", b"\xff\xfe\x00bad", b"[]", None])
+def test_a_plan_damaged_while_the_cook_loads_leaves_nothing_behind(tmp_path, monkeypatch, raw):
+    """resume_cook reads plan.json again under the lock. That read fails as the first one does, before a probe is given."""
+    hub = radio_hub(tmp_path)
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        cid = start(c, RIB, probes=[])
+        assert c.post(f"/api/cooks/{cid}/close", headers=H).json()["ok"]
+        cid = hub.store.create(*hub.store.load(cid)[:2], datetime.now().astimezone(), "old")   # no assignment lines: it gets every probe
+        plan, real = hub.store.path(cid) / "plan.json", hub.store.load_engine
+        good, before = plan.read_bytes(), list(hub.assignments.records)
+
+        def then_damaged(c_id):
+            eng = real(c_id)
+            plan.unlink() if raw is None else plan.write_bytes(raw)
+            return eng
+
+        monkeypatch.setattr(hub.store, "load_engine", then_damaged)
+        r = c.post("/api/cook/resume", json={"cook_id": cid}, headers=H)
+        assert r.status_code == 400 and "could not be loaded" in r.json()["message"], r.text
+        assert str(hub.store.root) not in r.json()["message"]
+        assert hub.find(cid) is None and hub.assignments.records == before
+        monkeypatch.setattr(hub.store, "load_engine", real)
+        plan.write_bytes(good)
+        assert c.post("/api/cook/resume", json={"cook_id": cid}, headers=H).json()["ok"]
+        assert sorted(hub.assignments.probes_of(cid)) == sorted(p["probe_id"] for p in SIX["probes"])
+
+
 def test_an_empty_choice_is_remembered(tmp_path):
     hub = radio_hub(tmp_path)
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
@@ -348,12 +385,12 @@ def test_a_shared_air_probe_tells_both_cooks_the_oven_is_ready(two_ovens):
     a = start(c, {**RIB, "plan": hot}, probes=["rib-1", "air-a"])
     b = start(c, {**RIB, "plan": hot, "label": "rib2"}, probes=["loin-1", "air-a"], share=["air-a"])
     now = datetime.now().astimezone()
-    for k in range(201):                     # 40 min: climbs at 17 F/min, then cycles around 200 F
-        m = k * 0.2
-        f = 70 + 17 * m if m < 130 / 17 else 200 + 14 * math.sin(2 * math.pi * (m - 130 / 17) / 14)
-        hear(hub, "air-a", round(f, 1), now - timedelta(minutes=40 - m))
     with c.websocket_connect(f"/ws?cook={a}") as ws:   # notices from every cook reach every socket
-        ws.receive_json()
+        ws.receive_json()   # listening before the first reading: the server's own forecast may raise the notice, only once
+        for k in range(201):                 # 40 min: climbs at 17 F/min, then cycles around 200 F
+            m = k * 0.2
+            f = 70 + 17 * m if m < 130 / 17 else 200 + 14 * math.sin(2 * math.pi * (m - 130 / 17) / 14)
+            hear(hub, "air-a", round(f, 1), now - timedelta(minutes=40 - m))
         for cid in (a, b):
             hub.find(cid).predict(now, log=False)
         heard = set()
@@ -381,16 +418,27 @@ def test_the_cook_that_loses_a_probe_is_told(two_ovens):
     with c.websocket_connect(f"/ws?cook={a}") as ws:
         ws.receive_json()
         assert c.post("/api/probes/assign", json={"probe_id": "rib-2", "cook_id": b}, headers=H).json()["ok"]
-        n = wait_notice(ws, lambda m: m["text"].startswith("rib-2 moved"))
+        n = wait_notice(ws, lambda m: m["text"].startswith("Probe 2 moved"))
         assert n["cook_id"] == a and n["level"] == "warn" and "check that spot by hand" in n["text"]
         assert hub.state(cook_id=b)["cook_name"] in n["text"]
         r = c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": a, "action": "remove"}, headers=H).json()
         assert r["ok"] and "no longer waits for that probe" in r["message"]
-        n = wait_notice(ws, lambda m: m["text"].startswith("rib-1 was removed"))
+        n = wait_notice(ws, lambda m: m["text"].startswith("Rib center was removed"))
         assert n["cook_id"] == a and "check that spot by hand" in n["text"]
         start(c, {**RIB, "label": "c"}, probes=["air-a"], move=["air-a"])   # taken by a new cook
-        n = wait_notice(ws, lambda m: m["text"].startswith("air-a moved"))
+        n = wait_notice(ws, lambda m: m["text"].startswith("Oven A moved"))
         assert n["level"] == "info" and n["cook_id"] == a
+
+
+def test_a_probe_moved_between_two_same_named_cooks_says_which(two_ovens):   # #651
+    c, hub = two_ovens
+    a = start(c, {**RIB, "label": "Rib 1"}, probes=["rib-1", "rib-2", "air-a"])
+    b = start(c, {**RIB, "label": "Rib 2"}, probes=["loin-1", "air-b"])
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()
+        assert c.post("/api/probes/assign", json={"probe_id": "rib-2", "cook_id": b}, headers=H).json()["ok"]
+        n = wait_notice(ws, lambda m: m["text"].startswith("Probe 2 moved"))
+    assert "moved to Rib 2 (Prime rib, medium-rare). Rib 1's pull no longer waits for that probe" in n["text"]
 
 
 def test_cook_and_assign_requests_that_cannot_be_right_are_400(two_ovens, tmp_path):
@@ -418,7 +466,7 @@ def test_resume_does_not_take_back_a_probe_another_cook_holds(tmp_path):
         b = start(c, LOIN, probes=["rib-2", "air-a"])                      # a is closed: no conflict
         r = c.post("/api/cook/resume", json={"cook_id": a}, headers=H).json()
         assert r["ok"] and r["probe_notes"] == [f"rib-2 is in cook {b} now, so this cook goes on without it.",
-                                                f"air-a is in cook {b} now, so this cook goes on without it."]
+                                                f"Oven A is in cook {b} now, so this cook goes on without it."]
         assert hub.assignments.probes_of(a) == ["rib-1"] and hub.assignments.holders("rib-2") == [b]
         # a log that says two cooks hold one meat probe (written by hand, or an old bug): never both
         c.post(f"/api/cooks/{a}/close", headers=H)
@@ -490,7 +538,7 @@ def test_a_radio_that_failed_to_start_starts_with_the_next_cook(tmp_path):
             ws.receive_json()
             r = c.post("/api/cook", json=RIB, headers=H).json()
             assert r["ok"] and r["probe_ids"] == []
-            assert "can't load probe map" in wait_notice(ws, lambda m: m["level"] == "alarm")["text"]
+            assert "the probe list is missing" in wait_notice(ws, lambda m: m["level"] == "alarm")["text"]
         pfile.write_text(json.dumps(SIX), encoding="utf-8")
         cid = start(c, LOIN, probes=["loin-1", "air-b"])
         assert hub.radio.running and hub.assignments.probes_of(cid) == ["loin-1", "air-b"]
@@ -525,6 +573,16 @@ def _feed_hub(hub, lines):
         hub._on_radio_reading(r)
 
 
+def _alarms_end(ws, notices):
+    """One answer ends the alarms of these notices, each by its own id and time, and no other (#507)."""
+    got = []
+    while len(got) < len(notices):
+        m = ws.receive_json()
+        if m["type"] == "silenced":
+            got.append(m)
+    assert got == [{"type": "silenced", "cook_id": n["cook_id"], "id": n["id"], "t": n["t"], "answered": True} for n in notices]
+
+
 def test_a_shared_air_probe_s_new_transmitter_is_asked_about_once_per_cook(two_ovens):
     """The hub's radio raises the question, each cook holding the probe gets it once, nothing from
     the new id reaches a cook before Accept, and Accept through the hub releases the held readings."""
@@ -541,7 +599,7 @@ def test_a_shared_air_probe_s_new_transmitter_is_asked_about_once_per_cook(two_o
             asked.append(wait_notice(ws, lambda m: bool(m.get("relink"))))
         q = asked[0]
         assert q["level"] == "alarm" and q["relink"] == {"model": "Thermopro-TP11", "old_id": "3508", "new_id": "4000"}
-        assert "air-a was 239 F, new id 4000 reads 241 F" in q["text"] and "Is it yours?" in q["text"]
+        assert q["text"] == "If transmitter 4000 is yours, accept it as air-a. It reads 241 F. air-a last read 239 F."
         for cid in (a, b):   # held, not shown: nothing from the new id in either cook
             assert ("air-a", 239.0) in temps(hub, cid) and not any(f == 240.8 for _, f in temps(hub, cid))
             (sq,) = c.get(f"/api/cooks/{cid}/state").json()["radio"]["relink"]
@@ -549,14 +607,15 @@ def test_a_shared_air_probe_s_new_transmitter_is_asked_about_once_per_cook(two_o
         assert len(c.get("/api/overview").json()["radio"]["relink"]) == 1
         body = {**q["relink"], "accept": True}
         r = c.post("/api/radio/relink", json=body, headers=H)
-        assert r.status_code == 200 and "id 4000 now reads air-a" in r.json()["message"]
+        assert r.status_code == 200 and "id 4000 now reads oven A" in r.json()["message"]
         assert c.post("/api/radio/relink", json=body, headers=H).status_code == 404   # answered for all
         told = set()
         while told != {a, b}:
-            m = wait_notice(ws, lambda m: bool(m.get("relink")) or "now reads air-a" in m["text"])
+            m = wait_notice(ws, lambda m: bool(m.get("relink")) or "now reads oven A" in m["text"])
             asked += [m] if m.get("relink") else []
-            told |= {m["cook_id"]} if "now reads air-a" in m["text"] else set()
+            told |= {m["cook_id"]} if "now reads oven A" in m["text"] else set()
         assert sorted(m["cook_id"] for m in asked) == sorted([a, b])   # once per cook
+        _alarms_end(ws, asked)
     later = base + timedelta(seconds=960)
     _feed_hub(hub, [_tp11(later, 4000, 116.0)])   # held readings come out before the next packet
     for cid in (a, b):
@@ -575,6 +634,38 @@ def test_a_question_about_probes_no_cook_holds_is_the_overview_s(two_ovens):
                           relink={"model": "Thermopro-TP11", "old_id": "3509", "new_id": "77"})
         m = wait_notice(ws, lambda m: bool(m.get("relink")))
     assert m["cook_id"] is None and m["cook_name"] is None
+
+
+def test_a_relink_answer_ends_every_notice_of_its_question_and_no_other(two_ovens):   # #507
+    from collections import deque
+
+    from roastcmd.ingest.rtl433 import RelinkProposal
+    c, hub = two_ovens
+    a = start(c, RIB, probes=["rib-1"])
+    rl = hub.radio.relinker
+    q1, q2 = ({"model": "Thermopro-TP11", "old_id": old, "new_id": new} for old, new in (("3508", "77"), ("3509", "78")))
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()
+        for q, pid in ((q1, "air-a"), (q2, "air-b"), (q1, "air-a")):   # the first is asked again
+            rl.proposals[(q["model"], q["new_id"])] = RelinkProposal(**q, detail={"probe_ids": [pid]}, held=deque())
+            rl.on_propose(*q.values(), {"probe_ids": [pid]})
+        n1, n2, again = (wait_notice(ws, lambda m: bool(m.get("relink"))) for _ in range(3))
+        assert c.post("/api/radio/relink", json={**q1, "old_id": "1", "accept": True}, headers=H).status_code == 404
+        assert not hub._answered                                      # refused: nothing stops
+        assert c.post("/api/radio/relink", json={**q1, "accept": False}, headers=H).status_code == 200
+        _alarms_end(ws, [n1, again])
+        rl.proposals[(q1["model"], "77")] = RelinkProposal(**q1, detail={"probe_ids": ["air-a"]}, held=deque())
+        rl.on_propose(*q1.values(), {"probe_ids": ["air-a"]})
+        later = wait_notice(ws, lambda m: bool(m.get("relink")))
+        assert c.post("/api/radio/relink", json={**q2, "accept": True}, headers=H).status_code == 200
+        _alarms_end(ws, [n2])
+    assert later["id"] not in {m["id"] for m in hub._answered}        # the same question asked anew still rings
+    hub.silence({"id": "x1", "t": "2026-12-30T12:00:00+00:00"}, a)
+    for i in range(25):                                               # many answers push no press of SILENCE out
+        hub._send_silence({"cook_id": a, "id": f"q{i}", "t": n1["t"], "answered": True})
+    with c.websocket_connect(f"/ws?cook={a}") as ws:                  # a page that was away
+        assert [ws.receive_json()["type"], ws.receive_json()["id"]] == ["snapshot", "x1"]
+        assert [ws.receive_json()["id"] for _ in range(20)] == [f"q{i}" for i in range(5, 25)]
 
 
 def _relinker_radio(probes, ask_s=1200.0):
@@ -603,7 +694,7 @@ def test_an_unanswered_question_is_raised_again_while_the_new_id_is_on_the_air(t
     got = feed([_tp11(t, i, c) for t, i, c in sorted(lines)])
     asks = [(text, kw) for text, level, kw in told if kw.get("relink")]
     assert len(asks) == 2 and all(level == "alarm" for _, level, kw in told if kw.get("relink"))
-    assert "silent 10 min" in asks[0][0] and "silent 30 min" in asks[1][0]   # raised again at 648 + 1200 s
+    assert all(a[0].startswith("If transmitter 4000 is yours, accept it as air-a.") for a in asks)   # raised again at 648 + 1200 s
     assert asks[1][1]["probe_ids"] == ["air-a"]
     assert not any(r.probe_id == "air-a" and r.temp_f > 239.5 for r in got)    # still held
     (p,) = rs.pending()
@@ -642,13 +733,16 @@ def test_the_radio_answers_no_and_says_so(tmp_path):
     assert rs.answer_relink(False, new_id="3001") == "id 3001 ignored as not yours; still waiting for id 3508 on air-a."
     assert told[-1][2] == {"probe_ids": ["air-a"]}
     assert ("Thermopro-TP11", "3001") in rs.relinker.ignored and pm.assignments[4].id == "3508"
-    assert "air-a was 240 F" in rs.pending()[0]["text"] and "no readings yet" not in rs.pending()[0]["text"]
+    assert "air-a last read 240 F." in rs.pending()[0]["text"]
     rs.running = False
     with pytest.raises(LookupError, match="radio is off"):
         rs.answer_relink(True, new_id="3002")
 
 
 # ------------------------------------------------------------ the radio itself goes silent (#144)
+SILENT = "Check the USB receiver, then switch each transmitter off and on, 1 min apart. Nothing heard for 3 min."
+
+
 def _silent_radio(told):
     from roastcmd.radio import RadioService
     clock = {"t": datetime(2030, 1, 1, 12, 0, tzinfo=datetime.now().astimezone().tzinfo)}
@@ -668,7 +762,7 @@ def test_the_silence_notice_leaves_out_the_switch_off_advice_while_the_receiver_
     rs.last_heard, rs.receiver_error = t0, "usb_claim_interface error -6"
     clock["t"] = t0 + timedelta(seconds=200)
     rs.check_silence(t0)
-    assert len(told) == 1 and "heard nothing" in told[0][0] and "off and on" not in told[0][0]
+    assert len(told) == 1 and told[0][0] == "Check the USB receiver. Nothing heard for 3 min."
 
 
 def test_radio_with_no_line_at_all_says_so_once_then_says_it_is_back():
@@ -682,7 +776,7 @@ def test_radio_with_no_line_at_all_says_so_once_then_says_it_is_back():
     clock["t"] = t0 + timedelta(seconds=200)
     rs.check_silence(t0); rs.check_silence(t0)            # checked again: still one notice
     assert len(told) == 1 and told[0][1] == "warn"
-    assert "heard nothing for 3 min" in told[0][0] and "USB receiver" in told[0][0] and "off and on" in told[0][0] and "restarted" not in told[0][0]
+    assert told[0][0] == SILENT
     assert rs.silent_since == t0
     rs.last_heard = t0 + timedelta(seconds=210)           # lines are back
     rs.check_silence(t0); rs.check_silence(t0)
@@ -721,19 +815,19 @@ def test_a_cook_started_long_after_the_last_line_is_not_told_about_the_time_befo
     assert told == [] and rs.silent_since is None
     clock["t"] = started + timedelta(seconds=200)         # still nothing 200 s after it began
     rs.check_silence(started)
-    assert len(told) == 1 and "heard nothing for 3 min" in told[0][0]
+    assert len(told) == 1 and told[0][0] == SILENT
     assert rs.silent_since == started
 
 
-def test_the_silence_notice_says_when_the_watchdog_restarted_rtl_433():
+def test_the_silence_notice_is_the_same_after_the_watchdog_restarted_rtl_433():
     told = []
     rs, clock = _silent_radio(told)
     t0 = clock["t"]
     rs.source = type("S", (), {"watchdog_restarts": 2})()
-    rs.last_heard, rs._wd_at_heard = t0, 0
+    rs.last_heard = t0
     clock["t"] = t0 + timedelta(seconds=200)
     rs.check_silence(t0)
-    assert "restarted 2 times in case it had hung, and still hears nothing" in told[0][0]
+    assert told[0][0] == SILENT
 
 
 def test_a_line_the_app_cannot_use_still_counts_as_the_radio_hearing(tmp_path):
@@ -903,12 +997,84 @@ def test_a_transmitter_nothing_was_heard_from_is_not_blamed_on_its_battery_while
 
 
 @pytest.mark.parametrize("raw", [b"[]", b'["probes"]', b'{"probes": {}}', b'{"probes": [1]}', b'{"probes": [[]]}',
-                                 b"null", b'{"probes": [', b"", b"\xff\xfe\x00bad"])
-def test_a_damaged_probe_map_is_a_notice_and_the_server_starts(tmp_path, raw):
-    """A probes.json that is the wrong shape fails like a broken one: a notice naming the file (#326)."""
+                                 b"null", b'{"probes": [', b"", b"\xff\xfe\x00bad",
+                                 b'{"probes": [{"model": "m", "probe": Infinity, "probe_id": "a", "role": "meat"}]}'])
+def test_a_damaged_probe_map_is_a_notice_and_the_server_starts(tmp_path, caplog, raw):
+    """A probes.json that is the wrong shape fails like a broken one: a notice (#326), and the log names the file (#627)."""
     hub = radio_hub(tmp_path)
     (tmp_path / "probes.json").write_bytes(raw)
     hub.start_radio()
     texts = [n["text"] for n in hub._notices]
-    assert any("probes.json" in t and t.startswith("radio:") for t in texts), texts
+    assert any(t.startswith("radio: the probe list can't be read: ") and "probes.json" not in t for t in texts), texts
+    assert str((tmp_path / "probes.json").resolve()) in caplog.text
     assert not hub.radio.running
+
+
+def overs_after(ws, text):
+    """The notice_over messages a socket gets before the notice with `text`."""
+    out = []
+    while (m := ws.receive_json()).get("text") != text:
+        if m["type"] == "notice_over":
+            out.append(m)
+    return out
+
+
+def _moved_away(c, hub, quiet=False):
+    """Cook a holds rib-1; it is moved to cook b. Returns (a, b)."""
+    a = start(c, RIB, probes=["rib-1", "air-a"])
+    b = start(c, LOIN, probes=["loin-1", "air-b"])
+    if quiet:
+        s = hub.find(a)
+        s.check_probes(s.now() + timedelta(minutes=30))
+    return a, b
+
+
+def test_a_moved_to_another_cook_warning_ends_when_the_probe_is_back_for_open_pages(two_ovens):   # #596
+    c, hub = two_ovens
+    a, b = _moved_away(c, hub)
+    assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": b, "action": "move"}, headers=H).json()["ok"]
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": a, "action": "move"}, headers=H).json()["ok"]
+        hub.notice("end")
+        assert len(overs_after(ws, "end")) == 1
+
+
+def test_a_moved_to_another_cook_warning_ends_for_a_page_that_was_away(two_ovens):   # #596
+    c, hub = two_ovens
+    a, b = _moved_away(c, hub)
+    assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": b, "action": "move"}, headers=H).json()["ok"]
+    assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": a, "action": "move"}, headers=H).json()["ok"]
+    from tests.test_late_page import sent
+    sent(hub)
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        hub.notice("end")
+        got = overs_after(ws, "end")
+    assert len(got) == 1 and got[0]["cook_id"] == a
+
+
+def test_a_quiet_probe_warning_ends_when_the_probe_is_moved_to_another_cook_for_open_pages(two_ovens):   # #596
+    c, hub = two_ovens
+    a, b = _moved_away(c, hub, quiet=True)
+    assert [n for n in hub.find(a).notice_about.values() if n == ("quiet", "rib-1")]
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": b, "action": "move"}, headers=H).json()["ok"]
+        hub.notice("end")
+        got = overs_after(ws, "end")
+    assert len(got) == 1 and got[0]["cook_id"] == a
+    assert ("quiet", "rib-1") not in hub.find(a).notice_about.values()
+
+
+def test_a_quiet_probe_warning_ends_for_a_page_that_was_away(two_ovens):   # #596
+    c, hub = two_ovens
+    a, b = _moved_away(c, hub, quiet=True)
+    assert c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": b, "action": "move"}, headers=H).json()["ok"]
+    from tests.test_late_page import sent
+    sent(hub)
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        hub.notice("end")
+        got = overs_after(ws, "end")
+    assert len(got) == 1 and got[0]["cook_id"] == a

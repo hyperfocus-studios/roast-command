@@ -5,6 +5,7 @@
 <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="icons/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0e12">
 <title>Roast Command probes</title>
@@ -12,15 +13,18 @@
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/look.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
 <link rel="stylesheet" href="css/cooks.css">
 <link rel="stylesheet" href="css/settings.css">
 <link rel="stylesheet" href="css/probes.css">
+<link rel="stylesheet" href="css/icons.css">
 <link rel="stylesheet" href="css/nav.css">
 <script src="js/rail-boot.js"></script>
 </head>
 <body>
-<header>
-  <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" class="lg-ring" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" class="lg-flame"/><circle cx="12" cy="12" r="2" class="lg-core"/></svg>Roast Command</div>
+<header class="rc-header">
+  <div class="rc-logo">Roast Command</div>
   <span class="hdr">Probes</span>
   <span class="sp"></span>
   <span class="upd" id="upd">connecting…</span>
@@ -28,16 +32,17 @@
 <main>
   <div class="lost" id="lost" role="status" hidden>Can't reach the server · retrying</div>
   <h1 class="pageh">Probes</h1>
-  <p class="lede" id="lede">What the radio hears, how strong each signal is, and which cook holds each probe. This page only shows; it changes nothing.</p>
-  <p class="msg" id="msg" role="status"></p>
+  <p class="rc-lede" id="lede">What the radio hears, and which cook holds each probe.</p>
+  <p class="msg" id="msg" role="status" tabindex="-1"></p>
 
   <section aria-labelledby="oursH" id="oursSec">
     <h2 id="oursH">Our transmitters <small id="oursSum"></small></h2>
+    <p class="setup" id="setup" role="status" hidden></p>
     <div class="txs" id="ours"></div>
   </section>
 
   <section aria-labelledby="otherH" id="otherSec" hidden>
-    <h2 id="otherH">Other transmitters heard <small>none of our probes map to these: a neighbor's, or one not set up yet</small></h2>
+    <h2 id="otherH">Other transmitters heard <small>a neighbor's, or one not set up yet</small></h2>
     <ul class="others" id="others"></ul>
   </section>
 
@@ -46,6 +51,33 @@
     <div class="tablewrap" tabindex="0" role="region" aria-label="Supported models"><table class="models" id="models"></table></div>
   </section>
 </main>
+<dialog class="np" id="npDlg" aria-labelledby="npH">
+  <form id="npForm" autocomplete="off">
+    <h2 id="npH">Name probe</h2>
+    <dl class="facts">
+      <dt>Transmitter</dt><dd id="npModel"></dd>
+      <dt>Id</dt><dd id="npId"></dd>
+      <dt>Reading now</dt><dd id="npNow"></dd>
+    </dl>
+    <fieldset id="npKind">
+      <legend>Name</legend>
+      <label><input type="radio" name="kind" id="npNew" checked> New name</label>
+      <label><input type="radio" name="kind" id="npOld"> Existing name</label>
+    </fieldset>
+    <div class="np-row" id="npNewBox">
+      <label>Probe name <input type="text" id="npName" maxlength="40" placeholder="Center of the roast"></label>
+      <label>Reads <select id="npRole"><option value="meat">meat</option><option value="ambient">oven air</option></select></label>
+    </div>
+    <div class="np-row" id="npOldBox" hidden>
+      <label>Existing name <select id="npPick"></select></label>
+      <p id="npEffect" role="status"></p>
+    </div>
+    <label class="np-mine"><input type="checkbox" id="npMine"> <span>This transmitter is mine. A neighbor's can show up here too.</span></label>
+    <p class="np-err" id="npWhy" role="status"></p>
+    <p class="np-err" id="npErr" role="alert"></p>
+    <div class="np-btns"><button type="button" class="quiet" id="npCancel">Cancel</button><button type="submit" class="btn pri" id="npSave" disabled>Save name</button></div>
+  </form>
+</dialog>
 <script type="module" src="js/probes.js"></script>
 <script type="module">import { mountNav } from "./js/nav.js"; mountNav("probes");</script>
 </body>

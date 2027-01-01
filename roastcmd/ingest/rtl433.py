@@ -46,7 +46,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from roastcmd.models import ProbeRole, Reading, Signal
-from roastcmd import device_models as _device_models
+from roastcmd import childguard, device_models as _device_models
 
 log = logging.getLogger(__name__)
 
@@ -295,8 +295,18 @@ def _db(value: Any) -> float | None:
     return value if math.isfinite(value) else None
 
 
+def parse_battery(obj: dict[str, Any]) -> float | None:
+    """A battery percent from a ``battery_pct`` key (the Bluetooth bridge), or None; only 0 to 100 counts."""
+    v = _db(obj.get("battery_pct"))
+    return v if v is not None and 0.0 <= v <= 100.0 else None
+
+
 def parse_signal(obj: dict[str, Any]) -> Signal | None:
     """The ``-M level`` fields of one event, or None when the line has none of them."""
+    dbm = _db(obj.get("ble_rssi_dbm"))   # a Bluetooth bridge's own key: dBm, never mixed with rtl_433's dBFS below
+    if dbm is not None and -127.0 <= dbm <= 20.0:
+        age = _db(obj.get("ble_rssi_age_s"))
+        return Signal(scale="dbm", rssi_db=dbm, age_s=age if age is not None and age >= 0 else None)
     rssi, snr, noise = _db(obj.get("rssi")), _db(obj.get("snr")), _db(obj.get("noise"))
     if rssi is None and snr is None and noise is None:
         return None
@@ -378,7 +388,9 @@ class ProbeMap:
     def from_dict(cls, d: dict[str, Any]) -> ProbeMap:
         if not isinstance(d, dict):
             raise ValueError(f"expected a JSON object with a \"probes\" list, got {type(d).__name__}")
-        probes = d.get("probes", [])
+        if "probes" not in d:   # some other JSON file: not the same as a list with nothing in it yet
+            raise ValueError('it has no "probes" list')
+        probes = d["probes"]
         if not isinstance(probes, list) or not all(isinstance(p, dict) for p in probes):
             raise ValueError('"probes" must be a list of objects')
         return cls(ProbeAssignment.from_dict(p) for p in probes)
@@ -398,11 +410,10 @@ class ProbeMap:
         return pm
 
     def save(self, path: str | Path) -> None:
+        from ..store import _write_whole   # retries while something has the file open (Windows)
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(json.dumps(self.to_dict(), indent=2) + "\n", encoding="utf-8")
-        tmp.replace(path)
+        _write_whole(path, json.dumps(self.to_dict(), indent=2) + "\n")
 
     def merged_with(self, newer: ProbeMap) -> ProbeMap:
         """Entries from ``newer`` replace older ones with the same probe_id or same key."""
@@ -700,6 +711,17 @@ class AutoRelinker:
             self.candidates.pop((pr.model, pr.new_id), None)
             log.warning("%s id=%s is not ours (per the user); ignoring it", pr.model, pr.new_id)
             return len(pr.held)
+
+    def named_by_hand(self, model: str, dev_id: str, probe_id: str) -> None:
+        """The person gave `probe_id` to this transmitter on the Probes page: forget what pointed elsewhere, so an old id
+        that comes back does not take the probe with it."""
+        with self.lock:
+            key = (model, dev_id)
+            self.ignored.discard(key)
+            self.candidates.pop(key, None)
+            self.first_seen.pop(key, None)
+            self.last_temp.pop(probe_id, None)
+            self.aliases = {k: left for k, v in self.aliases.items() if k != key and (left := v - {probe_id})}
 
     def take_released(self) -> list[Reading]:
         """Readings released by ``accept``, oldest first, once."""
@@ -1119,6 +1141,7 @@ class Rtl433Source:
                 ) from e
             self._proc = proc
             log.info("started rtl_433 (pid %s): %s", proc.pid, " ".join(self.command))
+            self._tie(proc)
             stderr_tail: list[str] = []
             t_err = threading.Thread(target=self._drain_stderr, args=(proc, stderr_tail),
                                      daemon=True)
@@ -1164,6 +1187,21 @@ class Rtl433Source:
             # Dongle unplugged / USB hiccup: wait, then try again.
             if self._stop.wait(self.restart_delay_s):
                 return
+
+    @staticmethod
+    def _tie(proc: subprocess.Popen[str]) -> None:
+        """On Windows, make rtl_433 end when this program does, however it ends, so that no leftover holds the USB receiver
+        (#274, see childguard). If that fails the radio runs anyway, and the log says so."""
+        why = ""
+        try:
+            if childguard.tie_to_parent(proc):
+                return
+        except Exception as e:  # noqa: BLE001 - the radio matters more than the tie
+            why = f" ({e!r})"
+        # a child that has already ended cannot be tied, and needs no tie
+        if sys.platform == "win32" and proc.poll() is None:
+            log.warning("rtl_433 (pid %s) could not be tied to this program%s: it may stay running and hold the USB receiver "
+                        "if this program is killed", proc.pid, why)
 
     def _opened(self, proc: subprocess.Popen[str]) -> None:
         if proc.poll() is None:
@@ -1237,8 +1275,8 @@ class Rtl433Source:
             self.on_unmapped(msg)
         if msg.device_key not in self._warned_unmapped:
             self._warned_unmapped.add(msg.device_key)
-            log.warning("heard unmapped %s id=%s (%s). New batteries change the id: "
-                        "re-run `python -m roastcmd.ingest.rtl433 discover` if this is yours.",
+            log.warning("heard unmapped %s id=%s (%s). New batteries change the id. If this is yours, name it on "
+                        "the Probes page or re-run `python -m roastcmd.ingest.rtl433 discover`.",
                         msg.model, msg.id, _fmt_temps(msg))
 
     def run(self, callback: Callable[[Reading], None]) -> None:
@@ -1465,8 +1503,8 @@ def _make_source(ns: argparse.Namespace, pm: ProbeMap) -> Rtl433Source:
 def _listen(ns: argparse.Namespace) -> int:
     pm = ProbeMap.load(ns.map)
     if not len(pm):
-        print(f"{ns.map} has no probes; run discover first.", file=sys.stderr)
-        return 1
+        print(f"{ns.map} has no probes yet, so no readings are printed. Name your probes on the Probes page, or run "
+              "discover.", file=sys.stderr)
     src = _make_source(ns, pm)
     try:
         for r in src:

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -28,6 +28,16 @@ COOL_TAU_MIN = 60.0              # passive cooling toward room with door closed
 DOOR_DIP_FRAC = 0.30             # fraction of (oven - room) lost when door is opened ~30 s
 MAX_OFFSET_F = 60.0
 OFFSET_WINDOW_MIN = 45.0         # several thermostat cycles (they run 5 to 20 min)
+OFFSET_DROP_F = 30.0             # a reading this far below nominal is a door dip, or the oven is off (#392): not an offset
+# The oven note (dial_note): shown from 10 F off the dial, cleared below 5 F, so it does not flicker at the edge. Quiet for
+# 30 min after the roast goes in (the preheat transient: the offset read +41 F on the Dec 29 cook) and after each set
+# point change, while the oven settles. Readings from the settling time do not count either, and the note waits for
+# DIAL_NOTE_SPAN_MIN of readings after it, enough to cover a thermostat cycle.
+DIAL_NOTE_ON_F = 10.0
+DIAL_NOTE_OFF_F = 5.0
+DIAL_SETTLE_MIN = 30.0
+DIAL_NOTE_SPAN_MIN = 20.0
+DIAL_OFF_LOOK_MIN = 15.0         # recent readings checked for an oven that is off
 # Cold start (roast in a cold oven, then switched on): air climbs ~15 F/min (70 -> 250 F in
 # ~12 min) but the walls, which supply about half the heat by radiation, lag behind.
 COLD_HEAT_RATE_F_PER_MIN = 15.0
@@ -48,6 +58,13 @@ WALLS_HOLD_MIN = 15.0
 # 25 F span for 10 min. The drift is fitted over 20 min so that thermostat cycles (5 to 20 min) mostly average out.
 HOLDING_SLOPE_F_PER_MIN = 0.75
 HOLDING_SLOPE_WINDOW_MIN = 20.0
+# An oven settling toward its set point slows down as it gets close, so near the band it drifts slower than the
+# limit above and is still not holding (#113). At its present pace it would arrive in about its own time constant:
+# 60 min in the model (COOL_TAU_MIN), 36 and 42 min in the two ovens measured for #135. 90 leaves room for slower
+# ovens. A drift that would take longer counts as holding. A higher limit warns later about an oven that levels off
+# at the wrong temperature. A judgment value, not fitted to any cook.
+CLOSING_MAX_MIN = 90.0
+CLOSING_PARTS = 4                # 5 min each in a full window: a thermostat cycle nearly always turns back between them
 COLD_MAX_F = 100.0               # a cold start from warmer than this heats the roast sooner than forecast
 OFF_TARGET_MIN = 10.0            # holding this long outside the band: it will not get there by waiting
 CHECK_STALE_MIN = {"manual": 10.0}   # a typed-in reading counts for longer than a radio one
@@ -148,11 +165,48 @@ def ambient_offset(s: OvenSchedule, nominal: np.ndarray, dt_s: float = 60.0, rec
         d = f - nominal[i]
         if (t - s.t_in).total_seconds() < 30 * 60 and not s.preheated:
             continue           # still ramping from cold: handled by cold_ramp_rate
-        if d > -30.0:          # big negative = door open / probe touching something cold
+        if d > -OFFSET_DROP_F:  # big negative = door open / probe touching something cold / oven off
             diffs.append(d)
     if not diffs:
         return None
     return float(np.clip(np.median(diffs), -MAX_OFFSET_F, MAX_OFFSET_F))
+
+
+def dial_note(s: OvenSchedule, now: datetime, shown: bool, dt_s: float = 60.0) -> tuple[str | None, bool]:
+    """(note, shown) for an oven probe that reads away from the set point. The forecast already allows for it.
+
+    The offset is the probe's own (``ambient_offset`` over the readings up to ``now``), not oven_offset_f, which also holds
+    the fit's term. Only readings from after the settling time count (DIAL_SETTLE_MIN after the roast goes in or the set
+    point changes), and the note waits until they span DIAL_NOTE_SPAN_MIN. ``shown`` is whether the note was on at the last
+    forecast: it comes on at DIAL_NOTE_ON_F, and goes off below DIAL_NOTE_OFF_F. No note, and ``shown`` False, with no
+    oven probe reading lately, or when a recent reading is OFFSET_DROP_F or more below what the set point gives: that is
+    a door or an oven that is off (#392), not an offset. It also waits until the forecast's own offset (all readings in the
+    window, settling time included) is within DIAL_NOTE_OFF_F of the note's, and once shown, keeps the note until the two
+    differ by more than DIAL_NOTE_ON_F.
+    """
+    quiet_from = max([s.t_in] + [t for t, _ in s.setpoints if s.t_in < t <= now])
+    settled = quiet_from + timedelta(minutes=DIAL_SETTLE_MIN)
+    amb = [a for a in s.ambient if settled <= a[0] <= now]
+    if not amb or now < settled or amb[-1][0] - amb[0][0] < timedelta(minutes=DIAL_NOTE_SPAN_MIN):
+        return None, False
+    if now - amb[-1][0] > timedelta(minutes=OFFSET_WINDOW_MIN):
+        return None, False
+    steps = int((now - s.t_in).total_seconds() // dt_s) + 2
+    nominal = nominal_air(s, steps, dt_s, heat_rate=cold_ramp_rate(s, dt_s))
+    for t, f in amb:
+        if now - t <= timedelta(minutes=DIAL_OFF_LOOK_MIN) and t >= s.t_in:
+            if f - nominal[min(int((t - s.t_in).total_seconds() // dt_s), len(nominal) - 1)] <= -OFFSET_DROP_F:
+                return None, False
+    off = ambient_offset(replace(s, ambient=amb), nominal, dt_s)
+    if off is None or abs(off) < (DIAL_NOTE_OFF_F if shown else DIAL_NOTE_ON_F):
+        return None, False
+    # The forecast's offset counts every reading in the window, settling time included. Hold the note until the
+    # forecast has caught up, so it never says "Forecast allows for it" before it does (#541). The same two levels as the
+    # note's size: within 5 F to come on, within 10 F to stay on, so a gap near 5 F does not flicker it.
+    used = ambient_offset(replace(s, ambient=[a for a in s.ambient if a[0] <= now]), nominal, dt_s)
+    if used is None or abs(off - used) > (DIAL_NOTE_ON_F if shown else DIAL_NOTE_OFF_F):
+        return None, False
+    return f"Oven probe reads {abs(off):.0f} F {'hot' if off > 0 else 'cool'}. Forecast allows for it.", True
 
 
 def cold_ramp_rate(s: OvenSchedule, dt_s: float = 60.0) -> float | None:
@@ -203,8 +257,7 @@ def oven_check(plan: CookPlan, readings: list[Reading], now: datetime) -> tuple[
     States: "unknown" (no recent reading), "cold" and "warm" for a cold start; "heating", "warming" (the air
     is up to temperature, the walls not yet), "ready" and "off_target" (holding, but not at the set point) for
     a preheated one. ``readings`` is sorted by time.
-    The pages show a note with the word "hot" or "colder" as a warning (docs/VIEW_STATE.md), so only the
-    states that need action use those words.
+    The states that need action are in `engine.OVEN_START_WARNS`: the pages show their note as a warning.
     """
     sp = plan.low_oven_f
     amb = [r for r in readings if r.role == ProbeRole.AMBIENT and r.t <= now]
@@ -234,8 +287,9 @@ def oven_check(plan: CookPlan, readings: list[Reading], now: datetime) -> tuple[
                            f"(now {last.temp_f:.0f} F). The walls heat more slowly, so give them about {wait:.0f} "
                            "more min before the roast goes in.")
     temps = [r.temp_f for r in recent]
+    window = [r for r in amb if _min(last.t - r.t) <= HOLDING_SLOPE_WINDOW_MIN]
     steady = (_min(last.t - recent[0].t) >= 0.8 * OFF_TARGET_MIN and max(temps) - min(temps) <= READY_BAND_F
-              and abs(_slope([r for r in amb if _min(last.t - r.t) <= HOLDING_SLOPE_WINDOW_MIN])) < HOLDING_SLOPE_F_PER_MIN)
+              and abs(_slope(window)) < HOLDING_SLOPE_F_PER_MIN and not _closing_in(window, sp))
     side = {t > sp for t in temps}
     if steady and len(side) == 1 and min(abs(t - sp) for t in temps) > READY_BAND_F and last.temp_f > COLD_MAX_F:
         mean = float(np.mean(temps))
@@ -275,6 +329,23 @@ def oven_ready_notice(state: str, text: str, fired: set[str]) -> str | None:
         fired.add("oven-ready")
         return text
     return None
+
+
+def _closing_in(rs: list[Reading], sp: float) -> bool:
+    """Do the readings (sorted by time) move steadily toward `sp`, fast enough to arrive within CLOSING_MAX_MIN?
+
+    The fitted drift alone cannot tell: part of a thermostat cycle fits a drift as large as a cooling oven's. So
+    the average of each part of the window must also be closer to `sp` than the one before."""
+    pace = _slope(rs)
+    gap = sp - rs[-1].temp_f
+    if pace * gap <= 0 or abs(gap) > CLOSING_MAX_MIN * abs(pace):
+        return False
+    span = _min(rs[-1].t - rs[0].t)
+    parts: list[list[float]] = [[] for _ in range(CLOSING_PARTS)]
+    for r in rs:
+        parts[min(CLOSING_PARTS - 1, int(CLOSING_PARTS * _min(r.t - rs[0].t) / span))].append(r.temp_f)
+    steps = np.diff([np.mean(p) for p in parts if p]) * math.copysign(1.0, gap)
+    return bool(steps.min() > 0)
 
 
 def _slope(rs: list[Reading]) -> float:

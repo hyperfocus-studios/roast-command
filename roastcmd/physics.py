@@ -44,10 +44,21 @@ IN = 0.0254
 # Default surface coefficients (W/m2 K), conv + linearized radiation.
 # H_CONVENTIONAL is an effective value, evaporation included. It was 14, a textbook figure, which forecast all five
 # logged roasts (3 cook days, 2026-12-19 to 22) 14-31 min early given their measured oven air. 10 is within 1 min on
-# three and 9-11 early on two tri-tips (#158). Fitted roast by roast: about 6 to 10.5 (#83).
+# three and 9-11 early on two tri-tips, sized from their girth alone (0-9 early with Cut.taper, #158). Fitted roast by
+# roast: about 6 to 10.5 (#83).
 H_CONVENTIONAL = 10.0
-H_CONVECTION = 30.0
+# The fan multiplies the surface heat, whatever the cut starts from. Not fitted to our cooks: none is logged with the
+# setting on. 1.5 reproduces the one controlled comparison found on beef loin: 6 roasts a side at 300 F to 126 F in the
+# center, 141 min without the fan and 119 with it (Funk, Michigan State University, 1965,
+# https://d.lib.msu.edu/etd/24775). Worked out from H_CONVENTIONAL = 10: do it again if that changes. It was a fixed
+# 30, three times H_CONVENTIONAL, which promised 27-43% off (#653).
+CONVECTION_RATIO = 1.5
 H_REST_TENTED = 7.0
+# The sear, for the rise after the rest. PROVISIONAL, and not a calibration result: it is the low end of profile_check's
+# assumed 20-35, not fitted to any cook. Two seared roasts were logged with the probes left in, and replayed the model
+# rises less than they did: top loin of 2026-12-19, +0.6 F against +1.3 to 1.5 by the end of the sear; prime rib of
+# 2026-12-25, center +0.7 F against +2.4 by 10 min after it (#302).
+H_SEAR = 20.0
 # Bare roast on the counter: more convection, radiation and evaporation. Was 10; the two tri-tips of 2026-12-22, the
 # only uncovered rests logged past their peak, cooled about twice as fast.
 H_REST_UNCOVERED = 20.0
@@ -77,6 +88,12 @@ class Geometry:
                 f"area-R {self.area_radius_m / IN:.2f} in), end factor {self.end_factor:.2f}")
 
 
+# The thinnest a roast may be, as a share of its girth radius, whatever the weight and length say: a wrong entry must not
+# produce something silly. A cut with a known taper may be flatter than the others.
+MIN_THICKNESS = 0.62
+MIN_THICKNESS_TAPERED = 0.4
+
+
 def roast_geometry(roast: Roast) -> Geometry:
     """Effective cylinder for a roast from tape measurements."""
     girth = max(roast.girth_in, 6.0)
@@ -84,10 +101,13 @@ def roast_geometry(roast: Roast) -> Geometry:
     r_girth = girth / (2 * math.pi)
     area = roast.weight_lb / LB_PER_IN3 / length            # in^2
     r_area = math.sqrt(area / math.pi)
-    # 2A/P: equals R for a circle, half-thickness for a slab. Clamp so a bad length or
-    # weight entry cannot produce something silly.
-    r_hyd = r_area ** 2 / r_girth
-    r = min(max(r_hyd, 0.62 * r_girth), 1.0 * r_girth)
+    # 2A/P: equals R for a circle, less for a flatter section. The girth is measured at the thickest part and the area
+    # is an average, so a tapered cut needs its area there.
+    cut = CUTS.get(roast.cut)
+    taper = cut.taper if cut else 1.0
+    r_hyd = taper * r_area ** 2 / r_girth
+    thinnest = MIN_THICKNESS_TAPERED if taper > 1 else MIN_THICKNESS
+    r = min(max(r_hyd, thinnest * r_girth), 1.0 * r_girth)
     if roast.bone_in:
         r *= BONE_SHAPE_FACTOR
     # finite-length correction: add the slab decay rate of the ends to the cylinder's
@@ -314,7 +334,7 @@ def default_params(roast: Roast, convection: bool = False) -> ThermalParams:
     g = roast_geometry(roast)
     cut = CUTS.get(roast.cut)
     h = (cut.surface_h if cut else None) or H_CONVENTIONAL
-    return ThermalParams(radius_m=g.radius_m, h=H_CONVECTION if convection else h,
+    return ThermalParams(radius_m=g.radius_m, h=h * CONVECTION_RATIO if convection else h,
                          end_factor=g.end_factor)
 
 

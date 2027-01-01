@@ -45,9 +45,10 @@ class Sighting:
     t: datetime
     rssi_db: float | None = None
     snr_db: float | None = None
-    scale: str | None = None          # what the signal numbers are measured against ("dbfs": rtl_433's own)
+    scale: str | None = None          # what the signal numbers are measured against ("dbfs": rtl_433's own; "dbm": Bluetooth)
     band: str | None = None           # "433.92M"
     battery_pct: float | None = None  # only for a device that reports one
+    rssi_age_s: float | None = None   # Bluetooth: how long before `t` the strength was measured (None: this packet's own)
 
 
 def _hint(drop: float | None, spec: device_models.DeviceModel | None) -> str | None:
@@ -65,6 +66,7 @@ class _Device:
         self.recent: deque[tuple[datetime, float | None]] = deque()
         self.rssi = self.snr = self.scale = self.band = self.battery = None
         self.best_avg: float | None = None   # the highest five-minute average signal so far
+        self.rssi_taken: datetime | None = None   # when the current strength was measured (Bluetooth: before connecting)
 
     def add(self, s: Sighting) -> None:
         self.total += 1
@@ -74,8 +76,10 @@ class _Device:
             self.recent.popleft()
         if s.rssi_db is not None:
             self.rssi = s.rssi_db
+            self.rssi_taken = s.t - timedelta(seconds=s.rssi_age_s or 0.0)
             avg = self.avg_rssi(s.t)
-            if avg is not None and (self.best_avg is None or avg > self.best_avg):
+            # One dBm value repeats until the next scan, so a drop from its own best would mean nothing: dBFS only
+            if s.scale != "dbm" and avg is not None and (self.best_avg is None or avg > self.best_avg):
                 self.best_avg = avg
         if s.snr_db is not None:
             self.snr = s.snr_db
@@ -132,6 +136,7 @@ class HeardRegistry:
                     "packets": d.total, "packets_per_min": round(in_window / span, 1),
                     "rssi_db": d.rssi, "rssi_weakest_db": min(weakest, default=None), "snr_db": d.snr,
                     "signal_scale": d.scale, "battery_pct": d.battery, "status": status,
+                    "rssi_age_s": None if d.rssi_taken is None else max(0.0, round((now - d.rssi_taken).total_seconds(), 1)),
                     "rssi_avg_db": avg, "signal_drop_db": drop, "hint": _hint(drop, spec),
                     "name": (spec.name if ours_here else f"{spec.name} or a similar model") if spec else None, "tested": spec.tested if spec else None,
                     "battery_reported": spec.battery_reported if spec else None})

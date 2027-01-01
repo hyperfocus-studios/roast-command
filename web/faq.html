@@ -5,6 +5,7 @@
 <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="icons/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0e12">
 <title>Roast Command FAQ</title>
@@ -12,20 +13,23 @@
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/look.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
 <link rel="stylesheet" href="css/cooks.css">
 <link rel="stylesheet" href="css/settings.css">
 <link rel="stylesheet" href="css/faq.css">
+<link rel="stylesheet" href="css/icons.css">
 <link rel="stylesheet" href="css/nav.css">
 <script src="js/rail-boot.js"></script>
 </head>
 <body>
-<header>
-  <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" class="lg-ring" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" class="lg-flame"/><circle cx="12" cy="12" r="2" class="lg-core"/></svg>Roast Command</div>
+<header class="rc-header">
+  <div class="rc-logo">Roast Command</div>
   <span class="hdr">FAQ</span>
 </header>
 <main>
   <h1 class="pageh">FAQ</h1>
-  <p class="lede">Short answers about measuring, probes and the forecast. Tap a question to open it.</p>
+  <p class="rc-lede">Short answers about measuring, probes, the forecast and the software. Tap a question to open it.</p>
 
   <section aria-labelledby="sizeH">
     <h2 id="sizeH">Weight and size</h2>
@@ -33,14 +37,36 @@
       <summary>My roast lost weight in the fridge. Which weight do I enter?</summary>
       <div class="a">
         <p>The weight just before it goes in the oven, not the one on the store label. Take the length and girth then too. The app uses all three to work out how thick the roast is, and that sets the first forecast. Once the probes are reading, the forecast adjusts to your roast, so a small error matters less as the cook goes on.</p>
-        <p>How much it matters: running a 10.25 lb, 5-rib roast through the heat model (190 F, then 220 F, to 118 F in the center), one pound more or less moved the time by about 25 minutes. That is a calculation for one roast, not a measured result.</p>
+        <p>For a 10 lb prime rib, one pound more or less moves the pull by an estimated 25 min.</p>
       </div>
     </details>
     <details class="q" id="girth">
       <summary>How do I measure girth, and what if I get it wrong?</summary>
       <div class="a">
         <p>Measure around the thickest part, with string or a tape, cold from the fridge just before it goes in. Measure both with care. A girth that is too large can even make the forecast earlier.</p>
-        <p>Where the tape goes depends on the cut. The setup page shows how, with an extra hint under the girth box for some cuts. That page also shows what a roast of your weight and length is usually around, and warns you when your girth is far from that. If it does, check the girth, the weight and the length.</p>
+        <p>Where the tape goes depends on the cut. The setup page shows how, with an extra hint under the girth box for some cuts. If the setup page warns about the girth, check the girth, the weight, and the length.</p>
+      </div>
+    </details>
+    <details class="q" id="cut-quality">
+      <summary>Which cut quality do I choose?</summary>
+      <div class="a">
+        <p>Go by the grade or label on the package. If you do not know, leave it on Not stated. Your choice does not change the plan or the forecast.</p>
+        <p>For beef, these are the common labels:</p>
+        <ul>
+          <li><strong>Budget or tough:</strong> USDA Select or lower, US beef with no grade, or any cut sold for braising or tacos.</li>
+          <li><strong>Typical:</strong> USDA Choice.</li>
+          <li><strong>Premium:</strong> USDA Prime, Wagyu, or Japanese A4 and A5.</li>
+        </ul>
+        <p>A tough cut is Budget or tough whatever its grade: a Prime chuck roast is still a tough cut. Wagyu is a breed, not a grade.</p>
+        <p>Beef grades in other countries:</p>
+        <ul>
+          <li><strong>Canada:</strong> A and AA are Budget or tough, AAA is Typical, Prime is Premium. Ungraded beef is Not stated.</li>
+          <li><strong>Australia:</strong> MSA graded or MSA 3 stars is Typical, 4 and 5 stars are Premium. With no MSA label, leave it on Not stated.</li>
+          <li><strong>South Korea:</strong> 1++ and 1+ are Premium, 1 is Typical, 2 and 3 are Budget or tough. For pork, grades 1+, 1, and 2 are Premium, Typical, and Budget or tough.</li>
+          <li><strong>Japan:</strong> any grade ending in 4 or 5 is Premium, such as A5 or B4. So is Wagyu of any grade. For anything else, leave it on Not stated.</li>
+          <li><strong>UK and EU:</strong> leave it on Not stated. The letters and fat numbers describe the carcass, not how the meat eats.</li>
+        </ul>
+        <p>For pork, chicken, and lamb, go by how the cut is sold: a cut sold for braising or slow cooking is Budget or tough, one sold as heritage or premium is Premium, and anything else is Typical.</p>
       </div>
     </details>
   </section>
@@ -57,15 +83,15 @@
     <details class="q" id="probe-moved">
       <summary>The app says a probe may have moved. What now?</summary>
       <div class="a">
-        <p>It says this when a meat probe rises faster than meat can heat. Check that the probe is still in the center of the thickest part. The pull alarm still sounds, with what to check.</p>
-        <p>Before you pull, check the middle of the roast with another thermometer.</p>
-        <p>After the pull, for chicken and pork the app shows NOT SAFE YET. The moved probe's own reading does not count, however high it is, and putting the probe back does not clear the warning. Check the thickest part with another thermometer and type in what it reads. That reading must reach the safe temperature: a typed 130 F on pork still shows NOT SAFE YET. If it agrees with the probe (within 2 F), the probe counts again. For beef the app shows no safety note at all.</p>
+        <p>Early in a cook it is best to remove the roast from the oven and reposition the probe to get the best results. This is especially true if you are using a single temperature probe in your roast. If you have any doubts about the roast temperature after the pull, check with a trusted instant-read thermometer in several places.</p>
+        <p>Once the tip is in the center, tap <b>Confirm probe position</b> on the warning. The app then trusts that probe for the pull again.</p>
       </div>
     </details>
     <details class="q" id="probe-not-heard">
       <summary>The app does not hear a probe. What do I check?</summary>
       <div class="a">
-        <p>Check that the probes are on and that their batteries are in. A weak signal can come from the distance, the oven door or the battery. The <a data-page="probes.html" href="probes.html">Probes page</a> shows what the radio hears and how strong each signal is.</p>
+        <p>Check that the probes are on, that their batteries are in, and that the USB receiver and its antenna are plugged in. A weak signal can come from the distance, the oven door or the battery. The <a data-page="probes.html" href="probes.html">Probes page</a> shows what the radio hears and how strong each signal is.</p>
+        <p><b>If the USB receiver and antenna are plugged in and the app still hears no probes at all</b>, switch each transmitter off and on, one at a time, and wait about a minute after each. One transmitter may be blocking the others. Use the power switch and leave the batteries in: with new batteries a transmitter gets a new id, and the app has to ask you whether it is yours.</p>
         <p>You can still type in readings during a cook. Until a meat reading is entered or heard, the forecast goes by the size of the roast alone, and the roast may be ready well before the forecast.</p>
       </div>
     </details>
@@ -76,7 +102,7 @@
     <details class="q" id="forecast-range">
       <summary>What does the pull time range mean?</summary>
       <div class="a">
-        <p>Each forecast gives a pull time with an 80% window, from the early end to the late end of the range. The pull should fall inside the window about 8 times in 10. Early in our first real cook it was about 6 in 10 (48 of 83 forecasts in the first quarter of the cook). It comes from a heat model that is refitted to your probe readings as they arrive, so the forecast changes during the cook.</p>
+        <p>Each forecast gives a pull time with an 80% window, from the early end to the late end of the range. The pull should fall inside the window 8 times in 10, and less often early in a cook. The forecast changes as readings come in.</p>
         <p>The times are estimates and can be wrong, most of all early in a cook.</p>
       </div>
     </details>
@@ -90,8 +116,19 @@
     <details class="q" id="early-late">
       <summary>What do I do if the roast is running early or late?</summary>
       <div class="a">
-        <p>Set a dinner time, and the app compares the forecast with it. Once it has enough readings, it may suggest a hotter or cooler oven. Near the end, an oven change no longer helps.</p>
         <p>If you are early, rest the roast longer. If you are late and plan a sear, start heating the oven for it when you pull, and shorten the rest a little. Do not pull early to save time, and never skip the safe temperature check for chicken or pork.</p>
+        <p>Set a dinner time, then follow the app's oven advice. Near the pull, an oven change no longer helps.</p>
+      </div>
+    </details>
+    <details class="q" id="simulations">
+      <summary>How do simulations work?</summary>
+      <div class="a">
+        <p>They simulate your planned roast 42 times, so you can see how far the finish can move and decide when to put the roast in. Run them on the setup page, below Start. They need a dinner time.</p>
+        <p>Each roast heats a little differently, and each oven is a little off its set point. Something also goes wrong in almost every run, such as a power cut, so the suggested start allows for trouble. If too few finish by dinner, the app runs them again with an earlier start. To end a slow run, tap Stop. The results so far stay.</p>
+        <p>A roast pulled more than 5°F below the pull temperature is undercooked. It does not count as finished, even if it is out before dinner.</p>
+        <p>In a third of the runs you follow the app's advice right away, in a third you follow it 15 min late, and in a third you miss it. That split is an assumption, not a measurement.</p>
+        <p>Leave some extra time. A real roast is harder to predict, because the simulated roasts use the same kind of heat model as the app's own forecast. The stories are picked for trouble, so the counts are not the odds of a good dinner.</p>
+        <p>Simulations are not a food-safety check. Before serving, confirm the final temperature in the thickest part with a thermometer you trust.</p>
       </div>
     </details>
     <details class="q" id="safe-to-eat">
@@ -100,6 +137,25 @@
         <p>No. A note that a probe reached a temperature reports that one reading. Before carving or serving, check the final temperature yourself with a thermometer you trust, in the thickest part and in more than one place.</p>
         <p>Beef never shows a safe-temperature warning, so no warning does not mean the roast is safe.</p>
         <p>Follow official guidance for safe minimum temperatures and holding times. Roast Command is a planning aid, not a food-safety device.</p>
+      </div>
+    </details>
+  </section>
+  <section aria-labelledby="sourceH">
+    <h2 id="sourceH">The software</h2>
+    <details class="q" id="share-cook">
+      <summary>How do I share a cook to help improve the forecast?</summary>
+      <div class="a">
+        <p>Open the cook under <a data-page="debrief.html" href="debrief.html">Past cooks</a> and tap Download cook. The app never sends a cook anywhere by itself.</p>
+        <p>Before you download, remove anything private from your notes and save them. The file also holds the cook's name, which you cannot change, and the date and times you cooked.</p>
+        <p>Email the zip to <a href="mailto:roastcommand@gmail.com">roastcommand@gmail.com</a>. Do not post it on GitHub, where anyone can see it.</p>
+        <p>Only the two people who maintain Roast Command see it. They use it only to improve the app, do not publish it without asking you, and delete it if you ask.</p>
+      </div>
+    </details>
+    <details class="q" id="source-code">
+      <summary>Where is the source code, and what is the license?</summary>
+      <div class="a">
+        <p>The source code is at <a href="https://github.com/hyperfocus-studios/roast-command">github.com/hyperfocus-studios/roast-command</a>. Roast Command is free software under the GNU Affero General Public License, version 3. You can run it, change it and share it.</p>
+        <p>The version you are running has a "Source and license" link in the <a data-page="settings.html#about" href="settings.html#about">About section of Settings</a>, which opens the source for that version.</p>
       </div>
     </details>
   </section>

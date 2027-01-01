@@ -16,7 +16,7 @@ This order is voluntary. It will be treated as binding.
 
 **MISSION**
 
-Roast Command is a free, open-source program (MIT license). It reads the temperature probes in your roast. It forecasts when the roast reaches its pull temperature. It plans backward from the time you want to eat. When you run early or late, it recommends oven changes.
+Roast Command is a free, open-source program (AGPL-3.0 license). It reads the temperature probes in your roast. It forecasts when the roast reaches its pull temperature. It plans backward from the time you want to eat. When you run early or late, it recommends oven changes.
 
 It runs on your own computer. It shows a live dashboard on a TV or laptop, and a view for your phone. Your cook data stays on your machine.
 
@@ -31,7 +31,7 @@ It runs on your own computer. It shows a live dashboard on a TV or laptop, and a
 
 **ORDERS**
 
-1. Get the program: https://github.com/mshark1/roast-command. The first section there has the commands. The first one needs git. No git: choose Code, then Download ZIP. Unzip it, open a terminal in the folder that holds `README.md`, and start at the `pip install` command. Run the demo. Watch one simulated cook from start to finish.
+1. Get the program: https://github.com/hyperfocus-studios/roast-command. The first section there has the commands. The first one needs git. No git: choose Code, then Download ZIP. Unzip it, open a terminal in the folder that holds `README.md`, and start at the `pip install` command. Run the demo. Watch one simulated cook from start to finish.
 2. Stop the demo first (Ctrl+C in its terminal). A cook started in the demo runs at 60 times speed and is not kept with your cooks. Run `python -m roastcmd.server --open`. Start a real cook. Type in readings. If you have probes set up, add `--radio`.
 3. Debrief. Open Past cooks in the menu, or `/debrief.html` on the same address. Review the finished cook.
 4. Report what broke, confused you, or felt wrong. Small things count. Do not omit them.

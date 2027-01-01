@@ -29,14 +29,17 @@ class Cut:
     carryover_f: float | None = None
     # Starting surface heat (W/m2K) in a conventional oven, instead of physics.H_CONVENTIONAL.
     surface_h: float | None = None
+    # Section at the thickest part, where the probe goes, over the average one (weight / length). 1 = an even piece.
+    # More = a tapered cut, which the engine then sizes from its weight as well when it is flat (physics.roast_geometry).
+    taper: float = 1.0
     # True = logged cooks, or simulated ones that follow the oven advice, back the roast times. Otherwise the range
     # shown before the cook stays cautious and wide (planner.setup_range_minutes). A new cut has to opt in.
     timing_checked: bool = False
-    # Planning from a serving temperature (CookPlan.serve_temp_f): the share of the model's rise in the rest to
-    # count on, or carryover_f if that is more, but never more than the model's rise. None = this cut can't have a
-    # serving temperature, so a new cut has to opt in. PROVISIONAL for pork: on the one hot-oven rest logged
-    # (2026-12-20, 12 min) the probes rose 0.74 and 0.52 times the model, and no pork rest has been logged to its
-    # peak (#128).
+    # Planning from a serving temperature (CookPlan.serve_temp_f): the share of the model's rise after the pull
+    # (the rest, and the sear if there is one) to count on, or carryover_f if that is more, but never more than the
+    # model's rise. None = this cut can't have a serving temperature, so a new cut has to opt in. PROVISIONAL for
+    # pork: on the one hot-oven rest logged (2026-12-20, 12 min) the probes rose 0.74 and 0.52 times the model, and no
+    # pork rest has been logged to its peak (#128).
     serve_rise_share: float | None = None
     # The lowest pull temp the engine may choose for a serving temperature. Food safety; provisional too (#128).
     serve_min_pull_f: float | None = None
@@ -107,11 +110,11 @@ CUTS = {c.id: c for c in (
         girth_hint="around the middle, between two loops of twine if it is tied, with the tape snug but not "
                    "pressing in", example=(4.2, 10.0, 12.5)),
     # Bottom sirloin tri-tip: a boomerang-shaped plate about 2 in thick that tapers to a point. No safe_temp_f, like the
-    # other beef: medium-rare is below the USDA minimum by choice. Roundness is 0.42 for the example, below the 0.62
-    # the model allows, so the engine sizes it from the girth alone (physics.py): for a 2 in thick piece that is about
-    # the radius of a plate, which is why it is experimental (#158). The probe goes into the thickest part, from the side.
-    # The model's full rise for a serving temperature, like the other beef: that inherits the same doubt (#158).
-    Cut("tri_tip", "tri-tip roast", serve_rise_share=1.0, timing_checked=True,
+    # other beef: medium-rare is below the USDA minimum by choice. The probe goes into the thickest part, from the side.
+    # taper: the four logged ones (2 cooks, 2026-12-22 and 27) need 1.36 to 1.55 to time their pulls from the measured
+    # oven air at the default surface heat. Two cooks, in two different ovens, so it is still experimental (#158).
+    # The model's full rise for a serving temperature, like the other beef: that is no better checked.
+    Cut("tri_tip", "tri-tip roast", serve_rise_share=1.0, timing_checked=True, taper=1.4,
         probe_hint="from the side into the thickest part, with the tip halfway up",
         length_hint="tip to tip, along the longest side", girth_hint="around the thickest part, near the wide end",
         example=(2.5, 11.0, 13.5)),
@@ -121,8 +124,8 @@ _COLD_START = Profile(
     id="prime-rib-cold-start",
     name="Prime rib, medium-rare",
     description="Alton Brown's method: into a cold oven, low roast, uncovered rest, hot sear.",
-    pull_options=((115.0, "Rare after rest and sear"),
-                  (118.0, "Medium-rare after carryover"),
+    pull_options=((115.0, "Rare at carving"),
+                  (118.0, "Medium-rare at carving"),
                   (120.0, "Medium-rare"),
                   (125.0, "Medium-rare to medium"),
                   (130.0, "Medium")),
@@ -132,7 +135,7 @@ _COLD_START = Profile(
 
 _LOW_AND_SLOW = replace(
     _COLD_START, id="prime-rib-preheated", name="Prime rib, low and slow",
-    description="Into a preheated 200-degree oven for a longer, gentler roast, then a tented rest and hot sear.",
+    description="Into a preheated 200°F oven for a longer, gentler roast, then a tented rest and hot sear.",
     low_oven_f=200.0, oven_min_f=170.0, oven_max_f=250.0, cold_start=False,
     rest_uncovered=False, sear_oven_f=500.0, sear_min=8.0)
 
@@ -160,28 +163,28 @@ PROFILES = (
     Profile(
         id="roast-chicken",
         name="Roast chicken",
-        description="Experimental: the timing has not been checked against a real bird, so go by the probe. "
+        description="Experimental: go by the meat temperature, not the forecast time. "
                     "Whole bird in a hot oven, then a short rest. No sear: the skin browns as it roasts.",
-        pull_options=((160.0, "Rises to 165 while it rests: check before carving (recommended)"),
-                      (165.0, "Already at the USDA safe minimum when it comes out")),
+        pull_options=((160.0, "Recommended pull. Must reach 165 in the rest. Check for 165 before carving"),
+                      (165.0, "Reaches the USDA minimum at the pull. Check for 165 before carving")),
         pull_temp_f=160.0, low_oven_f=425.0, oven_min_f=375.0, oven_max_f=450.0,
         rest_min=15.0, rest_uncovered=True, sear_oven_f=425.0, sear_preheat_min=0.0, sear_min=0.0,
         buffer_min=10.0, cut="chicken", bone_in=False, visual="chicken"),
     # A shorter rest and sear than prime rib: the roast is only about 2.5 in thick, so its center is done
     # rising sooner (profile_check.py) and a long sear overcooks it.
     replace(_LOW_AND_SLOW, id="top-loin-low-slow", name="Top loin, low and slow",
-            description="Experimental: the timing has been checked against only one real top loin, so go by the probe. "
-                        "Boneless strip roast in a preheated 200-degree oven, a tented rest, then a short hot sear.",
+            description="Experimental: go by the meat temperature, not the forecast time. "
+                        "Boneless strip roast in a preheated 200°F oven, a tented rest, then a short hot sear.",
             rest_min=20.0, sear_min=5.0, cut="top_loin", bone_in=False, visual="top_loin"),
     Profile(
         id="pork-rib-roast",
         name="Bone-in pork rib roast",
-        description="Experimental: the timing has been checked against only one real pork rib roast, so go by the probe. "
-                    "Rack of pork in a preheated 250-degree oven, a tented rest, then a short hot sear to brown it.",
+        description="Experimental: go by the meat temperature, not the forecast time. "
+                    "Rack of pork in a preheated 250°F oven, a tented rest, then a short hot sear to brown it.",
         # The "ends about" figures are profile_check's, at 3.5 to 8 lb; no real cook has checked them yet.
-        pull_options=((140.0, "Simulated to end about 155 to 165 after the rest and sear, not yet checked on a real "
-                              "roast. Check that it passed 145 before carving"),
-                      (145.0, "Already at the USDA safe minimum when it comes out. Simulated to end about 160 to 170")),
+        pull_options=((140.0, "Ends at 155 to 165 in simulation. Check for 145 before carving"),
+                      (145.0, "Reaches the USDA minimum at the pull. Ends at 160 to 170 in simulation. "
+                              "Check for 145 before carving")),
         pull_temp_f=140.0, low_oven_f=250.0, oven_min_f=220.0, oven_max_f=425.0,
         # USDA asks for 145 F and then a 3 min rest. The app checks only the temperature; this rest covers the 3 min.
         rest_min=30.0, rest_uncovered=False, sear_oven_f=500.0, sear_preheat_min=15.0, sear_min=8.0,
@@ -193,12 +196,12 @@ PROFILES = (
     Profile(
         id="pork-loin",
         name="Boneless pork loin roast",
-        description="Experimental: the timing has been checked against only one real pork loin, so go by the probe. "
-                    "Boneless loin in a preheated 250-degree oven, a tented rest, then a short hot sear to brown it.",
+        description="Experimental: go by the meat temperature, not the forecast time. "
+                    "Boneless loin in a preheated 250°F oven, a tented rest, then a short hot sear to brown it.",
         # The "ends about" figures are profile_check's, at 2.5 to 6 lb; no real cook has checked them yet.
-        pull_options=((140.0, "Simulated to end about 155 to 165 after the rest and sear, not yet checked on a real "
-                              "roast. Check that it passed 145 before carving"),
-                      (145.0, "Already at the USDA safe minimum when it comes out. Simulated to end about 160 to 170")),
+        pull_options=((140.0, "Ends at 155 to 165 in simulation. Check for 145 before carving"),
+                      (145.0, "Reaches the USDA minimum at the pull. Ends at 160 to 170 in simulation. "
+                              "Check for 145 before carving")),
         pull_temp_f=140.0, low_oven_f=250.0, oven_min_f=220.0, oven_max_f=425.0,
         # USDA asks for 145 F and then a 3 min rest. The app checks only the temperature; this rest covers the 3 min.
         rest_min=25.0, rest_uncovered=False, sear_oven_f=500.0, sear_preheat_min=15.0, sear_min=8.0,
@@ -206,17 +209,16 @@ PROFILES = (
     Profile(
         id="tri-tip",
         name="Tri-tip, reverse sear",
-        description="Experimental: the timing has been checked against only two real tri-tips, so go by the probe. "
-                    "Tri-tip in a preheated 250-degree oven, a short uncovered rest, then a hot sear.",
-        # The "about" figures are profile_check's for a piece 2 in thick (--size 3.56 11 12.9: its section is the weight
-        # divided by the length, so the example's own size simulates a tapered piece as 1.2 in thick all through).
-        # The thin ends of a real tri-tip come out warmer: simulated as 1.2 in thick, the 110 pull carves at about 128.
+        description="Experimental: go by the meat temperature, not the forecast time. "
+                    "Tri-tip in a preheated 250°F oven, a short uncovered rest, then a hot sear.",
+        # The "about" figures are profile_check's for a piece 1.9 in thick at the probe (--size 2.54 11 12.9). The thin
+        # ends of a real tri-tip come out warmer: simulated as 1.2 in thick, the 110 pull carves at about 128.
         # Two real ones (2026-12-22, out at 114-116) peaked at 124 and 125, 4-5 F under the 115 figure.
-        pull_options=((105.0, "Rare: about 122 at carving, after the rest and sear"),
-                      (110.0, "Medium-rare: about 125 at carving, the thin ends warmer (recommended)"),
-                      (115.0, "Medium-rare: about 129 at carving"),
-                      (120.0, "Medium-rare to medium: about 133 at carving"),
-                      (125.0, "Medium: about 137 at carving")),
+        pull_options=((105.0, "Rare: estimated 122 at carving"),
+                      (110.0, "Medium-rare: estimated 125 at carving, the thin ends warmer (recommended)"),
+                      (115.0, "Medium-rare: estimated 129 at carving"),
+                      (120.0, "Medium-rare to medium: estimated 133 at carving"),
+                      (125.0, "Medium: estimated 137 at carving")),
         pull_temp_f=110.0, low_oven_f=250.0, oven_min_f=220.0, oven_max_f=300.0,
         # The rest is as long as the oven takes to heat up for the sear; the center stops rising after about 10 min.
         # A 3 min sear, not the 5-10 of the thicker roasts: in a 5 min sear at 500 F the 2 in piece rose to about 131 (128-137).
@@ -309,15 +311,18 @@ def display_info(roast: Roast, plan: CookPlan) -> dict[str, Any]:
     name = p.name + (" (changed)" if is_changed(p, plan) else "") if p else None
     return {"id": p.id if p else None, "name": name,
             "cut": roast.cut, "cut_name": cut_name(roast.cut), "safe_temp_f": safe_temp_f(roast.cut),
-            "safe_spot": safe_spot(roast.cut), "visual": p.visual if p else DEFAULT_PROFILE.visual}
+            "safe_spot": safe_spot(roast.cut), "safe_two_spots": two_spots(roast.cut),
+            "can_serve_temp": serve_rise_share(roast.cut) is not None, "visual": p.visual if p else DEFAULT_PROFILE.visual}
 
 
-_CUT_FIELDS = ("has_ribs", "safe_temp_f", "safe_spot", "probe_hint", "probe2_hint", "length_hint", "girth_hint", "example")
+_CUT_FIELDS = ("has_ribs", "safe_temp_f", "safe_spot", "probe_hint", "probe2_hint", "length_hint", "girth_hint", "example",
+               "serve_rise_share")
 
 
 def catalog() -> dict[str, Any]:
     """Everything the setup page needs to offer the profiles (GET /api/profiles)."""
     return {"default": DEFAULT_PROFILE.id,
             "profiles": [{**asdict(p), "cut_name": cut_name(p.cut),
-                          **{k: getattr(CUTS[p.cut], k) for k in _CUT_FIELDS}}
+                          **{k: getattr(CUTS[p.cut], k) for k in _CUT_FIELDS},
+                          "safe_two_spots": two_spots(p.cut)}
                          for p in PROFILES]}

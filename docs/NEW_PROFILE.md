@@ -19,7 +19,8 @@ review changed.
 | **C. New cut, new shape** | Roast chicken (PR #29) | B, plus a model script, glb, cross-section JSON, `web/js/looks.js` and `web/roast3d/demo.html`. |
 | **D. Not a profile** | Brisket, pork butt, a smoker | The engine can't describe it yet. Stop and open an issue, or add to #39. |
 
-A new cut can also have a small picture, under its cut id in `CUTS` in `web/js/icons.js`. It is optional.
+A new cut needs no picture of its own. If you also list it on the Cuts page, it needs one there: `web/img/cuts/<cut id>.svg`, drawn as
+`docs/DESIGN_SYSTEM.md` says under "Icons".
 
 It is kind D if any of these is true:
 
@@ -57,8 +58,9 @@ python -c "from roastcmd.models import *; from roastcmd import planner; from mat
 
 - **Roundness** should be 0.62 to 1. Below 0.62 the piece is flatter than the model allows for and it
   clamps the thickness. Above 1 is impossible: the measurements do not belong to one solid piece. Prime
-  rib gives 0.64 and chicken 0.65. Tri-tip (0.42) is the one exception so far: the engine sizes it from the girth
-  alone, and it is experimental (#158).
+  rib gives 0.64 and chicken 0.65. Tri-tip (0.42) is the one exception so far. It
+  tapers, so the section where the probe goes is larger than the average that weight and length give: its cut sets
+  `taper` (1.4), and the engine sizes it from its weight as well as its girth (#158).
 - **Minutes**: p50 should fall inside published times for that weight, oven and pull temperature. Try a
   small, a typical and a large piece, and at least two sources. The numbers above give 93 min, with the default
   surface heat; the chicken profile gives 79, because its cut sets its own `surface_h`.
@@ -88,7 +90,7 @@ in `roastcmd/limits.py`; they catch typos, so being inside them does not make a 
 | `sear_min` | min, 0-600 | Everything | 0 means no sear: roast, rest, serve. |
 | `sear_oven_f`, `sear_preheat_min` | F, 60-700; min, 0-600 | Schedule, advice | Preheating overlaps the rest. Without a sear use `low_oven_f` and 0. |
 | `buffer_min` | min, default 0 | Planner | How early to aim for the pull. 0 suits a long roast: the put-in time already allows for a slow one, and there is time for oven advice to catch up. Give a short cook, about 2 hours or less, some slack: chicken and tri-tip use 10. |
-| `convection` | bool, default False | Engine (surface heat) | False unless the method needs a fan. |
+| `convection` | bool, default False | Engine (surface heat) | False unless the method needs a fan. The fan starts the surface heat at `physics.CONVECTION_RATIO` = 1.5 times the cut's own, from one published comparison and **not a calibration result**: no cook is logged with it on. |
 | `cold_start` | bool, default False | Engine, advice | True if it goes into a cold oven that is then turned on. |
 | `cut` | id in `CUTS` | Everything | |
 | `bone_in` | bool, default **True** | Engine | True makes the cut heat slower, as a rib rack does (radius x 1.12). Set it to **False** for anything else, even if it has bones: chicken does. |
@@ -109,9 +111,10 @@ at the end: the first one is the default.
 | `carryover_f` | Engine | F to count on during the rest, instead of the model's estimate. See step 4. |
 | `surface_h` | Engine | W/m²K. Starting surface heat, only if this cut has evidence that differs from `physics.H_CONVENTIONAL`. Chicken keeps 14: no bird has been logged. |
 | `timing_checked` | Planner | True once logged cooks, or simulated ones that follow the oven advice, back the roast times. Until then leave the default, False: the range of roast times shown before the cook stays cautious and wide. Prime rib is True from simulations alone; chicken is False. |
-| `serve_rise_share` | Engine | Share of the model's rise in the rest to count on when a cook is planned from a serving temperature, or `carryover_f` if that is more, but never more than the model's rise. Default None: no serving temperature for this cut. 1.0 for solid beef; 0.5 for pork (provisional, #128). Leave it out for a bird. |
+| `serve_rise_share` | Engine | Share of the model's rise after the pull (the rest, and the sear if there is one) to count on when a cook is planned from a serving temperature, or `carryover_f` if that is more, but never more than the model's rise. Default None: no serving temperature for this cut. 1.0 for solid beef; 0.5 for pork (provisional, #128). Leave it out for a bird. |
 | `serve_min_pull_f` | Engine | F. The lowest pull the engine may choose for a serving temperature. Set it for any cut with both `safe_temp_f` and `serve_rise_share`; 135 for pork (provisional, #128). |
-| `probe_hint` | Setup page, CLI | Where the tip goes. It completes "Probe it before it goes in, ...". |
+| `taper` | Engine, planner, `profile_check` | The section at the thickest part over the average one (weight / length). Default 1, an even piece. Set it only for a cut that thins out toward the ends, from logged roasts: tri-tip is 1.4, from two cooks (#158). To find it, take the roast's measured oven air and the default surface heat, and look for the value that puts the pull at the logged time. Over 1 also makes the app say that a hotter oven cooks the piece unevenly, in setup and beside oven advice. |
+| `probe_hint` | Setup page, CLI | Where the tip goes. It completes "Insert it ...". |
 | `probe2_hint` | Setup page, CLI, engine | Only for a second muscle that heats differently, such as a thigh. It also turns off the "off-center" warning when two probes disagree. Leave it out for a uniform cut. |
 | `length_hint`, `girth_hint` | Setup page, CLI | How to measure, if people could do it in another way. They follow "Length: " and "Girth: " in the CLI, and "Measure it: " and "Measure " on the setup page. |
 | `example` | Setup page | `(weight lb, length in, girth in)` of a typical piece. The three must fit together: see roundness in step 2. The setup page also warns about a typed girth more than 15% off this shape. |
@@ -137,9 +140,9 @@ It simulates the roast, rest and sear in 3D. Run it for a small, a typical and a
 - It is a simulation, without bones or a fat cap. A logged cook overrules it. It can't do a cut that is not solid,
   such as a bird: use published rests for those. For a solid cut with a `carryover_f` it checks that the simulated
   rise is at least that much.
-- It gives the piece one thickness from end to end. `tests/test_profile_check.py` runs it for every profile
-  whose cut has no `probe2_hint` (so not chicken), so a cut
-  that tapers needs a size there in `SIM_SIZE`, as tri-tip has.
+- It gives the piece one thickness from end to end, the one at its thickest part (see `taper`). The thin ends of a real
+  one come out warmer. `tests/test_profile_check.py` runs it for every profile whose cut has no `probe2_hint` (so not
+  chicken), at the cut's `example` or the size in `SIM_SIZE`.
 
 ## 4. Temperatures and food safety
 
@@ -162,6 +165,16 @@ It simulates the roast, rest and sear in 3D. Run it for a small, a typical and a
   scaled to that rise (`engine.LIVE_PEAK_*`), and never in place of the safe temperature while the readings are
   under it. A bird (a cut with `probe2_hint`) never gets one. The fixed value is also needed for the warning about
   a pull temperature that is too low. Take the low end of the rise your sources measured.
+- **The sear's part of a serving temperature is provisional.** `CookPlan.serve_temp_f` is the center when it is carved, after the
+  sear, so the pull counts on a rise in the sear. Its surface heat, `physics.H_SEAR` = 20, is an assumed value and **not a
+  calibration result**. It was compared with two seared roasts logged with the probes left in, and both rose more than the model
+  says: a top loin (2026-12-19) 1.3 to 1.5 F against 0.6, and a prime rib (2026-12-25) 2.4 F against 0.7. Both would have been served over the
+  target, by the difference. Don't quote it as measured, and don't tune it on two cooks (#302).
+- **A sear is never counted as cooling the roast.** For a tri-tip with its 3 min sear the model has the center end up cooler when it
+  is carved, which would make the pull 4 to 5 F hotter with the oven at 225 to 275 F. No cook has shown that, so the pull is the
+  one for the rest alone. Any rise the sear does give comes on top, so a tri-tip may be served over the target. The one logged
+  through a sear (2026-12-22, the second roast) dipped 1 F during it and was 4 F hotter 10 min after it than when it went in. That
+  sear was not marked and took 6 min by the oven probe, not 3, so it does not settle the choice.
 - **Pull options:** for a cut with a `safe_temp_f`, every option must reach it with `carryover_f` added, and
   one option should already be there at the pull. Say in the text that it has to be checked.
 - **No new claims:** the app reports what a probe read. It never says that food is safe.
@@ -177,7 +190,7 @@ Only for a new cut. Some code knows only "rib roast" and "chicken" (tracked in #
 | `index.html` `#ptIn` | Pull temperature 100-185 F | Widen if needed. |
 | `planner.py` `shows_gray_band`, `index.js` `GRAY>140°` | A pull temperature below 145 F and no `safe_temp_f` means the gray (overcooked) band matters | Decide whether it makes sense for your cut. |
 | `index.js` `renderRoast2D`, `phone.js` `FACE` | One beef outline, for screens without WebGL and for the phone | Leave it; it is a known gap. |
-| `awards.py` `CUTS` | The cuts that have a campaign medal and count for Full Muster | Add yours, with True while it is experimental. |
+| `awards.py` `CUTS` | The cuts that have a campaign medal and count for Full Muster | Add yours, with True while it is experimental, and add the day after the planned release to `CUT_ADDED` (never an earlier day), so an earned Full Muster is kept. If the release slips, move the date. |
 | `awards.py` `_rest_needed` | For a trophy, only a cut id that starts with `pork` must rest at least 3 min | Check it for a cut with a `safe_temp_f`. |
 | `README.md`, `site/index.html` | A sentence that names the cuts | Add yours. To show a new shape in the site's 3D viewer, also add it to `MODELS` in `site/build.py` and the list in `site/site.js`. |
 
@@ -259,10 +272,9 @@ boxes to a small and a large piece.
 
 ## 7. Fixtures and tests
 
-1. Run `python web/fixtures/make_fixtures.py`. Commit `web/fixtures/profiles.json`. Commit `state.json` and
-   `cook_timeline.json` only if something other than the last digits changed (#42); otherwise
-   `git checkout web/fixtures/state.json web/fixtures/cook_timeline.json`. Always run
-   `git checkout web/fixtures/overview.json`: the script rewrites it without its sample alerts (`attention`).
+1. Run `python web/fixtures/make_fixtures.py`. Commit `web/fixtures/profiles.json`. Commit `state.json`,
+   `overview.json` and `cook_timeline.json` only if something other than the last digits changed (#42); otherwise
+   restore them with `git checkout`.
 2. Add tests to `tests/test_engine.py`. `test_profile_is_valid` covers every profile by itself. For a
    variation, add to `test_profiles_differ_the_way_they_say`. For a new cut, write the equivalent of the
    `test_chicken_*` tests that apply:
@@ -305,7 +317,7 @@ Send-Api '/api/command' @{ cmd = 'in'; t = (Get-Ago 60) }
 Send-Api '/api/command' @{ cmd = 'reading'; args = @{ probe = 'm'; temp_f = 112 }; t = (Get-Ago 15) }
 Send-Api '/api/command' @{ cmd = 'reading'; args = @{ probe = 'm'; temp_f = 130 } }
 Start-Sleep 3   # the prediction is updated shortly after the command
-(Invoke-RestMethod "$base/api/state").prediction.notes
+(Invoke-RestMethod "$base/api/state").prediction.notes.text
 ```
 
 Continue with `pull`, a reading below and one above the safe temperature, and `done`
@@ -346,7 +358,7 @@ Fill in the template. As well as the points in [AGENTS.md](../AGENTS.md), includ
 ## Checklist
 
 - [ ] Kind A, B or C decided; nothing from kind D needed
-- [ ] New cut: roundness 0.62-1, p50 inside published times
+- [ ] New cut: roundness 0.62-1 (or a `taper` from logged roasts), p50 inside published times
 - [ ] `profile_check` run for three sizes, with no unexplained `CHECK` line
 - [ ] Sources noted; `safe_temp_f` and `carryover_f` set, or a maintainer agreed to leave them out
 - [ ] Every pull option reaches `safe_temp_f` after carryover

@@ -15,8 +15,9 @@ from ..cli import DEFAULT_RTL433_EXE
 from ..ingest.rtl433 import setup_logging
 from ..store import CookStore
 from .app import Hub, create_app
+from .debrief_routes import data_folder
 from .guard import allowed_from_env, parse_allowed
-from .launch import base_url, in_container, keep_awake, open_when_ready, port_in_use, unfinished_cooks
+from .launch import base_url, bind_names, in_container, keep_awake, open_when_ready, port_in_use, serve, unfinished_cooks
 from .sim_rtl433 import SCENARIOS as SIM_SCENARIOS
 from .sim_rtl433 import main as sim_main
 
@@ -61,7 +62,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="--radio-sim: packets this many times as often (default 1). The app's own time limits stay in "
                          "real time, so a probe only goes stale and the battery-change question only appears at speed 1 "
                          "or so (the question takes 10 real minutes)")
-    ap.add_argument("--probes", default=None, help="probe map from `discover` (default data/probes.json)")
+    ap.add_argument("--probes", default=None, help="probe map from `discover` (default data/probes.json, which the Probes page makes "
+                    "when there is none)")
     ap.add_argument("--gain", type=float)
     ap.add_argument("--demo", action="store_true", help="synthetic cook on a virtual clock")
     ap.add_argument("--replay", metavar="COOK_ID", help="replay a recorded cook on a virtual clock")
@@ -72,6 +74,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="demo: how many simulated cooks, on one clock (2: a rib roast and a top loin)")
     ap.add_argument("--shared-oven", action="store_true",
                     help="demo with --cooks 2: both cooks in one oven, sharing its air probe")
+    ap.add_argument("--history", action="store_true",
+                    help="demo: also make a year of simulated past cooks, for Past cooks, the Record and Notifications")
     ap.add_argument("--resume", nargs="*", metavar="COOK_ID",
                     help="resume these cooks (default: the most recent one)")
     ap.add_argument("--ask-resume", action="store_true",
@@ -83,12 +87,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--allow-host", action="append", default=[], metavar="NAME",
                     help="also answer to this host name (repeatable; a leading *. matches a domain). IP addresses, "
                          "localhost and local names (.local, .lan, .home, .internal) always work. Also ROAST_ALLOWED_HOSTS")
-    ap.add_argument("--key", default=os.environ.get("ROAST_KEY"), help=argparse.SUPPRESS)
+    # Trimmed like the page trims it; argparse does the same to the default. Blank is empty: Hub makes a random key.
+    ap.add_argument("--key", type=str.strip, default=os.environ.get("ROAST_KEY"), help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.cooks != 1 and not a.demo:
         ap.error("--cooks is for --demo")
     if a.shared_oven and a.cooks < 2:
         ap.error("--shared-oven needs --demo --cooks 2")
+    if a.history and not a.demo:
+        ap.error("--history is for --demo")
     if a.radio_sim and (a.demo or a.replay or a.radio):
         ap.error("--radio-sim is a radio of its own: not with --radio, --demo or --replay")
     if a.sim_speed is not None and not a.radio_sim:
@@ -111,11 +118,17 @@ def main(argv: list[str] | None = None) -> int:
               "\n    Use that one, or close it first.")
         return 1
 
-    import uvicorn
     if a.demo or a.replay:
         from .demo import demo_driver, multi_demo_driver, replay_driver
         tmp = tempfile.mkdtemp(prefix="roastcmd-")
-        store = CookStore(a.data if a.demo and a.data else tmp)
+        store = CookStore(a.data if a.demo and a.data else Path(tmp) / "cooks")   # ovens are saved beside the cooks folder
+        if a.history:
+            from .demo_history import add_history
+            try:
+                add_history(store, say=lambda text: print(text, flush=True))
+            except ValueError as e:
+                print(f"  ! {e}")
+                return 1
         hub = Hub(store, mode="demo" if a.demo else "replay", key=a.key)
         if a.demo and a.cooks > 1:
             hub.driver = multi_demo_driver(hub, store, a.seed, a.speed, a.loop, a.shared_oven)
@@ -134,7 +147,9 @@ def main(argv: list[str] | None = None) -> int:
             if cids and not input(f"Resume unfinished cook{'s' if len(cids) > 1 else ''} {', '.join(cids)}? "
                                   "(y/n) [y]: ").strip().lower().startswith("n"):
                 a.resume = cids
-        radio = {"exe": a.exe, "probes": a.probes or "data/probes.json", "gain": a.gain} if a.radio else None
+        # With no --probes, a missing data/probes.json is a new setup: the Probes page fills it. A path given here must exist.
+        radio = {"exe": a.exe, "probes": a.probes or "data/probes.json", "gain": a.gain,
+                 "new_ok": a.probes is None} if a.radio else None
         if a.radio_args and radio:
             radio["args"] = split_args(a.radio_args)
         if a.radio_sim:
@@ -143,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
             if sim_tmp:
                 print(f"  its cooks and radio log go in {sim_tmp}, not in data/")
         hub = Hub(store, mode="live", key=a.key, radio=radio)
+        hub.temp_data = sim_tmp is not None
         if a.resume is not None:
             try:
                 for cid in a.resume or [None]:
@@ -150,12 +166,13 @@ def main(argv: list[str] | None = None) -> int:
             except (ValueError, FileNotFoundError) as e:
                 print(f"  ! resume: {e}")
                 return 1
-    app = create_app(hub, allow_hosts=parse_allowed(*a.allow_host) + allowed_from_env())
+    app = create_app(hub, allow_hosts=bind_names(a.host) + parse_allowed(*a.allow_host) + allowed_from_env())
     container = in_container()
     base = base_url(a.host, a.port, lan_ip() if a.host in ("0.0.0.0", "::") and not container else "", container,
                     os.environ.get("ROAST_PUBLIC_URL", ""))
+    folder = data_folder(hub, len(store.list_cooks()))
     print(f"Roast Command server ({hub.mode}{f', {a.speed:g}x' if hub.mode != 'live' else ''})"
-          f"  cooks in {store.root}")
+          f"  cooks in {folder['path']}" + ("  (new: no cooks or saved ovens in it yet)" if folder["new"] else ""))
     print(f"  view:    {base}")
     print(f"  control: {base}?key={hub.key}")
     for cid in hub.cook_ids():
@@ -165,12 +182,12 @@ def main(argv: list[str] | None = None) -> int:
         local = "localhost" if a.host in ("0.0.0.0", "::") else a.host
         open_when_ready(f"http://{local}:{a.port}/?key={hub.key}", a.port)
     if hub.mode != "live" or a.allow_sleep:
-        uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
+        serve(app, a.host, a.port)
         return 0
     with keep_awake() as awake:
         print("  This PC will stay awake while this window is open." if awake else
               "  ! Couldn't keep the PC awake: turn off sleep in Windows settings for the cook.", flush=True)
-        uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
+        serve(app, a.host, a.port)
     return 0
 
 

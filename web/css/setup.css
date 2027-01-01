@@ -1,17 +1,14 @@
 :root{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 var(--font);overflow-x:clip}
-header{display:flex;align-items:center;gap:20px;padding:14px max(2vw,16px);border-bottom:1px solid var(--line);flex-wrap:wrap}
-.logo{display:flex;align-items:center;gap:.6em;font-weight:700;font-size:22px}
-.logo svg{width:30px;height:30px}
-header .sp{flex:1}
-.chip{padding:.3em .9em;border-radius:99px;background:var(--rc-tint-info);color:var(--rc-status-info);border:1px solid var(--rc-edge-info);font-weight:700}
+.rc-header{gap:20px}
+.rc-logo{white-space:normal}
 main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:16px;padding:16px max(2vw,16px);max-width:1600px;margin:0 auto}
 .p{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:20px 22px}
 h1{font-size:clamp(28px,3vw,44px);line-height:1.05;margin:0 0 6px}
-h2{font-size:15px;color:var(--ink2);font-weight:600;margin:0 0 12px}
 .sub{color:var(--ink2);margin:0 0 18px}
+.dataline{margin:-8px 0 14px;overflow-wrap:anywhere}.dataline code{color:var(--ink2)}
+.datanew{margin:0 0 18px;padding:10px 12px;border:1px solid var(--rc-edge-warn);border-left-width:5px;border-radius:5px;background:var(--rc-tint-warn);color:var(--ink);font-size:15px;line-height:1.35;overflow-wrap:anywhere}
 .f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
 label,.fld{display:flex;flex-direction:column;gap:6px;color:var(--ink2);font-size:15px;font-weight:600}
 .in{display:flex;align-items:stretch;background:var(--panel2);border:1px solid var(--line);border-radius:5px}
@@ -26,21 +23,24 @@ select option{background:var(--panel2)}
 /* weight: decimal pounds, or pounds and ounces, with the toggle beside the boxes, or under them where there is no room */
 .wtrow{display:flex;flex-wrap:wrap;gap:8px 12px}
 .wtrow .in{flex:1 1 200px}
-.wtrow .seg{flex:0 1 170px}
-.wtrow .seg [data-u=lb_oz]{flex:1.6}
+.wtrow .rc-choice{flex:0 1 170px}
+.wtrow .rc-choice [data-u=lb_oz]{flex:1.6}
 .wt span+input{border-left:1px solid var(--line)}
 .wt .in span{flex:none;padding:0 8px}
 .wt input{padding:10px 6px 10px 8px;appearance:textfield;-moz-appearance:textfield}.wt input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.addrow{display:flex;flex-wrap:wrap;gap:8px 12px}
+.addrow .in{flex:1 1 200px}
+.addrow .in.kind{flex:0 1 130px}
+.addrow button{font:600 16px var(--font);min-height:48px;padding:0 18px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:5px;cursor:pointer}
+.addrow button:disabled{color:var(--ink3);cursor:default}
 .measure{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:12px 14px}
 .measure svg{width:180px;height:auto}
 .measure p{margin:0 0 .4em;color:var(--ink2);font-size:15px}
 .measure b{color:var(--ink)}
-.seg{display:flex;border:1px solid var(--line);border-radius:5px;overflow:hidden}
-.seg button{flex:1;font:600 16px var(--font);min-height:48px;background:var(--panel2);color:var(--ink2);border:0;border-right:1px solid var(--line);cursor:pointer;padding:0 6px}
-.seg button:last-child{border-right:0}
-.seg button[data-v=custom]{flex:1.6}
-.seg button[aria-pressed=true]{background:var(--rc-tint-info);color:var(--ink);box-shadow:inset 0 -3px 0 var(--p1)}
-button:focus-visible,select:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+/* the look of a segmented choice here; its structure is in components.css */
+.rc-choice>button{font:600 16px var(--font);background:var(--panel2);color:var(--ink2);cursor:pointer;padding:0 6px}
+#pull [data-v=custom]{flex:1.6}
+select:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 details{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
 summary{cursor:pointer;color:var(--ink2);font-weight:600;min-height:32px}
 
@@ -60,14 +60,16 @@ summary{cursor:pointer;color:var(--ink2);font-weight:600;min-height:32px}
 .range .med{position:absolute;top:4px;width:3px;height:26px;background:var(--ink);margin-left:-1.5px;border-radius:2px}
 .rl{display:flex;justify-content:space-between;color:var(--ink3);font-size:14px}
 .sched{display:grid;gap:0}
-.row{display:grid;grid-template-columns:5.2em 18px minmax(0,1fr);gap:12px;align-items:start;padding:6px 0}
+.row{position:relative;display:grid;grid-template-columns:5.2em 18px minmax(0,1fr);gap:12px;align-items:start;padding:6px 0}
 .row time{font-weight:700;font-size:20px;text-align:right;font-variant-numeric:tabular-nums}
-.row .dot{width:14px;height:14px;border-radius:50%;margin-top:6px;background:var(--panel2);border:2px solid var(--ink3);position:relative}
-.row:not(:last-child) .dot::after{content:"";position:absolute;left:4px;top:14px;width:2px;height:calc(100% + 30px);background:var(--line)}
+.row .dot{width:14px;height:14px;border-radius:50%;margin-top:6px;background:var(--panel2);border:2px solid var(--ink3)}
+/* the line from this dot to the next one, however tall the entry is */
+.row:not(:last-child)::after{content:"";position:absolute;left:calc(5.2em + 18px);top:26px;bottom:-12px;width:2px;background:var(--line)}
 .row b{font-size:18px}
 .row span{display:block;color:var(--ink3);font-size:15px}
+.ev+.ev{margin-top:6px}   /* events at the same time share an entry (#126) */
 .row.key .dot{background:var(--p1);border-color:var(--p1)}
-.row.dl time,.row.dl b{color:var(--warn)}
+.row.dl time,.ev.dl b{color:var(--warn)}
 .row.dl .dot{border-color:var(--warn)}
 .row.din .dot{background:var(--good);border-color:var(--good)}
 .go{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
@@ -112,3 +114,15 @@ a.back{color:var(--ink2);text-decoration:none;font-weight:600}
 .pk .mv{color:var(--rc-status-info);font-size:14px}
 .pk.none{margin-top:12px;border-style:dashed}
 .need{margin:8px 0 0;color:var(--warn);font-weight:600}
+/* systems check (#603): one line per item, in words as well as color */
+.syscheck .top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.syscheck button{font:600 15px var(--font);min-height:44px;padding:0 1em;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.syscheck .sum{margin:4px 0 8px;font-weight:700;font-size:18px}
+.syscheck ul{list-style:none;margin:0;padding:0}
+.syscheck li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:8px 0;border-top:1px solid var(--line)}
+.syscheck li b{overflow-wrap:anywhere}
+.syscheck li small{grid-column:1/-1;color:var(--ink2);font-size:15px;overflow-wrap:anywhere}
+.syscheck .state{font-weight:700;font-size:14px;white-space:nowrap}
+.syscheck .ok .state,.syscheck .sum.ok{color:var(--good)}
+.syscheck .warn .state,.syscheck .sum.warn{color:var(--warn)}
+.syscheck .off .state,.syscheck .sum.off{color:var(--ink3)}

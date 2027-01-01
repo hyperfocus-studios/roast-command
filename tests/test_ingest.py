@@ -9,7 +9,10 @@ from __future__ import annotations
 import io
 import json
 import logging
+import os
+import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -336,6 +339,109 @@ def test_a_radio_that_has_printed_nothing_yet_is_left_alone(pm, caplog):
 def test_the_silence_watchdog_can_be_turned_off(pm):
     src = Rtl433Source(pm, silence_timeout_s=None, max_restarts=0, **_fake())
     assert len(list(src.iter_messages())) > 0
+
+
+# ---------------------------------------------------------------- a child that ends with this program (#274)
+
+# stands in for rtl_433: notes its pid, then the first run does what `how` says and any later run just stays
+STAYS = """import os, sys, time
+pids, how = sys.argv[1:]
+first = not os.path.exists(pids)
+with open(pids, "a") as f:
+    f.write(f"{os.getpid()}\\n")
+if first and how == "exits":
+    sys.exit(3)
+if first and how == "goes silent":
+    print("{}", flush=True)
+time.sleep(60)
+"""
+LISTENS = """import sys
+from roastcmd.ingest.rtl433 import ProbeMap, Rtl433Source
+list(Rtl433Source(ProbeMap(), exe=sys.executable, args=sys.argv[1:], restart_delay_s=0, silence_timeout_s=0.5))
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows ties the child to its parent")
+@pytest.mark.parametrize("how, runs", [("stays", 1), ("exits", 2), ("goes silent", 2)])
+def test_rtl433_ends_when_its_parent_is_killed_also_after_a_restart(tmp_path, how, runs):
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype, k.OpenProcess.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    script, pids = tmp_path / "stays.py", tmp_path / "pids"
+    script.write_text(STAYS)
+    root = str(Path(rtl433.__file__).parents[2])
+    parent = subprocess.Popen([sys.executable, "-c", LISTENS, str(script), str(pids), how], stdin=subprocess.DEVNULL,
+                              env={**os.environ, "PYTHONPATH": root})
+    child = None
+    try:
+        deadline = time.monotonic() + 30
+        started: list[str] = []
+        while len(started) < runs and time.monotonic() < deadline:
+            time.sleep(0.05)
+            started = pids.read_text().split("\n")[:-1] if pids.exists() else []
+        assert len(started) == runs
+        # a handle, not the pid: it stays this process even after it ends. SYNCHRONIZE | PROCESS_TERMINATE
+        child = k.OpenProcess(0x100000 | 0x1, False, int(started[-1]))
+        assert child and k.WaitForSingleObject(child, 500) == 0x102   # WAIT_TIMEOUT: it is running
+        parent.kill()                                                # TerminateProcess: no chance to clean up
+        parent.wait(10)
+        assert k.WaitForSingleObject(child, 10_000) == 0, "the child outlived its parent"
+    finally:
+        parent.kill()
+        parent.wait(10)
+        if child:
+            k.TerminateProcess(child, 1)                             # only matters when the test failed
+            k.CloseHandle(child)
+
+
+def test_every_restart_ties_the_new_child(pm, monkeypatch):
+    tied: list[int] = []
+    monkeypatch.setattr(rtl433.childguard, "tie_to_parent", lambda proc: tied.append(proc.pid) or True)
+    list(Rtl433Source(pm, max_restarts=2, restart_delay_s=0, **_fake(exit_code=3)))
+    assert len(tied) == 3
+
+
+def _refuses(proc):
+    return False
+
+
+def _breaks(proc):
+    raise AttributeError("_handle")   # what a stand-in for Popen without a process handle gives
+
+
+@pytest.mark.parametrize("tie", [_refuses, _breaks])
+def test_a_child_that_cannot_be_tied_still_runs(pm, monkeypatch, tie):
+    monkeypatch.setattr(rtl433.childguard, "tie_to_parent", tie)
+    assert len(list(Rtl433Source(pm, max_restarts=0, **_fake()))) == 7
+
+
+class _StandIn:
+    pid = 1
+
+    def __init__(self, code=None):
+        self.code = code
+
+    def poll(self):
+        return self.code
+
+
+@pytest.mark.parametrize("platform, tie, code, warns", [
+    ("win32", _refuses, None, True),
+    ("win32", _breaks, None, True),
+    ("win32", _refuses, 1, False),       # it had ended already, so there was nothing to tie
+    ("darwin", _refuses, None, False),   # never tied there: not worth a warning on every start
+    ("linux", _refuses, None, False),
+])
+def test_an_untied_child_is_logged_on_windows_only(monkeypatch, caplog, platform, tie, code, warns):
+    monkeypatch.setattr(rtl433.childguard, "tie_to_parent", tie)
+    monkeypatch.setattr(rtl433.sys, "platform", platform)
+    with caplog.at_level("WARNING", logger="roastcmd.ingest.rtl433"):
+        Rtl433Source._tie(_StandIn(code))
+    assert any("could not be tied" in r.getMessage() for r in caplog.records) == warns
 
 
 def test_subprocess_missing_exe(pm):

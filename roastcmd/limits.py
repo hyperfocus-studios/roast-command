@@ -7,11 +7,14 @@ always resumes.
 from __future__ import annotations
 
 import math
+import unicodedata
+from collections.abc import Collection
 from datetime import datetime, timedelta
 from typing import Any
 
-from .models import CookPlan, Roast
+from .models import CUT_QUALITIES, CookPlan, CrewMember, Phase, Roast
 from .profiles import CUTS, cut_name, safe_temp_f, serve_rise_share
+from .words import clock
 
 PULL_TEMP_F = (90, 210)
 SETPOINT_F = (60, 700)       # 60-ish allows logging "oven off" as room temperature
@@ -24,7 +27,48 @@ ROAST_LIMITS = {"weight_lb": (0.5, 60), "length_in": (1, 60), "girth_in": (4, 80
 PLAN_LIMITS = {"pull_temp_f": PULL_TEMP_F, "serve_temp_f": PULL_TEMP_F, "low_oven_f": SETPOINT_F,
                "oven_min_f": SETPOINT_F, "oven_max_f": SETPOINT_F, "sear_oven_f": SETPOINT_F, "rest_min": MINUTES,
                "sear_preheat_min": MINUTES, "sear_min": MINUTES, "buffer_min": MINUTES}
+COOKER_PHASES = (Phase.LOW_ROAST, Phase.SEAR_PREHEAT, Phase.SEAR)   # the phases that can name a cooker
 OPTIONAL = ("ribs", "start_temp_f", "serve_temp_f")
+CREW_MAX = 12
+NAME_MAX = 40
+
+
+JOINERS = "\u200c\u200d"   # zero-width non-joiner and joiner: Persian names and joined emoji need them
+
+
+def _bad_char(c: str) -> bool:
+    return unicodedata.category(c).startswith("C") and c not in JOINERS
+
+
+def clean_name(name: Any) -> str | None:
+    """A name as it is kept (one line, single spaces), or None if it can't be one."""
+    if not isinstance(name, str):
+        return None
+    name = " ".join(name.split())
+    if not name or len(name) > NAME_MAX or any(_bad_char(c) for c in name):
+        return None
+    return name
+
+
+def check_crew(crew: Any) -> tuple[CrewMember, ...]:
+    """The crew a person gives, as `CrewMember`s. ValueError, saying why, for anything else.
+    Names are labels only: no more than CREW_MAX of them, NAME_MAX characters each, once each (capital letters don't count).
+    Only a person typing or posting a list is held to this; a saved or imported file is read by `store.crew_from_list`."""
+    if not isinstance(crew, (list, tuple)):
+        raise ValueError("crew must be a list of people")
+    if len(crew) > CREW_MAX:
+        raise ValueError(f"crew can have at most {CREW_MAX} people")
+    out: list[CrewMember] = []
+    for p in crew:
+        if not isinstance(p, dict) or not set(p) <= {"name"}:
+            raise ValueError("each person needs a name")
+        name = clean_name(p.get("name"))
+        if name is None:
+            raise ValueError(f"a name must be 1 to {NAME_MAX} characters of plain text")
+        if any(m.name.casefold() == name.casefold() for m in out):
+            raise ValueError(f"{name} is listed twice")
+        out.append(CrewMember(name))
+    return tuple(out)
 
 
 def check_number(name: str, v: Any, limits: tuple[float, float]) -> None:
@@ -37,8 +81,8 @@ def check_number(name: str, v: Any, limits: tuple[float, float]) -> None:
                          else f"{name} must be a finite number")
 
 
-def check_cook(roast: Roast, plan: CookPlan) -> None:
-    """Raise ValueError, naming the field, if these cannot describe a new cook."""
+def check_cook(roast: Roast, plan: CookPlan, cooker_ids: Collection[str] = ()) -> None:
+    """Raise ValueError, naming the field, if these cannot describe a new cook. `cooker_ids`: the saved cookers."""
     for obj, limits in ((roast, ROAST_LIMITS), (plan, PLAN_LIMITS)):
         for name, lim in limits.items():
             v = getattr(obj, name)
@@ -46,6 +90,8 @@ def check_cook(roast: Roast, plan: CookPlan) -> None:
                 check_number(name, v, lim)
     if plan.serve_temp_f is not None:
         check_serve_temp(roast.cut, plan.serve_temp_f)
+    if roast.cut_quality not in CUT_QUALITIES:
+        raise ValueError(f"cut_quality must be one of {', '.join(CUT_QUALITIES)}, not {roast.cut_quality!r}")
     for obj, name in ((roast, "bone_in"), (plan, "convection"), (plan, "cold_start"),
                       (plan, "rest_uncovered")):
         if not isinstance(getattr(obj, name), bool):
@@ -54,8 +100,11 @@ def check_cook(roast: Roast, plan: CookPlan) -> None:
         raise ValueError("oven_min_f is above oven_max_f")
     if plan.dinner_time is not None and not isinstance(plan.dinner_time, datetime):
         raise ValueError("dinner_time must be a time")
-    if plan.cookers != ():  # no cooker records to check the ids against yet (#22)
-        raise ValueError("cookers cannot be set yet")
+    for phase, cooker_id in plan.cookers:
+        if phase not in COOKER_PHASES:
+            raise ValueError(f"cookers: {phase.value} is not spent in a cooker")
+        if cooker_id not in cooker_ids:
+            raise ValueError(f"cookers: there is no saved cooker {cooker_id!r}")
 
 
 def check_serve_temp(cut: str, f: float) -> None:
@@ -74,6 +123,6 @@ def check_when(t: datetime, now: datetime) -> None:
     """Raise ValueError for an entry time in the future or too long ago. The engine simulates every
     minute since the roast went in, so a wrong year would take gigabytes and never finish."""
     if t > now + MAX_FUTURE:
-        raise ValueError(f"{t:%H:%M} is in the future")
+        raise ValueError(f"{clock(t)} is in the future")
     if t < now - MAX_BACKDATE:
-        raise ValueError(f"{t:%Y-%m-%d %H:%M} is more than {MAX_BACKDATE.total_seconds() / 3600:.0f} hours ago")
+        raise ValueError(f"{t:%Y-%m-%d} {clock(t)} is more than {MAX_BACKDATE.total_seconds() / 3600:.0f} hours ago")

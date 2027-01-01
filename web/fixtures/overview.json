@@ -40,7 +40,7 @@
     "2026-12-24_1340_xmas"
    ],
    "last_seen": "2026-12-24T16:11:09-08:00",
-   "last_temp_f": 244.7
+   "last_temp_f": 259.7
   },
   {
    "probe_id": "tp08s-3",
@@ -85,6 +85,7 @@
   {
    "cook_id": "2026-12-24_1340_xmas",
    "name": "Prime rib, medium-rare",
+   "tag": null,
    "phase": "low_roast",
    "profile": {
     "id": "prime-rib-cold-start",
@@ -93,16 +94,19 @@
     "cut_name": "prime rib",
     "safe_temp_f": null,
     "safe_spot": "the thickest part",
+    "safe_two_spots": false,
+    "can_serve_temp": true,
     "visual": "rib_roast"
    },
    "meat_f": 85.7,
-   "oven_f": 244.7,
+   "oven_f": 259.7,
    "oven_setpoint_f": 250.0,
    "pull_temp_f": 118.0,
+   "serve_temp_f": null,
    "status": "on_track",
-   "pull_time": "2026-12-24T18:00:02.167576-08:00",
+   "pull_time": "2026-12-24T17:58:46.125300-08:00",
    "pull_due": null,
-   "dinner_ready_time": "2026-12-24T18:40:02.167576-08:00",
+   "dinner_ready_time": "2026-12-24T18:38:46.125300-08:00",
    "probe_ids": [
     "tp08s-1",
     "tp08s-2",
@@ -113,6 +117,7 @@
   {
    "cook_id": "2026-12-24_1455_loin",
    "name": "Top loin, low and slow",
+   "tag": null,
    "phase": "low_roast",
    "profile": {
     "id": "top-loin-low-slow",
@@ -121,12 +126,15 @@
     "cut_name": "top loin roast",
     "safe_temp_f": null,
     "safe_spot": "the thickest part",
+    "safe_two_spots": false,
+    "can_serve_temp": true,
     "visual": "top_loin"
    },
    "meat_f": 104.3,
    "oven_f": 226.0,
    "oven_setpoint_f": 225.0,
    "pull_temp_f": 125.0,
+   "serve_temp_f": null,
    "status": "behind",
    "pull_time": "2026-12-24T18:10:00-08:00",
    "pull_due": null,
@@ -138,7 +146,7 @@
    ],
    "attention": {
     "level": "warn",
-    "id": "2026-12-24_1700_loin/n7",
+    "id": "2026-12-24_1455_loin/n7",
     "t": "2026-12-24T16:05:00-08:00"
    }
   }

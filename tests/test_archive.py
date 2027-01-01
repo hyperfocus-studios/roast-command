@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from roastcmd import archive, cli, debrief, notices
+from roastcmd import archive, cli, debrief, notices, timed_notes
 from roastcmd.archive import ArchiveError, TooLarge, export_cook, import_cook, is_imported, own_cooks
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
 from roastcmd.profiles import plan_for
@@ -483,7 +483,7 @@ def test_bad_contents(tmp_path, good, name, kw, match):
 
 
 @pytest.mark.parametrize("name", ["roast.json", "plan.json", "readings.jsonl", "events.jsonl", "predictions.jsonl",
-                                  "rtl433_raw.jsonl", "export.json", "notices.jsonl"])
+                                  "rtl433_raw.jsonl", "export.json", "notices.jsonl", "plans.jsonl"])
 @pytest.mark.parametrize("data", [b"[1]", b"5", b"{", b"\xff\xfe{}", b'{"a": 1e999}', b'{"a":' + b"[" * 30000],
                          ids=["list", "number", "torn", "not-utf8", "overflow", "deep"])
 def test_bad_json_in_any_file(tmp_path, good, name, data):
@@ -599,8 +599,11 @@ def test_import_leaves_the_live_cook_alone(live, good):
     assert c.post("/api/cook/resume", json={}, headers=AUTH).json()["cook_id"] == cid
 
 
-def test_importing_alerts_sends_and_sounds_nothing(live, good):
+def test_importing_alerts_sends_and_sounds_nothing(live, good, monkeypatch):
     c, hub = live
+    # The tick runs a forecast, which rightly warns that this cook's last reading is old. Stopped, so that only the
+    # import can add an alert here.
+    monkeypatch.setattr(hub, "_tick", lambda: None)
     cid = make_cook(hub.store)
     hub.resume(cid)
     queued = list(hub._notices)   # what the next tick sends to the pages, and keeps
@@ -639,3 +642,112 @@ def test_command_line(tmp_path, capsys):
     (tmp_path / "bad.zip").write_bytes(b"no")
     assert archive.main(["import", str(tmp_path / "bad.zip"), "--data", str(tmp_path / "b")]) == 1
     assert archive.main(["import", str(tmp_path / "none.zip"), "--data", str(tmp_path / "b")]) == 1
+
+
+# ---------------------------------------------------------------------- plan history (#132)
+
+def plan_change(**kw):
+    return {"t": T0.isoformat(), "field": "rest_min", "old": 30.0, "new": 45.0, "by": "cook", **kw}
+
+
+def test_the_plan_history_travels_with_the_cook(tmp_path):
+    src, dst = CookStore(tmp_path / "a"), CookStore(tmp_path / "b")
+    cid = make_cook(src)
+    names = lambda: zipfile.ZipFile(io.BytesIO(export_cook(src, cid))).namelist()   # noqa: E731
+    assert archive.PLANS not in names()              # the plan never changed: a version from before can import it
+    s = CookSession(src, cid, src.load_engine(cid))
+    s.set_rest_min(45)
+    s.set_dinner(NOW + timedelta(hours=4))
+    s.set_serve_temp(130)
+    import_cook(dst, export_cook(src, cid))
+    saved = (src.path(cid) / archive.PLANS).read_bytes()
+    assert (dst.path(cid) / archive.PLANS).read_bytes() == saved and saved.count(b"\n") == 3
+
+
+def test_damaged_plan_changes_do_not_stop_an_export(tmp_path):
+    src, dst = CookStore(tmp_path / "a"), CookStore(tmp_path / "b")
+    cid = make_cook(src)
+    fine = json.dumps(plan_change()).encode()
+    (src.path(cid) / archive.PLANS).write_bytes(b"\n".join([b'{"t": "2', b"\xff", json.dumps(plan_change(t=NAIVE)).encode(), fine]))
+    import_cook(dst, export_cook(src, cid))
+    assert (dst.path(cid) / archive.PLANS).read_bytes() == fine + b"\n"
+    (src.path(cid) / archive.PLANS).write_bytes(b"{")
+    assert archive.PLANS not in zipfile.ZipFile(io.BytesIO(export_cook(src, cid))).namelist()
+
+
+@pytest.mark.parametrize("kw", [
+    {"field": "dinner_time", "old": None, "new": T0.isoformat()}, {"field": "serve_temp_f", "old": None, "new": 130.0},
+    {"field": "cookers", "old": None, "new": {"sear": "oven"}}, {"field": "convection", "old": False, "new": True},
+    {"field": "from_a_later_version", "old": None, "new": "x", "more": 1}])
+def test_good_plan_changes_are_imported(tmp_path, good, kw):
+    line = json.dumps(plan_change(**kw)).encode()
+    store = CookStore(tmp_path)
+    cid = import_cook(store, zipped({**good[0], archive.PLANS: line})).cook_id
+    assert (store.path(cid) / archive.PLANS).read_bytes() == line
+
+
+@pytest.mark.parametrize("kw", [
+    {"t": NAIVE}, {"t": None}, {"t": "2099-01-01T00:00:00+00:00"}, {"field": 5}, {"field": ""}, {"by": [1]}, {"new": None},
+    {"new": 9000}, {"new": "45"}, {"field": "dinner_time", "new": NAIVE}, {"field": "dinner_time", "old": None, "new": 5},
+    {"field": "cookers", "old": None, "new": {"sear": 5}}, {"field": "profile", "old": None, "new": "x" * 2000},
+    {"field": "profile", "old": None, "new": [1]}])
+def test_bad_plan_changes_are_refused(tmp_path, good, kw):
+    refused(tmp_path, zipped({**good[0], archive.PLANS: json.dumps(plan_change(**kw)).encode()}), "plans.jsonl line 1")
+
+
+@pytest.mark.parametrize("gone", ["t", "field", "old", "new", "by"])
+def test_a_plan_change_without_a_part_is_refused(tmp_path, good, gone):
+    line = {k: v for k, v in plan_change().items() if k != gone}
+    refused(tmp_path, zipped({**good[0], archive.PLANS: json.dumps(line).encode()}), f"'{gone}' is missing")
+
+
+# ---------------------------------------------------------------------- timed notes (#463)
+
+def timed(m, text, nid):
+    return {"id": nid, "t": (T0 + timedelta(minutes=m)).isoformat(), "text": text}
+
+
+def test_timed_notes_travel_with_the_cook(tmp_path):
+    src, dst = CookStore(tmp_path / "a"), CookStore(tmp_path / "b")
+    cid = make_cook(src)
+    names = lambda: zipfile.ZipFile(io.BytesIO(export_cook(src, cid))).namelist()   # noqa: E731
+    assert archive.TIMED_NOTES not in names()                                       # none written yet
+    now = T0 + timedelta(days=1)
+    timed_notes.save(src.path(cid), timed(30, "added water", "n-1"), None, now)
+    timed_notes.save(src.path(cid), timed(10, "two\nlines \u2028 °F", "n-2"), None, now)
+    import_cook(dst, export_cook(src, cid))
+    assert (dst.path(cid) / archive.TIMED_NOTES).read_bytes() == (src.path(cid) / archive.TIMED_NOTES).read_bytes()
+    assert [x for x in debrief.debrief(dst, cid)["log"] if x["kind"] == "note"] == debrief.log_notes(timed_notes.read(src.path(cid)))
+    assert [n["text"] for n in timed_notes.read(dst.path(cid))] == ["two\nlines \u2028 °F", "added water"]
+    for n in (timed(30, "added water", "n-1"), timed(10, "two\nlines \u2028 °F", "n-2")):
+        timed_notes.delete(src.path(cid), n["id"], n)
+    assert archive.TIMED_NOTES not in names()        # so a version from before them can import it again
+
+
+def test_a_damaged_timed_note_does_not_stop_an_export(tmp_path):
+    src, dst = CookStore(tmp_path / "a"), CookStore(tmp_path / "b")
+    cid = make_cook(src)
+    good_line = json.dumps(timed(5, "fine", "n-1")).encode()
+    far = json.dumps({**timed(5, "far", "n-2"), "t": "2090-01-01T00:00:00+00:00"}).encode()
+    (src.path(cid) / archive.TIMED_NOTES).write_bytes(b"\n".join([b'{"id": "n', b"\xff", far, good_line]))
+    import_cook(dst, export_cook(src, cid))
+    assert (dst.path(cid) / archive.TIMED_NOTES).read_bytes() == good_line + b"\n"
+
+
+def test_an_import_without_timed_notes_has_none(tmp_path, good):
+    store = CookStore(tmp_path)
+    assert archive.TIMED_NOTES not in good[0]
+    cid = import_cook(store, zipped(good[0])).cook_id
+    assert not (store.path(cid) / archive.TIMED_NOTES).exists() and debrief.debrief(store, cid)["log"]
+
+
+@pytest.mark.parametrize("change", [{"id": "../x"}, {"text": ""}, {"text": "a" * 1001}, {"text": 5}, {"t": "2026-12-19T12:00:00"}, {"t": None},
+                                    {"t": "2090-01-01T00:00:00+00:00"}])
+def test_bad_timed_notes_are_refused(tmp_path, good, change):
+    line = json.dumps({**timed(5, "fine", "n-1"), **change}).encode()
+    refused(tmp_path, zipped({**good[0], archive.TIMED_NOTES: line}), "timed-notes.jsonl line 1")
+
+
+def test_the_longest_timed_notes_fit_in_an_export():
+    line = json.dumps({"id": "n" * 64, "t": T0.isoformat(), "text": "\x01" * timed_notes.MAX_TEXT}, ensure_ascii=False)
+    assert timed_notes.MAX_NOTES * (len(line) + 1) < archive.MAX_FILE[archive.TIMED_NOTES]

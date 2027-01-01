@@ -6,11 +6,14 @@
 data
 tests
 scripts
-scenarios
+scenarios/*
+!scenarios/stories
 review
 mockups
 site
 docs
 *.md
+!THIRD-PARTY-NOTICES.md
 Roast Command.cmd
 .env
+example.env

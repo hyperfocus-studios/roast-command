@@ -1,0 +1,102 @@
+name: Release hotfix start
+
+# One click: prepare a patch release (like 0.2.2) of a version that is already out. The version is the next patch of the
+# newest release line, or of the line you name (like 0.2, to patch an older line). It uses `release/X.Y` if it exists,
+# or creates it from the newest stable tag of that line, sets `__version__`, runs CI and opens a checklist issue.
+# Fixes then go in as cherry-picks (CONTRIBUTING.md, "Release candidates and release branches").
+on:
+  workflow_dispatch:
+    inputs:
+      line:
+        description: "Release line to patch, like 0.2. Leave empty for the newest line"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      LINE: ${{ inputs.line }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # The branch is made from an old tag, which does not have this script: keep a copy from master to run there
+      - name: Keep a copy of the release script
+        shell: bash
+        run: cp scripts/release_branch.py "$RUNNER_TEMP/release_branch.py"
+      - name: Work out the version
+        shell: bash
+        run: |
+          git tag --list 'v*' > "$RUNNER_TEMP/tags.txt"
+          python3 scripts/release_branch.py next-hotfix --tags "$RUNNER_TEMP/tags.txt" --line "$LINE" > "$RUNNER_TEMP/chosen.txt"
+          echo "VERSION=$(sed -n 1p "$RUNNER_TEMP/chosen.txt")" >> "$GITHUB_ENV"
+          sed -n '2,$p' "$RUNNER_TEMP/chosen.txt" > "$RUNNER_TEMP/why.txt"
+          { echo "Version $(sed -n 1p "$RUNNER_TEMP/chosen.txt"), because:"; cat "$RUNNER_TEMP/why.txt"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the version and find where to branch from
+        shell: bash
+        run: |
+          branch="$(python3 scripts/release_branch.py branch "$VERSION")"
+          minor="${branch#release/}"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
+            echo "::error::v$VERSION is already tagged"
+            exit 1
+          fi
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            git fetch --no-tags origin "$branch"
+            base="origin/$branch"
+            git show "$base:roastcmd/__init__.py" > "$RUNNER_TEMP/branch_init.py"
+            if [ "$(python3 scripts/release_branch.py version-of "$RUNNER_TEMP/branch_init.py")" = "$VERSION" ]; then
+              echo "RESUME=1" >> "$GITHUB_ENV"   # an earlier run made the branch and stopped part-way
+            fi
+          else
+            tag="$(git tag --list "v$minor.*" --sort=-v:refname | grep -Ev -- '-rc\.' | head -n 1)"
+            if [ -z "$tag" ]; then
+              echo "::error::no stable v$minor.* tag to branch from. For a new minor version, run 'Release start'."
+              exit 1
+            fi
+            base="$tag"
+          fi
+          # The Release workflow that runs is the one in the tagged commit, so that commit must already have the
+          # release candidate rules, and CI must be startable by hand, or the candidate tag would be refused.
+          if ! git show "$base:.github/workflows/release.yml" 2>/dev/null | grep -q -- '-rc' \
+              || ! git show "$base:.github/workflows/tests.yml" 2>/dev/null | grep -q 'workflow_dispatch'; then
+            echo "::error::$base was made before the release candidate rules (-rc tags and CI that can be started by hand), so tagging a candidate there would be refused. Use 'Release start' for $VERSION (it cuts the branch from master), or cherry-pick the workflow files into the branch first."
+            exit 1
+          fi
+          echo "BRANCH=$branch" >> "$GITHUB_ENV"
+          echo "BASE=$base" >> "$GITHUB_ENV"
+      - name: Create or update the branch and set the version
+        if: env.RESUME != '1'
+        shell: bash
+        run: |
+          git switch -C "$BRANCH" "$BASE"
+          python3 "$RUNNER_TEMP/release_branch.py" set-version "$VERSION" --file roastcmd/__init__.py
+          if ! git diff --quiet; then
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -am "Set the version to $VERSION"
+          fi
+          git push origin "$BRANCH"
+      - name: Run CI on the branch
+        shell: bash
+        run: |
+          gh workflow run tests.yml --ref "$BRANCH"
+          gh workflow run lint.yml --ref "$BRANCH"
+      - name: Open the checklist
+        shell: bash
+        run: |
+          python3 "$RUNNER_TEMP/release_branch.py" checklist "$VERSION" --hotfix --why "$RUNNER_TEMP/why.txt" > checklist.md
+          if gh issue list --state open --search "\"Hotfix $VERSION\" in:title" --json title --jq '.[].title' | grep -qFx "Hotfix $VERSION"; then
+            echo "The checklist issue for $VERSION is already open."
+          else
+            gh issue create --title "Hotfix $VERSION" --body-file checklist.md
+          fi
+          echo "Prepared $BRANCH from $BASE. Next: cherry-pick the fix, then tag v$VERSION-rc.1 (see the issue)." >> "$GITHUB_STEP_SUMMARY"

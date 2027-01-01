@@ -30,7 +30,7 @@ from .profiles import CUTS, PROFILES, Profile, get_profile, plan_for
 from .sim import IN, _ellipse_perimeter, c2f, f2c
 
 DX, DT = 0.004, 10.0       # m, s
-STAND_MIN = 10             # from the end of the sear to carving
+STAND_MIN = planner.STAND_MIN   # from the end of the sear to carving
 SETTLED_F = 2.0            # a rest has done its job when the center is this close to its peak
 CARRY_TOL_F = 4.0          # how far the app's carryover may be from the simulated one
 
@@ -44,8 +44,11 @@ class Run:
 
 
 def half_axes(roast: Roast) -> tuple[float, float]:
-    """Half width and half height (in) of the ellipse with this roast's section area and girth."""
-    area = roast.weight_lb / LB_PER_IN3 / roast.length_in
+    """Half width and half height (in) of the ellipse with this roast's girth and its section area at the thickest part.
+
+    A tapered cut is simulated that thick all through: the probe, and the center this follows, are there.
+    """
+    area = CUTS[roast.cut].taper * roast.weight_lb / LB_PER_IN3 / roast.length_in
     r = math.sqrt(area / math.pi)
     if _ellipse_perimeter(r, r) >= roast.girth_in:         # rounder than round: the tape read short
         return r, r
@@ -100,7 +103,7 @@ class Block:
 def run(roast: Roast, plan, seed: int, rest_min: int = 90) -> Run:
     rng = np.random.default_rng(seed)
     block = Block(roast, k=rng.uniform(0.40, 0.50), cap=rng.uniform(3.35e6, 3.85e6))
-    h_oven = rng.uniform(9, 20) * (2.0 if plan.convection else 1.0)
+    h_oven = rng.uniform(9, 20) * (2.0 if plan.convection else 1.0)   # assumed; physics.CONVECTION_RATIO is 1.5
     oven = plan.low_oven_f + rng.uniform(-10, 10)
     evap0, tau = rng.uniform(50, 300), rng.uniform(1, 4) * 3600
     # uncovered was 8-13; the tri-tips of 2026-12-22 cooled about twice as fast (physics.H_REST_UNCOVERED)

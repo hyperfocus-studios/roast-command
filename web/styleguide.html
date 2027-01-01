@@ -5,6 +5,7 @@
 <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="icons/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0b0e12">
 <title>Roast Command style guide</title>
@@ -18,8 +19,8 @@
 <body>
 <main>
   <h1>Roast Command style guide</h1>
-  <p class="lede">The Shuttle Cockpit design tokens, from <code>web/tokens/tokens.json</code> through the generated <code>css/tokens.css</code>, in a night, a day, a high contrast and a Mission Ops theme. The pages use them. Contrast numbers are measured here in your browser.</p>
-  <p class="note"><label>Theme <select id="theme"><option value="night">Night</option><option value="day">Day</option><option value="contrast">High contrast</option><option value="mission">Mission Ops</option></select></label></p>
+  <p class="lede">The Shuttle Cockpit design tokens, from <code>web/tokens/tokens.json</code> through the generated <code>css/tokens.css</code>, in a night, a day, a high contrast, a Mission Ops and an Ember theme. The pages use them. Contrast numbers are measured here in your browser.</p>
+  <p class="note"><label>Theme <select id="theme"><option value="night">Night</option><option value="day">Day</option><option value="contrast">High contrast</option><option value="mission">Mission Ops</option><option value="ember">Ember</option></select></label></p>
   <nav class="toc" aria-label="Sections"><a href="#color">Color</a><a href="#contrast">Contrast</a><a href="#type">Type</a><a href="#space">Space, radius, shadow</a><a href="#icons">Icons</a><a href="#parts">Components</a></nav>
 
   <section id="color"><h2>Color</h2>
@@ -51,7 +52,7 @@
     <h3>Cuts <small>72 px and up</small></h3>
     <ul class="icons cuts" id="cutList"></ul>
     <h3>App icon and favicon</h3>
-    <p class="chips"><img src="icons/app-icon.svg" width="96" height="96" alt="App icon: a tied rib roast inside a 20-cell meter"> <img src="icons/favicon.svg" width="48" height="48" alt="Favicon: a small tied rib roast"></p>
+    <p class="chips"><img src="icons/app-icon.svg" width="96" height="96" alt="App icon: a tied rib roast inside a 12-segment countdown ring"> <img src="icons/favicon.svg" width="48" height="48" alt="Favicon: the same roast, simplified, inside an 8-segment ring"></p>
   </section>
 
   <section id="parts"><h2>Components <small>built only from tokens</small></h2>
@@ -60,10 +61,10 @@
     <h3>Buttons</h3>
     <p class="chips"><button class="btn pri">Start a cook</button> <button class="btn">New cook</button> <button class="btn danger">Close cook</button> <button class="btn quiet">Not now</button></p>
     <h3>Banners</h3>
-    <div class="banner warn" role="note"><b>Warning</b> Probe 2 has not been heard for 2 min.</div>
-    <div class="banner crit" role="note"><b>Alarm</b> Pull the roast now: 129 °F reached.</div>
+    <div class="banner warn" role="note"><b>Warning</b> Check meat probe 2: plug, distance, and batteries. No reading for 2 min.</div>
+    <div class="banner crit" role="note"><b>Alarm</b> Pull roast now and mark it pulled.</div>
     <h3>Card</h3>
-    <article class="card"><h4>Prime rib, medium-rare</h4><p class="muted">Pull at 129 °F · ready about 4:10 pm</p><p class="big">128.6°</p></article>
+    <article class="card"><h4>Prime rib, medium-rare</h4><p class="muted">Pull at 129°F · ready 4:10 PM</p><p class="big">128.6°</p></article>
   </section>
 </main>
 <script type="module" src="js/styleguide.js"></script>
