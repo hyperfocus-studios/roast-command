@@ -69,10 +69,12 @@ both happen on `release/X.Y`. It does not block deleting, so an ordinary fix bra
   candidate. Never move a tag. To run Release verify again on the same tag: Actions > Release verify > Run workflow with the tag.
 - **The final release failed (Release or Release verify).** The tag `vX.Y.Z` exists and is never moved, and Release tag will
   not make another candidate for that version. If the cause was not in the code (a runner, the registry), re-run the failed
-  jobs of that run. If it was, run **Release yank** on `vX.Y.Z` (it puts `:latest` and `:X.Y` back on the last good image),
-  then **Release hotfix start** for the next patch. The image job has promoted the candidate's image, or stopped before
-  building anything, when it cannot read it: it does not build a new image that nobody tested when a candidate is on the
-  commit, so running it again is safe.
+  jobs of the run that failed (for a failed Release, the Release run, not the Release verify run that reports it). If it
+  was, run **Release yank** on `vX.Y.Z` (it puts `:latest` and `:X.Y` back on the last good image), then **Release hotfix
+  start** for the next patch. If Release yank refuses because the release or the image does not exist, Release stopped
+  before it moved any image tag: there is nothing to put back, so go straight to Release hotfix start. The image job has
+  promoted the candidate's image, or stopped before building anything, when it cannot read it: it does not build a new
+  image that nobody tested when a candidate is on the commit, so running it again is safe.
 - **A start workflow stopped half way.** Run it again; it carries on from the branch it made. Release after does too.
 - **You publish a patch of an older line.** Untick "Set as the latest release": GitHub does not keep that on a draft.
 

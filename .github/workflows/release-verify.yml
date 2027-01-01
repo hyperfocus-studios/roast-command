@@ -175,6 +175,7 @@ jobs:
       RELEASE_RESULT: ${{ github.event.workflow_run.conclusion || 'success' }}
       VERIFY_RESULT: ${{ needs.verify.result }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      RELEASE_RUN_URL: ${{ github.event.workflow_run.html_url || '' }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -201,10 +202,10 @@ jobs:
           else
             # the final tag exists and Release tag will not make another candidate for this version; the image tags may
             # already name this image
-            fix="The tag \`$GIVEN_TAG\` exists and is never moved. If the cause was not in the code (a runner or a registry error), re-run the failed jobs of that run. Otherwise run **Release yank** on \`$GIVEN_TAG\` (it puts \`:latest\` and \`:X.Y\` back on the last good image), then **Release hotfix start** for the next patch."
+            fix="The tag \`$GIVEN_TAG\` exists and is never moved. If the cause was not in the code (a runner or a registry error), re-run the failed jobs of the run that failed. Otherwise run **Release yank** on \`$GIVEN_TAG\` (it puts \`:latest\` and \`:X.Y\` back on the last good image), then **Release hotfix start** for the next patch. If Release yank refuses because the release or the image does not exist, Release stopped before it moved any image tag: there is nothing to put back, so go straight to **Release hotfix start**."
           fi
           if [ "$RELEASE_RESULT" != success ]; then
-            gh issue comment "$number" --body "The Release workflow **failed** on \`$GIVEN_TAG\`: $RUN_URL. $fix"
+            gh issue comment "$number" --body "The Release workflow **failed** on \`$GIVEN_TAG\`: ${RELEASE_RUN_URL:-$RUN_URL}. $fix"
             exit 1
           fi
           if [ "$VERIFY_RESULT" != success ]; then

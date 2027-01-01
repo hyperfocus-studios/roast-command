@@ -78,7 +78,8 @@ jobs:
           gh release view "$TAG" >/dev/null || { echo "::error::$TAG has no GitHub release"; exit 1; }
           git tag --list 'v*' > "$RUNNER_TEMP/tags.txt"
           repo="ghcr.io/${GITHUB_REPOSITORY,,}"
-          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' 2>/dev/null || true; }
+          # a failed read must stop the job: reading it as "no such image" would leave the bad image where it is
+          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
           good="" good_line="" repoint_latest=false repoint_minor=false newest=false
           if [ "$rc" = false ]; then
             # the newest earlier stable release that is still a proper release (not a withdrawn one)
@@ -93,8 +94,10 @@ jobs:
             [ "$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' "$RUNNER_TEMP/tags.txt" | sort -V | tail -n 1)" = "$TAG" ] && newest=true
             mine="$(digest "$repo:$version")"
             [ -n "$mine" ] || { echo "::error::cannot read the image $repo:$version"; exit 1; }
-            [ "$(digest "$repo:latest")" = "$mine" ] && repoint_latest=true
-            [ "$(digest "$repo:${version%.*}")" = "$mine" ] && repoint_minor=true
+            latest_digest="$(digest "$repo:latest")"
+            minor_digest="$(digest "$repo:${version%.*}")"
+            [ "$latest_digest" = "$mine" ] && repoint_latest=true
+            [ "$minor_digest" = "$mine" ] && repoint_minor=true
             if [ "$repoint_latest" = true ] && [ -z "$good" ]; then
               echo "::error::':latest' is the bad image and there is no earlier good release to point it at. Roll forward quickly: run 'Release hotfix start'."; exit 1
             fi
@@ -138,7 +141,6 @@ jobs:
       GOOD_LINE: ${{ needs.plan.outputs.good_line }}
       REPOINT_LATEST: ${{ needs.plan.outputs.repoint_latest }}
       REPOINT_MINOR: ${{ needs.plan.outputs.repoint_minor }}
-      NEWEST: ${{ needs.plan.outputs.newest }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}      # this job has no checkout, and gh does not read GITHUB_REPOSITORY
     steps:
@@ -156,17 +158,21 @@ jobs:
           repo="ghcr.io/${GITHUB_REPOSITORY,,}"
           # The plan may be days old (this job waited for an approval): look again at what the tags name NOW, and move
           # only a tag that still names the bad image, so that a newer release is never put back
-          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' 2>/dev/null || true; }
+          # "left alone" below is only for a digest that was read and is different: a failed read stops the job
+          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
           mine="$(digest "$repo:$VERSION")"
+          [ -n "$mine" ] || { echo "::error::cannot read the image $repo:$VERSION"; exit 1; }
           if [ "$REPOINT_LATEST" = true ]; then
-            if [ -n "$mine" ] && [ "$(digest "$repo:latest")" = "$mine" ]; then
+            latest_digest="$(digest "$repo:latest")"
+            if [ "$latest_digest" = "$mine" ]; then
               docker buildx imagetools create -t "$repo:latest" "$repo:${GOOD#v}"
             else
               echo "::warning::':latest' no longer names the withdrawn image, so it was left alone."
             fi
           fi
           if [ "$REPOINT_MINOR" = true ] && [ -n "$GOOD_LINE" ]; then
-            if [ -n "$mine" ] && [ "$(digest "$repo:${VERSION%.*}")" = "$mine" ]; then
+            minor_digest="$(digest "$repo:${VERSION%.*}")"
+            if [ "$minor_digest" = "$mine" ]; then
               docker buildx imagetools create -t "$repo:${VERSION%.*}" "$repo:${GOOD_LINE#v}"
             else
               echo "::warning::':${VERSION%.*}' no longer names the withdrawn image, so it was left alone."
@@ -185,8 +191,16 @@ jobs:
             cat "$RUNNER_TEMP/old.md"
           } > "$RUNNER_TEMP/new.md"
           gh release edit "$TAG" --prerelease --latest=false --notes-file "$RUNNER_TEMP/new.md"
-          if [ "$RC" = false ] && [ -n "$GOOD" ] && [ "$NEWEST" = true ]; then
-            gh release edit "$GOOD" --latest
+          if [ "$RC" = false ] && [ -n "$GOOD" ]; then
+            # The plan may be days old: a newer release may have come out while this job waited for the approval, and then
+            # the earlier one must not become the latest release over it. This job has no checkout, so ask GitHub.
+            newest="$(gh api "repos/$GH_REPO/git/matching-refs/tags/v" --paginate --jq '.[].ref' | sed 's#refs/tags/##' \
+              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+            if [ "$newest" = "$TAG" ]; then
+              gh release edit "$GOOD" --latest
+            else
+              echo "::notice::$newest is newer than $TAG, so the latest release on GitHub stays as it is."
+            fi
           fi
       - name: Open the roll-forward issue
         shell: bash
