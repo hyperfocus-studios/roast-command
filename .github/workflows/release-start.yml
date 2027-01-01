@@ -1,12 +1,16 @@
 name: Release start
 
 # One click: work out the next version, cut `release/X.Y` from master, set `__version__` and the image tag of
-# `compose.yaml` on it, run CI on it and open a checklist issue that says how the version was chosen. It does not tag
-# anything: the next step is Actions > Release tag. See CONTRIBUTING.md, "Release candidates and release branches".
+# `compose.yaml` on it, run CI on it and open a checklist issue that says how the version was chosen. See
+# CONTRIBUTING.md, "Release candidates and release branches".
 #
 # The version is master's `__version__` (Release after keeps it ahead of the last release). The milestones and the labels
 # on the pull requests merged since the newest tag only cross-check it: a disagreement is a WARNING on the checklist
 # issue. It refuses when `__version__` is not above the newest tag. Leave the inputs alone unless that is wrong.
+#
+# The last step waits for Tests and Lint on the new branch and, when both pass, starts Release tag with kind rc, so the
+# first candidate needs no second click (turn it off with `auto_rc`). It makes the FIRST candidate only: a run that
+# finds a candidate already there does nothing, and the next one (rc.2) is tagged by hand after a fix.
 on:
   workflow_dispatch:
     inputs:
@@ -21,6 +25,11 @@ on:
         required: false
         default: ""
         type: string
+      auto_rc:
+        description: "Tag the first candidate by itself when CI on the new branch is green. Turn off to tag it by hand"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -30,7 +39,7 @@ permissions:
 jobs:
   start:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60   # the last step waits for CI on the new branch
     env:
       BUMP: ${{ inputs.bump }}
       GIVEN_VERSION: ${{ inputs.version }}
@@ -111,4 +120,42 @@ jobs:
             gh label create release-tracking --color 5319E7 --description "Stays open until a release is out; Release tag does not count it" 2>/dev/null || true
             gh issue edit "$url" --add-label release-tracking || echo "::warning::could not label the checklist issue release-tracking"
           fi
-          echo "Created $BRANCH. Next: wait for CI, then run Release tag (kind rc). See the issue." >> "$GITHUB_STEP_SUMMARY"
+          echo "Created $BRANCH. CI is running on it; the issue has the next steps." >> "$GITHUB_STEP_SUMMARY"
+      - name: Tag the candidate when CI is green
+        if: ${{ inputs.auto_rc }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          if [ -n "$(python3 scripts/release_branch.py latest-rc --tags "$RUNNER_TEMP/tags.txt" "$VERSION")" ]; then
+            echo "A candidate for $VERSION already exists: not tagging another by itself."; exit 0
+          fi
+          number="$(gh issue list --state open --limit 100 --json number,title \
+            --jq "[.[] | select(.title == \"Release $VERSION\")][0].number // empty")"
+          say() { [ -n "$number" ] && gh issue comment "$number" --body "$1" || true; }
+          sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .sha)"
+          deadline=$(( $(date +%s) + 2700 ))
+          while :; do
+            bad="" pending=0
+            for wf in tests.yml lint.yml; do
+              # the newest run of this workflow on the tip of the branch; none yet counts as still waiting
+              run="$(gh run list --workflow "$wf" --branch "$BRANCH" --limit 20 --json headSha,status,conclusion \
+                --jq "([.[] | select(.headSha == \"$sha\")][0] // empty) | \"\(.status) \(.conclusion)\"")"
+              case "$run" in
+                "completed success") ;;
+                "completed "*) bad="$bad $wf" ;;
+                *) pending=1 ;;
+              esac
+            done
+            [ -n "$bad" ] && break
+            [ "$pending" = 0 ] && break
+            if [ "$(date +%s)" -gt "$deadline" ]; then bad=" (still running after 45 minutes)"; break; fi
+            sleep 30
+          done
+          if [ -n "$bad" ]; then
+            say "CI is not green on \`$BRANCH\`:$bad. The candidate was not tagged. Fix it, then run **Actions > Release tag** (kind \`rc\`) by hand, or run Release start again."
+            echo "::error::CI is not green on $BRANCH:$bad. No candidate was tagged."
+            exit 1
+          fi
+          gh workflow run release-tag.yml --ref master -f kind=rc -f version="$VERSION"
+          say "CI is green on \`$BRANCH\`, so Release start started **Release tag** (kind \`rc\`) for the first candidate. It builds the image and Release verify starts after it. Then do the checks by hand that the checklist lists."
+          echo "CI is green: started Release tag (rc) for $VERSION." >> "$GITHUB_STEP_SUMMARY"
