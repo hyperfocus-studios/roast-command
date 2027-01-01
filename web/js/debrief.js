@@ -5,6 +5,7 @@ import { KEY, FIXTURE } from './state.js';   // also moves ?key= into sessionSto
 import { MIN, T, $, hm, ampm, isoLocal, f0, durHM, PHASE_NAME, roastName, hasSear, withKey } from './util.js';
 
 const NS = 'http://www.w3.org/2000/svg';
+const edits = [];   // [part of the page, whether it has unsaved changes]: an export holds only what is saved
 function add(el, attrs, kids) {
   for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
   el.append(...kids.flat().filter(k => k != null));   // strings become text nodes
@@ -99,16 +100,19 @@ function renderDebrief(d) {
 
   const p = d.pull, din = d.dinner, plan = d.plan;
   const after = p.reached && Math.round((T(p.t) - T(p.reached)) / MIN);
+  const pullNote = changedNote(d, 'pull_temp_f', p.temp_target_f, p.t);
   $('times').append(
     row('Pull', p.t ? ampm(T(p.t)) : null, p.why || (p.target ? `Planned for ${ampm(T(p.target))}, ${plan.buffer_min ? `${f0(plan.buffer_min)} min ahead of the latest pull` : 'the latest pull for dinner on time'}` : 'No dinner time was set, so there was no planned pull.')),
     ...(p.late_min != null ? [row('Pull against the plan', errText(p.late_min))] : []),
     row(`Meat reached ${f0(p.temp_target_f)}°F`, p.reached ? ampm(T(p.reached)) : null, p.reached_why || (p.t ? after > 0 ? `Pull logged ${after} min later` : 'Pull logged right then' : null)),
-    row(hasSear(plan) ? 'Done' : 'Done resting', din.t ? ampm(T(din.t)) : null, din.target ? `Dinner target ${ampm(T(din.target))}` : null),
+    ...(pullNote ? [row('Pull temperature', deg(p.temp_target_f), title(pullNote.slice(2)))] : []),
+    row(hasSear(plan) ? 'Done' : 'Done resting', din.t ? ampm(T(din.t)) : null, din.target ? `Dinner target ${ampm(T(din.target))}${changedNote(d, 'dinner_time', din.target, din.t)}` : null),
     row('Done against dinner', din.late_min == null ? null : errText(din.late_min), din.why));
 
   $('phases').append(...d.phases.map(x => row(x.phase === 'low_roast' ? roastName(plan) : PHASE_NAME[x.phase] || x.phase, x.minutes == null ? null : mins(x.minutes),
     `${ampm(T(x.start))} – ${x.end ? ampm(T(x.end)) : 'no end logged'}` + (x.phase === 'sear' ? ` · plan ${f0(plan.sear_min)} min` : ''))));
-  if (d.rest.minutes != null) $('phases').append(row(hasSear(plan) ? 'Out of the oven, pull to sear' : 'Pull to done', mins(d.rest.minutes), `Plan ${f0(d.rest.planned_min)} min of rest`));
+  const restEnd = (d.phases.find(x => x.phase === 'sear') || {}).start || din.t;
+  if (d.rest.minutes != null) $('phases').append(row(hasSear(plan) ? 'Out of the oven, pull to sear' : 'Pull to done', mins(d.rest.minutes), `Plan ${f0(d.rest.planned_min)} min of rest${changedNote(d, 'rest_min', d.rest.planned_min, restEnd)}`));
   if (!d.phases.length) $('phaseNote').textContent = 'No phases were logged.';
 
   const t = d.temps;
@@ -140,12 +144,13 @@ function renderDebrief(d) {
 
   crew(d);
   notes(d);
+  exporter(d);
   status('');
   $('debrief').hidden = false;
 }
 
 // ---------------------------------------------------------------- log
-// The filter each kind of entry is under, and what the page says when a filter leaves nothing.
+// The filter each kind of entry is under (a plan change is only under All: one more button does not fit a phone), and what the page says when a filter leaves nothing.
 const LOG_FILTER = { alert: 'alerts', phase: 'phases', reading: 'readings', gap: 'readings', setpoint: 'oven', door: 'oven', note: 'notes' };
 const LOG_NONE = { all: 'Nothing was logged.', alerts: 'No warnings or alarms.', phases: 'No phases.', readings: 'No typed-in readings or silent probes.', oven: 'No set points or door openings.', notes: 'No notes in the log.' };
 const LOG_LEVEL = { alarm: 'Alarm', warn: 'Warning' };
@@ -157,6 +162,29 @@ function phaseText(x, plan) {
   if (x.from === x.phase) return `${name} marked again`;
   return x.from === 'low_roast' && (x.phase === 'rest' || x.phase === 'sear_preheat') ? `Roast pulled, ${name.toLowerCase()} started` : `${name} started`;
 }
+// Both values of a plan change as text, or null for one that was not set.
+function planValues(x) {
+  const { old, new: now } = x, both = old != null && now != null;
+  if (x.field === 'dinner_time') {
+    const days = both && day(old) !== day(now);
+    return [old, now].map(v => v == null ? null : (days ? day(v) + ', ' : '') + ampm(T(v)));
+  }
+  const near = both && f0(old) === f0(now);   // 122.4 to 121.9: a whole number would show no change
+  return [old, now].map(v => v == null ? null : (near ? v.toFixed(1) : f0(v)) + (x.field === 'rest_min' ? ' min' : '°F'));
+}
+const PLAN_NAME = { dinner_time: 'Dinner time', pull_temp_f: 'Pull temperature', serve_temp_f: 'Serving temperature', rest_min: 'Planned rest', low_oven_f: 'Planned oven temperature' };
+function planText(x) {
+  const [old, now] = planValues(x), name = PLAN_NAME[x.field] || x.field;
+  return now == null ? `${name} removed, was ${old}` : old == null ? `${name} set to ${now}` : `${name} changed from ${old} to ${now}`;
+}
+// ", changed from 6:00 PM at 4:12 PM" for a target the cook changed with the roast in, before the moment `by` it is judged at.
+function changedNote(d, field, value, by) {
+  const same = v => v === value || (field === 'dinner_time' && v && value && T(v) === T(value));
+  const x = d.log.filter(x => x.kind === 'plan' && x.field === field && d.start && T(x.t) >= T(d.start) && (!by || T(x.t) <= T(by))).pop();
+  if (!x || !same(x.new)) return '';
+  const [old] = planValues(x);
+  return `, ${old == null ? 'set' : `changed from ${old}`} at ${ampm(T(x.t))}`;
+}
 // [label, text, a line under it]
 function logText(x, plan) {
   switch (x.kind) {
@@ -164,6 +192,7 @@ function logText(x, plan) {
     case 'setpoint': return ['Oven', `Set to ${deg(x.setpoint_f)}`];
     case 'door': return ['Oven', 'Door opened'];
     case 'reading': return ['Reading', `${typedName(x.probe_id)}: ${deg(x.temp_f)}`];
+    case 'plan': return ['Plan', planText(x)];
     case 'note': return ['Note', x.text];
     case 'gap': return ['Probe', `No reading from ${typedName(x.probe_id)} for ${mins(x.minutes)}`, `Until ${ampm(T(x.end))}`];
     default: return [LOG_LEVEL[x.level] || x.level, x.text, x.count > 1 ? `Sounded ${x.count} times${x.last_t ? `, last at ${ampm(T(x.last_t))}` : ''}` : null];
@@ -224,12 +253,13 @@ function timedNotes(d, entries, replace, reveal) {
   const typed = () => JSON.stringify([time.value, date.value, text.value.trim()]);
   const dirty = () => !form.hidden && typed() !== start;
   const same = x => ({ t: x.t, text: x.text });
+  edits.push(['log', dirty]);
   const editBtn = nid => $('log').querySelector(`[data-note="${CSS.escape(nid)}"]`);
 
   // The cook's own times, to tell which day a clock time belongs to when the cook ran past midnight. Not the alerts:
-  // an old cook opened again can raise one days later.
+  // an old cook opened again can raise one days later. Nor the plan changes, which can be made before or after the cook.
   function span() {
-    const ts = entries().filter(x => x.kind !== 'note' && x.kind !== 'alert' && x.t).map(x => T(x.t));
+    const ts = entries().filter(x => x.kind !== 'note' && x.kind !== 'alert' && x.kind !== 'plan' && x.t).map(x => T(x.t));
     if (ts.length) return [Math.min(...ts), Math.max(...ts)];
     const t = d.created ? new Date(d.created.slice(0, 19)).getTime() : Date.now();   // `created` is a clock time sent as UTC
     return [t, t];
@@ -361,6 +391,7 @@ function notes(d) {
   const dirty = () => box.value.trim() !== saved;
   const say = (text, err) => { msg.textContent = text; msg.className = err ? 'err' : ''; };
   box.addEventListener('input', () => say(dirty() ? 'Not saved' : ''));
+  edits.push(['notes', dirty]);
   window.addEventListener('beforeunload', e => { if (dirty()) e.preventDefault(); });
   $('notesForm').addEventListener('submit', async e => {
     e.preventDefault();
@@ -372,6 +403,34 @@ function notes(d) {
       if (r.ok && j.ok) { saved = j.notes; say(dirty() ? 'Not saved' : 'Saved'); } else say(`Not saved: ${j.message || `the server answered ${r.status}`}`, true);
     } catch (err) { say('Not saved: server unreachable', true); }
     $('saveBtn').disabled = false;
+  });
+}
+
+// The zip is fetched, not linked to: a link would put the control key in the address and the browser's history.
+function exporter(d) {
+  if (!d.can_control) return;   // the server gives the zip only to a page with the control key
+  const msg = $('exportMsg'), say = (text, err) => { msg.textContent = text; msg.className = err ? 'err' : ''; };
+  $('exportBox').hidden = false;
+  $('exportForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (FIXTURE) { say('Fixture mode: not downloaded'); return; }
+    const open = edits.filter(([, dirty]) => dirty()).map(([part]) => part);
+    if (open.length) { say(`Not downloaded: save changes to ${open.join(' and ')} first`, true); return; }
+    $('exportBtn').disabled = true; say('Preparing…');
+    try {
+      const r = await fetch(`/api/cooks/${encodeURIComponent(d.id)}/export?names=0`, { headers: { 'X-Roast-Key': KEY } });
+      if (r.ok) {
+        const url = URL.createObjectURL(await r.blob());
+        const name = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '');
+        h('a', { href: url, download: name ? name[1] : 'cook.zip' }).click();
+        setTimeout(() => URL.revokeObjectURL(url), 60e3);   // some browsers read it after the click
+        say('Download started');   // the page is not told whether the file was saved
+      } else {
+        const j = await r.json().catch(() => null);
+        say(`Not downloaded: ${(j && j.message) || `the server answered ${r.status}`}`, true);
+      }
+    } catch (err) { say('Not downloaded: server unreachable', true); }
+    $('exportBtn').disabled = false;
   });
 }
 

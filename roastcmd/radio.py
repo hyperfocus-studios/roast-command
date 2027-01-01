@@ -20,15 +20,18 @@ Files under `data/radio/` (gitignored):
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import threading
+from collections import OrderedDict
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, TextIO
 
-from .heard import HeardRegistry, Sighting
+from .heard import LOST_GAP_S, HeardRegistry, Sighting
 from .models import Reading
 from .probe_names import name_probes
 from .store import CookStore, _dt
@@ -62,7 +65,12 @@ def relink_question(model: str, old: str, new: str, detail: dict[str, Any]) -> s
 
 
 class RadioError(RuntimeError):
-    pass
+    """The radio can't start. The text is for the person at the computer (command line and log) and may hold the path of the
+    probe list; `shown` is for the pages and notices, which anyone with the view link can read, so it holds no path (#627)."""
+
+    def __init__(self, text: str, shown: str):
+        super().__init__(text)
+        self.shown = shown
 
 
 def radio_dir(store: CookStore) -> Path:
@@ -210,13 +218,44 @@ RECEIVER_WORDS = {   # kind -> (the notice, the hint on a transmitter nothing wa
 RECEIVER_FAILS = 2   # rtl_433 runs in a row that end at once without a line, before the receiver is called unusable
 
 
+MAX_NAME = 40          # characters in a probe name typed on a page
+MAX_JACKS_KEPT = 64    # transmitters whose latest temperatures are kept for naming; the longest-silent goes first
+
+
+class NameRefused(Exception):
+    """A heard probe can't be given that name now. Nothing changed; the text says why."""
+
+
+def clean_name(name: str) -> str:
+    """A probe name typed on a page: one line, at most MAX_NAME characters. ValueError when it can't be used."""
+    name = " ".join(name.split())
+    if not name:
+        raise ValueError("Type a name for the probe.")
+    if len(name) > MAX_NAME:
+        raise ValueError(f"Use {MAX_NAME} characters or fewer for the name.")
+    if not name.isprintable():   # control characters, and marks that reverse or hide text
+        raise ValueError("Use letters, numbers and plain punctuation in the name.")
+    return name
+
+
+@dataclass
+class _Jacks:
+    """What each probe of one heard transmitter last read (None: unplugged)."""
+    channel: str | None
+    temps: dict[int, tuple[float | None, datetime]] = field(default_factory=dict)
+
+
 class RadioService:
     """One rtl_433 with the probe map and the relinker. Readings go to `on_reading`; notices
     (relinks, a stopped radio) to `notice`. `folder` is `data/radio/` (raw log); None keeps none."""
 
     def __init__(self, exe: str, probes_path: str, gain: float | None = None, folder: Path | None = None,
                  notice: Notice | None = None, clock=None, args: list[str] | None = None,
-                 max_restarts: int | None = None):
+                 max_restarts: int | None = None, new_ok: bool = False):
+        """`new_ok`: a missing probe map is a new setup with no probes yet, not a wrong path."""
+        self.new_ok = new_ok
+        self._jacks: OrderedDict[tuple[str, str], _Jacks] = OrderedDict()   # (model, id), latest heard last
+        self._jacks_lock = threading.Lock()
         self.exe, self.probes_path, self.folder = exe, probes_path, folder
         self.notice = notice or (lambda text, level, **_: None)
         self.clock = clock
@@ -232,6 +271,7 @@ class RadioService:
         self.last_heard: datetime | None = None   # any line rtl_433 printed, usable or not (new id, probe unplugged)
         self.silent_since: datetime | None = None   # last_packet when the radio went silent; None = not silent
         self.receiver_error: str | None = None   # set while rtl_433 keeps ending at once without a word (#274); what it said
+        self.start_error: str | None = None      # why the radio did not start, as the cook reads it (#584); None once it runs
         self.receiver_kind = ""                  # "busy", "missing" or "other" (see ingest.rtl433.receiver_error_of)
         self._stop = threading.Event()
         self._starting = threading.Lock()  # one rtl_433 per dongle, however many callers start it
@@ -240,19 +280,150 @@ class RadioService:
         return self.clock.now() if self.clock else datetime.now().astimezone()
 
     def load_map(self):
-        """The probe map from `probes_path`; RadioError with a user-facing text."""
-        from .ingest.rtl433 import ProbeMap
-        if self.probe_map is not None:
+        """The probe map from `probes_path`; RadioError when it can't be loaded."""
+        if self.probe_map is not None and (len(self.probe_map) or self.running):
             return self.probe_map
         try:
-            pm = ProbeMap.load(self.probes_path)
+            pm = self._read_map()
+        except FileNotFoundError as e:
+            raise RadioError(f"can't load probe map {self.probes_path}: there is no such file. Check the path, or create it with: "
+                             "python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe",
+                             shown="the probe list is missing. Correct the --probes path or create the list (the server log says how), then restart the server.") from e
         except (OSError, ValueError, KeyError, TypeError, OverflowError) as e:
+            why = (e.strerror or "the file can't be opened") if isinstance(e, OSError) else e   # an OSError's own text has the path
             raise RadioError(f"can't load probe map {self.probes_path}: {e}\n"
-                             "    run: python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe") from e
-        if not len(pm):
-            raise RadioError(f"{self.probes_path} has no probes; run discover first")
-        self.probe_map = pm
-        return pm
+                             "    run: python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe",
+                             shown=f"the probe list can't be read: {why}. Fix the file named in the server log, then restart the server.") from e
+        if self.probe_map is not None:   # it was empty: read again, in case discover has filled it since
+            self.probe_map.assignments = pm.assignments
+        else:
+            self.probe_map = pm
+        return self.probe_map
+
+    def _read_map(self):
+        """The probe map as it is on disk now. With `new_ok` a missing file is an empty one."""
+        from .ingest.rtl433 import ProbeMap
+        try:
+            return ProbeMap.load(self.probes_path)
+        except FileNotFoundError:
+            if self.new_ok:
+                return ProbeMap()
+            raise
+
+    # ---- naming a heard probe on the Probes page (#114)
+    def unnamed(self, model: str, device_id: str) -> list[dict[str, Any]]:
+        """The probes of a heard transmitter that have no name yet: [{probe, temp_f, read_at}], temp_f None when the probe is
+        unplugged. Empty for a model the app does not support."""
+        from . import device_models
+        spec, pm = device_models.by_model(model), self.probe_map
+        with self._jacks_lock:
+            heard = self._jacks.get((model, device_id))
+            temps = dict(heard.temps) if heard is not None else {}
+        if spec is None or pm is None or not temps:
+            return []
+        out = []
+        for n in range(1, spec.probes + 1):
+            if self._named(model, device_id, n) is None:
+                temp_f, t = temps.get(n, (None, None))
+                out.append({"probe": n, "temp_f": temp_f, "read_at": None if t is None else t.isoformat()})
+        return out
+
+    def _named(self, model: str, device_id: str, probe: int):
+        return next((a for a in self.probe_map.assignments
+                     if a.model == model and a.probe == probe and a.id in (None, device_id)), None)
+
+    def _refuse_if_maybe_a_cooks(self, model: str, device_id: str, in_cooks: dict[str, str], called: dict[str, str]) -> None:
+        """A new id may be the transmitter of a running cook with new batteries. A name on any of its probes would make it a
+        known one, and the relinker would then never ask the cook. An old id heard after the new one appeared is another
+        transmitter, since one can't be on the air under two ids."""
+        if any(a.model == model and a.id == device_id for a in self.probe_map.assignments):
+            return
+        seen = {(d["model"], d["device_id"]): d for d in self.heard_devices()}
+        new = seen.get((model, device_id))
+        for a in self.probe_map.assignments:
+            if a.model != model or a.id is None or a.probe_id not in in_cooks:
+                continue
+            old = seen.get((model, a.id))
+            if old is None or new is None or datetime.fromisoformat(old["last_heard"]) <= datetime.fromisoformat(new["first_heard"]):
+                raise NameRefused(f"{called.get(a.probe_id, a.probe_id)} is in {in_cooks[a.probe_id]}, and its transmitter has been silent "
+                                  f"since id {device_id} appeared. If this is that transmitter with new batteries, answer the question on "
+                                  "the cook's page. If no question comes in 15 minutes, remove the probe from the cook, then name it here.")
+
+    def name_probe(self, model: str, device_id: str, probe: int, *, probe_id: str | None = None, name: str = "",
+                   role: str | None = None, held: Callable[[], dict[str, str]] = dict, guard=None) -> tuple[str, str]:
+        """Give one probe of a heard transmitter a new `name` with a `role`, or the existing name `probe_id`. Saves the
+        probe map, then uses it at once. Returns (probe_id, message).
+
+        `held()` gives {probe_id: cook name} for the probes in active cooks, read under `guard` so that no cook can take
+        the probe meanwhile. ValueError for a bad request, LookupError when the radio is off, NameRefused when the
+        choice does not fit what is there now. Nothing changes unless the map was saved."""
+        from . import device_models
+        from .ingest.rtl433 import ProbeAssignment, ProbeMap, default_assignment_name
+        from .models import ProbeRole
+        spec = device_models.by_model(model)
+        if spec is None:
+            raise ValueError(f"{model} is not a supported model.")
+        if not 1 <= probe <= spec.probes:
+            raise ValueError(f"The {spec.name} has no probe {probe}.")
+        if (probe_id is None) == (not name):
+            raise ValueError("Give a new name or choose an existing one, not both.")
+        if probe_id is None:
+            name = clean_name(name)
+            if role not in ("meat", "ambient"):
+                raise ValueError("role must be meat or ambient")
+        relinker = self.relinker
+        if relinker is None or not self.running:
+            raise LookupError("The radio is off.")
+        # The relinker's lock first: it calls back into the hub, which takes `guard`, while it holds its own.
+        with relinker.lock, (guard or contextlib.nullcontext()):
+            pm = self.probe_map
+            with self._jacks_lock:
+                heard = self._jacks.get((model, device_id))
+                channel = heard.channel if heard is not None else None
+                temp_f, t = heard.temps.get(probe, (None, None)) if heard is not None else (None, None)
+            if t is None or (self.now() - t).total_seconds() >= LOST_GAP_S:
+                raise NameRefused(f"Id {device_id} has gone quiet. Wait until it is heard again.")
+            if temp_f is None:
+                raise NameRefused(f"Probe {probe} is unplugged. Plug it in first.")
+            called = self.names()
+            taken = self._named(model, device_id, probe)
+            if taken is not None:
+                raise NameRefused(f"This probe is already named {called.get(taken.probe_id, taken.probe_id)}.")
+            for q in relinker.pending():
+                if q["model"] == model and q["new_id"] == device_id or probe_id in (q["detail"].get("probe_ids") or ()):
+                    raise NameRefused(f"Answer the question about id {q['new_id']} first: is it id {q['old_id']} with new batteries?")
+            in_cooks = held()
+            old = None
+            if probe_id is not None:
+                old = next((a for a in pm.assignments if a.probe_id == probe_id), None)
+                if old is None:
+                    raise NameRefused("That name is no longer in the probe list. Reload the page.")
+                if probe_id in in_cooks:
+                    raise NameRefused(f"{called.get(probe_id, probe_id)} is in {in_cooks[probe_id]}. Remove it from that cook first.")
+                new = replace(old, model=model, id=device_id, probe=probe, channel=channel)
+            else:
+                used = {a.probe_id for a in pm.assignments}
+                if name.casefold() in {x.casefold() for a in pm.assignments for x in (a.probe_id, a.label, called.get(a.probe_id, ""))}:
+                    raise NameRefused(f"The name {name} is already used. Choose another one.")
+                probe_id, _ = default_assignment_name(model, probe, used | set(in_cooks))
+                new = ProbeAssignment(model, device_id, probe, probe_id, ProbeRole(role), channel, name)
+            self._refuse_if_maybe_a_cooks(model, device_id, in_cooks, called)
+            try:
+                same = self._read_map().to_dict() == pm.to_dict()
+            except (OSError, ValueError, KeyError, TypeError, OverflowError) as e:
+                raise NameRefused(f"The probe list {self.probes_path} can't be read, so nothing was saved: {e}") from e
+            if not same:   # edited by hand or by discover: saving ours would undo that
+                raise NameRefused(f"The probe list {self.probes_path} has changed since the radio started. Restart the server, then try again.")
+            assignments = [new if a is old else a for a in pm.assignments] if old is not None else [*pm.assignments, new]
+            try:
+                ProbeMap(assignments).save(self.probes_path)
+            except OSError as e:
+                raise NameRefused(f"The probe list {self.probes_path} can't be saved, so nothing changed: {e}") from e
+            pm.assignments = assignments
+            relinker.named_by_hand(model, device_id, probe_id)
+        logging.getLogger("roastcmd.radio").info("%s id=%s probe %s is now %s (%s)", model, device_id, probe, probe_id, new.label)
+        shown = new.label or probe_id
+        return probe_id, f"{shown} now reads probe {probe} of id {device_id}."
 
     def is_ours(self, transport: str, model: str, device_id: str) -> bool:
         """Is this heard device in the probe map?"""
@@ -296,6 +467,15 @@ class RadioService:
         except RadioError:
             return {}
 
+    def bluetooth_probes(self) -> set[str]:
+        """The probes in the map that connect by Bluetooth, not by radio."""
+        from . import device_models
+        try:
+            return {a.probe_id for a in self.load_map().assignments
+                    if (m := device_models.by_model(a.model)) is not None and m.transport == "ble"}
+        except RadioError:
+            return set()
+
     def labels(self) -> dict[str, str]:
         try:
             return {a.probe_id: a.label for a in self.load_map().assignments if a.label}
@@ -308,13 +488,20 @@ class RadioService:
 
     def start(self, on_reading: Callable[[Reading], None], on_watch: Callable[[], None] | None = None,
               watch_every_s: float = 20.0) -> list[tuple[str, str]]:
-        """Start rtl_433. Returns [(probe_id, role)]; raises RadioError with a user-facing text.
+        """Start rtl_433. Returns [(probe_id, role)]; raises RadioError when it can't.
         `on_watch` runs every `watch_every_s` while the radio runs (dropout checks). A second call
         while it runs (say a cook started during server startup) starts nothing."""
         with self._starting:
             if self.running and self.check():
                 return [(a.probe_id, a.role.value) for a in self.probe_map.assignments]
-            return self._start(on_reading, on_watch, watch_every_s)
+            try:
+                out = self._start(on_reading, on_watch, watch_every_s)
+            except RadioError as e:   # told on the Probes page and in the log, not only once as a notice at start-up
+                self.start_error = e.shown
+                logging.getLogger("roastcmd.radio").warning("radio did not start (probe list %s): %s", Path(self.probes_path).resolve(), e)
+                raise
+            self.start_error = None
+            return out
 
     # A new transmitter id after a battery change is only followed when the person says so
     # (decided by mshark1 on #102): AutoRelinker proposes, the person answers.
@@ -379,6 +566,10 @@ class RadioService:
     def _start(self, on_reading, on_watch, watch_every_s: float) -> list[tuple[str, str]]:
         from .ingest.rtl433 import DEFAULT_ARGS, Rtl433Source
         pm = self.load_map()
+        if not len(pm):
+            # the path goes in the log only: anyone with the view link reads the notices (#627)
+            logging.getLogger("roastcmd.radio").warning("no probes are set up yet; the probe list is %s", Path(self.probes_path).resolve())
+            self.notice("No probes are set up yet. Name them on the Probes page.", "warn")
         relinker = self.relinker = self.make_relinker(pm)
         if self._args is not None:
             args = list(self._args)
@@ -442,6 +633,8 @@ class RadioService:
             from .ingest.rtl433 import parse_battery
             sig = msg.signal
             spec = device_models.by_model(msg.model)
+            if spec is not None:
+                self._note_jacks(msg, received)
             ble = spec is not None and spec.transport == "ble"   # a Bluetooth bridge prints rtl_433-style lines
             self.heard.observe(Sighting("ble" if ble else "rtl_433", msg.model, msg.id, received, sig.rssi_db if sig else None,
                                         sig.snr_db if sig else None, sig.scale if sig else None, spec.band if ble else band,
@@ -449,6 +642,16 @@ class RadioService:
                                         sig.age_s if sig else None))
         except Exception:   # noting what was heard must never stop the radio
             logging.getLogger("roastcmd.radio").debug("heard: could not note a line", exc_info=True)
+
+    def _note_jacks(self, msg, received: datetime) -> None:
+        with self._jacks_lock:
+            key = (msg.model, msg.id)
+            heard = self._jacks.setdefault(key, _Jacks(msg.channel))
+            heard.channel = msg.channel
+            heard.temps.update({n: (None if c is None else round(c * 9 / 5 + 32, 2), received) for n, c in msg.temps_c.items()})
+            self._jacks.move_to_end(key)
+            while len(self._jacks) > MAX_JACKS_KEPT:
+                self._jacks.popitem(last=False)
 
     def check_silence(self, waiting_since: datetime | None) -> None:
         """Say once when rtl_433 has printed nothing at all for SILENT_AFTER_S, and once when it prints again.

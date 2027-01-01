@@ -1,14 +1,15 @@
 """A probe that slips toward the outside must not make the meat look done or safe (#194)."""
+import random
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from roastcmd import debrief as db
+from roastcmd import debrief as db, spikes
 from roastcmd.engine import CookEngine
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
 from roastcmd.profiles import plan_for
 from roastcmd.session import CookSession
-from roastcmd.spikes import SETTLE_FOR, moved_probes, still_settling
+from roastcmd.spikes import SETTLE_FOR, confirm_note, moved_probes, still_settling
 from roastcmd.store import CookStore
 
 T0 = datetime(2026, 12, 20, 16, 0, tzinfo=timezone(timedelta(hours=-8)))
@@ -441,8 +442,8 @@ def test_after_the_confirmation_the_pull_alarm_is_the_normal_one(tmp_path):
     s.predict(at(91))
     s.silence_alarm(next(a.id for a in s.pull_alarms.values()))    # silencing "Time to pull?" must not silence the real one
     said.clear()
-    assert s.confirm_probe(P1) == "Correct probe position confirmed: probe 1 at 5:31 PM."
-    assert said == [("info", "Correct probe position confirmed: probe 1 at 5:31 PM.")]
+    assert s.confirm_probe(P1) == "Correct probe position confirmed: probe 1 at 5:31 PM. Recalculating forecast for this position."
+    assert said == [("info", "Correct probe position confirmed: probe 1 at 5:31 PM. Recalculating forecast for this position.")]
     s.clock.m = 92
     s.ingest_reading(rd(92, 148))
     p = s.predict(at(92))
@@ -606,13 +607,10 @@ def test_safe_before_the_jump_stays_safe_with_a_confirmation(tmp_path):
     assert safety(s, 114).startswith("Reached 145 F") and db.debrief(store, cid)["temps"]["reached_safe"] is True
 
 
-def test_a_confirmation_starts_no_phase_and_changes_no_forecast(tmp_path):
+def test_a_confirmation_starts_no_phase(tmp_path):
     store, cid, s, _ = slipped(tmp_path)
-    before = s.eng.predict(at(91))
     s.clock = Clock(91)
     s.confirm_probe(P1)
-    after = s.eng.predict(at(91))
-    assert before.fitted_params["chi2_red"] == after.fitted_params["chi2_red"] and before.pull_time == after.pull_time
     s.add_event(Phase.REST, at(92))
     s.ingest_reading(rd(93, 149))
     s.ingest_reading(rd(94, 175))
@@ -623,3 +621,260 @@ def test_a_confirmation_starts_no_phase_and_changes_no_forecast(tmp_path):
     s.add_event(Phase.DONE, at(120))
     s.clock.m = 121
     assert s.probes_in_doubt() == {}
+
+
+# ------------------------------------------------------------------ the forecast leaves out a confirmed slip (#466)
+
+P2 = "tp08s-2"
+
+
+def meat_at(m):
+    return 40 + 60 * m / 90
+
+
+def cooking(tmp_path, *slips, until=100, pids=(P1,), every=1.0, back=lambda m: 0.0):
+    """A session read up to `until`; P1 reads 22 F too high for start < m <= end of each slip. `back`: added after it."""
+    store, cid, s, _ = pork(tmp_path)
+    for m in (i * every for i in range(int(until / every) + 1)):
+        for pid in pids:
+            off = 0.0
+            if pid == P1:
+                off = 22 if any(a < m <= b for a, b in slips) else back(m)
+            s.eng.add_reading(rd(m, meat_at(m) + off, pid))
+    return store, cid, s
+
+
+def confirm(s, m, pid=P1):
+    s.add_event(Phase.LOW_ROAST, at(m), note=confirm_note(pid))
+
+
+def skipped(s, m, pid=P1):
+    """Minutes of the readings that the forecast leaves out."""
+    rs = [r for r in s.eng.readings if r.t <= at(m)]
+    kept = s.eng._without_slips(rs, at(m))
+    assert all(r in kept for r in rs if r.probe_id != pid)
+    return [(r.t - T0).total_seconds() / 60 for r in rs if r not in kept]
+
+
+def fit(eng, m):
+    p = eng.predict(at(m))
+    return p.pull_time, p.fitted_params["radius_mult"], p.fitted_params["n_points"], p.fitted_params["chi2_red"]
+
+
+def test_a_confirmed_slip_is_left_out_of_the_forecast_only(tmp_path):
+    _, _, s = cooking(tmp_path, (60, 70), pids=(P1, P2))
+    readings, unchecked = list(s.eng.readings), s.eng.unchecked_moves(at(100))
+    assert skipped(s, 100) == []                              # in doubt, but not confirmed
+    confirm(s, 70.5)
+    assert skipped(s, 100) == [*range(61, 71), 71, 72]        # the slip and the two minutes of settling
+    assert s.eng.readings == readings and s.eng.unchecked_moves(at(100)) == unchecked and unchecked[1]
+
+
+def test_the_forecast_after_a_confirmed_slip_is_the_one_without_it(tmp_path):
+    _, _, clean = cooking(tmp_path / "clean", until=74, every=.25)
+    _, _, s = cooking(tmp_path / "slip", (60, 70), until=74, every=.25)
+    want = clean.eng.predict(at(74)).pull_time
+
+    def off(s):
+        return abs((s.eng.predict(at(74)).pull_time - want).total_seconds()) / 60
+    before = off(s)
+    confirm(s, 70.1)
+    assert off(s) < 2 < 4 < before
+
+
+def test_the_straight_line_near_the_pull_leaves_the_slip_out_too(tmp_path, monkeypatch):
+    _, _, s = cooking(tmp_path, (125, 130), until=134, every=.25)     # reads 129 F of 140 F at the end
+    confirm(s, 130.1)
+    seen = []
+    for name in ("_nowcast_shift", "_near_shift"):
+        monkeypatch.setattr(s.eng, name, lambda rs, *a: seen.append(rs) or 0.0)
+    s.eng.predict(at(134))
+    assert len(seen) == 2
+    for rs in seen:
+        assert max(r.temp_f for r in rs) <= meat_at(134) and not [r for r in rs if at(125) < r.t <= at(132.1)]
+
+
+def test_a_tip_put_back_cold_does_not_pull_the_forecast_off(tmp_path):
+    _, _, clean = cooking(tmp_path / "clean", until=74, every=.25)
+    _, _, s = cooking(tmp_path / "cold", (60, 70), until=74, every=.25,
+                      back=lambda m: -30 * 2.72 ** ((70 - m) / .5) if m > 70 else 0.0)
+    confirm(s, 70.1)
+    for m in (71, 72, 74):
+        a, b = s.eng.predict(at(m)).pull_time, clean.eng.predict(at(m)).pull_time
+        assert abs((a - b).total_seconds()) < 120, m
+
+
+def test_a_typed_in_reading_just_after_the_confirmation_counts(tmp_path):
+    _, _, s, _ = pork(tmp_path)
+    for m, f in ((0, 40), (30, 60), (60, 80), (75, 125), (77, 91), (90, 100)):
+        s.eng.add_reading(typed(m, f))
+    confirm(s, 76, "manual-meat-1")
+    assert skipped(s, 90, "manual-meat-1") == [75]
+
+
+def test_undo_puts_the_slip_back_and_a_resume_gives_the_same_forecast(tmp_path):
+    store, cid, s, _ = pork(tmp_path)
+    for m in range(0, 81):
+        s.ingest_reading(rd(m, meat_at(m) + (22 if 60 < m <= 70 else 0)))
+        if m % 20 == 0:
+            s.predict(at(m))
+    before = fit(store.load_engine(cid), 80)
+    s.clock = Clock(80)
+    s.confirm_probe(P1)
+    live, resumed = fit(s.eng, 80), fit(store.load_engine(cid), 80)
+    assert abs((live[0] - resumed[0]).total_seconds()) < 6 and live[1:] == pytest.approx(resumed[1:], abs=.01)
+    assert live[2] < before[2]
+    s.undo()
+    undone = fit(s.eng, 80)
+    assert skipped(s, 80) == [] and undone == fit(store.load_engine(cid), 80) == before
+
+
+def test_two_confirmed_slips_are_both_left_out(tmp_path):
+    _, _, s = cooking(tmp_path, (40, 45), (60, 70))
+    confirm(s, 45.5)
+    assert skipped(s, 100) == [*range(41, 48)]                # the second one is not confirmed yet
+    assert set(s.eng.probe_moves(at(100))[1]) == {P1}
+    confirm(s, 70.5)
+    assert skipped(s, 100) == [*range(41, 48), *range(61, 73)]
+    assert skipped(s, 65) == [*range(41, 48)]                 # as it was then
+
+
+def test_a_probe_confirmed_where_it_now_sits_keeps_its_readings(tmp_path):
+    _, _, s = cooking(tmp_path, (60, 100))                    # it stays 22 F higher
+    before = s.eng.predict(at(85)).pull_time
+    confirm(s, 80)
+    assert skipped(s, 100) == [81, 82]                        # only the two minutes of settling
+    assert abs((s.eng.predict(at(85)).pull_time - before).total_seconds()) < 180
+
+
+@pytest.mark.parametrize("left, out", [(6, True), (16, False)])
+def test_a_probe_that_goes_part_of_the_way_back_counts_as_where_it_is_closest_to(tmp_path, left, out):
+    _, _, s = cooking(tmp_path, (60, 70), back=lambda m: left if m > 70 else 0.0)
+    confirm(s, 70.5)
+    assert (61 in skipped(s, 100)) is out
+
+
+def test_a_long_slip_is_left_out_though_the_meat_is_hotter_when_the_probe_goes_back(tmp_path):
+    _, _, s = cooking(tmp_path, (20, 75))                     # back at 91 F, from 53 F when it slipped
+    confirm(s, 75.5)
+    assert skipped(s, 100) == [*range(21, 78)]
+
+
+def test_a_confirmation_with_no_slip_before_it_leaves_nothing_out(tmp_path):
+    _, _, s = cooking(tmp_path, (60, 70))
+    confirm(s, 50)
+    assert skipped(s, 100) == []
+    confirm(s, 70.5, P2)                                      # another probe's
+    assert skipped(s, 100) == []
+
+
+def test_a_slip_that_a_hand_check_cleared_stays_in_the_forecast(tmp_path):
+    _, _, s = cooking(tmp_path, (60, 100))
+    s.eng.add_reading(typed(65, meat_at(65) + 22))
+    confirm(s, 80)
+    assert skipped(s, 100) == []
+
+
+def test_a_probe_with_almost_or_no_readings_left_does_not_break_the_forecast(tmp_path, monkeypatch):
+    _, _, s = cooking(tmp_path, (0, 10), until=11)            # slipped straight after the first reading
+    confirm(s, 10.5)
+    assert skipped(s, 11) == [*range(1, 12)]
+    p = s.eng.predict(at(11))
+    assert p.pull_time and p.fitted_params["n_points"] == 1
+    # a slip always starts after a good reading, so none left cannot come from the filter; the fit takes it anyway
+    monkeypatch.setattr(s.eng, "_without_slips", lambda rs, now: [])
+    p = s.eng.predict(at(11))
+    assert p.pull_time and p.fitted_params["n_points"] == 0
+
+
+def test_the_rest_forecast_leaves_the_slip_out(tmp_path):
+    _, _, clean = cooking(tmp_path / "clean")
+    _, _, s = cooking(tmp_path / "slip", (60, 70))
+
+    def off():      # the fitted temperature at the pull, against the same cook without the slip
+        return abs(s.eng._rest_model(at(100))[1] - clean.eng._rest_model(at(100))[1])
+    before = off()
+    confirm(s, 70.5)
+    assert off() < before / 2
+
+
+# ------------------------------------------------------------------ the quick search gives the slow rule's answer (#614)
+
+COOKS = 150
+
+
+def slow_move(seen, r):
+    """The rule of `spikes._move` written out plainly: for each reading, search for the warmest one up to it."""
+    old = [x for x in seen if r.t - x.t <= spikes.SAME_SPOT_FOR] or seen[-1:]
+    for x in reversed([x for x in old if r.t - x.t <= spikes.MOVED_WINDOW] or old[-1:]):
+        where_it_was = max(y.temp_f for y in old if y.t <= x.t)
+        if r.temp_f <= where_it_was + spikes.SAME_SPOT_F:
+            continue
+        gap = max((r.t - x.t).total_seconds() / 60.0, 0.0)
+        if r.source == "manual":
+            limit = max(spikes.MOVED_F[True], spikes.MEAT_F_PER_MIN * gap)
+        else:
+            limit = spikes.MOVED_F[False] + spikes.MEAT_F_PER_MIN * gap
+        if r.temp_f - x.temp_f > limit:
+            return spikes.ProbeMove(r.probe_id, r.t, x.temp_f, r.temp_f, gap, spikes._began(old, x))
+    return None
+
+
+def random_cook(rng):
+    """(readings, confirmations): several lines that warm up, slip at once or slowly, come out and go back, with hand
+    checks, equal times, gaps and sometimes a few readings out of order."""
+    rs, confirmed = [], []
+    end = rng.uniform(20, 90)
+    for pid in ["tp08s-1", "tp08s-2", "manual-meat-1", "manual-meat-2"][rng.randrange(3):]:
+        by_hand = pid.startswith("manual")
+        every = rng.choice([3, 8, 20] if by_hand else [.2, .2, .5, 1, 4])
+        m, level, off, drift = rng.uniform(0, 5), rng.uniform(40, 130), 0.0, 0.0
+        while m < end:
+            if rng.random() < .04:      # a jump, out of the meat, a slow slip, or back where it was
+                off, drift = rng.choice([(rng.uniform(4, 40), 0.0), (-rng.uniform(5, 50), 0.0),
+                                         (off, rng.uniform(.3, 6)), (0.0, 0.0)])
+            off += drift
+            drift = 0.0 if off > 30 else drift
+            rs.append(rd(m, round(level + m * .4 + off + rng.uniform(-.5, .5), 1), pid, "manual" if by_hand else "rtl_433"))
+            if rng.random() < .03:
+                confirmed.append((rs[-1].t + timedelta(minutes=rng.choice([0, .1, 1])), pid))
+            m += rng.choice([0, every, every, every, every, 1.5 * every, 40 if rng.random() < .03 else every])
+    rs.sort(key=lambda r: r.t)
+    if rng.random() < .3:
+        for _ in range(5):
+            i, j = rng.randrange(len(rs)), rng.randrange(len(rs))
+            rs[i], rs[j] = rs[j], rs[i]
+    return rs, sorted(confirmed)
+
+
+def test_the_quick_search_finds_the_same_moves_as_the_slow_rule(monkeypatch):
+    rng = random.Random(614)
+    quick_move, found, confirmed_slips = spikes._move, 0, 0
+
+    def answer(move, rs, confirmed):
+        monkeypatch.setattr(spikes, "_move", move)
+        slips = []
+        return *moved_probes(rs, confirmed, slips), slips
+
+    for n in range(COOKS):
+        rs, confirmed = random_cook(rng)
+        for c in (confirmed, []):
+            want = answer(slow_move, rs, c)
+            assert answer(quick_move, rs, c) == want, f"cook {n}"
+            found += len(want[1])
+            confirmed_slips += len(want[2])
+    assert found > COOKS / 2 and confirmed_slips > COOKS / 4        # the cooks do hold what this is about
+
+
+@pytest.mark.parametrize("rs", [
+    [rd(0, 125), rd(1, 140), rd(1, 120), rd(1.2, 143)],         # equal times: the 140 counts for the 120 too
+    [rd(0, 125), rd(1, 120), rd(1, 140), rd(1.2, 143)],
+    [rd(0, 125), rd(2, 140), rd(1, 120), rd(2.2, 143)],         # out of order: a later 140 does not count for the 120
+    [rd(0, 140), rd(45, 100), rd(90, 148)],                     # nothing recent: only the last reading is compared with
+    [rd(0, 60), rd(31, 160)],                                   # too fast even for a gap that long
+    [typed(0, 140), typed(1, 100), typed(12, 143), typed(13, 170)],
+    [rd(0, float("nan")), rd(1, 100), rd(1.2, 130)],            # a value that is not a number changes nothing
+])
+def test_the_quick_search_with_ties_order_and_gaps(rs):
+    for i in range(1, len(rs)):
+        assert spikes._move(rs[:i], rs[i]) == slow_move(rs[:i], rs[i])

@@ -124,11 +124,10 @@ def test_a_rule_of_thumb_is_not_a_center_temperature():
 
 
 def test_a_forecast_that_never_gets_there_has_no_time():
-    """Pins the engine's words: `what_if.NEVER` goes by them."""
     e, now = at()
     side = compare(e, now, Changes(oven_f=100))["changed"]
     p = side["prediction"]
-    assert any(what_if.NEVER in n for n in p["notes"]) and side["end_of_rest"] == {"why_not": "never_reaches_pull"}
+    assert any(n.code == what_if.NEVER for n in p["notes"]) and side["end_of_rest"] == {"why_not": "never_reaches_pull"}
     assert p["pull_time"] is p["pull_time_hi"] is p["dinner_ready_time"] is p["minutes_vs_target"] is side["gray_band_in"] is None
 
 
@@ -174,7 +173,7 @@ def test_what_can_change_in_each_phase():
     later = now + timedelta(minutes=10)
     for phase in (Phase.REST, Phase.SEAR_PREHEAT):
         e.add_event(PhaseEvent(now, phase, None))
-        out = compare(e, later, Changes(rest_min=60, dinner_time=e.plan.dinner_time + timedelta(hours=1)))
+        out = compare(e, later, Changes(rest_min=100, dinner_time=e.plan.dinner_time + timedelta(hours=1)))
         assert out["changed"]["prediction"]["dinner_ready_time"] > out["current"]["prediction"]["dinner_ready_time"]
         assert out["changed"]["end_of_rest"] == {"why_not": "after_pull"}
         for late in (Changes(oven_f=250), Changes(pull_temp_f=120), Changes(serve_temp_f=130, rest_min=10)):

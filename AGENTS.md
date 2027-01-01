@@ -18,7 +18,8 @@ python -m roastcmd.server --demo --open    # simulated cook in the browser, no h
 
 `scripts/check.py` compares your branch with `master`. To run `--quick` before every push and have commit
 subjects checked, opt in once with `python scripts/check.py --install-hooks` (skip one with `--no-verify`).
-`--quick` is ruff and the rules only. The rules also note commit emails that are new to `master`'s history,
+`--quick` is ruff and the rules only; on a PR, a workflow puts what it finds in one comment and updates it on each
+push (information only). The rules also note commit emails that are new to `master`'s history,
 author and committer that differ, and one line if any commit is unsigned (notes only; the commit-msg hook also
 notes a new address as you commit, and the fix is `git commit --amend --no-edit --reset-author` for the last
 commit). `python scripts/check.py --coverage` runs the unit tests under coverage (`requirements-dev.txt`) and
@@ -30,6 +31,8 @@ The browser tests need
 
 Before you open a PR, run `--quick` and the test files for what you changed. CI runs the full suite, the browser
 tests and the backtest on every PR, drafts included, so open it as a draft and mark it ready when CI is green.
+The unit tests run there in two parts on each system: `tests/unit_shard.py` deals the test files out, and a new file needs
+no entry. To repeat one part, set `UNIT_SHARD=1/2` and run `python -m pytest --ignore=tests/browser`.
 Two cases need more: engine changes need the backtest on `master` and on your branch (CI only checks that the goal
 is met), and a new cook profile needs the runs in `docs/NEW_PROFILE.md`.
 
@@ -41,7 +44,7 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
 - **`roastcmd/models.py` is the shared data contract.** Do not change it without telling the
   lead, and update `CONTRACT.md` with it.
 - **`docs/VIEW_STATE.md` is the server-to-browser contract.** Change it deliberately, and update
-  the fixture it describes in the same change: `web/fixtures/state.json`, `overview.json`, `debrief.json`,
+  the fixture it describes in the same change: `web/fixtures/state.json`, `state_safety.json`, `overview.json`, `debrief.json`,
   `awards.json`, `cookers.json`, `plan_preview.json` or `cook_timeline.json` (the live state through a whole cook, so also after
   the pull).
   The one exception is "No fixture needed" under "Reviewing and merging".
@@ -67,6 +70,13 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 
 - Work on a branch and open a PR against `master`. Do not push to `master`.
 - Keep a PR to one change. If it depends on another open PR, say which one.
+- Merge `master` into an open PR only when there is a conflict, or when `master` has changed the same area since CI last
+  ran, so the old result may no longer hold (for a shared contract such as `roastcmd/models.py`: when the PR uses what
+  changed). Being behind `master` is not a reason: GitHub does not require a PR to be up to date, and each update runs all
+  of CI again. If you have other commits to push, you need the merge only for a conflict, because CI tests a PR as merged
+  with the current `master`.
+- CI also runs on `master` after each merge. If two PRs that passed alone fail together there, merge nothing else until
+  the fix is in.
 - **Leftovers go in an issue, not in the PR.** An improvement you notice on the way, or a problem the PR did not cause,
   gets its own issue, so the PR does not need another review round. Fix it in the PR only if the PR caused it or it is
   a food-safety problem.
@@ -87,6 +97,9 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
   nothing visible changes, write "no visible change". Keep the template's Screenshots section.
 - If a PR changes wording in many places, list the before and after text instead, and add screenshots only where the new
   text wraps or changes the layout. The list also covers text with no page to photograph, such as an alarm.
+- Optional: you can run `python scripts/mark_changes.py before.png after.png marked.png` to outline what changed. It
+  joins the two pictures, and a numbered box is where they differ. Plain before and after pictures are fine. The script
+  needs Pillow, which is optional too: `python -m pip install -r requirements-dev.txt`.
 - From the command line, attach the images with `gh pr edit <number> --attach before.png --attach after.png` (GitHub
   CLI 2.99 or later), not links to a temporary branch: a deleted branch takes the images with it.
 - Labels: one `area:` label (`engine`, `server`, `dashboard`, `radio`, `3d`), plus one of `bug`,
@@ -132,16 +145,17 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
   timing, or a WebSocket message), the author says why in the PR. `check.py` still reports it; do not hold the
   approval for that unless you disagree with the reason. This never applies to a change in what is shown on screen:
   update a fixture, or get the reviewer's agreement that none can show it.
-- When reviewing a PR that changes anything visible, check that it has the before and after screenshots, or says
-  "no visible change". If not, ask for them. Agents brief their review helpers to check this too.
+- When reviewing a PR that changes anything visible, check that it has before and after screenshots, or a picture marked
+  with `mark_changes.py`, or says "no visible change". If not, ask for them. Agents brief their review helpers to
+  check this too.
 - A reviewer who wants to see the result uses "Request changes", which blocks the merge until they approve.
 - The admin override is never used to merge past a red check, whatever the approval state.
 - An agent merges only a PR its maintainer has told it to merge.
 - When reviewing, check that CI is green on the current head, and do not repeat locally what it already ran.
-  Merge `master` into a scratch worktree, run `python scripts/check.py --quick` there (CI does not check the repo
-  rules), and spend the time on the PR's claims: run the tests that cover them, reproduce the bug, try the edge
-  cases. For engine changes, check the before and after backtest numbers: green CI does not show a loss of
-  accuracy. Check the claims rather than trusting the description, and say what you did not run.
+  Merge `master` into a scratch worktree, run `python scripts/check.py --quick` there (CI shows the repo rules in a
+  comment but does not enforce them), and spend the time on the PR's claims: run the tests that cover them, reproduce
+  the bug, try the edge cases. For engine changes, check the before and after backtest numbers: green CI does not show
+  a loss of accuracy. Check the claims rather than trusting the description, and say what you did not run.
 - Run a full suite locally only for what CI cannot answer, such as anything on macOS, browser tests on Windows, or a
   failure seen on one machine only. If `master` has changed the same area since CI last ran, ask the author to
   merge `master` into the PR branch before you approve, so that CI runs again.

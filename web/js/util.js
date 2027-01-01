@@ -54,16 +54,18 @@ export function profileAt(prof, d) {
 export const line = (pts, x, y) => pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join('');
 export const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
-// Note severity per docs/VIEW_STATE.md: "PULL NOW..." / "CHECK NOW..." = alarm; "NOT SAFE..." / "Check ..." / "Oven probe reads ..." / hot / cold = warn.
-// ("cold oven" / "cold start" are method words, not a temperature warning.)
-export function noteLevel(n) {
-  const s = String(n);
-  if (/^(PULL|CHECK) NOW/i.test(s)) return 'alarm';
-  if (/ is the slower spot \(.*: the pull waits for it\.$/.test(s)) return 'info';   // has probe labels in it, which can say "hot side"
-  if (/^Check |^Oven probe reads /.test(s)) return 'warn';   // a note that asks for something
-  if (/^NOT SAFE|off-center|\bhot(ter)?\b|\bcold(er)?\b(?!\s*(oven|start))/i.test(s)) return 'warn';
-  return 'info';
-}
+// The notes as { code, level, unsafe, text } (docs/VIEW_STATE.md): go by the fields, never the words. For one release, a plain
+// string from a server older than the fields is read too, and one that starts with "NOT SAFE" is a food-safety warning (#561).
+// Remove this and the fallback in `notYetSafe` in the release after the one that has the fields.
+const OLD_UNSAFE = 'NOT SAFE';
+export const noteList = notes => (notes || []).map(n => {
+  if (typeof n !== 'string') return n;
+  const unsafe = n.toUpperCase().startsWith(OLD_UNSAFE);
+  return { code: null, level: unsafe ? 'warn' : 'info', unsafe, text: n };
+});
+
+// The texts of the alarm notes.
+export const alarmNotes = notes => noteList(notes).filter(n => n.level === 'alarm').map(n => n.text);
 
 // The pull is due and the roast is still in (VIEW_STATE pull_due), or null.
 export const pullDue = P => (P && P.fitted_params && P.fitted_params.pull_due) || null;
@@ -102,15 +104,17 @@ export function pastPull(d) {
   return d.doubt ? 'Check the probe' : '';
 }
 
-// Warn notes to show, at most `max`. "NOT SAFE" notes come first and are never dropped by the cap.
+// The texts of the warning notes to show, at most `max`. The unsafe ones come first and are never dropped by the cap.
 export function warnNotes(notes, max) {
-  const warn = (notes || []).filter(n => noteLevel(n) === 'warn'), unsafe = warn.filter(n => /^NOT SAFE/i.test(n));
-  return unsafe.concat(warn.filter(n => !unsafe.includes(n)).slice(0, Math.max(0, max - unsafe.length)));
+  const all = noteList(notes), unsafe = all.filter(n => n.unsafe), warn = all.filter(n => n.level === 'warn' && !n.unsafe);
+  return unsafe.concat(warn.slice(0, Math.max(0, max - unsafe.length))).map(n => n.text);
 }
 
-// A cut with a safe minimum whose readings have not reached it (the server's "NOT SAFE" note, which goes by
-// readings only). An expected peak never replaces the safe temperature while this is true.
-export const notYetSafe = st => !!st.profile?.safe_temp_f && ((st.prediction || {}).notes || []).some(n => /^NOT SAFE/i.test(n));
+// A cut with a safe minimum whose readings have not reached it (`prediction.safety`, which goes by
+// readings only), or whose plan may never get there. An expected peak never replaces the safe temperature while this is true.
+// A state from a server older than `safety` has only its "NOT SAFE" note.
+export const notYetSafe = st => st.prediction?.safety === 'not_yet'
+  || (st.prediction?.safety === undefined && !!st.profile?.safe_temp_f && noteList(st.prediction?.notes).some(n => n.unsafe));
 
 // How the roast rests, for use after "rest" or "resting" (plans without the field rest uncovered).
 export const restStyle = plan => plan.rest_uncovered === false ? 'tented with foil' : 'uncovered';
@@ -185,16 +189,20 @@ export function readyTime(st) {
   const d = (st.schedule || []).find(s => s.phase === 'done');
   return d ? T(d.start) : T((st.prediction || {}).dinner_ready_time);
 }
-// The line under the status word: the dinner time the cook set, or when it was served. The forecast time is left
-// out because the two times together were misread; it is in the cook plan row and the phone's steps.
+// The line under the status word: the dinner time the cook set, with the plan's buffer until the pull, or when it was
+// served. The forecast time is left out because the two times together were misread; it is in the cook plan row and the
+// phone's steps.
 export function dinnerLine(st, dinner) {
   if (st.phase === 'done') return `Served ${ampm(readyTime(st))}`;
-  return dinner != null ? `Dinner at ${ampm(dinner)}` : 'No dinner time set';
+  if (dinner == null) return 'No dinner time set';
+  const buffer = ['setup', 'low_roast'].includes(st.phase) ? Math.round((st.plan || {}).buffer_min || 0) : 0;
+  return `Dinner at ${ampm(dinner)}` + (buffer ? ` · ${buffer} min buffer` : '');
 }
-// Rest end = pull + rest_min (the sear preheat may overlap the rest).
+// Rest end: the server's answer, which waits for a later dinner (CookEngine.rest_end), else pull + rest_min (the sear
+// preheat may overlap the rest).
 export function restEnd(st, pt) {
   const r = pt.t.rest; if (r == null) return null;
-  const e = r + ((st.plan || {}).rest_min ?? 30) * MIN;
+  const e = T(st.rest_oven?.rest_end) ?? r + ((st.plan || {}).rest_min ?? 30) * MIN;
   return pt.t.sear != null ? Math.min(e, pt.t.sear) : e;
 }
 // Meat probes are pulled before the sear: silence then is expected, not a fault.
@@ -226,6 +234,10 @@ export function linkStatus(st, p, nowMs, series) {
   if (age >= LINK.weakGapS || (snr != null && snr < LINK.weakSnrDb)) return { state: 'weak', text: 'weak', age };
   return { state: 'ok', text: 'connected', age };
 }
+// A probe's own age: when the device was last heard, minus how long before that this probe was read. A probe unplugged
+// from a working transmitter keeps its last number but stops being read.
+// Without a timestamp for the probe, the device's own age is the best that is known (never "no age", which would look fresh).
+export const probeBase = (d, p) => p.read_at && d.last_heard ? Math.max(0, d.seconds_since + (Date.parse(d.last_heard) - Date.parse(p.read_at)) / 1000) : d.seconds_since;
 export const ageText = a => { if (a == null) return 'no data'; a = Math.max(0, a); return a < 120 ? a + 's ago' : Math.round(a / 60) + ' min ago'; };
 // Short cook label from the cook id ("2026-12-24_1340_xmas" / "20261213-1230-demo").
 export function cookLabel(id) {

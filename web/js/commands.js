@@ -2,7 +2,6 @@
 // A page opened with ?cook=<id> sends its commands to that cook (/api/cooks/<id>/command).
 import { KEY, FIXTURE, COOK, store, localNotice, toOverview } from './state.js';
 import { esc } from './util.js';
-import { silence } from './alerts.js';
 
 async function post(path, body) {
   if (FIXTURE) {
@@ -29,13 +28,13 @@ async function post(path, body) {
 }
 
 // t: optional Date/ms/iso to backdate the command
-export function command(cmd, args = {}, t = null) {
+export function command(cmd, args = {}, t = null, cookId = COOK) {   // cookId: another cook's (an alarm raised for it)
   let iso = null;
   if (t != null) {  // local time with offset, matching the server's aware datetimes
     const d = new Date(t), o = -d.getTimezoneOffset(), p = n => String(Math.floor(Math.abs(n))).padStart(2, '0');
     iso = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${o >= 0 ? '+' : '-'}${p(o / 60)}:${p(o % 60)}`;
   }
-  const path = COOK ? `/api/cooks/${encodeURIComponent(COOK)}/command` : '/api/command';
+  const path = cookId ? `/api/cooks/${encodeURIComponent(cookId)}/command` : '/api/command';
   return post(path, { cmd, args, t: iso }).then(r => {
     // 409: several cooks are active and this page named none; 404: this cook is no longer active
     if (r.status === 409 || (COOK && r.status === 404)) toOverview();
@@ -76,6 +75,7 @@ export function relinkButtons(q, canControl) {
   const b = (ok, label) => `<button type="button" class="relink-btn" data-model="${esc(q.model)}" data-old="${esc(q.old_id)}" data-new="${esc(q.new_id)}" data-ok="${ok}">${label}</button>`;
   return `<span class="relink">${b(1, 'Accept')}${b(0, 'Not mine')}</span>`;
 }
+// The server stops the question's own alarms on every screen (the `silenced` message, alerts.js); all others go on (#507).
 export function bindRelinkButtons(el) {
   el.addEventListener('click', async e => {
     const btn = e.target.closest('.relink-btn');
@@ -83,7 +83,6 @@ export function bindRelinkButtons(el) {
     const { model, old: old_id, new: new_id } = btn.dataset;
     el.querySelectorAll('.relink-btn').forEach(x => { if (x.dataset.new === new_id && x.dataset.model === model) x.disabled = true; });
     const j = await post('/api/radio/relink', { model, old_id, new_id, accept: btn.dataset.ok === '1' });
-    if (j.ok) silence();
     localNotice(j.ok ? 'info' : 'warn', j.message || (j.ok ? 'answered' : 'not answered'));
   });
 }
@@ -92,9 +91,16 @@ export function bindRelinkButtons(el) {
 export const silenceAlarm = n =>
   post(n.cook_id ? `/api/cooks/${encodeURIComponent(n.cook_id)}/command` : '/api/command',
     { cmd: 'silence', args: { id: n.id, t: n.t, ...(n.pull_alarm ? { pull_alarm: n.pull_alarm } : {}) }, t: null });
+// Not yet at the question at the pull temp: the alarm is quiet on every screen for `min` minutes, then asks again (#586).
+export const snoozeAlarm = (n, min) =>
+  post(n.cook_id ? `/api/cooks/${encodeURIComponent(n.cook_id)}/command` : '/api/command',
+    { cmd: 'silence', args: { id: n.id, t: n.t, pull_alarm: n.pull_alarm, snooze_min: min }, t: null });
 // The cook checked a probe that may have moved: its position is right. It may be another cook's than this page's.
 export const confirmProbe = (cookId, probeId) =>
   post(`/api/cooks/${encodeURIComponent(cookId)}/command`, { cmd: 'confirm_probe', args: { probe_id: probeId }, t: null });
+// The oven air dipped and the cook says the door was opened: logged at the start of the dip, not now (#590).
+export const logDoorAt = (cookId, at) =>
+  post(`/api/cooks/${encodeURIComponent(cookId)}/command`, { cmd: 'door', args: {}, t: at });
 // The probes in doubt, from State (`moved_probes`), each with its button: they stay after the warning's banner is gone.
 // Drawn again only when they change, so the button keeps its focus and a press is not lost.
 const WARN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="var(--rc-status-warn)" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="var(--rc-status-warn)" stroke-width="2.4" stroke-linecap="round"/></svg>';
@@ -118,6 +124,8 @@ export function bindMoved(el) {
 }
 export const resumeCook = cookId => post('/api/cook/resume', cookId ? { cook_id: cookId } : {});
 export const closeCook = cookId => post(`/api/cooks/${encodeURIComponent(cookId)}/close`, {});
+// Name a probe of a heard transmitter: { model, device_id, probe, confirm, and name + role, or probe_id }
+export const nameProbe = body => post('/api/radio/name', body);
 // action: 'move' | 'share' | 'remove' (cook_id null with remove: from every cook)
 export const assignProbe = (probeId, cookId, action) => post('/api/probes/assign', { probe_id: probeId, cook_id: cookId, action });
 
@@ -129,10 +137,14 @@ export async function getProfiles() {
 }
 
 // Past cooks, newest first (docs/VIEW_STATE.md "Past cooks"). waitMs: give up after this long (0: never).
+// The data folder in use (`data_folder` in the same reply): {path, cooks, cookers, container, new}, or null (a fixture from before #591).
+export let dataFolder = null;
 export async function getPastCooks(waitMs = 0) {
   const r = await fetch(FIXTURE ? 'fixtures/debrief.json' : '/api/cooks', { headers: KEY ? { 'X-Roast-Key': KEY } : {}, ...(waitMs ? { signal: AbortSignal.timeout(waitMs) } : {}) });
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  return (await r.json()).cooks;
+  const body = await r.json();
+  dataFolder = body.data_folder || null;
+  return body.cooks;
 }
 
 export async function planPreview(params) {

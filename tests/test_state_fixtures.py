@@ -1,4 +1,4 @@
-"""web/fixtures/state.json and overview.json are what make_fixtures.py writes, with the fields the server sends (#483).
+"""web/fixtures/state.json, state_safety.json and overview.json are what make_fixtures.py writes, with the fields the server sends (#483).
 cook_timeline.json is only checked for its top-level and radio fields and its expected peak (#505), and profiles.json is the
 server's profile list (#504)."""
 import importlib.util
@@ -19,7 +19,7 @@ _spec = importlib.util.spec_from_file_location("make_fixtures", FIXTURES / "make
 fx = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(fx)
 
-AGAIN = "run python web/fixtures/make_fixtures.py and commit state.json, overview.json, profiles.json and cook_timeline.json"
+AGAIN = "run python web/fixtures/make_fixtures.py and commit state.json, state_safety.json, overview.json, profiles.json and cook_timeline.json"
 NOW = fx.at(16, 12)
 
 # What the engine forecast, and the times worked out from it. They move with every engine change and a little between
@@ -104,6 +104,17 @@ def test_the_generator_still_makes_the_committed_file(made, name):
 def test_the_committed_file_has_the_fields_the_server_sends(server, name):
     assert name != "overview.json" or server[name]["cooks"][0]["attention"]     # so that its fields are compared too
     assert other_fields(server[name], read(name)) == [], f"change make_fixtures.py to match the server, then {AGAIN}"
+
+
+def test_the_safety_examples_are_what_the_server_sends():
+    made, saved = json.loads(json.dumps(fx.safety_states())), read("state_safety.json")
+    assert differences(made, saved) == [], AGAIN
+    for name, code in (("not_yet", "not-safe-yet"), ("reached", "safe-temp-reached")):   # a forecast's values are not compared above
+        for st in (made[name], saved[name]):
+            p = st["prediction"]
+            assert st["phase"] == "rest" and st["profile"]["safe_temp_f"] == 145 and p["safety"] == name
+            assert p["notes"][0]["code"] == code and [n["unsafe"] for n in p["notes"]].count(True) == (name == "not_yet")
+    assert read("state.json")["prediction"]["safety"] is None            # beef: no safe temperature to check
 
 
 def test_the_sample_signals_are_as_the_server_sends_them():

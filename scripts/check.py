@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RUFF_VERSION = "0.17.8"          # keep equal to .github/workflows/lint.yml (a test checks)
+RUFF_VERSION = "0.17.8"          # keep equal to lint.yml and rules-comment.yml in .github/workflows (tests check)
 MAX_SUBJECT = 80
 COVERAGE_DATA = "data/analysis/coverage.data"   # data/analysis/ is gitignored, so nothing is committed
 UNCHECKED_SUBJECTS = ("Merge ", "Revert ")   # git writes these; the commit-msg hook skips them too
@@ -54,11 +54,11 @@ def rules(files: set[str], untracked: set[str] = frozenset()) -> list[Finding]:
     if "roastcmd/models.py" in files and "CONTRACT.md" not in files:
         out.append(Finding("error", "roastcmd/models.py changed but CONTRACT.md did not. "
                                     "models.py is the shared contract; update both."))
-    fixtures = ("web/fixtures/state.json", "web/fixtures/overview.json", "web/fixtures/debrief.json",
+    fixtures = ("web/fixtures/state.json", "web/fixtures/state_safety.json", "web/fixtures/overview.json", "web/fixtures/debrief.json",
                 "web/fixtures/awards.json", "web/fixtures/cook_timeline.json", "web/fixtures/cookers.json",
                 "web/fixtures/plan_preview.json")
     if "docs/VIEW_STATE.md" in files and not any(f in files for f in fixtures):
-        out.append(Finding("error", "docs/VIEW_STATE.md changed but no fixture did (state.json, overview.json, "
+        out.append(Finding("error", "docs/VIEW_STATE.md changed but no fixture did (state.json, state_safety.json, overview.json, "
                                     "debrief.json, awards.json, cook_timeline.json, cookers.json or plan_preview.json, whichever "
                                     "the change describes). Update it in the same change."))
     vendored = sorted(f for f in files if f.startswith("web/vendor/") and f != "web/vendor/README.md"

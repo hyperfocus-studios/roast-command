@@ -24,12 +24,12 @@ on Windows 11 with Python 3.14, and CI also runs the tests on Ubuntu. See [Suppo
 **With Docker** (nothing to install but Docker):
 
 ```
-docker run --rm -p 127.0.0.1:8433:8433 ghcr.io/hyperfocus-studios/roast-command:0.2 --demo --loop
+docker run --rm -p 127.0.0.1:8433:8433 ghcr.io/hyperfocus-studios/roast-command:latest --demo --loop
 ```
 
-Then open <http://localhost:8433/>. It plays a simulated cook on repeat and saves nothing. (Inside Docker the
-server prints `<this machine's address>` in its links; use `localhost`.) To leave it running on a home server, see
-[Self-host it](#self-host-it). The image is published from v0.2.1 on.
+Then open <http://localhost:8433/>. It plays a simulated cook on repeat and saves nothing. That address is
+view only. To control the demo, open the control link the server prints, with `localhost` in place of
+`<this machine's address>`. To leave it running on a home server, see [Self-host it](#self-host-it). The image is published from v0.2.1 on.
 
 **With Python:** you need Python; it's developed and tested on 3.14.
 
@@ -165,7 +165,7 @@ opens the view link can see the cook; start it with `--host 127.0.0.1` to preven
 | `mockups/` | Early design directions |
 | `site/` | The public landing page ([how to build it](site/README.md)) |
 | `scenarios/` | Cooking stories and simulated cooks for testing the app ([docs](scenarios/README.md)) |
-| `scripts/` | `check.py` (lint, tests and repo rules, as CI runs them), `post_roast.py` (the post-roast report), `real_cooks.py` (the local list of real cooks it uses) and `build_tokens.py` (the design token build) |
+| `scripts/` | `check.py` (lint, tests and repo rules, as CI runs them), `rules_comment.py` (the repo rules comment on a pull request), `post_roast.py` (the post-roast report), `real_cooks.py` (the local list of real cooks it uses) and `build_tokens.py` (the design token build) |
 | `scripts/hooks/` | Git hooks that `python scripts/check.py --install-hooks` installs: checks before a push, and a limit on commit subject length |
 | `tests/` | The unit tests (`python -m pytest`) and `tests/browser/`, the browser tests |
 | `Dockerfile`, `compose.yaml` | Run it in a container ([docs/SELF_HOSTING.md](docs/SELF_HOSTING.md)) |

@@ -1,4 +1,6 @@
 """Who may run simulations, and that nothing is left behind (roastcmd/server/simulation_routes.py)."""
+import asyncio
+import gc
 import json
 import multiprocessing
 import os
@@ -12,8 +14,10 @@ from datetime import datetime, timedelta
 
 import httpx
 import pytest
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 
-from roastcmd import presim
+from roastcmd import presim, profiles
 from roastcmd.server import simulation_routes
 from roastcmd.server.app import Hub, create_app
 from roastcmd.server.launch import make_server
@@ -119,7 +123,7 @@ def test_a_pull_that_is_too_low_keeps_its_warning(server):
     c, *_ = server
     pork = {"cut": "pork_loin", "bone_in": False, "ribs": None, "weight_lb": 4.2, "length_in": 9, "girth_in": 13}
     code, (head, *_) = _run(c, _body(1, roast=pork, profile="pork-loin", pull_temp_f=125))
-    assert code == 200 and head["notes"][0].startswith("NOT SAFE")
+    assert code == 200 and head["notes"][0]["unsafe"] and head["notes"][0]["text"].startswith("NOT SAFE")
 
 
 @pytest.mark.parametrize("change,why", [
@@ -200,6 +204,47 @@ def test_leaving_the_page_ends_the_run_and_frees_the_slot(server):
     code, lines = _run(c, _body(1))     # at once: it waits for the first one to end
     assert code == 200 and [x.get("seed") for x in lines] == [None, 0]
     _no_workers()
+
+
+@pytest.mark.parametrize("line", [1, 2])
+def test_leaving_while_a_line_is_sent_frees_the_slot_at_once(tmp_path, monkeypatch, line):
+    """Not some time later, when Python collects the generator (#607). Called without a server, to stop at that moment."""
+    monkeypatch.setattr(presim, "Run", _fake([10, 5, 1]))
+    hub, app = Hub(CookStore(tmp_path / "cooks"), key="k"), FastAPI()
+    sims = simulation_routes.add_simulation_routes(
+        app, hub, lambda r: True, lambda obj, status=200: JSONResponse(obj, status),
+        lambda d, now: profiles.plan_for(d["profile"], dinner_time=datetime.fromisoformat(d["dinner_time"])))
+    scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"}, "http_version": "1.1", "method": "POST",
+             "path": "/api/simulations", "query_string": b"", "headers": [(b"content-type", b"application/json")]}
+
+    async def leave():
+        asked, gone, sent = [], asyncio.Event(), []
+
+        async def receive():
+            if not asked:
+                asked.append(1)
+                return {"type": "http.request", "body": json.dumps(_body(3)).encode()}
+            await gone.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(m):
+            if m["type"] == "http.response.body":
+                sent.append(m["body"])
+                if len(sent) == line:
+                    gone.set()
+                    await asyncio.Event().wait()    # the page does not read it: canceled here
+        await asyncio.wait_for(app(scope, receive, send), 20)
+        assert len(sent) == line and b"error" not in sent[0]
+        for _ in range(100):        # `finish` has its own thread
+            if not sims._slot.locked():
+                return
+            await asyncio.sleep(0.05)
+        pytest.fail("the stopped run kept the slot")
+    gc.disable()
+    try:
+        asyncio.run(leave())
+    finally:
+        gc.enable()
 
 
 def test_one_run_at_a_time(server, monkeypatch):

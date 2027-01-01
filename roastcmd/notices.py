@@ -173,6 +173,22 @@ class NoticeWriter:
         self._thread.join(timeout)
 
 
+# These radio notices held a path (the probe list's, or another file's in a system error) until #627, and files kept from
+# then still do. No key is needed to read the alerts, so the path is left out as they are read: (how the old text starts,
+# what is shown in its place).
+_OLD_PATHS = (
+    ("No probes are set up yet. Name them on the Probes page. The probe list is ",
+     "No probes are set up yet. Name them on the Probes page."),
+    ("radio: can't load probe map ", "radio: the probe list is missing or can't be read."),
+    ("radio: [Errno ", "radio: it did not start."),
+    ("radio: [WinError ", "radio: it did not start."),
+)
+
+
+def _without_path(text: str) -> str:
+    return next((new for old, new in _OLD_PATHS if text.startswith(old)), text)
+
+
 def _read(path: Path) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     try:
@@ -185,6 +201,7 @@ def _read(path: Path) -> list[dict[str, Any]]:
                 if not (isinstance(d, dict) and d.get("level") in LEVELS and isinstance(d.get("text"), str)):
                     continue
                 n = {k: d.get(k) for k in ("id", "level", "text", "t", "cook_id", "cook_name")}
+                n["text"] = _without_path(n["text"])
                 if not (n["t"] is None or isinstance(n["t"], str)):
                     continue             # a time that is not text would break the sort and the pages
                 for k in ("id", "cook_id", "cook_name"):

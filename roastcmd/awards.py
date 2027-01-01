@@ -38,7 +38,7 @@ from typing import Any
 from . import archive, debrief, profiles, timed_notes
 from .models import Phase, ProbeRole
 from .safecheck import RECENT
-from .store import CookStore, _write_whole
+from .store import PLANS_FILE, CookStore, _write_whole
 
 RULES_VERSION = 10
 MIN_PULL_MIN = 30.0        # roast in to pull: shorter is a test click, not a cook
@@ -344,12 +344,24 @@ CUTS = (("prime_rib", "Prime Rib", False), ("chicken", "Whole Chicken", True), (
         ("pork_rib_roast", "Pork Rib Roast", True), ("pork_loin", "Pork Loin", True), ("tri_tip", "Tri-Tip", True))
 
 
+# The day each cut was added to CUTS, for cuts added after Full Muster existed (#542). A cut missing here was there from the start.
+# Add a line here when you add a cut: use the day AFTER the planned release, never an earlier day (a trophy earned on or after
+# this date but before the cook has the new version is taken back on update). If the release slips, move the date.
+# A cook who finished before that day is judged without the cut, so an earned Full Muster stays.
+CUT_ADDED: dict[str, date] = {}
+
+
 def _full_muster(cooks: list[Facts]) -> list[str]:
-    first: dict[str, int] = {}
-    for i, f in enumerate(cooks):
-        if _full(f) and f["cut"] in {c for c, _, _ in CUTS}:
-            first.setdefault(f["cut"], i)
-    return [cooks[max(first.values())]["id"]] if len(first) == len(CUTS) else []
+    """The first cook after which every cut that existed on that cook's dinner day has a full-method cook. A cut added later
+    never takes the trophy back, and someone who has not earned it yet needs the new cut as well."""
+    have: set[str] = set()
+    for f in cooks:
+        if _full(f):
+            have.add(f["cut"])
+        day = _dinner_day(f)
+        if all(c in have for c, _, _ in CUTS if CUT_ADDED.get(c, date.min) <= day):
+            return [f["id"]]
+    return []
 
 
 def _campaign(cut: str, name: str, provisional: bool) -> Trophy:
@@ -769,20 +781,30 @@ def _facts(store: CookStore, cid: str, allow_sim: bool) -> dict:
     elif (_mins(start, pull) or 0) < MIN_PULL_MIN:
         why = "Under 30 minutes from roast in to pull."
     elif safe_f is not None and (temps.get("reached_safe") is not True or not f["rest_safe_all"]):
-        why = "The safe temperature was not confirmed on every probe. This cook earns nothing."
+        why = ("Not every probe read the safe temperature in the rest. This cook earns nothing."
+               if temps.get("reached_safe") is True else
+               "The safe temperature was not confirmed on every probe. This cook earns nothing.")
     f["why_not"] = why
     f["counted"] = why is None
     if f["counted"]:
         reached, rest = d["pull"].get("reached"), d["rest"].get("minutes")
         prof = next((p for p in profiles.PROFILES if p.id == d["plan"].get("profile")), None)
         f["wireless"] = _bluetooth_heard(folder, start, pull)
-        f["custom_pull"] = prof is not None and not _pull_temp_allowed(d["plan"], prof)
+        allowed = _pull_temp_allowed(_pull_plan(store, cid, d), prof)
+        f["custom_pull"] = prof is not None and not allowed
         f["full_method"] = bool(
             reached is not None and pull is not None and reached <= pull
             and (pull - reached).total_seconds() / 60.0 <= LATE_PULL_MIN
             and rest is not None and rest >= _rest_needed(d, prof) - REST_SLACK_MIN
-            and _pull_temp_allowed(d["plan"], prof))
+            and allowed)
     return f
+
+
+def _pull_plan(store: CookStore, cid: str, d: dict) -> dict:
+    """The pull temperature the debrief judged the pull by, and the serving temperature in force then (#132): one typed
+    after the pull neither earns nor loses the full method."""
+    plan = debrief.plan_at_pull(store.load_plan(cid), store.plan_changes(cid), d["pull"]["t"])
+    return {"pull_temp_f": d["pull"]["temp_target_f"], "serve_temp_f": plan.serve_temp_f}
 
 
 def _rest_needed(d: dict, prof) -> float:
@@ -810,7 +832,7 @@ def _stamp(folder) -> tuple[Any, ...]:
     """What the facts are built from: every file that can change them, by modification time and size."""
     key: list[Any] = []
     for name in ("roast.json", "plan.json", "events.jsonl", "predictions.jsonl", "readings.jsonl", "notes.txt",
-                 timed_notes.TIMED_NOTES_FILE, archive.IMPORTED):
+                 timed_notes.TIMED_NOTES_FILE, archive.IMPORTED, PLANS_FILE):
         try:
             st = (folder / name).stat()
             key.append((st.st_mtime_ns, st.st_size))

@@ -5,6 +5,7 @@
 <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="icons/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roast Command setup</title>
 <script src="js/theme-boot.js"></script>
@@ -31,6 +32,8 @@
   <section class="p" aria-label="Roast measurements">
     <h1>Measure the roast</h1>
     <p class="sub">Measure it cold, straight from the fridge, just before it goes in. The planner works backward from dinner.</p>
+    <p class="hint dataline" id="dataFolder" hidden>Cooks are kept in <code id="dataPath"></code></p>
+    <p class="datanew" id="dataNew" role="status" hidden></p>
     <form class="f" id="form" autocomplete="off" onsubmit="return false">
       <label class="wide">Cook profile<div class="in"><select id="profile" disabled><option>Loading…</option></select></div><span class="hint" id="profileHint"></span></label>
       <div class="fld wide" id="copyFld" hidden><label for="copyFrom">Copy settings from</label><div class="in"><select id="copyFrom" aria-describedby="copyHint"></select></div><span class="hint" id="copyHint" role="status"></span></div>
@@ -66,13 +69,13 @@
       <div class="wide fld" id="cookerFld" hidden><label for="cooker">Cooker</label><div class="in"><select id="cooker" aria-describedby="cookerHint"></select></div>
         <div class="addrow" id="cookerAdd" hidden><div class="in"><input id="cookerName" type="text" maxlength="40" placeholder="Top oven" aria-label="Name of the new cooker" aria-describedby="cookerHint"></div><div class="in kind"><select id="cookerKind" aria-label="Type of the new cooker"><option value="oven">Oven</option><option value="smoker">Smoker</option><option value="grill">Grill</option></select></div><button type="button" id="cookerSave">Save cooker</button></div>
         <span class="hint" id="cookerHint" role="status"></span></div>
-      <label>Dinner on the table<div class="in"><input id="dinner" type="time" step="300"></div><span class="hint">Leave blank for no target</span></label>
+      <label>Dinner on the table<div class="in"><input id="dinner" type="time" step="300"></div><span class="hint">Leave blank for no target</span><span class="girthWarn" id="dinnerWarn" role="status" hidden></span></label>
       <label>Label<div class="in"><input id="label" type="text" maxlength="40" placeholder="xmas"></div><span class="hint">Shows in the cook id and header</span></label>
     </form>
     <details>
       <summary>Advanced: starting temperature, rest, <span data-sear>sear, </span>buffer</summary>
       <div class="f" style="margin-top:12px">
-        <label>Starting core temp<div class="in"><input id="start" type="number" inputmode="decimal" step="1" min="30" max="80" value="38"><span>°F</span></div><span class="hint">Probe it before it goes in</span></label>
+        <label>Starting core temp<div class="in"><input id="start" type="number" inputmode="decimal" step="1" min="30" max="80" value="38"><span>°F</span></div><span class="hint" id="startHint">Probe it before it goes in</span></label>
         <label><span id="restLabel">Rest</span><div class="in"><input id="rest" type="number" step="5" min="0"><span>min</span></div></label>
         <div class="fld"><span id="uncoveredL">Rest style</span><div class="rc-choice" id="uncovered" aria-labelledby="uncoveredL" aria-describedby="uncoveredHint"><button type="button" data-v="1">Uncovered</button><button type="button" data-v="0">Tented</button></div><span class="hint" id="uncoveredHint">Tented: loosely covered with foil</span></div>
         <label data-sear>Sear oven<div class="in"><input id="searF" type="number" step="25" min="0"><span>°F</span></div></label>
@@ -107,6 +110,12 @@
     <div class="p">
       <h2 class="rc-title">Back-planned schedule</h2>
       <div class="sched" id="sched"></div>
+    </div>
+    <div class="p syscheck" id="sysCheck" aria-labelledby="sysH">
+      <div class="top"><h2 class="rc-title" id="sysH">Systems check</h2><button type="button" id="sysAgain">Check again</button></div>
+      <p class="sum" id="sysSum" role="status">Checking…</p>
+      <ul id="sysList"></ul>
+      <p class="tblnote">Checks that the radio and probes are heard. It is not a food-safety check, and it never blocks Start.</p>
     </div>
     <div class="p roastpic">
       <svg viewBox="0 0 420 170" role="img" aria-label="Roast with measured dimensions" id="pic"></svg>

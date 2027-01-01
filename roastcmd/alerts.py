@@ -63,6 +63,7 @@ class PullAlarm:
     last: datetime                  # when it last sounded
     pull_f: float
     silenced: bool = False
+    snooze_until: datetime | None = None   # Not yet at the pull question: quiet until then, then it asks again (#586)
     gone: datetime | None = None    # its reason went away then
     fell: bool = False              # and the coolest reading was clearly below the pull: more than a wobble
     read_at: str | None = None      # "check": the newest meat reading when it last sounded
@@ -75,6 +76,7 @@ def _sound(alarms: dict[str, PullAlarm], kind: str, now: datetime, pull_f: float
 
     No silence outlasts what the cook silenced: a silence is for one id, and what ends it gives the next alarm a new one.
     The server may not know of a silence (a view-only screen keeps its own), so the id never depends on `silenced`.
+    A snooze (`snooze_until`) is a silence that ends by itself: a real pull alarm then sounds again with the same id.
     A "check" ends with a newer meat reading: if the readings stop again, it asks again, but never within `every_min` of
     the last time, so a probe that comes and goes does not nag. A pull alarm ends when the reading has been clearly
     below the pull, or below it at all for a while. A changed pull temp ends either.
@@ -89,7 +91,10 @@ def _sound(alarms: dict[str, PullAlarm], kind: str, now: datetime, pull_f: float
             wait = soon or (a.silenced and not over)
         else:   # a real pull alarm that comes back, or is for a new pull temp, sounds at once
             over = over or a.fell or (a.gone is not None and now - a.gone >= timedelta(minutes=SAME_ALARM_MIN))
-            wait = not over and (a.silenced or (soon and a.gone is None))
+            snoozed = a.snooze_until is not None and now < a.snooze_until
+            if not snoozed:
+                a.snooze_until = None   # over: it asks again
+            wait = not over and (snoozed or a.silenced or (soon and a.gone is None))
         back, a.gone = a.gone is not None, None
         if wait:
             return None
@@ -185,8 +190,7 @@ def pull_alerts(p: Prediction, phase: Phase, fired: set[str], alarms: dict[str, 
         return []
     out: list[tuple[str, str, str | None]] = []
     due = p.fitted_params.get("pull_due")
-    # by the engine's flag: the note says CHECK NOW for a probe that may have moved
-    pull_now = bool(due and due.get("reading")) or any(n.startswith("PULL NOW") for n in p.notes)
+    pull_now = bool(due and due.get("reading"))   # also from a probe that may have moved
     kind = "pull-now" if pull_now else "check" if due else None
     if kind == "pull-now" and due and due["doubt"] and due["estimate_f"] < pull_f:
         real = alarms.get("pull-now")
@@ -263,7 +267,7 @@ def step_dues(eng: CookEngine) -> dict[str, datetime]:
     pull = eng.phase_start(Phase.REST) or pre
     if pull is None:
         return due
-    rest_end = pull + timedelta(minutes=plan.rest_min)
+    rest_end = eng.rest_end(pull)   # later than planned when it waits for dinner (#398)
     first = pull + timedelta(minutes=PREHEAT_GRACE_MIN)
     due["rest-over"] = due["sear-in"] = rest_end   # with no oven reading it waits for "heated"
     due["preheat-missed"] = max(rest_end, first)

@@ -10,6 +10,7 @@ import json
 import logging
 import threading
 from collections.abc import Callable
+from contextlib import aclosing
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -53,8 +54,19 @@ def make_run(roast: Roast, plan: CookPlan, n: Any, now: datetime) -> tuple[dict[
     head = {"n": n, "can_start_earlier_min": room, "t_in": t_in.isoformat(), "starts_now": late,
             "dinner": plan.dinner_time.isoformat(), "post_pull_min": planner.post_pull_minutes(plan),
             "pull_temp_f": plan.pull_temp_f, "temp_off_f": presim.TEMP_OFF_F,
-            "safe_temp_f": profiles.safe_temp_f(roast.cut), "notes": [unsafe] if unsafe else []}
+            "safe_temp_f": profiles.safe_temp_f(roast.cut), "notes": [unsafe.to_dict()] if unsafe else []}
     return head, presim.Run(roast, plan, t_in, n)
+
+
+class RunStream(StreamingResponse):
+    """A stream that ends its generator with the response.
+
+    When the page goes away while a line is being sent, the generator is left waiting at its `yield`. Python then runs its
+    `finally` only at some later garbage collection, and the run would keep the slot until then (#607)."""
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        async with aclosing(self.body_iterator):
+            await super().__call__(scope, receive, send)
 
 
 class Simulations:
@@ -170,5 +182,5 @@ def add_simulation_routes(app: FastAPI, hub: Any, has_key: Callable[[Request], b
                         f.exception()
                 # also when the page went away. In its own thread, because this may be a canceled task that can't wait
                 threading.Thread(target=simulations.finish, args=(run,)).start()
-        return StreamingResponse(lines(), media_type="application/x-ndjson")
+        return RunStream(lines(), media_type="application/x-ndjson")
     return simulations
