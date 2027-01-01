@@ -167,9 +167,13 @@ jobs:
             echo "::warning::no open milestone names $VERSION, so there is nothing to compare with."
             exit 0
           fi
-          open="$(jq -r --arg t "$title" '.[] | select(.title == $t) | .open_issues' "$RUNNER_TEMP/milestones.json")"
+          number="$(jq -r --arg t "$title" '.[] | select(.title == $t) | .number' "$RUNNER_TEMP/milestones.json")"
+          # the checklist issue of the release (and an issue like "v0.3.0 release testing") carries the label
+          # `release-tracking`: it stays open until the release is out, so it does not count as unfinished work
+          open="$(gh api "repos/$GITHUB_REPOSITORY/issues?milestone=$number&state=open&per_page=100" --paginate \
+            --jq '[.[] | select(all(.labels[]; .name != "release-tracking"))] | length' | awk '{n += $1} END {print n + 0}')"
           if [ "$open" != "0" ]; then
-            msg="milestone '$title' still has $open open issues or pull requests. Move them to a later milestone or finish them."
+            msg="milestone '$title' still has $open open issues or pull requests (not counting any labeled release-tracking). Move them to a later milestone or finish them."
             if [ "$KIND" = final ] && [ "$IGNORE_MILESTONE" != true ]; then
               echo "::error::$msg (Or run this again with ignore_open_milestone on, if that is on purpose.)"
               exit 1
@@ -244,6 +248,7 @@ jobs:
     permissions:
       contents: write
       actions: write
+      issues: write
     env:
       TAG: ${{ needs.check.outputs.tag }}
       BRANCH: ${{ needs.check.outputs.branch }}
@@ -292,3 +297,26 @@ jobs:
             gh workflow run release.yml --ref "$TAG" -f publish=true
           fi
           echo "Tagged **$TAG** on \`${SHA:0:7}\`. The Release workflow is running: Actions > Release." >> "$GITHUB_STEP_SUMMARY"
+      # The checks of this workflow are what these lines of the checklist say: the branch is green and names the image,
+      # and the tag now exists. It never fails the run, because the tag is already pushed.
+      - name: Tick the checklist
+        continue-on-error: true
+        shell: bash
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          KIND: ${{ inputs.kind }}
+        run: |
+          set -uo pipefail
+          number="$(gh issue list --state open --limit 100 --json number,title \
+            --jq "[.[] | select(.title == \"Release $VERSION\" or .title == \"Hotfix $VERSION\")][0].number // empty")"
+          [ -n "$number" ] || { echo "No open checklist issue for $VERSION: nothing to tick."; exit 0; }
+          gh issue view "$number" --json body --jq .body > "$RUNNER_TEMP/body.md"
+          tick() { python3 scripts/release_branch.py tick "$RUNNER_TEMP/body.md" --item "$1" > "$RUNNER_TEMP/new.md" && mv "$RUNNER_TEMP/new.md" "$RUNNER_TEMP/body.md" || echo "not ticked (already done or not there): $1"; }
+          if [ "$KIND" = rc ]; then
+            tick "CI is green on the tip"
+            tick "names the image"
+            tick "Tag the candidate"
+          else
+            tick "Tag the release on the same commit"
+          fi
+          gh issue edit "$number" --body-file "$RUNNER_TEMP/body.md"

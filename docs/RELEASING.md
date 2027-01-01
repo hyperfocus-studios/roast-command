@@ -64,6 +64,10 @@ both happen on `release/X.Y`. It does not block deleting, so an ordinary fix bra
 - **Release tag says a check is red or missing.** Start CI on the tip of the branch (Actions > Tests > Run workflow, ref
   `release/X.Y`, and the same for Lint), wait, run it again.
 - **Release tag says a pull request is open.** Merge or close it. Nothing open may target the branch when you tag.
+- **Release tag says the milestone still has open issues** (final only). Finish them or move them to a later milestone.
+  The checklist issue of the release is labeled `release-tracking` and is not counted; give the same label to an issue
+  like "v0.3.0 release testing" that stays open until the release ships. The box `ignore_open_milestone` is for a
+  reason you can say out loud, not for those.
 - **Release tag says the candidate is on another commit.** The branch moved after the candidate. Tag a new candidate.
 - **A candidate failed (Release or Release verify).** Read the log. Fix on `master`, copy to the branch, tag the next
   candidate. Never move a tag. To run Release verify again on the same tag: Actions > Release verify > Run workflow with the tag.
