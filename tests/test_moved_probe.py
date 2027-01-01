@@ -878,3 +878,65 @@ def test_the_quick_search_finds_the_same_moves_as_the_slow_rule(monkeypatch):
 def test_the_quick_search_with_ties_order_and_gaps(rs):
     for i in range(1, len(rs)):
         assert spikes._move(rs[:i], rs[i]) == slow_move(rs[:i], rs[i])
+
+
+# #679: a low hand check after a line jumped must not be dropped with the jump
+JUMP_COOKS = {"chicken": ("roast-chicken", 165, 140, 175), "pork": ("pork-loin", 145, 120, 155)}
+
+
+def jumped_line(tmp_path, cut, extra=(), check=True, early=True, pull=70):
+    """A radio probe at the safe temperature, typed Meat 1 jumping 35 F, Meat 2 at the safe temperature, then `extra`."""
+    prof, safe, low, high = JUMP_COOKS[cut]
+    store, cid, s, _ = cook_for(tmp_path, prof, "chicken" if cut == "chicken" else "pork_loin")
+    s.eng.events.append(PhaseEvent(T0 + timedelta(minutes=pull), Phase.REST))
+    store.append_event(cid, s.eng.events[-1])
+    rs = [rd(m, 40 + m * (safe - 10 - 40) / 60) for m in range(60)]
+    rs += [rd(m, safe - 10 + .5 * (m - 60)) for m in range(60, 85)]
+    rs += ([typed(63, low)] if early else []) + [typed(68, high)]
+    rs += [typed(78, safe, "manual-meat-2")] if check else []
+    for r in sorted([*rs, *extra], key=lambda r: r.t):
+        s.eng.add_reading(r)
+        store.append_reading(cid, r)
+    last = max(r.t for r in (*rs, *extra))
+    note = next(n for n in s.predict(last + timedelta(minutes=.1)).notes if "NOT SAFE" in n or n.startswith("Reached"))
+    t = db.debrief(store, cid)["temps"]
+    return note, t["reached_safe"], t["safe_why"]
+
+
+def cook_for(tmp_path, profile, cut):
+    store, plan = CookStore(tmp_path / "cooks"), plan_for(profile)
+    roast = Roast(4.0, 10, 13, start_temp_f=40, bone_in=False, cut=cut)
+    cid = store.create(roast, plan, T0)
+    s = CookSession(store, cid, CookEngine(roast, plan))
+    s.add_event(Phase.LOW_ROAST, T0, 325.0)
+    return store, cid, s, []
+
+
+@pytest.mark.parametrize("cut", ["chicken", "pork"])
+def test_a_low_check_after_the_jump_keeps_it_not_safe(tmp_path, cut):       # #679
+    _, safe, low, _ = JUMP_COOKS[cut]
+    note, reached, why = jumped_line(tmp_path, cut, [typed(79, low)])
+    assert note.startswith(f"NOT SAFE YET: your hand check read {low} F") and "Meat 1" in note
+    assert reached is False and f"Meat 1 read {low} F" in why
+
+
+@pytest.mark.parametrize("cut", ["chicken", "pork"])
+def test_a_low_check_after_the_jump_counts_without_the_check_before_it(tmp_path, cut):
+    _, _, low, _ = JUMP_COOKS[cut]
+    note, reached, _ = jumped_line(tmp_path, cut, [typed(79, low)], early=False)
+    assert note.startswith("NOT SAFE YET: your hand check read") and reached is False
+
+
+@pytest.mark.parametrize("cut", ["chicken", "pork"])
+def test_the_low_check_before_the_jump_alone_stays_dropped(tmp_path, cut):
+    note, reached, _ = jumped_line(tmp_path, cut)
+    assert note.startswith("Reached") and reached is True
+
+
+@pytest.mark.parametrize("cut", ["chicken", "pork"])
+def test_a_later_check_at_the_safe_temperature_after_the_low_one_clears_it(tmp_path, cut):
+    _, safe, low, _ = JUMP_COOKS[cut]
+    note, reached, _ = jumped_line(tmp_path, cut, [typed(79, low), typed(115, safe + 1)])   # well over HAND_OLD later
+    assert note.startswith("Reached") and reached is True
+    note, reached, _ = jumped_line(tmp_path / "b", cut, [typed(79, low), typed(82, safe + 1)])   # too fast a rise to trust
+    assert note.startswith("NOT SAFE YET") and reached is False
