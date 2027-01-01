@@ -164,6 +164,7 @@ jobs:
           push: ${{ github.event_name == 'push' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # The tag this image is built from, so the "Source and license" link opens exactly that tag
+          # The commit this image is built from, so the "Source and license" link opens exactly that source. A release
+          # is the image of its candidate and cannot know the tag it will get, so no tag is passed.
           build-args: |
-            ROAST_SOURCE_TAG=${{ github.ref_type == 'tag' && github.ref_name || '' }}
+            ROAST_SOURCE_COMMIT=${{ github.sha }}
