@@ -96,6 +96,8 @@ svg text{font-family:var(--font)}
 /* several cooks (#100): the cook's name, a link to the overview, another cook's name on its alarms */
 .cookname{font-weight:700;color:var(--ink);overflow-wrap:anywhere;min-width:0}   /* never cut: the end of a long name may be what tells two cooks apart */
 .cookname[hidden],.cookslink[hidden]{display:none}
+.resbtn{font:inherit;font-size:14px;font-weight:600;min-height:44px;padding:0 14px;margin:-6px 0 -6px auto;border-radius:8px;border:1px solid var(--rc-border,var(--line));background:transparent;color:var(--rc-status-info);cursor:pointer}
+.resbtn[hidden]{display:none}
 .cookslink{color:var(--rc-status-info);font-weight:600;font-size:14px;text-decoration:none;padding:10px 4px;margin:-10px 0}
 a.othercook{color:inherit;text-decoration:underline;font-weight:700}
 
