@@ -34,8 +34,9 @@ If a release turns out bad, run **Release yank** (see below). The fix is always 
    - **Deployment branches and tags**: "Selected branches and tags", add `master`. The workflows are run from `master`.
    - **Wait timer**: none. **Secrets and variables**: none for now (see the note on `RELEASE_TOKEN` below).
 2. **Actions may open pull requests** (Settings > Actions > General > "Allow GitHub Actions to create and approve pull
-   requests"). Release after needs it. Without it, that job fails and you make the pull request by hand (it says what to
-   change).
+   requests"). Release after needs it. An organization can switch this off for all its repositories (Organization settings >
+   Actions > General), and then it is greyed out here. Without it, Release after still makes the branch and says so on the
+   checklist issue with a link to open the pull request by hand; or set `RELEASE_TOKEN` and it opens the pull request itself.
 3. **Tags.** The ruleset "Protect release tags" must let the workflow create tags, or you need a token (next point).
    A tag pushed with the workflow's own token does not start other workflows, so Release tag starts Release itself with
    `gh workflow run release.yml --ref <tag> -f publish=true`. That run only works on a tag, never on a branch.

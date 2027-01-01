@@ -129,7 +129,19 @@ jobs:
             echo "No visible change."
           } > "$RUNNER_TEMP/pr.md"
           title="Move master on after the $VERSION release"
-          url="$(gh api -X POST "repos/$r/pulls" -f title="$title" -f head="$branch" -f base=master -F body=@"$RUNNER_TEMP/pr.md" --jq .html_url)"
+          # Without the setting "Allow GitHub Actions to create and approve pull requests" (or a RELEASE_TOKEN) this is
+          # refused. The branch is already made, so say where to open the pull request by hand instead of failing.
+          if ! url="$(gh api -X POST "repos/$r/pulls" -f title="$title" -f head="$branch" -f base=master -F body=@"$RUNNER_TEMP/pr.md" --jq .html_url)"; then
+            url="https://github.com/$r/compare/master...$branch?expand=1"
+            echo "::warning::could not open the pull request (Actions may not be allowed to). Open it here: $url"
+            echo "The branch \`$branch\` is ready. Open the pull request by hand: $url" >> "$GITHUB_STEP_SUMMARY"
+            if [ -n "$NUMBER" ]; then
+              gh issue comment "$NUMBER" --body "Master needs a change after $VERSION. The branch \`$branch\` is ready, but Actions could not open the pull request (see docs/RELEASING.md, one-time setup). Open it here: $url . Put \`Closes #$NUMBER\` in its description."
+            fi
+            GH_TOKEN="$WORKFLOW_TOKEN" gh workflow run tests.yml --ref "$branch"
+            GH_TOKEN="$WORKFLOW_TOKEN" gh workflow run lint.yml --ref "$branch"
+            exit 0
+          fi
           # the PR was opened with the workflow's token, so no checks started: start the ones that are required
           GH_TOKEN="$WORKFLOW_TOKEN" gh workflow run tests.yml --ref "$branch"
           GH_TOKEN="$WORKFLOW_TOKEN" gh workflow run lint.yml --ref "$branch"
