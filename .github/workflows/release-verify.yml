@@ -126,6 +126,27 @@ jobs:
             if [ "$TAG" = "$all_newest" ]; then check ":latest" latest yes; else check ":latest" latest no; fi
           fi
           exit $failed
+      - name: A release is the image of its candidate when there was one on this commit
+        if: steps.tag.outputs.rc == 'false'
+        shell: bash
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          git tag --list 'v*' > "$RUNNER_TEMP/tags.txt"
+          rc="$(python3 scripts/release_branch.py latest-rc --tags "$RUNNER_TEMP/tags.txt" "$VERSION")"
+          if [ -z "$rc" ] || [ "$(git rev-list -n 1 "$rc")" != "$(git rev-list -n 1 "$TAG")" ]; then
+            echo "No candidate on this commit: the image was built for the release."; exit 0
+          fi
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          a="$(docker buildx imagetools inspect "$repo:${rc#v}" --format '{{.Manifest.Digest}}')"
+          b="$(docker buildx imagetools inspect "$repo:${TAG#v}" --format '{{.Manifest.Digest}}')"
+          if [ "$a" != "$b" ]; then
+            echo "::error::$TAG ($b) is not the image of its candidate $rc ($a), which was built from the same commit"
+            exit 1
+          fi
+          echo "$TAG is the image of $rc: $a"
       - name: Vulnerability scan of this image (Trivy 0.77.0, as in Image scan)
         shell: bash
         env:

@@ -232,6 +232,12 @@ def candidates(tags: list[str], version: str) -> list[tuple[int, str]]:
     return sorted(found)
 
 
+def latest_candidate(tags: list[str], version: str) -> str | None:
+    """The newest release candidate tag of `version` (v0.3.0-rc.2), or None."""
+    found = candidates(tags, version)
+    return found[-1][1] if found else None
+
+
 def next_rc(tags: list[str], version: str) -> int:
     found = candidates(tags, version)
     return found[-1][0] + 1 if found else 1

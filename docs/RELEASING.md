@@ -15,8 +15,8 @@ Everything is **Actions > (workflow name) > Run workflow** on `master`, unless i
 | 3 | **Release tag**, kind `rc` | Checks the branch, then tags `vX.Y.Z-rc.N` and starts **Release**: tests, backtest, a pre-release, the image `X.Y.Z-rc.N`. |
 | 4 | Nothing: **Release verify** runs by itself | Pulls the image with no login, checks amd64 and arm64 and the tags, scans it, runs `scripts/qa_docker.py`, ticks the checklist, says the result on the issue. |
 | 5 | Run the rest of the Docker check list by hand | The bind mount and the volume backup, on a machine that is not the development machine. |
-| 6 | **Release tag**, kind `final`, then approve it | Refuses unless a candidate passed on this very commit. After the approval it tags `vX.Y.Z` and starts **Release**: a **draft** release and the image `X.Y.Z`, `X.Y` and `latest`. |
-| 7 | Nothing: **Release verify** runs again | The same checks on the final image, and that `:X.Y` and `:latest` moved to it. |
+| 6 | **Release tag**, kind `final`, then approve it | Refuses unless a candidate passed on this very commit. After the approval it tags `vX.Y.Z` and starts **Release**: a **draft** release, and the tags `X.Y.Z`, `X.Y` and `latest` pointed at the **candidate's own image** (same digest, nothing rebuilt; `scripts/promote_image.py`). It builds only when no candidate was built from this commit. |
+| 7 | Nothing: **Release verify** runs again | The same checks on the final image, that `:X.Y` and `:latest` moved to it, and that it is the candidate's image. |
 | 8 | Read the generated notes in the draft release, edit them, **publish** it | The only step that makes the release public to readers. |
 | 9 | Merge the pull request **Release after** opened | Master moves to the next version and `compose.yaml` to the new image; the checklist issue closes. |
 
@@ -54,6 +54,13 @@ If a release turns out bad, run **Release yank** (see below). The fix is always 
   To run it again on the same tag: Actions > Release verify > Run workflow with the tag.
 - **Release failed.** The checklist issue says so. The same rule: fix forward, next candidate.
 - **A start workflow stopped half way.** Run it again; it carries on from the branch it made.
+
+## One thing to know about promoted images
+
+A release is the candidate's image, so the image still carries the candidate's build tag: Settings > "Source and license"
+opens `.../tree/vX.Y.Z-rc.N`, and each cook records that build tag. It is the same commit as `vX.Y.Z`, and a tag is never
+moved, so the link stays valid. If that should say the release tag instead, it needs a change to how the build tag is read
+(`roastcmd/identity.py` and `source_link`), not to the workflows.
 
 ## Yank
 

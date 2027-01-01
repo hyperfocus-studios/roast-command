@@ -96,7 +96,8 @@ publish a release candidate first and tag the stable version only when the candi
    came from. Then tag `vX.Y.Z-rc.2` and test again.
 5. **Release.** When a candidate passes, run **Release tag** with kind `final`. It refuses unless the newest candidate is
    on the tip of the branch, its release was published and Release verify passed on its image; then it waits for an
-   approval (environment `release`) and tags `vX.Y.Z` on that same commit. The release it makes is a **draft**: read the
+   approval (environment `release`) and tags `vX.Y.Z` on that same commit. The release's image is the candidate's own
+   image, given the new tags (not built again), so what you tested is what ships. The release it makes is a **draft**: read the
    generated notes, edit them and publish it after Release verify has passed on the final image. Merge nothing
    else first. The branch stays for patches. **Release after** then opens the pull request that moves master to the next
    version and `compose.yaml` to the new image; merging it closes the checklist issue.
