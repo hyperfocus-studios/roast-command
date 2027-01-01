@@ -4,7 +4,7 @@ import { store, COOK, noticeHtml, watchCooks } from './state.js';
 import { command, relinkButtons, bindRelinkButtons, relinkQuestions, drawMoved, bindMoved } from './commands.js';
 import { initAlerts } from './alerts.js';
 import { mountNav, setHere } from './nav.js';
-import { initBanners } from './banners.js';
+import { initBanners, initResultsButton } from './banners.js';
 import { initWake } from './wake.js';
 import { accessNote } from './access-note.js';
 import { pullTemp, atServe, peakLeavesOut, MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, alarmNotes, pullDue, pullNow, pullCount, pastPull, warnNotes, notYetSafe, phaseTimes, finalRest, searEnd, withKey, dinnerLine, restEnd, linkStatus, ageText, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
@@ -202,6 +202,7 @@ initAlerts(store, { askMount: document.querySelectorAll('.ph .bar')[1] });   // 
 mountNav('cook:' + COOK);
 store.subscribe(v => { if (v.state?.cook_id) setHere('cook:' + v.state.cook_id); });
 initBanners(store, { after: document.querySelectorAll('.ph .bar')[1] });
+initResultsButton(store, $('resBtn'));
 watchCooks();
 bindRelinkButtons($('alarm'));
 bindMoved($('moved'));

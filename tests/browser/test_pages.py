@@ -9080,6 +9080,117 @@ def test_the_serving_temp_row_hides_once_the_roast_is_out(browser, site, phase, 
     page.close()
 
 
+# ---------------------------------------------------------------- Results button on the dashboard and the phone page (#559)
+def _done_state(unsafe=False, phase="done"):
+    st = _state(phase=phase, profile={"safe_temp_f": 165.0})
+    notes = [n for n in st["prediction"]["notes"] if not n["text"].startswith("NOT SAFE")]
+    st["prediction"]["safety"] = "not_yet" if unsafe else "reached"
+    st["prediction"]["notes"] = ([_note("NOT SAFE YET: peak so far 150 F, needs 165 F.", unsafe=True)] if unsafe else []) + notes
+    return st
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+def test_a_done_cook_has_a_results_button_that_opens_the_results(browser, site, page_name, w, h):
+    page = _open_state(browser, site, page_name, w, h, _done_state(), "#resBtn:not([hidden])")
+    assert page.locator("#resBtn").inner_text().strip().lower() == "results"
+    page.click("#resBtn")
+    _results_open(page)
+    page.keyboard.press("Escape")
+    _results_closed(page)
+    assert page.locator("#resBtn").is_visible()   # the way back stays after they are closed
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+@pytest.mark.parametrize("kind", ["not_safe", "not_done"])
+def test_no_results_button_while_the_cook_is_not_safe_or_not_done(browser, site, page_name, w, h, kind):
+    st = _done_state(unsafe=True) if kind == "not_safe" else _done_state(phase="low_roast")
+    page = _open_state(browser, site, page_name, w, h, st, "#count")
+    page.wait_for_timeout(500)
+    assert not page.locator("#resBtn").is_visible()
+    page.close()
+
+
+_UNSAFE = ("st.prediction.safety = 'not_yet'; st.prediction.notes = [{code: 'not-safe-yet', level: 'warn', unsafe: true, "
+           "text: 'NOT SAFE YET: peak so far 150 F, needs 165 F.'}].concat(st.prediction.notes)")
+
+
+def _open_pushable(browser, site, page_name, w, h, state):
+    """Like `_open_state`, with `_push` to send the page a state update, as the server's push does."""
+    page = browser.new_page(viewport={"width": w, "height": h}, timezone_id="America/Los_Angeles")
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=state))
+
+    def expose(route):   # the page has no door for a pushed state: this one is for the test only
+        route.fulfill(response=route.fetch(), body=route.fetch().text() + "\nwindow.__handle = handle;\n")
+    page.route("**/js/state.js", expose)
+    page.goto(f"{site}/{page_name}?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    page.wait_for_selector("#resBtn:not([hidden])")
+    return page
+
+
+def _push(page, js: str) -> None:
+    page.evaluate("""async js => {
+        const { store } = await import('/js/state.js');
+        const st = JSON.parse(JSON.stringify(store.view.state));
+        new Function('st', js)(st);
+        window.__handle({ type: 'state', state: st });
+        await new Promise(drawn => requestAnimationFrame(drawn));
+    }""", js)
+    page.wait_for_timeout(150)
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+def test_results_opened_from_the_button_close_when_the_cook_turns_unsafe(browser, site, page_name, w, h):
+    page = _open_pushable(browser, site, page_name, w, h, _done_state())
+    page.click("#resBtn")
+    _results_open(page)
+    _push(page, _UNSAFE)
+    _results_closed(page)
+    assert "not safe yet" in _banner(page, "warn")
+    assert not page.locator("#resBtn").is_visible()
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+def test_results_from_the_button_do_not_open_if_the_cook_turns_unsafe_while_they_load(browser, site, page_name, w, h):
+    page = _open_pushable(browser, site, page_name, w, h, _done_state())
+    asked, release = _hold(page, "**/js/done.js")
+    page.click("#resBtn")
+    asked()
+    _push(page, _UNSAFE)
+    release()
+    page.wait_for_timeout(500)
+    assert page.locator(".results-screen").count() == 0
+    assert "not safe yet" in _banner(page, "warn")
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+def test_no_results_button_until_the_first_forecast_of_a_done_cook(browser, site, page_name, w, h):
+    st = _done_state()
+    st["prediction"] = None   # a restarted server has no forecast yet: that says nothing about the food
+    page = _open_state(browser, site, page_name, w, h, st, "#count")
+    page.wait_for_timeout(500)
+    assert not page.locator("#resBtn").is_visible()
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+def test_the_results_button_takes_the_cook_complete_banner_away(browser, site, page_name, w, h):
+    page = _open_pushable(browser, site, page_name, w, h, _done_state())
+    _push(page, _UNSAFE)
+    _push(page, "st.prediction.safety = 'reached'; st.prediction.notes = st.prediction.notes.filter(n => !/^NOT SAFE/i.test(n.text))")   # a hand check cleared it
+    page.wait_for_selector(".banner-complete", timeout=10000)
+    page.click("#resBtn")
+    _results_open(page)
+    assert page.locator(".banner-complete").count() == 0
+    page.keyboard.press("Escape")
+    _results_closed(page)
+    assert page.locator(".banner-complete").count() == 0
+    page.close()
+
+
 # --- naming a heard probe on the Probes page (#114) ---
 
 NAME_201 = "#others [data-jack*='201']"
