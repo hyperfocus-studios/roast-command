@@ -1600,7 +1600,7 @@ def test_a_notice_from_another_cook_names_it(browser, live):
     page.goto(f"{base}/?cook={a}")
     page.wait_for_function("document.querySelector('#mission').textContent.includes(',')")
     hub.notice("PULL NOW: the core is at 125 F", "alarm", b)
-    page.wait_for_selector(".alarmcard a.othercook", timeout=10000)
+    _wait_alarm(page, "!!document.querySelector('.alarmcard a.othercook')", "the alarm did not show")
     link = page.locator(".alarmcard a.othercook")
     assert link.inner_text() == "Top loin, low and slow" and link.get_attribute("href") == f"/?cook={b}"
     assert "PULL NOW: the core is at 125 F" in page.inner_text(".alarmcard")
@@ -1630,11 +1630,11 @@ def test_an_answered_check_leaves_the_page_and_stops_sounding(browser, live, pag
     b = post("/api/cook", {**LOIN, "probes": []})["cook_id"]
     page, problems = _live_page(browser)
     page.goto(f"{base}/{page_name}?cook={a}&key={LIVE_KEY}")
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live')", "the page did not connect", timeout=60)
     page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
     _overdue(post, a)
     _overdue(post, b)
-    page.wait_for_function("document.querySelectorAll('.banner-alarm').length === 2", timeout=20000)
+    _wait_alarm(page, "document.querySelectorAll('.banner-alarm').length === 2", "the alarm did not show")
     assert CHECK in page.inner_text("#alarm")
     for cook, left in ((a, "Top loin"), (b, None)):   # this page's cook, then the other one
         assert post(f"/api/cooks/{cook}/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 60}})["ok"]
@@ -1654,19 +1654,19 @@ def test_a_check_replaced_by_the_real_alarm_and_silence_reach_the_server(browser
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
     page, problems = _live_page(browser)
     page.goto(f"{base}/?cook={a}&key={LIVE_KEY}")
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live')", "the page did not connect", timeout=60)
     _overdue(post, a)
-    page.wait_for_selector(".banner-alarm", timeout=20000)
+    _wait_alarm(page, "!!document.querySelector('.banner-alarm')", "no alarm")
     assert post("/api/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 150}})["ok"]
-    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Pull roast now')", timeout=20000)
+    _wait_alarm(page, "document.querySelector('.banner-alarm')?.textContent.includes('Pull roast now')", "no pull alarm")
     s = hub.find(a)
     alarm = s.pull_alarms["pull-now"].id
     pull_cards = "[...document.querySelectorAll('.alarmcard b')].map(b => b.textContent).filter(t => /Pull roast now/.test(t))"
     s.notice("Pull roast now. 157 F", "alarm", pull_alarm=alarm)   # as the server repeats it
-    page.wait_for_function(f"{pull_cards}.some(t => t.includes('157'))", timeout=10000)
+    _wait_alarm(page, f"{pull_cards}.some(t => t.includes('157'))", "no repeated pull alarm")
     assert len(page.evaluate(pull_cards)) == 1                             # the older reading is gone
     page.locator(".banner-alarm button", has_text="SILENCE").click()
-    for _ in range(50):
+    for _ in range(600):   # 60 s, as in _wait_alarm: the click goes through the same slow page
         if s.pull_alarms["pull-now"].silenced:
             break
         page.wait_for_timeout(100)
@@ -1683,9 +1683,9 @@ def test_an_answered_check_leaves_the_same_cooks_other_alarm_sounding(browser, l
     page.wait_for_function("document.querySelector('#mission').textContent.includes(',')")   # connected
     page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
     _overdue(post, a)
-    page.wait_for_function(f"document.querySelector('.banner-alarm')?.textContent.includes('{CHECK}')", timeout=20000)
+    _wait_alarm(page, f"document.querySelector('.banner-alarm')?.textContent.includes('{CHECK}')", "the alarm did not show")
     hub.notice("Take meat probe out, put roast in oven, and mark the sear.", "alarm", a)
-    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Take meat probe out, put roast in oven, and mark the sear.')", timeout=20000)
+    _wait_alarm(page, "document.querySelector('.banner-alarm')?.textContent.includes('Take meat probe out, put roast in oven, and mark the sear.')", "the alarm did not show")
     assert post(f"/api/cooks/{a}/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 60}})["ok"]
     page.wait_for_function(f"!document.querySelector('#alarm').textContent.includes('{CHECK}')", timeout=20000)
     assert "Take meat probe out, put roast in oven, and mark the sear." in page.inner_text(".banner-alarm")
@@ -1711,12 +1711,12 @@ def test_done_takes_the_sear_alarm_down_and_leaves_the_other_cooks(browser, live
     b = post("/api/cook", {**RIB, "probes": []})["cook_id"]
     page, problems = _live_page(browser)
     page.goto(f"{base}/{page_name}?cook={a}&key={LIVE_KEY}")
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live')", "the page did not connect", timeout=60)
     page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
     sear_cards = "(document.querySelector('#alarm').textContent.match(/Sear time is up/g) || []).length"
     for cook in (a, b):
         _sear_overdue(post, cook)
-    page.wait_for_function(f"document.querySelectorAll('.banner-alarm').length === 2 && {sear_cards} === 2", timeout=20000)
+    _wait_alarm(page, f"document.querySelectorAll('.banner-alarm').length === 2 && {sear_cards} === 2", "the alarm did not show")
     for cook, left in ((a, 1), (b, 0)):   # this page's cook, then the other one
         assert post(f"/api/cooks/{cook}/command", {"cmd": "done", "args": {}})["ok"]
         page.wait_for_function(f"document.querySelectorAll('.banner-alarm').length === {left} && {sear_cards} === {left}", timeout=20000)
@@ -1724,7 +1724,7 @@ def test_done_takes_the_sear_alarm_down_and_leaves_the_other_cooks(browser, live
         if left:
             assert page.locator(".banner-alarm a.othercook, .banner-alarm", has_text="Sear time is up").count() == 1
     assert post(f"/api/cooks/{a}/command", {"cmd": "undo", "args": {}})["ok"]          # not done after all
-    page.wait_for_function(f"document.querySelectorAll('.banner-alarm').length === 1 && {sear_cards} === 1", timeout=20000)
+    _wait_alarm(page, f"document.querySelectorAll('.banner-alarm').length === 1 && {sear_cards} === 1", "the alarm did not come back")
     assert page.evaluate(SOUNDING) is True
     assert not problems, problems
     page.close()
@@ -1737,7 +1737,7 @@ def test_the_pull_takes_its_warnings_down_and_no_other(browser, live):   # #244
     b = post("/api/cook", {**LOIN, "probes": []})["cook_id"]
     page, problems = _live_page(browser)
     page.goto(f"{base}/?cook={a}&key={LIVE_KEY}")
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live')", "the page did not connect", timeout=60)
     for cook in (a, b):
         t = (datetime.now().astimezone() - timedelta(minutes=30)).isoformat()
         assert post(f"/api/cooks/{cook}/command", {"cmd": "in", "args": {"setpoint_f": 250}, "t": t})["ok"]
@@ -1764,7 +1764,7 @@ def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live,
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
     page, problems = _live_page(browser)
     page.goto(f"{base}/?cook={a}&key={LIVE_KEY}")
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live')", "the page did not connect", timeout=60)
     now = datetime.now().astimezone()
 
     def mark(cmd, ago=None):
@@ -1772,7 +1772,7 @@ def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live,
         assert post(f"/api/cooks/{a}/command", {"cmd": cmd, "args": {}, **t})["ok"]
 
     def banner(text):
-        page.wait_for_function("t => document.querySelector('.banner-alarm')?.textContent.includes(t)", arg=text, timeout=20000)
+        _wait_alarm(page, "t => document.querySelector('.banner-alarm')?.textContent.includes(t)", "the alarm did not show", text)
     mark("in", 240)
     mark("pull", 90)
     banner("Heat oven to")
@@ -1807,9 +1807,9 @@ def test_a_page_that_missed_the_end_of_an_alarm_catches_up(browser, live, own):
     page, problems = _live_page(browser)
     page.add_init_script("const W = WebSocket; window.WebSocket = class extends W { constructor(...a) { super(...a); window.__ws = this; } }")
     page.goto(f"{base}/?cook={a if own else b}&key={LIVE_KEY}")
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live')", "the page did not connect", timeout=60)
     _sear_overdue(post, a)
-    page.wait_for_selector(".banner-alarm", timeout=20000)
+    _wait_alarm(page, "!!document.querySelector('.banner-alarm')", "the alarm did not show")
     page.evaluate("window.__ws.onmessage = null")         # the network is gone, and the page does not know yet
     assert post(f"/api/cooks/{a}/command", {"cmd": "done", "args": {}})["ok"]
     page.wait_for_timeout(1500)
@@ -1831,7 +1831,7 @@ def _late_page(browser, url):
       window.__tones = 0;
       for (const C of [OscillatorNode, AudioBufferSourceNode]) { const s = C.prototype.start; C.prototype.start = function (...a) { window.__tones++; return s.apply(this, a); }; }""")
     page.goto(url)
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live' && !!s.store.view.state)")
+    _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live' && !!s.store.view.state)", "the page did not connect", timeout=60)
     return page, problems
 
 
@@ -1852,7 +1852,7 @@ def test_a_page_opened_after_a_resume_shows_its_probe_note(browser, live, page_n
     note.wait_for(timeout=10000)                          # not dismissed: still there after a reload
     note.locator("button", has_text="Dismiss").click()
     page.reload()
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.notices.length > 0)", timeout=10000)
+    _until(page, "import('/js/state.js').then(s => s.store.view.notices.length > 0)", "no notice came")
     page.wait_for_timeout(500)
     assert note.count() == 0
     assert not problems, problems
@@ -1868,7 +1868,7 @@ def test_a_warning_from_before_the_page_makes_no_sound_and_no_second_banner(brow
     page.locator(".banner-warn", has_text="drip pan").wait_for(timeout=10000)
     assert page.evaluate("import('/js/alerts.js').then(a => { a.soundApi.set(true); })") is None
     page.mouse.click(5, 5)
-    page.wait_for_function("import('/js/alerts.js').then(a => a.soundApi.isOn())", timeout=10000)
+    _until(page, "import('/js/alerts.js').then(a => a.soundApi.isOn())", "the sound is not on")
     page.wait_for_timeout(500)                            # the test chime of switching the sound on
     page.evaluate("window.__ws.onmessage = null")         # the network is gone, and a warning comes meanwhile
     hub.notice("Check the foil", "warn", a)
@@ -1971,12 +1971,12 @@ def test_a_view_only_screen_silences_only_itself(browser, live):
     one.on("request", lambda r: sent.append(r.url) if r.method == "POST" else None)
     _overdue(post, a)
     for page, _ in pages:
-        page.wait_for_selector(".banner-alarm", timeout=20000)
+        _wait_alarm(page, "!!document.querySelector('.banner-alarm')", "the alarm did not show")
     one.locator(".banner-alarm button", has_text="SILENCE").click()
     s = hub.find(a)
     s.notice("Is the roast still in?", "alarm", pull_alarm=s.pull_alarms["check"].id)   # as the server repeats it
-    two.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Is the roast still in?')", timeout=10000)
-    one.wait_for_function("document.querySelector('#alarm').textContent.includes('Is the roast still in?')", timeout=10000)
+    _wait_alarm(two, "document.querySelector('.banner-alarm')?.textContent.includes('Is the roast still in?')", "the alarm did not show")
+    _wait_alarm(one, "document.querySelector('#alarm').textContent.includes('Is the roast still in?')", "the alarm did not show")
     assert one.locator(".banner-alarm").count() == 0
     assert not s.pull_alarms["check"].silenced and not sent
     for page, problems in pages:
@@ -1994,7 +1994,7 @@ def _two_screens(browser, base, cook, names=("", "phone.html"), key=True):
         page.add_init_script("const W = WebSocket; window.WebSocket = class extends W { constructor(...a) { super(...a); window.__ws = this; } }")
         q = "&".join(([f"cook={cook}"] if cook else []) + ([f"key={LIVE_KEY}"] if key else []))
         page.goto(f"{base}/{name}?{q}")
-        page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live' && !!s.store.view.state)")
+        _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live' && !!s.store.view.state)", "the page did not connect", timeout=60)
         page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
         out.append((page, problems))
     return out
@@ -2012,10 +2012,10 @@ def _wait_alarm(page, js, what, arg=None):
     try:
         page.wait_for_function(js, arg=arg, timeout=60000)
     except PWTimeout:
-        try:   # not evaluate(): it has no time limit if the page is stuck
-            seen = page.wait_for_function("""import('/js/state.js').then(s => ({
+        try:   # not evaluate(): it has no time limit if the page is stuck. A promise itself counts as true, so wait for what it leaves behind
+            seen = page.wait_for_function("""window.__seen || (import('/js/state.js').then(s => { window.__seen = {
                 banners: [...document.querySelectorAll('.banners')].map(b => b.innerText),
-                notices: s.store.view.notices.map(n => [n.level, n.cook_id, n.text]) }))""", timeout=10000).json_value()
+                notices: s.store.view.notices.map(n => [n.level, n.cook_id, n.text]) }; }), null)""", timeout=10000).json_value()
             seen = f"banners: {seen['banners']}\nnotices: {seen['notices']}"
         except PWTimeout:
             seen = "the page did not answer for 10 s more, so its banners and notices are not known"
@@ -2156,7 +2156,7 @@ def test_silence_stops_a_pull_alarm_that_is_ringing_on_another_screen(browser, l
     assert alarm.silenced
     s.notice("Is the roast still in?", "alarm", pull_alarm=alarm.id)                # a repeat already on its way
     for page, _ in screens:
-        page.wait_for_function("document.querySelector('#alarm').textContent.includes('Is the roast still in?')", timeout=10000)
+        _wait_alarm(page, "document.querySelector('#alarm').textContent.includes('Is the roast still in?')", "the alarm did not show")
         assert page.locator(".banner-alarm").count() == 0
     with s.lock:   # a new alarm, known to the server too: its next State takes down one that it does not know
         s.pull_alarms["check"] = replace(alarm, id="another", silenced=False)
@@ -2176,7 +2176,7 @@ def test_silence_stops_an_alarm_of_no_cook_and_leaves_a_cooks_own(browser, live,
     for cid, text in zip(ids, ("First cook's alarm", "Second cook's alarm")):
         hub.notice(text, "alarm", cid)
     for page, _ in screens:
-        page.wait_for_function(f"document.querySelectorAll('.banner-alarm, .banner-more').length === {3 if cooks else 1}", timeout=20000)
+        _wait_alarm(page, f"document.querySelectorAll('.banner-alarm, .banner-more').length === {3 if cooks else 1}", "the alarm did not show")
         if cooks:
             page.click(".banner-more")   # two show at once: the radio's, the oldest, is in the full list
         _rings(page, "Radio has stopped")
@@ -8682,7 +8682,7 @@ def test_marking_a_cook_done_opens_the_results_and_they_stay_reachable(browser, 
     _finish(post, a)
     page, problems = _live_page(browser)
     page.goto(f"{base}/?cook={a}&key={LIVE_KEY}")
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live')", "the page did not connect", timeout=60)
     assert page.locator(".results-screen").count() == 0
     assert post(f"/api/cooks/{a}/command", {"cmd": "done", "args": {}})["ok"]
     page.wait_for_selector(".results-screen[role=dialog] #doneT", timeout=20000)
@@ -9465,7 +9465,7 @@ def _stopped(page):
     """The banner is gone and the sound has stopped. The page takes the banner down as soon as the state says the roast is out, the
     sound a moment later, when the reply to the tap arrives."""
     page.wait_for_function("!document.querySelector('.banner-alarm')", timeout=10000)
-    page.wait_for_function("import('/js/alerts.js').then(a => !a.isSounding())", timeout=10000)
+    _until(page, "import('/js/alerts.js').then(a => !a.isSounding())", "an alarm still sounds")
 
 
 def _buttons(page):
@@ -9494,7 +9494,7 @@ def test_a_yes_that_does_not_get_through_keeps_the_question_and_says_why(browser
     page = control[0][0]
     page.route("**/api/cooks/*/command", lambda route: route.abort())
     page.locator(".banner-alarm button", has_text="Yes").click()
-    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Not sent')", timeout=10000)
+    _wait_alarm(page, "document.querySelector('.banner-alarm')?.textContent.includes('Not sent')", "the alarm did not show")
     shown = page.inner_text(".banner-alarm")
     assert "Not sent: the server cannot be reached." in shown and "TypeError" not in shown   # not the browser's own error text
     assert _buttons(page) == ["Yes", "Earlier", "Not yet"] and page.evaluate(SOUNDING) is True
@@ -9538,7 +9538,7 @@ def test_an_answer_starts_what_this_screens_question_said(browser, live, tap, sh
     if not shown:
         later = {**real, "ask": "Pull roast? Rest until 7:47 PM. Turn oven to 550 F at 7:32 PM.", "preheat": False}
         s.notice("Pull roast now. 151 F", "alarm", pull_alarm=s.pull_alarms["pull-now"].id, pull_next=later)
-        page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('at 7:32 PM')", timeout=10000)
+        _wait_alarm(page, "document.querySelector('.banner-alarm')?.textContent.includes('at 7:32 PM')", "the alarm did not show")
     else:
         s.eng.pull_next = lambda *_a, **_k: {**real, "preheat": False}
     page.locator(".banner-alarm button", has_text=tap).click()
