@@ -13,6 +13,9 @@ spot than it was at the check, even if a hand check agreed with it since.
 A radio probe that was used and then went silent below the safe temperature, with no reading at the pull or in the rest,
 is not confirmed (#579): see `silent_probes`.
 
+A typed-in line that jumped is left out, but a hand check on it after the jump is a new look at the meat: a low one
+keeps the result at NOT SAFE YET even when another check settled the jump (#679).
+
 A probe position the cook confirmed (#455) does not count as a check: both callers pass `CookEngine.unchecked_moves`.
 """
 from __future__ import annotations
@@ -78,6 +81,17 @@ def safe_result(readings: Iterable[Reading], meat_ids: Iterable[str], trusted: l
             counted -= {id(c) for c in checks}
     # safe_peaks still counts one that disagreed with a probe that may have moved
     highest, doubt = safe_peaks([r for r in trusted if id(r) in counted], moves, safe_f, held)
+    # A line that jumped is dropped, but a hand check on it after the jump is a new look, so a low one keeps it unsafe (#679)
+    for pid, m in moves.items():
+        later = [r for r in readings if r.probe_id == pid and r.source == "manual" and r.t > m.t and id(r) in counted]
+        if not later:
+            continue
+        again: dict[str, tuple[Reading, list[Reading]]] = {}
+        peak = safe_peaks(later, {}, safe_f, again)[0].get(pid)
+        if peak is not None and peak < safe_f:
+            highest[pid] = peak
+            if held is not None:
+                held[pid] = again[pid]
     return highest, doubt, skipped
 
 
