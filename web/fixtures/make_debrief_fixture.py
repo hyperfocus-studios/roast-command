@@ -3,8 +3,8 @@
     python web/fixtures/make_debrief_fixture.py
 
 Every cook in it is simulated (roastcmd.sim, through the demo's timeline). Never build it from a real cook.
-The first three cooks are a finished one, one that was abandoned in the oven and one that was only set up. Four more
-are the cooks the Record page's personal records link to (RECORD_COOKS).
+The first three cooks are a finished one, one that a power cut stopped in the oven, with a half-written event that its
+`problems` name, and one that was only set up. Four more are the cooks the Record page's personal records link to (RECORD_COOKS).
 Their alerts are samples, not raised by the simulation. They come from notices.json, which the Notifications page
 reads, so that both pages list the same ones: change an alert there, then run this again.
 """
@@ -91,7 +91,9 @@ def build() -> dict:
         write_notes(store.path(cid), "Simulated cook.\nOven runs hot: try 240 next time.")
         timed_notes.save(store.path(cid), {"id": "n-5f1c2a9b7d3e4f60a1b2c3d4", "t": "2026-11-26T16:10:00-08:00", "text": "Added a cup of water to the pan."},
                          None, day + timedelta(days=1))
-        record(store, 11, day - timedelta(days=12), "simulated-stop", until=day - timedelta(days=12) + timedelta(minutes=80))
+        stop = record(store, 11, day - timedelta(days=12), "simulated-stop", until=day - timedelta(days=12) + timedelta(minutes=80))
+        with open(store.path(stop) / "events.jsonl", "ab") as f:   # a power cut stopped it halfway through a line (#650)
+            f.write(b'{"t": "2026-11-14T15:30:00-08:00", "phase": "low_ro')
         roast, plan, _ = demo_timeline(3, day - timedelta(days=30))
         store.create(roast, plan, day - timedelta(days=30))
         for seed, when, label, changes in RECORD_COOKS:
