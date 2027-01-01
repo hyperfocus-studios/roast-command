@@ -4,7 +4,7 @@
 #chart{width:100%;height:auto;display:block;background:var(--rc-bg-card);border:1px solid var(--rc-line);border-radius:var(--rc-radius-md)}
 #chart .body{fill:none;stroke:var(--rc-text-secondary);stroke-width:1.5}
 .cuts-ph{margin:0;color:var(--rc-text-secondary);font-size:13px}
-.cuts-tabs[hidden],#groupNote[hidden],.cuts-ph[hidden]{display:none}
+.cuts-tabs[hidden],.cuts-ph[hidden]{display:none}
 #chart .reg{cursor:pointer;outline:none}
 #chart .reg path{fill:transparent;stroke:var(--rc-text-secondary);stroke-width:1.5;stroke-dasharray:6 4;stroke-linejoin:round}
 #chart .reg text{fill:var(--rc-text-secondary);font:15px var(--rc-font-mono);text-anchor:middle;pointer-events:none}
@@ -31,7 +31,7 @@
 @media (max-width:900px){.cuts{grid-template-columns:minmax(0,1fr)}}
 .cuts-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
 .cuts-tabs button[aria-pressed=true]{background:var(--rc-tint-info);border-color:var(--rc-accent);color:var(--rc-text-primary)}
-#chart[hidden],#noDrawing[hidden]{display:none}
+#chart[hidden]{display:none}
 
 .pic{display:inline-flex;flex:none;width:48px;height:48px;color:var(--rc-text-secondary);vertical-align:middle;margin-right:10px}
 .pic svg{width:100%;height:100%}

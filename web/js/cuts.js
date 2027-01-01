@@ -162,8 +162,6 @@ function drawTabs() {
   $('groups').innerHTML = GROUPS.map(g => `<button type="button" data-group="${g.id}" aria-pressed="${g === group}">${esc(g.name)}</button>`).join('');
   $('animals').innerHTML = group.animals.map(id => `<button type="button" data-animal="${id}" aria-pressed="${id === animalId}">${esc(ANIMALS[id].name)}</button>`).join('');
   $('animals').hidden = group.animals.length < 2;   // one animal in the group: nothing to choose
-  $('groupNote').textContent = group.note || '';
-  $('groupNote').hidden = !group.note;
   for (const b of document.querySelectorAll('#groups button')) b.addEventListener('click', () => pick(GROUPS.find(g => g.id === b.dataset.group), null));
   for (const b of document.querySelectorAll('#animals button')) b.addEventListener('click', () => pick(group, b.dataset.animal));
 }
