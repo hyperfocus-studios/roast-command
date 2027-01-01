@@ -178,7 +178,10 @@ def test_an_alarm_this_page_never_sounded_comes_back_without_sound(browser, site
     _list(page, st, 10, first, second)
     assert _banners(page) == ["Sear now."]
     _list(page, st, 11, first)
-    page.wait_for_timeout(900)
+    if silenced:
+        page.wait_for_timeout(1500)                       # longer than the 0.5 s it takes to come back
+    else:
+        page.wait_for_selector(".banner-alarm", timeout=20000)
     assert _banners(page) == ([] if silenced else ["Check oven."])
     assert page.evaluate(SOUNDING) is False and not problems, problems
     page.close()
