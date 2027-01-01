@@ -306,6 +306,7 @@ class Hub:
                                      "Resume it to see it again.")
             for x in done:
                 self._drop(x.cid)
+            self._roster_changed = True
             self._names_changed()
 
     def tag_of(self, sl: Slot) -> str:

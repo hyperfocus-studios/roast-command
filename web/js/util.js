@@ -237,7 +237,7 @@ export function linkStatus(st, p, nowMs, series) {
 export const probeBase = (d, p) => p.read_at && d.last_heard ? Math.max(0, d.seconds_since + (Date.parse(d.last_heard) - Date.parse(p.read_at)) / 1000) : d.seconds_since;
 export const ageText = a => { if (a == null) return 'no data'; a = Math.max(0, a); return a < 120 ? a + 's ago' : Math.round(a / 60) + ' min ago'; };
 // Short cook label from the cook id ("2026-12-24_1340_xmas" / "20261213-1230-rib-1"): what follows the date and time, numbers
-// included, as cook_label does on the server. A number alone is not a label: it tells apart two ids of the same minute.
+// included. Keep it in step with cook_label on the server, which reads only the second form. A number alone is not a label: it tells apart two ids of the same minute.
 export function cookLabel(id) {
   const label = String(id || '').replace(/^\d{4}-?\d{2}-?\d{2}[_-]\d{4}(?=[_-]|$)/, '').split(/[_-]/).filter(Boolean).join(' ');
   return /^\d*$/.test(label) ? '' : label.replace(/^\w/, c => c.toUpperCase());

@@ -104,6 +104,17 @@ def test_undo_affects_only_the_named_cook(live):
     assert len(hub.store.load(a)[3]) == 1 and hub.store.load(b)[3] == []
 
 
+def test_a_page_with_no_cook_named_is_sent_away_when_a_second_cook_starts(live):
+    c, hub = live
+    start(c, RIB)
+    with c.websocket_connect("/ws") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        poll(lambda: not hub._roster_changed)   # settled: only the new cook can set it again
+        b = start(c, LOIN)
+        poll(lambda: not hub.clients, timeout=5)
+        assert b in wait_for(ws, lambda m: m["type"] == "cooks")["cook_ids"]
+
+
 def test_no_cook_id_works_with_one_cook_and_is_409_with_two(live):
     c, hub = live
     a = start(c, RIB)
