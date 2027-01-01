@@ -13,10 +13,10 @@ Everything is **Actions > (workflow name) > Run workflow** on `master`, unless i
 | 1 | **Release start** (leave the inputs alone) | Works out the version, cuts `release/X.Y`, sets `__version__` and the image tag in `compose.yaml`, runs CI, opens the "Release X.Y.Z" checklist issue. |
 | 2 | Fix what testing finds on `master`, copy it to the branch with `cherry-pick -x` | Only fixes go on the branch. |
 | 3 | **Release tag**, kind `rc` | Checks the branch, then tags `vX.Y.Z-rc.N` and starts **Release**: tests, backtest, a pre-release, the image `X.Y.Z-rc.N`. |
-| 4 | Nothing: **Release verify** runs by itself | Pulls the image with no login, checks amd64 and arm64 and the tags, scans it, runs `scripts/qa_docker.py`, ticks the checklist, says the result on the issue. |
+| 4 | Nothing: **Release verify** is started by the end of Release | Pulls the image with no login, checks amd64 and arm64 and the tags, scans it, runs `scripts/qa_docker.py`, ticks the checklist, says the result on the issue. |
 | 5 | Run the rest of the Docker check list by hand | The bind mount and the volume backup, on a machine that is not the development machine. |
 | 6 | **Release tag**, kind `final`, then approve it | Refuses unless a candidate passed on this very commit. After the approval it tags `vX.Y.Z` and starts **Release**: a **draft** release, and the tags `X.Y.Z`, `X.Y` and `latest` pointed at the **candidate's own image** (same digest, nothing rebuilt; `scripts/promote_image.py`). It builds only when no candidate was built from this commit. |
-| 7 | Nothing: **Release verify** runs again | The same checks on the final image, that `:X.Y` and `:latest` moved to it, and that it is the candidate's image. |
+| 7 | Nothing: **Release verify** is started again | The same checks on the final image, that `:X.Y` and `:latest` moved to it, and that it is the candidate's image. |
 | 8 | Read the generated notes in the draft release, edit them, **publish** it | The only step that makes the release public to readers. |
 | 9 | Merge the pull request **Release after** opened | Master moves to the next version and `compose.yaml` to the new image; the checklist issue closes. |
 

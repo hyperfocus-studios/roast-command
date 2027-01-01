@@ -1,7 +1,9 @@
 name: Release verify
 
-# Runs by itself when the Release workflow finishes on a tag (and by hand: Actions > Release verify > Run workflow, with
-# the tag). It checks the PUBLISHED image, the way a person who just found the project would get it:
+# Starts by itself after the Release workflow on a tag: the last job of Release starts it when Release tag started Release
+# (the workflow_run trigger below did not fire after a run started that way), and the workflow_run trigger is left in
+# for a tag pushed by a person or with RELEASE_TOKEN. By hand: Actions > Release verify > Run workflow, with
+# the tag. It checks the PUBLISHED image, the way a person who just found the project would get it:
 #   - it pulls with no login, and has both linux/amd64 and linux/arm64,
 #   - a candidate did not move `:X.Y` or `:latest`, and a stable release moved exactly the tags it should,
 #   - Trivy finds no high or critical flaw with a fix (the same scan as Image scan, with .trivyignore.yaml),
