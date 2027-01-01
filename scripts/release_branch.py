@@ -10,6 +10,7 @@ release-branch-check.yml). The logic lives here so that it can be tested; the wo
     python scripts/release_branch.py version-of FILE              # prints the __version__ a file has
     python scripts/release_branch.py checklist 0.3.0 [--hotfix] [--why FILE]   # the tracking issue text
     python scripts/release_branch.py picked-from MESSAGE_FILE     # prints the commit ids a message says it came from
+    python scripts/release_branch.py categorized "bug,ci"         # exit 0 if a label gives a heading in the release notes
     python scripts/release_branch.py milestone-of --milestones M 0.3.0   # the open milestone that names the version
     python scripts/release_branch.py set-image-tag 0.3.0 [--file F]   # makes the image line of compose.yaml say :0.3
     python scripts/release_branch.py image-tag-of FILE            # prints the tag the image line of a compose file has
@@ -49,6 +50,16 @@ def stable_versions(tags: list[str]) -> list[tuple[int, int, int]]:
 
 def text(v: tuple[int, int, int]) -> str:
     return ".".join(str(n) for n in v)
+
+
+# The labels that put a pull request under a heading of the release notes (.github/release.yml); any other lands in
+# "Other changes". `breaking` and the area: labels do not count: they say what it touches, not what kind of change it is.
+NOTE_LABELS = {"security", "accuracy", "enhancement", "bug", "documentation", "ci", "tests", "dependencies", "github_actions"}
+
+
+def is_categorized(labels: list[str]) -> bool:
+    """Whether a pull request has a label that gives it a heading in the release notes."""
+    return any(label.strip().lower() in NOTE_LABELS for label in labels)
 
 
 def bump_from_labels(labels_per_pr: list[list[str]], major: int) -> str | None:
@@ -342,6 +353,8 @@ def main(argv: list[str]) -> int:
             opts = options([a for a in rest[1:] if a != "--hotfix"])
             why = Path(opts["why"]).read_text(encoding="utf-8") if "why" in opts else ""
             print(checklist(rest[0], "--hotfix" in rest[1:], why.replace("# ", "")), end="")
+        elif cmd == "categorized":          # exit code 0 when the comma-separated labels give a heading, 2 when not
+            return 0 if is_categorized([x for x in rest[0].split(",") if x]) else 2
         elif cmd == "milestone-of":
             opts = options(rest[:-1])
             print(milestone_for(lines(opts["milestones"]), rest[-1]) or "")

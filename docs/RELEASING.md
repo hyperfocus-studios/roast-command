@@ -26,9 +26,13 @@ If a release turns out bad, run **Release yank** (see below). The fix is always 
 
 ## One-time setup
 
-1. **Environment `release`** (Settings > Environments > New environment). Add yourself and Mike as required reviewers,
-   and leave "Allow administrators to bypass" off if you want the approval to really stop you. A final tag and a yank
-   wait for it. Without this the approval does nothing: GitHub makes the environment on first use, with no reviewers.
+1. **Environment `release`** (Settings > Environments > New environment, named exactly `release`: the workflows use that
+   name, and a different one is silently made with no protection). A final tag and a real yank wait for it. Set:
+   - **Required reviewers**: on, with you and Mike. Turn on "Prevent self-review" if the person who starts a release
+     must not be the one who approves it (with two maintainers, then the other one approves).
+   - **Allow administrators to bypass configured protection rules**: off, or the approval does not stop an admin.
+   - **Deployment branches and tags**: "Selected branches and tags", add `master`. The workflows are run from `master`.
+   - **Wait timer**: none. **Secrets and variables**: none for now (see the note on `RELEASE_TOKEN` below).
 2. **Actions may open pull requests** (Settings > Actions > General > "Allow GitHub Actions to create and approve pull
    requests"). Release after needs it. Without it, that job fails and you make the pull request by hand (it says what to
    change).

@@ -319,3 +319,24 @@ def test_the_declared_version_and_the_milestone_commands(tmp_path, capsys):
     assert rb.main(["next-version", "--tags", str(tmp_path / "tags"), "--declared", "0.2.1"]) == 1
     assert rb.main(["milestone-of", "--milestones", str(tmp_path / "ms"), "0.3.0"]) == 0
     assert capsys.readouterr().out.strip() == "v0.3"
+
+
+@pytest.mark.parametrize("labels,expected", [
+    (["bug"], True), (["area:engine", "Enhancement"], True), ([" ci "], True), (["breaking"], False),
+    (["area:server"], False), ([], False), (["improvement"], False)])
+def test_a_pull_request_has_a_heading_in_the_release_notes_when_it_has_a_type_label(labels, expected):
+    assert rb.is_categorized(labels) is expected
+
+
+def test_the_labels_of_the_release_notes_are_the_ones_the_config_groups_by():
+    config = (Path(rb.VERSION_FILE).parent.parent / ".github" / "release.yml").read_text(encoding="utf-8")
+    import re as _re
+    grouped = set(_re.findall(r"labels: \[([^\]]*)\]", config))
+    named = {x.strip() for g in grouped for x in g.split(",") if x.strip() and x.strip() != '"*"'}
+    assert named == rb.NOTE_LABELS
+
+
+def test_the_categorized_command_uses_exit_code_2_for_no(capsys):
+    assert rb.main(["categorized", "bug,ci"]) == 0
+    assert rb.main(["categorized", "area:engine"]) == 2
+    assert rb.main(["categorized", ""]) == 2

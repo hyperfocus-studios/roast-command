@@ -176,6 +176,21 @@ jobs:
             fi
             echo "::warning::$msg"
           fi
+      # Only a warning: a pull request with none of these labels is listed under "Other changes" in the release notes.
+      - name: Every merged pull request has a label the release notes group by
+        shell: bash
+        run: |
+          set -euo pipefail
+          last="$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' "$RUNNER_TEMP/tags.txt" | sort -V | tail -n 1)"
+          missing=""
+          # Merge commits say "Merge pull request #12"; squash merges end the title with "(#12)"
+          for n in $(git log --first-parent --format=%s "$last..$SHA" | grep -oE 'Merge pull request #[0-9]+|\(#[0-9]+\)$' | grep -oE '[0-9]+' || true); do
+            labels="$(gh api "repos/$GITHUB_REPOSITORY/issues/$n" --jq '[.labels[].name] | join(",")')"
+            python3 scripts/release_branch.py categorized "$labels" || missing="$missing #$n"
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning::these pull requests have no label the release notes group by (bug, enhancement, accuracy, security, documentation, ci, tests, dependencies), so they fall under 'Other changes':$missing. Add a label before you publish the release if they belong under a heading."
+          fi
       - name: A final tag goes on the commit of a candidate that passed
         if: env.KIND == 'final' && env.WITHOUT_CANDIDATE != 'true'
         shell: bash
