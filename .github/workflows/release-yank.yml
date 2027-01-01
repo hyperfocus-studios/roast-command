@@ -1,0 +1,185 @@
+name: Release yank
+
+# For a release that turned out bad. A tag is never moved or deleted (CONTRIBUTING.md): this takes the release off the
+# shelf and points people at the last good one, then the fix goes out as the next patch version ("roll forward").
+#
+# What it does, for a stable tag:
+#   - marks the GitHub release as a pre-release, puts a "withdrawn" notice with your reason at the top of its notes,
+#     and makes the newest earlier good release the latest one,
+#   - points the image tags that still name the bad image (`:latest`, `:X.Y`) back to the last good image,
+#   - opens an issue that says how to roll forward (Release hotfix start).
+# For a candidate it only marks the release and opens the issue: a candidate never owns `:latest` or `:X.Y`.
+# The image of the tag itself (`:0.3.0`) stays, so nobody's pinned compose file breaks; the notice says not to use it.
+#
+# It runs as a dry run unless you turn `dry_run` off, and the real run waits for an approval (environment `release`).
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The bad release, like v0.3.0 or v0.3.0-rc.2"
+        required: true
+        type: string
+      reason:
+        description: "One sentence: what is wrong. It goes at the top of the release notes"
+        required: true
+        type: string
+      dry_run:
+        description: "Only say what it would do"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-yank
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      rc: ${{ steps.plan.outputs.rc }}
+      good: ${{ steps.plan.outputs.good }}
+      good_line: ${{ steps.plan.outputs.good_line }}
+      repoint_latest: ${{ steps.plan.outputs.repoint_latest }}
+      repoint_minor: ${{ steps.plan.outputs.repoint_minor }}
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          fetch-depth: 0
+      - name: Plan
+        id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.(0|[1-9][0-9]*))?$ ]]; then
+            echo "::error::'$TAG' is not a release tag like v0.3.0 or v0.3.0-rc.2"; exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          rc=false
+          [ -n "${BASH_REMATCH[2]}" ] && rc=true
+          git fetch --tags --force origin
+          git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || { echo "::error::$TAG is not a tag"; exit 1; }
+          gh release view "$TAG" >/dev/null || { echo "::error::$TAG has no GitHub release"; exit 1; }
+          git tag --list 'v*' > "$RUNNER_TEMP/tags.txt"
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' 2>/dev/null || true; }
+          good="" good_line="" repoint_latest=false repoint_minor=false
+          if [ "$rc" = false ]; then
+            # the newest earlier stable release that is still a proper release (not a withdrawn one)
+            proper() { gh release view "$1" --json isPrerelease,isDraft --jq '(.isPrerelease or .isDraft) | not' 2>/dev/null | grep -qx true; }
+            first_proper() { while read -r t; do if proper "$t"; then echo "$t"; return 0; fi; done; }
+            below="$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' "$RUNNER_TEMP/tags.txt" | sort -V | awk -v t="$TAG" '$0 == t {exit} {print}' | sort -rV)"
+            good="$(first_proper <<<"$below")"
+            in_line="$(grep -E "^v${version%.*}\.[0-9]+\$" "$RUNNER_TEMP/tags.txt" | sort -V | awk -v t="$TAG" '$0 == t {exit} {print}' | sort -rV)"
+            good_line="$(first_proper <<<"$in_line")"
+            mine="$(digest "$repo:$version")"
+            [ -n "$mine" ] || { echo "::error::cannot read the image $repo:$version"; exit 1; }
+            [ "$(digest "$repo:latest")" = "$mine" ] && repoint_latest=true
+            [ "$(digest "$repo:${version%.*}")" = "$mine" ] && repoint_minor=true
+            if [ "$repoint_latest" = true ] && [ -z "$good" ]; then
+              echo "::error::':latest' is the bad image and there is no earlier good release to point it at. Roll forward quickly: run 'Release hotfix start'."; exit 1
+            fi
+          fi
+          { echo "version=$version"; echo "rc=$rc"; echo "good=$good"; echo "good_line=$good_line"
+            echo "repoint_latest=$repoint_latest"; echo "repoint_minor=$repoint_minor"; } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Plan for withdrawing $TAG"
+            echo
+            echo "- mark the GitHub release as a pre-release with the notice on top of its notes"
+            if [ "$rc" = false ]; then
+              echo "- earlier good release: \`${good:-none}\` (it becomes the latest release)"
+              [ "$repoint_latest" = true ] && echo "- \`:latest\` names the bad image: point it at \`$good\`"
+              if [ "$repoint_minor" = true ]; then
+                if [ -n "$good_line" ]; then echo "- \`:${version%.*}\` names the bad image: point it at \`$good_line\`"
+                else echo "- \`:${version%.*}\` names the bad image and this line has no earlier release: it stays, so fix forward quickly"; fi
+              fi
+            fi
+            echo "- open an issue with the roll-forward steps"
+            echo
+            echo "Dry run: $([ "${{ inputs.dry_run }}" = true ] && echo yes, nothing was changed || echo no, the next job waits for an approval)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  yank:
+    needs: plan
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+      issues: write
+    env:
+      TAG: ${{ inputs.tag }}
+      REASON: ${{ inputs.reason }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      RC: ${{ needs.plan.outputs.rc }}
+      GOOD: ${{ needs.plan.outputs.good }}
+      GOOD_LINE: ${{ needs.plan.outputs.good_line }}
+      REPOINT_LATEST: ${{ needs.plan.outputs.repoint_latest }}
+      REPOINT_MINOR: ${{ needs.plan.outputs.repoint_minor }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Point the image tags back at the last good image
+        if: env.RC == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          if [ "$REPOINT_LATEST" = true ]; then
+            docker buildx imagetools create -t "$repo:latest" "$repo:${GOOD#v}"
+          fi
+          if [ "$REPOINT_MINOR" = true ] && [ -n "$GOOD_LINE" ]; then
+            docker buildx imagetools create -t "$repo:${VERSION%.*}" "$repo:${GOOD_LINE#v}"
+          fi
+      - name: Mark the release as withdrawn
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json body --jq .body > "$RUNNER_TEMP/old.md"
+          {
+            echo "> **Withdrawn.** $REASON"
+            echo ">"
+            if [ -n "$GOOD" ]; then echo "> Use \`$GOOD\` instead. A fixed release follows as the next patch version."; else echo "> A fixed release follows as the next patch version."; fi
+            echo
+            cat "$RUNNER_TEMP/old.md"
+          } > "$RUNNER_TEMP/new.md"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false --notes-file "$RUNNER_TEMP/new.md"
+          if [ "$RC" = false ] && [ -n "$GOOD" ]; then
+            gh release edit "$GOOD" --repo "$GITHUB_REPOSITORY" --latest
+          fi
+      - name: Open the roll-forward issue
+        shell: bash
+        run: |
+          set -euo pipefail
+          line="${VERSION%.*}"
+          cat > "$RUNNER_TEMP/issue.md" <<BODY
+          $TAG was withdrawn: $REASON
+
+          What was done: the release is marked as a pre-release with a notice, and the image tags that named it point at the last good image (\`${GOOD:-none}\`). The tag \`$TAG\` and its image \`:${TAG#v}\` are untouched: a tag is never moved or reused.
+
+          To fix it (roll forward, always a new patch version):
+
+          - [ ] Fix it on \`master\` first (normal pull request).
+          - [ ] Run **Actions > Release hotfix start** with line \`$line\`. It opens the checklist for the next patch.
+          - [ ] Copy the fix to \`release/$line\` with \`git cherry-pick -x\` in a pull request, then tag a candidate and the release with **Actions > Release tag**.
+          BODY
+          gh issue create --title "Withdrawn: $TAG" --body-file "$RUNNER_TEMP/issue.md"

@@ -1,6 +1,6 @@
 # 0002: How we release
 
-Status: proposed. Nothing here is built yet, except where it says what exists. Part of the `v1.0 Public release` milestone.
+Status: proposed, and partly built. Sections marked "exists" and the automation listed under "What exists" are built; the rest is a proposal. Part of the `v1.0 Public release` milestone.
 
 ## Why
 
@@ -12,7 +12,13 @@ what has to be true before `1.0`.
 
 ## What exists
 
-- Versions are `MAJOR.MINOR.PATCH`, set in `roastcmd/__init__.py`, and follow the milestones.
+- Versions are `MAJOR.MINOR.PATCH`, set in `roastcmd/__init__.py`, and follow the milestones. The version of the next
+  release is master's `__version__`, not the milestone: Release start reads it, and the milestones and labels only warn
+  when they disagree. Release after moves it to the next minor version once a release is out.
+- The steps are buttons (`docs/RELEASING.md`): Release start and Release hotfix start cut the branch, Release tag tags a
+  candidate or the release (a final tag waits for an approval), Release verify checks the published image, Release
+  after opens the pull request that moves master on, and Release yank withdraws a bad release. A tag is never moved;
+  a fix is always the next patch version.
 - Pushing a tag such as `v0.2.0` runs the tests and the backtest again and publishes a GitHub release
   with notes generated from the merged pull requests, grouped by label (`.github/release.yml`).
 - The number in `__version__` is set ahead of a release and a release is cut by tagging that commit, so
@@ -103,6 +109,9 @@ A short checklist, so the date comes from the work:
 - Anyone can propose a release by opening the version pull request (exists).
 - A maintainer other than the author reviews it, and tags only from an up-to-date `master`.
 - The maintainer who cooked on an RC says so in the release pull request.
+- A final tag and a yank need an approval from a maintainer (the environment `release`); a person reads and publishes
+  the notes of the draft release. Everything else in between is done by the workflows, or by an agent with a token that
+  can run them.
 
 ## Decisions for Mike and Brian
 

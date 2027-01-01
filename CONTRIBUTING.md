@@ -76,20 +76,30 @@ publish a release candidate first and tag the stable version only when the candi
    than the milestone, the issue says so: check that before tagging. To override, pick a `bump` or type a `version`.
    By hand it is the same: branch from an up-to-date `master` as `release/X.Y` and push it.
    Pushes to `release/**` run the same checks as `master`. From now on only fixes go on the branch.
-2. **Tag the candidate.** Set `__version__` to the final number (`0.3.0`, not an rc number) on the branch, wait for
-   CI, then tag `vX.Y.Z-rc.1` on the branch and push the tag. The workflow runs the same checks, publishes a
-   GitHub **pre-release** (never the latest release) and pushes the image tagged `X.Y.Z-rc.1` only: `latest` and
+2. **Tag the candidate.** The branch already has `__version__` at the final number (`0.3.0`, not an rc number) and
+   `compose.yaml` on the `X.Y` image. Wait for CI, then run **Actions > Release tag > Run workflow** with kind `rc`.
+   It checks the version, the image tag, the required checks and that no pull request into the branch is open, then
+   tags `vX.Y.Z-rc.N` on the tip and starts the Release workflow (by hand: tag it and push the tag, as the checklist
+   says). The workflow runs the same checks, publishes a
+   GitHub **pre-release** (never the latest release) and pushes the image tagged `X.Y.Z-rc.N` only: `latest` and
    the `X.Y` tag do not move. The `compose.yaml` attached to a candidate names its exact tag, and the generated
    notes list everything since the last stable release. If CI on that commit is still running, was cancelled or
    failed, the workflow stops: wait for it (or re-run it from Actions > Tests > Run workflow), then re-run the
    Release workflow.
-3. **Test the real image.** Pull it (`docker pull ghcr.io/hyperfocus-studios/roast-command:X.Y.Z-rc.1`) and run the
-   Docker check list below on a machine that is not your development machine.
+3. **Test the real image.** **Release verify** starts by itself when the Release workflow ends: it pulls the image with
+   no login, checks both platforms and the tags, scans it with Trivy and runs `scripts/qa_docker.py` on it, then
+   ticks the checklist issue and writes the result there. Run the rest of the Docker check list below (the bind mount
+   and the volume backup on real hardware) on a machine that is not your development machine
+   (`docker pull ghcr.io/hyperfocus-studios/roast-command:X.Y.Z-rc.N`).
 4. **Fix on `master` first.** A fix found in testing is merged to `master` through a normal pull request, then copied
    to the branch with `git cherry-pick -x <commit>` in a pull request into `release/X.Y`. The `-x` records where it
    came from. Then tag `vX.Y.Z-rc.2` and test again.
-5. **Release.** When a candidate passes, tag `vX.Y.Z` on the same branch commit and write the release notes. Merge nothing
-   else first. The branch stays for patches.
+5. **Release.** When a candidate passes, run **Release tag** with kind `final`. It refuses unless the newest candidate is
+   on the tip of the branch, its release was published and Release verify passed on its image; then it waits for an
+   approval (environment `release`) and tags `vX.Y.Z` on that same commit. The release it makes is a **draft**: read the
+   generated notes, edit them and publish it after Release verify has passed on the final image. Merge nothing
+   else first. The branch stays for patches. **Release after** then opens the pull request that moves master to the next
+   version and `compose.yaml` to the new image; merging it closes the checklist issue.
 
 A **hotfix** for a release already out is the same shape: fix on `master`, cherry-pick to `release/X.Y`, tag
 `vX.Y.Z+1` (or an rc first if the fix is risky). **Actions > Release hotfix start** does the set-up: it works out the
@@ -98,6 +108,11 @@ stable tag if it does not exist, sets `__version__`, runs CI and opens the check
 fails its check unless every commit is a `cherry-pick -x` of a commit on `master` (label it `release-only` for the
 rare change that is only for the branch, such as the version). A patch of an older line is never marked the latest
 release and never moves the image's `latest` tag.
+
+A **bad release** is never deleted or moved. **Actions > Release yank** (a dry run unless you turn that off, and it
+waits for an approval) marks its GitHub release as withdrawn with your reason, points `:latest` and `:X.Y` back at the last
+good image and opens the roll-forward issue. The one-time setup of all this (environment, permissions, the optional
+token) and what to do when a step stops is in [docs/RELEASING.md](docs/RELEASING.md).
 
 Two rules to know. **Release start cuts from `master` only while the branch does not exist.** Once `release/X.Y` exists,
 later patches (0.2.3 after 0.2.2) are cherry-picks only, so they cannot pick up unreleased work from `master`; Release
