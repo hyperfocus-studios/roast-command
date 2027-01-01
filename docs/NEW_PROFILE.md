@@ -19,7 +19,8 @@ review changed.
 | **C. New cut, new shape** | Roast chicken (PR #29) | B, plus a model script, glb, cross-section JSON, `web/js/looks.js` and `web/roast3d/demo.html`. |
 | **D. Not a profile** | Brisket, pork butt, a smoker | The engine can't describe it yet. Stop and open an issue, or add to #39. |
 
-A new cut can also have a small picture, under its cut id in `CUTS` in `web/js/icons.js`. It is optional.
+A new cut needs no picture of its own. If you also list it on the Cuts page, it needs one there: `web/img/cuts/<cut id>.svg`, drawn as
+`docs/DESIGN_SYSTEM.md` says under "Icons".
 
 It is kind D if any of these is true:
 
