@@ -1542,6 +1542,49 @@ def test_chicken_with_one_probe_is_told_to_check_the_thigh():
                "Both must read 165 F or higher." for n in eng.predict(pull + timedelta(minutes=6)).notes)
 
 
+def _done_bird(readings, pull=80, done=100, roast=None):
+    """A bird marked done at minute `done`; `readings`: (minute, probe id, F). What the engine says 20 min later."""
+    eng = _chicken() if roast is None else CookEngine(roast, plan_for(None))
+    eng.events.clear()
+    for m, phase in ((0, Phase.LOW_ROAST), (pull, Phase.REST), (done, Phase.DONE)):
+        eng.add_event(PhaseEvent(T0 + timedelta(minutes=m), phase, 425 if m == 0 else None))
+    for m, pid, f in sorted(readings):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), pid, ProbeRole.MEAT, f, "manual" if pid.startswith("manual") else "rtl_433"))
+    return eng.predict(T0 + timedelta(minutes=done + 20))
+
+
+def _climb(pid, start, stop=100, last=170.0):
+    """A radio probe that reads every minute and reaches `last` at minute 90."""
+    return [(m, pid, min(last, last - (90 - m))) for m in range(start, stop)]
+
+
+SILENT = [(m, "tp08s-2", 60 + m) for m in range(10, 61, 5)]   # stops at 120 F
+
+
+@pytest.mark.parametrize("readings,said", [
+    (_climb("tp08s-1", 10), "one"),
+    ([(88, "manual-meat-1", 168)], "one"),                                         # one hand check, and nothing else
+    ([(84, "manual-meat-1", 167), (88, "manual-meat-1", 168)], "maybe"),           # two on a line may be two spots
+    ([*_climb("tp08s-1", 10), (70, "manual-meat-1", 152)], "maybe"),               # a hand check of another spot, however low
+    ([*_climb("tp08s-1", 10), (105, "manual-meat-1", 168)], "maybe"),              # the other spot, checked after Done
+    ([*SILENT, *_climb("tp08s-1", 10), (88, "manual-meat-1", 168)], "maybe"),      # settled by hand (#605)
+    ([*_climb("tp08s-1", 10), *[(m, "tp08s-1", 185) for m in range(100, 110)]], "maybe"),   # jumped: it may be in the thigh now
+    ([*_climb("tp08s-1", 10), *_climb("tp08s-2", 10, last=168.0)], None),          # both reached it
+    (_climb("tp08s-1", 10, last=160.0), None),                                     # not safe yet
+    ([*SILENT, *_climb("tp08s-1", 10)], None)])                                    # not confirmed
+def test_a_done_bird_says_if_only_one_spot_was_checked(readings, said):
+    """#647: "one" only when no reading can be from the other spot."""
+    p = _done_bird(readings)
+    assert p.fitted_params["one_spot"] == said
+    assert any(n.code == "one-spot-reached" for n in p.notes) == (said is not None)   # the note stays
+
+
+@pytest.mark.parametrize("cut", ["pork_loin", "prime_rib"])
+def test_a_cut_with_one_spot_or_no_safe_temperature_never_says_only_one_spot(cut):
+    p = _done_bird(_climb("tp08s-1", 10), roast=Roast(4.5, 9.0, 13.0, bone_in=False, cut=cut))
+    assert p.fitted_params["one_spot"] is None and p.safety in ("reached", None)
+
+
 @pytest.mark.parametrize("cut", [c.id for c in CUTS.values() if c.safe_temp_f])
 def test_the_check_before_carving_says_both_only_for_a_cut_with_two_spots(cut):
     """`two_spots` decides it, so it has to agree with the words in `safe_spot`."""

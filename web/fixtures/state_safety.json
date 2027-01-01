@@ -74,7 +74,8 @@
    "fitted_params": {
     "phase": "rest",
     "peak_temp_f": null,
-    "at_serve_temp": false
+    "at_serve_temp": false,
+    "one_spot": null
    },
    "notes": [
     {
@@ -1568,7 +1569,8 @@
    "fitted_params": {
     "phase": "rest",
     "peak_temp_f": 147.3,
-    "at_serve_temp": false
+    "at_serve_temp": false,
+    "one_spot": null
    },
    "notes": [
     {

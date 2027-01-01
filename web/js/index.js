@@ -2,6 +2,7 @@
 import { store, FIXTURE, PLAY, SCRUB, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions, drawMoved, bindMoved } from './commands.js';
 import { pullTemp, atServe, peakLeavesOut, MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, allOvens, hm, ampm, hms, clock, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, alarmNotes, noteList, pullDue, pullNow, pullCount, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, finalRest, searEnd, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName, PHASE_NAME, isMarker } from './util.js';
+import { oneSpot } from './words.js';
 import { lookFor } from './looks.js';
 import { restOvenText } from './rest-oven.js';
 import { initAlerts, soundKey, placeKey } from './alerts.js';
@@ -88,6 +89,7 @@ const ST = {
 // While the readings are under a safe minimum the safe temperature stays next to it (`said`: the text already has it).
 const expectedPeak = (st, said = false) => st.peak_temp_f == null ? '' : ` · expected peak <span class="v">${f0(st.peak_temp_f)}°F</span>${peakLeavesOut(st)}`
   + (notYetSafe(st) && !said ? ` · must reach ${f0(st.profile.safe_temp_f)}°F first` : '');
+const doneLine = P => { const one = oneSpot(P.fitted_params?.one_spot); return one ? `Ready to carve. ${one}` : 'Carve and enjoy'; };
 function countTarget(d) {
   const { phase, pt, pull, P, plan } = d;
   switch (phase) {
@@ -101,7 +103,7 @@ function countTarget(d) {
     case 'sear_preheat': return ['Roast back in for the sear in', pt.t.sear, (d.st.rest_oven ? restOvenText(d.st, pt.t.sear).line : `Oven heating to ${f0(plan.sear_oven_f)}°F`) + expectedPeak(d.st)];
     case 'sear': { const end = searEnd(d.st, pt) ?? T(P.dinner_ready_time);
       return [end != null && V.now() > end ? 'Sear time is up' : 'Out of the oven in', end, `Searing at ${f0(plan.sear_oven_f)}°F · ${f0(plan.sear_min)} min`]; }
-    case 'done': return ['Served', null, (notYetSafe(d.st) ? `Check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : 'Carve and enjoy')
+    case 'done': return ['Served', null, (notYetSafe(d.st) ? `Check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : doneLine(P))
       + (pt.actual.sear == null ? expectedPeak(d.st, true) : '')];
     default: return ['--', null, '--'];
   }

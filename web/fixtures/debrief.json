@@ -617,6 +617,7 @@
     "reached_safe": null,
     "safe_why": null,
     "safe_skipped_f": [],
+    "one_spot": null,
     "why": null
    },
    "oven": {
@@ -1159,6 +1160,7 @@
     "reached_safe": null,
     "safe_why": null,
     "safe_skipped_f": [],
+    "one_spot": null,
     "why": null
    },
    "oven": {
@@ -1716,6 +1718,7 @@
     "reached_safe": null,
     "safe_why": null,
     "safe_skipped_f": [],
+    "one_spot": null,
     "why": null
    },
    "oven": {
@@ -2381,6 +2384,7 @@
     "reached_safe": null,
     "safe_why": null,
     "safe_skipped_f": [],
+    "one_spot": null,
     "why": null
    },
    "oven": {
@@ -2668,6 +2672,7 @@
     "reached_safe": null,
     "safe_why": null,
     "safe_skipped_f": [],
+    "one_spot": null,
     "why": "No pull was logged."
    },
    "oven": {
@@ -2832,6 +2837,7 @@
     "reached_safe": null,
     "safe_why": null,
     "safe_skipped_f": [],
+    "one_spot": null,
     "why": "No pull was logged."
    },
    "oven": {
@@ -3381,6 +3387,7 @@
     "reached_safe": null,
     "safe_why": null,
     "safe_skipped_f": [],
+    "one_spot": null,
     "why": null
    },
    "oven": {

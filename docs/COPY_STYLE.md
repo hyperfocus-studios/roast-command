@@ -151,7 +151,8 @@ to match these rules, and don't joke in one. A pull alert is not a food-safety l
   temperature stops rising before that, put the roast back in the oven."
 - When the readings reach the safe temperature, the note may report that alone: "Reached 145 F at the probe." If only one spot of a
   chicken has been read, keep the check: "One spot reached 165 F. Before carving, check the thickest breast and thigh with a
-  thermometer you trust. Both must read 165 F or higher."
+  thermometer you trust. Both must read 165 F or higher." The exception is the Done screens (dashboard, phone, results): the cook has
+  decided, so they state the fact alone, "Only one spot was checked.", or "Only one spot may have been checked." when the app cannot tell.
 - At the serving temperature with no sear left, "Carve now" is fine with "check with a thermometer you trust" beside it. If a sear
   is still planned, give the sear step instead. "Safe to eat" is never fine.
 - Say in the PR when a change touches safety text.

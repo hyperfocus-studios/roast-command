@@ -311,6 +311,15 @@ class CookEngine:
         moves = [moved_probes(r for r in rs if r.probe_id == pid)[1] for pid in {r.probe_id for r in rs}]
         return {pid: m.began for found in moves for pid, m in found.items()}
 
+    def one_spot(self, now: datetime | None = None) -> str:
+        """For a cut with two spots whose safe temperature was reached, but not at both: was the other one left unchecked (#647)?
+
+        "one": every meat reading since the roast went in is from one probe that stayed in its place. "maybe": a hand check, another
+        probe or a probe that jumped may have read the other spot; the app cannot tell. The Done screens say which."""
+        meat = [r for r in self._readings_in_cook(now) if r.role == ProbeRole.MEAT]
+        same = len({r.probe_id for r in meat}) == 1 and not self.first_jumps(now)
+        return "one" if same and (len(meat) == 1 or all(r.source != "manual" for r in meat)) else "maybe"
+
     def _readings_in_cook(self, now: datetime | None) -> list[Reading]:
         t_in = self.t_in
         return [] if t_in is None else [
@@ -1335,6 +1344,7 @@ class CookEngine:
             # from "Reached" back to "NOT SAFE YET" when the last reading was 10 minutes old)
             notes.append(self._safe_note(logged_pull or self.phase_start(Phase.DONE) or now, now, safe))
             safe_ok = not notes[-1].unsafe
+        one_spot = self.one_spot(now) if any(n.code == "one-spot-reached" for n in notes) else None
         at_serve = phase == Phase.REST and self._at_serve_temp(now, trusted, safe_ok)
         if at_serve:
             notes.append(Note(f"At the serving temperature ({plan.serve_temp_f:.0f} F): carve now.", "carve-now"))
@@ -1403,7 +1413,7 @@ class CookEngine:
         return Prediction(computed_at=now, status=status, pull_time=pull, pull_time_lo=pull, pull_time_hi=pull,
                           dinner_ready_time=ready, minutes_vs_target=None if mvt is None else round(mvt, 1),
                           recommendation=None, fitted_params={"phase": phase.value, "peak_temp_f": peak_f,
-                                                              "at_serve_temp": at_serve}, notes=notes,
+                                                              "at_serve_temp": at_serve, "one_spot": one_spot}, notes=notes,
                           safety=safety_of(self.roast.cut, notes, reached=safe_ok))
 
 
