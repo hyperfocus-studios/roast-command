@@ -158,6 +158,20 @@ def test_the_build_has_the_release_tag_and_can_always_be_read_back(monkeypatch):
     assert "tag" not in identity._build()
 
 
+def test_an_image_with_no_git_folder_gets_its_commit_from_the_build(monkeypatch):
+    sha = "cd" * 20
+    monkeypatch.setattr(identity, "git_commit", lambda root: None)
+    monkeypatch.delenv("ROAST_SOURCE_TAG", raising=False)
+    monkeypatch.setenv("ROAST_SOURCE_COMMIT", sha.upper())      # case does not matter
+    assert identity._build()["commit"] == sha and "tag" not in identity._build()
+    monkeypatch.setenv("ROAST_SOURCE_COMMIT", "not a commit")
+    assert "commit" not in identity._build()
+    other = "ef" * 20
+    monkeypatch.setattr(identity, "git_commit", lambda root: other)   # a checkout's own answer wins over the build's
+    monkeypatch.setenv("ROAST_SOURCE_COMMIT", sha)
+    assert identity._build()["commit"] == other
+
+
 def test_the_commit_is_read_from_a_checkout_a_worktree_and_packed_refs(tmp_path):
     sha, other = "b" * 40, "c" * 40
     assert identity.git_commit(tmp_path) is None   # a ZIP download

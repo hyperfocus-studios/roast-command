@@ -49,7 +49,9 @@ def git_commit(root: Path) -> str | None:
 
 
 def _build() -> dict[str, str]:
-    commit = git_commit(Path(__file__).resolve().parent.parent)
+    # A checkout knows its commit; a Docker image has no .git, so the release build passes the commit in
+    given = os.environ.get("ROAST_SOURCE_COMMIT", "").strip().lower()
+    commit = git_commit(Path(__file__).resolve().parent.parent) or (given if COMMIT.fullmatch(given) else None)
     tag = os.environ.get("ROAST_SOURCE_TAG", "").strip()
     version = re.sub(r"[^A-Za-z0-9._+-]+", "-", __version__).strip("-")[:100] or "unknown"   # a fork may write anything there
     return ({"version": version} | ({"commit": commit} if commit else {})
