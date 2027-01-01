@@ -28,6 +28,7 @@ try { want = localStorage.getItem(PREF) !== 'off'; } catch (e) { /* storage bloc
 let alarmTimer = null, alarmUntil = 0;
 const alarmIds = new Map();   // alarm banners up -> their notice: one per cook, so two roasts due together both show
 const heard = new Set();
+const late = new Set();    // alarms shown without sound because they were raised while this page was away, as nid()
 const hushed = new Set();   // alarms silenced, on this page or for every screen, as nid()
 const nid = n => n.id + '|' + n.t;   // ids restart with each server session, so id alone can repeat
 let keyEl = null;
@@ -224,9 +225,19 @@ function bringBack(view, id) {
   }, 500);
 }
 
+// Show an alarm from before this page connected, without sound, unless it was silenced or the cook's banner has a newer one.
+function raiseLate(n) {
+  const up = alarmIds.get('alarm-' + n.cook_id);
+  if (!n.silenced && !(up && Date.parse(up.t) > Date.parse(n.t))) startAlarm(n, true);
+}
+
 function onNotice(view) {
   for (const n of view.notices) {
     if (heard.has(nid(n))) continue;
+    if (n.age_s != null && n.alerts_rev != null) {   // from the list of active alerts. Not heard: if its own notice is still on the way, that one sounds
+      if (n.level === 'alarm' && !late.has(nid(n))) { late.add(nid(n)); raiseLate(n); }
+      continue;
+    }
     heard.add(nid(n));
     if (String(n.id).startsWith('local-') || n.age_s != null || Date.now() - n.rx > FRESH_MS) continue;   // age_s: raised before this page connected
     if (n.level === 'alarm') startAlarm(n);
@@ -272,7 +283,7 @@ export function initAlerts(store, { mount, askMount = null, keyClass = '', group
   // notices already on screen when the page loads are not new
   store.subscribe((view, why) => {
     if (why === 'notice') onNotice(view);
-    else if (why === 'over') { for (const [id, n] of [...alarmIds]) if (view.over.has(alertKey(n))) { silence(id); bringBack(view, id); } }
+    else if (why === 'over') { for (const [id, n] of [...alarmIds]) if (view.over.has(alertKey(n)) || view.over.has('notice|' + nid(n))) { silence(id); bringBack(view, id); } }
     else if (why === 'silenced') silencedElsewhere(view.silenced);
     else if (why === 'seek') {
       // the demo's scrub bar moved the clock: the alarms up are those raised by then, dismissed ones included, without sound
@@ -283,7 +294,7 @@ export function initAlerts(store, { mount, askMount = null, keyClass = '', group
       for (const n of view.notices) if (n.level === 'alarm') last.set(n.cook_id || '', n);
       last.forEach(n => startAlarm(n, true));
     }
-    else if (why === 'snapshot') view.notices.forEach(n => heard.add(nid(n)));
+    else if (why === 'snapshot') view.notices.forEach(n => { if (n.age_s == null) heard.add(nid(n)); });
     else if (why === 'missing') for (const id of ['alarm', 'alarm-' + view.cookId]) silence(id);   // this cook is gone: its alarm ends, another cook's goes on
   });
   render();

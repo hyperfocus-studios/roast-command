@@ -157,6 +157,8 @@
   "peak_temp_f": null,
   "pull_alarm": null,
   "step_alerts": [],
+  "alerts": [],
+  "alerts_rev": 0,
   "moved_probes": [],
   "rest_oven": null,
   "cookers": {},
@@ -1659,6 +1661,20 @@
   "step_alerts": [
    "rest-over"
   ],
+  "alerts": [
+   {
+    "id": "20261224-1600-pork/n1",
+    "level": "warn",
+    "text": "Rest is over. Before carving, check the thickest part with a thermometer you trust. It must read 145 F or higher.",
+    "t": "2026-12-24T17:55:00-08:00",
+    "step_alert": "rest-over",
+    "cook_id": "20261224-1600-pork",
+    "cook_name": "Boneless pork loin roast",
+    "alerts_rev": 0,
+    "age_s": 0.0
+   }
+  ],
+  "alerts_rev": 0,
   "moved_probes": [],
   "rest_oven": null,
   "cookers": {},

@@ -160,7 +160,7 @@ function noticeBanner(n, canControl) {
   const id = 'notice-' + n.id + '|' + n.t;
   if (n.age_s != null && dismissed().includes(id)) return;
   const dismiss = { label: 'Dismiss', run: () => { if (n.level === 'warn') markDismissed(id); } };
-  const b = { id, level: n.level, text: noticeText(n), html: noticeHtml(n), ends: alertKey(n) || 'notice|' + n.id + '|' + n.t, age: n.age_s != null ? Date.now() - n.rx : 0, actions: [dismiss] };
+  const b = { id, level: n.level, text: noticeText(n), html: noticeHtml(n), ends: [alertKey(n), 'notice|' + n.id + '|' + n.t], age: n.age_s != null ? Date.now() - n.rx : 0, actions: [dismiss] };
   if (n.moved_probe) {
     b.moved = { cook: n.cook_id, probe: n.moved_probe, at: T(n.moved_at) };
     if (canControl) b.actions = [{ label: 'Confirm probe position', run: () => confirmProbe(n.cook_id, n.moved_probe) }, dismiss];
@@ -245,7 +245,7 @@ export function initBanners(store, { mount, after, overlay } = {}) {
       if (n && n.confirmed_probe) endMoved(m => m.cook === n.cook_id && m.probe === n.confirmed_probe);
     }
     // the next step is marked: its warnings go (alerts.js takes down an alarm, with its sound)
-    if (why === 'over') for (const b of [...items.values()]) if (b.ends && view.over.has(b.ends)) removeBanner(b.id);
+    if (why === 'over') for (const b of [...items.values()]) if (b.ends && b.ends.some(k => view.over.has(k))) removeBanner(b.id);
     const st = view.state;
     if (!st || (why !== 'state' && why !== 'snapshot')) return;
     // settled another way: a hand check agreed, or the sear began

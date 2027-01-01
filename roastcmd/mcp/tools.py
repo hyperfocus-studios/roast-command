@@ -339,6 +339,9 @@ def _notices(api: Api, cook_id: str) -> list[Any]:
 
 
 def _active_alerts(api: Api, state: dict[str, Any], cook_id: str, theirs: bool) -> list[dict[str, Any]]:
+    if "alerts" in state:    # one list of what holds now, in the app's own words (#561); a server from before it has the fields below
+        out = _alerts(_l(state["alerts"]), None, None, theirs)
+        return out + _relink_question(state)
     out = []
     alarm = state.get("pull_alarm")
     if alarm:
@@ -350,10 +353,14 @@ def _active_alerts(api: Api, state: dict[str, Any], cook_id: str, theirs: bool) 
                                                              two_spots(str(profile.get("cut"))))
     out += [{"level": "alert", "text": _STEPS[k] + (check if k in ("sear-out", "rest-over") else "")}
             for k in map(str, _l(state.get("step_alerts"))) if k in _STEPS]
-    if _l(_d(state.get("radio")).get("relink")):
-        out.append({"level": "alarm", "text": "The app asks if a new transmitter is yours, after a battery change. Answer it on "
-                                              "a Roast Command page: until then those readings are held back."})
-    return out
+    return out + _relink_question(state)
+
+
+def _relink_question(state: dict[str, Any]) -> list[dict[str, Any]]:
+    if not _l(_d(state.get("radio")).get("relink")):
+        return []
+    return [{"level": "alarm", "text": "The app asks if a new transmitter is yours, after a battery change. Answer it on "
+                                       "a Roast Command page: until then those readings are held back."}]
 
 
 def _safe_temp(profile: dict[str, Any]) -> dict[str, Any]:

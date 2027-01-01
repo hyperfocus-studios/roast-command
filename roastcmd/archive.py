@@ -386,7 +386,7 @@ def _check_alert(d: dict[str, Any], now: datetime) -> datetime:
         raise ValueError(f"level must be one of {', '.join(LEVELS)}")
     if not (isinstance(d["text"], str) and d["text"].strip() and len(d["text"]) <= MAX_TEXT):
         raise ValueError(f"text must be 1 to {MAX_TEXT} characters")
-    _check_text(d, "id", "pull_alarm", *(k for k in ("cook_id", "cook_name") if d.get(k) is not None))
+    _check_text(d, "id", "pull_alarm", "step_alert", *(k for k in ("cook_id", "cook_name") if d.get(k) is not None))
     return _check_past("t", datetime.fromisoformat(d["t"]), now)
 
 
