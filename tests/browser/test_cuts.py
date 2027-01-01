@@ -293,9 +293,10 @@ def test_every_cut_on_the_page_has_a_small_valid_picture_and_it_shows_in_the_car
     page.wait_for_function("document.querySelectorAll('#list .pic svg').length === document.querySelectorAll('#list .pic').length")
     page.click("#chart .reg[data-id='rib']")
     page.wait_for_function("document.querySelectorAll('#card .pic svg').length === 5")
-    assert "Placeholder pictures" in page.inner_text("#card")
-    assert page.get_attribute("#card [data-cut-id='beef-rib-eye-steak'] .pic", "aria-label") == "Placeholder picture of rib-eye steak"
-    assert page.get_attribute("#card [data-cut-id='beef-prime-rib-roast'] .pic", "aria-label") == "Picture of prime rib roast"   # a cut with a profile has the finished picture
+    assert "Placeholder" not in page.inner_text("#card")
+    assert page.get_attribute("#card [data-cut-id='beef-rib-eye-steak'] .pic", "aria-label") == "Picture of rib-eye steak"
+    assert page.get_attribute("#card [data-cut-id='beef-prime-rib-roast'] .pic", "aria-label") == "Picture of prime rib roast"
+    assert page.get_attribute("#card [data-cut-id='beef-prime-rib-roast'] .pic", "data-pic") == "beef-prime-rib-roast"   # a cut with a profile uses its file too
     page.close()
     assert not problems, problems
 

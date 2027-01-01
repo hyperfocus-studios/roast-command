@@ -44,7 +44,6 @@
 .cuts-list li{list-style:none;display:flex;align-items:center;min-height:36px}
 .cuts-list ul{padding-left:0}
 .cuts-list .pic{width:36px;height:36px;margin-right:8px}
-.ph-note{margin:10px 0 0;font-size:13px;color:var(--rc-text-secondary)}
 .cuts-card li>.pic{align-self:start}
 
 .cuts-search{margin:0 0 16px}

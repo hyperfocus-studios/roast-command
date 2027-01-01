@@ -20,7 +20,7 @@
 //   * To give an animal its own drawing, add a block and set `art` on the animal (in cuts-data.js); to add cuts, edit the section's `cuts`.
 //     A cut with `cut: '<id>'` (a cut id of roastcmd/profiles.py) shows the profiles for that cut, read from the app.
 //
-// CUT PICTURES (placeholders, for whoever draws the final ones)
+// CUT PICTURES
 // Every cut the page lists has one picture: web/img/cuts/<cut-id>.svg.
 //   * <cut-id> is <animal key>-<the cut's name in lower case, words joined by hyphens>, e.g. beef-prime-rib-roast,
 //     pork-baby-back-ribs, chicken-whole-chicken, chicken-bone-in-thigh. The page shows the id as data-cut-id in the list.
@@ -29,11 +29,9 @@
 //     so the picture takes the theme's colors). No <script>, no event attributes, no external links or images, no id attributes
 //     (several pictures share a page), and at most 4096 bytes.
 //   * A missing or broken file falls back to a plain generic picture, so the page never breaks.
-//   * The page says "placeholder picture" under every card until a picture is final. When all are, drop that note.
 import { FIXTURE } from './state.js';
 import { getProfiles, planPreview } from './commands.js';
 import { $, esc, durHM, withKey } from './util.js';
-import { CUTS, cut } from './icons.js';
 import { carveCheck } from './words.js';
 import { ART } from './cuts-art.js';
 import { ANIMALS, GROUPS, MODEL_3D } from './cuts-data.js';
@@ -56,9 +54,7 @@ function getSvg(id) {
     }));
   return svgCache.get(id);
 }
-// A cut with a finished picture (icons.js, the cuts the app has a profile for) shows it; every other cut has the placeholder file.
-const pic = c => CUTS[c.cut] ? `<span class="pic" role="img" aria-label="Picture of ${esc(c.name.toLowerCase())}">${cut(c.cut)}</span>`
-  : `<span class="pic" role="img" data-pic="${esc(c.id)}" aria-label="Placeholder picture of ${esc(c.name.toLowerCase())}"></span>`;
+const pic = c => `<span class="pic" role="img" data-pic="${esc(c.id)}" aria-label="Picture of ${esc(c.name.toLowerCase())}"></span>`;
 function fillPics(root) { for (const sp of root.querySelectorAll('[data-pic]')) getSvg(sp.dataset.pic).then(el => sp.replaceChildren(el.cloneNode(true))); }
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const centre = r => r.at || r.pts.split(' ').map(p => p.split(',').map(Number)).reduce((a, [x, y], _, l) => [a[0] + x / l.length, a[1] + y / l.length], [0, 0]).map(Math.round);
@@ -89,7 +85,7 @@ function cutHtml(c) {
 function drawCard() {
   const r = open && section(open), el = $('card');
   el.dataset.open = open || '';
-  el.innerHTML = r ? `<h2>${esc(r.name)}</h2><ul>${r.cuts.map(cutHtml).join('')}</ul><p class="ph-note">Placeholder pictures. The final ones will replace them.</p>` : '<p class="hint">Pick a section to see its cuts.</p>';
+  el.innerHTML = r ? `<h2>${esc(r.name)}</h2><ul>${r.cuts.map(cutHtml).join('')}</ul>` : '<p class="hint">Pick a section to see its cuts.</p>';
   fillPics(el);
   loadTimes();
   document.querySelectorAll('#chart .reg').forEach(g => { g.classList.toggle('on', g.dataset.id === open); g.setAttribute('aria-expanded', String(g.dataset.id === pinned)); });
