@@ -1108,6 +1108,15 @@ def test_a_settled_silent_probe_is_named_and_poultry_says_to_check_both_spots(st
     assert t["safe_why"].endswith(" settled it. A hand check does not say which spot it read, so check both before carving.")
 
 
+def test_a_settled_silent_probe_still_says_that_a_low_check_before_the_pull_was_not_counted(store):
+    """#646: the page shows `safe_why` in place of its own line, so the left-out check is in it"""
+    t = chicken_temps(store, [*[meat(m, 80 + m, "tp08s-2") for m in range(10, 41, 5)],
+                              *[meat(m, 150 + (m - 68) * 1.2, "tp08s-1") for m in range(60, 85)],
+                              typed(68, 150), meat(72, 168, "manual-meat-2", "manual")])
+    assert t["reached_safe"] is True and t["safe_skipped_f"] == [150]
+    assert "settled it." in t["safe_why"] and t["safe_why"].endswith(" The 150°F hand check before the pull was not counted.")
+
+
 def test_the_unsettled_wording_says_the_check_has_to_be_in_the_rest(store):
     """#606: one typed after done is not in the rest"""
     t = silent_temps(store, [typed(90, 170)])

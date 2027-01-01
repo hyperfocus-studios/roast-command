@@ -12,7 +12,7 @@ import pytest
 from roastcmd import planner, profiles
 from roastcmd.cli import Session, create_interactive, fmt_hm, format_prediction, parse_clock, split_when
 from roastcmd.engine import CookEngine
-from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast, Status
+from roastcmd.models import CookPlan, Note, Phase, PhaseEvent, ProbeRole, Reading, Roast, Status
 from roastcmd.oven import OvenSchedule, ambient_offset, nominal_air
 from roastcmd.physics import (c2f, default_params, estimate_cook_minutes, f2c, first_crossing,
                               simulate, simulate_cn, temp_at, with_fit, roast_geometry)
@@ -2102,6 +2102,28 @@ def test_poultry_says_that_both_spots_must_read_safe_after_a_silent_probe():
     n = note()
     assert n.startswith("Reached 165 F at every probe that reported. tp08s-2 went silent at 120 F.")
     assert n.endswith("Both must read 165 F or higher.")
+
+
+def test_the_settled_note_names_the_latest_check_not_one_that_did_not_count():
+    """#646: 150 F at 82, 168 F at 84 (too fast to be meat), 166 F at 96: the 166 F one settled it"""
+    eng, pull = _silent_chicken_cook()
+    for m, f in ((82, 150), (84, 168), (96, 166)):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "manual-meat-1", ProbeRole.MEAT, f, "manual"))
+    n = next(n for n in eng.predict(T0 + timedelta(minutes=97)).notes if "165" in n)
+    assert "A hand check of 166 F at " in n and "168 F" not in n
+
+
+def test_the_settled_note_says_hand_check_when_no_radio_probe_read_at_the_pull_or_in_the_rest():
+    """#646: the probe that reported is the silent one, so "every probe that reported" would be wrong"""
+    eng = _chicken()
+    pull = T0 + timedelta(minutes=80)
+    for m in range(10, 61, 5):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "tp08s-2", ProbeRole.MEAT, 60 + m, "rtl_433"))
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+    eng.add_reading(Reading(pull + timedelta(minutes=9), "manual-meat-1", ProbeRole.MEAT, 168, "manual"))
+    n = next(n for n in eng.predict(pull + timedelta(minutes=10)).notes if "165" in n)
+    assert n.startswith("Reached 165 F by hand check. tp08s-2 went silent at 120 F. ") and "every probe" not in n
+    assert isinstance(n, Note) and n.code == "one-spot-reached"
 
 
 def test_a_silent_probe_is_not_held_against_a_cook_that_had_a_safe_check_before_the_probe_stopped():

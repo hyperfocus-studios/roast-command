@@ -361,7 +361,7 @@ Notes for page builders:
 | `unsafe-plan` | warn, `unsafe` | The planned pull or serving temperature may never reach the cut's safe temperature |
 | `not-safe-yet` | warn, `unsafe` | After the pull: the readings do not show the safe temperature |
 | `safe-temp-reached` | info | After the pull: they do |
-| `one-spot-reached` | info | The same for a cut with two spots, but only one of them was read: the note asks to check both |
+| `one-spot-reached` | info | The same for a cut with two spots, but only one of them was read: the note asks to check both. Also when a radio probe went silent below the safe temperature and a typed-in meat check settled it: a check does not say which spot it read (#605, #606) |
 | `oven-start` | warn or info | In setup: the oven against the start the plan assumes. A warning when it is already hot for a cold start, or holds the wrong temperature |
 | `never-reaches-pull` | warn | The forecast never gets to the pull temperature |
 | `silent-probe` | warn | A meat probe the pull no longer waits for |

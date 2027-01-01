@@ -96,8 +96,9 @@ def _silent(readings: Iterable[Reading], meat_ids: Iterable[str], pull: datetime
         last = before[-1]
         if last.temp_f >= safe_f or (t_in is not None and last.t < t_in):
             continue
-        # a meat check only: a typed-in oven temperature says nothing about the meat (#604)
-        out.append((last, min((r for r in readings if r.source == "manual" and r.role == ProbeRole.MEAT
+        # a meat check only: a typed-in oven temperature says nothing about the meat (#604). The latest one speaks: an
+        # earlier one may be a check that did not count (it rose too fast), and the text must not name that one
+        out.append((last, max((r for r in readings if r.source == "manual" and r.role == ProbeRole.MEAT
                                and pull < r.t and (end is None or r.t < end) and r.t > last.t and r.temp_f >= safe_f),
                               key=lambda r: r.t, default=None)))
     return out
@@ -116,6 +117,19 @@ def silent_probes(readings: Iterable[Reading], meat_ids: Iterable[str], pull: da
     On a cut with two spots a check does not say which spot it read, so the note and the debrief say that both must be
     checked (#605); they use `settled_probes` for the ones a check settled."""
     return [last for last, check in _silent(readings, meat_ids, pull, end, safe_f, t_in) if check is None]
+
+
+def radio_reported(readings: Iterable[Reading], meat_ids: Iterable[str], pull: datetime, end: datetime | None) -> bool:
+    """Does any radio meat probe have a reading at the pull or in the rest? If not, a hand check alone says it was reached."""
+    rs = list(readings)
+    for pid in meat_ids:
+        own = [r for r in rs if r.probe_id == pid]
+        if not own or any(r.source == "manual" for r in own):
+            continue
+        _, rest, at_pull = around_pull(own, pull, end)
+        if rest or at_pull is not None:
+            return True
+    return False
 
 
 def settled_probes(readings: Iterable[Reading], meat_ids: Iterable[str], pull: datetime, end: datetime | None,

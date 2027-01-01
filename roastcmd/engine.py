@@ -35,7 +35,7 @@ from .probe_names import first_word, typed_name
 from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, serve_rise_share, two_spots
 from .words import SEAR, STALLED, after, carve_check, clock, cool_by, preheat, preheat_at, pull_ask, silent_settled, tent
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in, roast_geometry, simulate, temp_at)
-from .safecheck import safe_result, settled_probes, silent_probes
+from .safecheck import radio_reported, safe_result, settled_probes, silent_probes
 from .spikes import CONFIRMED, HAND_OLD, SETTLE_FOR, ProbeMove, confirmations, moved_probes, still_settling
 
 DT = 60.0
@@ -1194,7 +1194,9 @@ class CookEngine:
         if settled := settled_probes([r for r in self.readings if r.t <= now], self.meat_probe_ids(), pull, end, safe, self.t_in):
             # a hand check settled it, so say so: "all" probes would leave the silent one out. A check does not say which spot
             # it read, so on a cut with two spots the carving check stays (#605)
-            text = (f"Reached {safe:.0f} F at every probe that reported. "
+            # no radio probe read at the pull or in the rest: only the hand check reached it, so do not say "every probe"
+            who = ("at every probe that reported" if radio_reported([r for r in self.readings if r.t <= now], self.meat_probe_ids(), pull, end) else "by hand check")
+            text = (f"Reached {safe:.0f} F {who}. "
                     + " ".join(silent_settled(self.probe_name(last.probe_id), last.temp_f, c.temp_f, c.t) for last, c in settled))
             if two_spots(self.roast.cut):
                 return Note(f"{text} {carve_check(self.roast.cut)}", "one-spot-reached"), True

@@ -281,6 +281,10 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
                     out["safe_why"] = " ".join(silent_settled(typed_name(last.probe_id), last.temp_f, c.temp_f, c.t) for last, c in settled)
                     if profiles.two_spots(eng.roast.cut):   # #605
                         out["safe_why"] += " A hand check does not say which spot it read, so check both before carving."
+                    if skipped:   # safe_why replaces the page's own line, so the left-out check is said here
+                        one = len(skipped) == 1
+                        out["safe_why"] += (f" The {' and '.join(f'{c.temp_f:.0f}°F' for c in skipped)} hand {'check' if one else 'checks'} "
+                                            f"before the pull {'was' if one else 'were'} not counted.")
             elif min(highest, key=highest.__getitem__) in held:   # name the spot that read low, so the page does not say "never read that high" of a 147 F peak
                 lowest = min(highest, key=highest.__getitem__)
                 spot, ignored = held[lowest]
