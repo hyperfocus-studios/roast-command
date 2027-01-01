@@ -219,9 +219,9 @@ export function silence(id) {
 function bringBack(view, id) {
   setTimeout(() => {
     if (alarmIds.has(id)) return;
-    const quiet = x => hushed.has(nid(x)) || (x.pull_alarm && readSilenced().includes(pullAlarmKey(x)));
+    const quiet = x => x.silenced || hushed.has(nid(x)) || (x.pull_alarm && readSilenced().includes(pullAlarmKey(x)));
     const n = view.notices.filter(x => x.level === 'alarm' && alertKey(x) && 'alarm-' + x.cook_id === id && !quiet(x)).pop();
-    if (n) startAlarm(n);
+    if (n) startAlarm(n, late.has(nid(n)) && !heard.has(nid(n)));   // one this page never sounded comes back without sound too
   }, 500);
 }
 

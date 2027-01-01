@@ -184,10 +184,12 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     - Each is its notice, with the same `id` and `t`, plus `"age_s": number`, its age in real seconds, and `"silenced": true` once the alarm
       was silenced on the server (it still holds). `"pending": true` means that its own notice has not gone out yet: it comes within a
       second, with the sound, so a page does not show it from the list. A step alert that is up when the server restarts is back on the list with the
-      same `id` and `t`; every other kind is raised anew while it holds.
+      same `id` and `t` (not `pull-soon`); every other kind is raised anew while it holds. Ids start again then, so two alerts can share
+      an `id`: only `id` and `t` together name one. A silence is forgotten.
     - `alerts_rev` goes up with every change of the list, also across a restart. A notice that is on the list has the number from when it
       was put there. A page ignores a list older than the newest it has, and takes down an alert only when a list **at least as new as that
-      alert** does not have it, so the order in which State, notices and lists arrive does not matter.
+      alert** does not have it, so a list or State that comes late cannot bring an alert back or take a newer one down. A notice is always shown, also if it comes after
+      the list that ended it: an alarm is never dropped for its order. The next State or list takes it down.
     - For its own cook a page also shows what is on the list and it does not have, without sound: a warning for what is left of
       its 15 minutes, an alarm that is not silenced until it is over. If the alert's own `notice` comes after that, it sounds as usual.
       For another cook a list only takes down.

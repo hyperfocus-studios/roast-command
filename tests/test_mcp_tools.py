@@ -486,7 +486,7 @@ def test_active_alerts_are_the_apps_list():   # #561
     up = [{"id": "c/n1", "level": "warn", "text": "Check probe 1", "t": "2026-12-24T15:00:00-08:00", "age_s": 9.0},
           {"id": "c/n2", "level": "alarm", "text": "Take roast out now.", "t": "2026-12-24T16:00:00-08:00", "step_alert": "sear-out", "age_s": 3.0}]
     assert tools.get_cook(Fake(mode="live", alerts=up, step_alerts=["sear-out"]))["active_alerts"] == [
-        {"at": a["t"], "level": a["level"], "text": {"unconfirmed_text": a["text"]}} for a in up]
+        {"at": up[0]["t"], "level": "warn", "text": {"unconfirmed_text": "Check probe 1"}}, {"level": "alert", "text": tools._STEPS["sear-out"]}]
     assert "active_alerts" not in tools.get_cook(Fake(alerts=[]))
 
 
@@ -508,10 +508,15 @@ def test_active_alerts_of_an_older_server_have_words():
 
 @pytest.mark.parametrize("kind", ["sear-out", "rest-over"])
 def test_a_step_alert_keeps_its_safety_line(kind):
+    for make in (Fake, older):
+        _check_safety_line(kind, make)
+
+
+def _check_safety_line(kind, make):
     for cut, safe, spot, must in (("pork_loin", 145, "the thickest part", "It must read 145 F or higher."),
                                   ("chicken", 165, "the thickest breast and thigh", "Both must read 165 F or higher.")):
         profile = {**fixture("state")["profile"], "cut": cut, "safe_temp_f": safe, "safe_spot": spot}
-        alert, = tools.get_cook(older(step_alerts=[kind], profile=profile))["active_alerts"]
+        alert, = tools.get_cook(make(step_alerts=[kind], profile=profile))["active_alerts"]
         assert alert["text"].endswith(f" Before carving, check {spot} with a thermometer you trust. {must}")
 
 

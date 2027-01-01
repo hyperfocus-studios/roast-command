@@ -353,8 +353,8 @@ def _pork_state(now: datetime) -> dict:
             t += timedelta(minutes=1)
         s.predict(now)
         st = jsonable(hub.state())
-        # the number and the ages come from the clock
-        st.update(alerts_rev=0, alerts=[{**a, "alerts_rev": 0, "age_s": 0.0} for a in st["alerts"]])
+        # the number and the ages come from the clock, and no push loop runs here to send the notices, so they stay pending
+        st.update(alerts_rev=0, alerts=[{**{k: v for k, v in a.items() if k != "pending"}, "alerts_rev": 0, "age_s": 0.0} for a in st["alerts"]])
         hub.set_session(None)
     return st
 

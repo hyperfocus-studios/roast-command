@@ -125,6 +125,7 @@ function setAlerts(cook, rev, list) {
     view.notices = view.notices.filter(n => !gone.includes(n));
     emit('over');
   }
+  for (const a of list) if (a.silenced) for (const n of view.notices) if (nid(n) === nid(a)) n.silenced = true;
   if (view.state?.cook_id === cook) for (const a of list) if (!a.pending && !view.notices.some(n => nid(n) === nid(a))) handle({ type: 'notice', ...a });
 }
 const overByState = st => endAlerts(n => n.cook_id === st.cook_id && !holds(n, st) && T(st.now) >= T(n.t));
@@ -149,7 +150,7 @@ function handle(msg) {
       view.over.delete(alertKey(msg));   // the same alert again
       view.over.delete('notice|' + msg.id + '|' + msg.t);
       // a pull alarm that repeats replaces the one before it: its reading is out of date
-      view.notices = view.notices.filter(n => n.id !== msg.id && !(msg.pull_alarm && n.pull_alarm && n.cook_id === msg.cook_id));
+      view.notices = view.notices.filter(n => nid(n) !== nid(msg) && !(msg.pull_alarm && n.pull_alarm && n.cook_id === msg.cook_id));
       view.notices.push({ ...msg, rx: Date.now() - (msg.age_s || 0) * 1000, other: isOther(msg) });
       if (view.notices.length > 40) view.notices.shift();
       emit('notice'); break;

@@ -189,6 +189,7 @@ class CookSession:
     def _sweep_active(self, now: datetime) -> None:
         """Take off what no longer holds and has no moment of its own that says so. The caller holds `lock`."""
         pull = active_alarm(self.pull_alarms)
+        watched = self.radio_dropped.intersection(self._probes_worth_watching(now))   # not one unplugged to serve, nor one read again meanwhile
         moved = {(m.probe_id, m.t) for m in self.probes_in_doubt(now).values()} if any(a.get("moved_probe") for a in self.active[1]) else set()
 
         def over(a: dict[str, Any]) -> bool:
@@ -198,7 +199,8 @@ class CookSession:
                 return a["step_alert"] not in self.steps_up
             if a.get("moved_probe"):
                 return (a["moved_probe"], a["moved_at"]) not in moved
-            return a["about"] == ("noreading", "") and not self.no_readings_up
+            kind, what = a["about"]
+            return (kind == "quiet" and what not in watched) or (kind == "noreading" and not self.no_readings_up)
         self._deactivate(over)
 
     def active_alerts(self, now: datetime) -> tuple[int, tuple[dict[str, Any], ...]]:

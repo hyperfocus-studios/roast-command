@@ -91,6 +91,21 @@ def test_a_warning_still_ends_after_its_banner_is_forgotten(live):
     assert texts(hub, a) == []
 
 
+def test_a_quiet_probe_is_off_the_list_once_it_is_read_or_the_cook_is_done(live):
+    c, hub = live
+    a = start(c)
+    s, now = hub.find(a), hub.now()
+    s.notice("Check probe 1", "warn", about=("quiet", "rib-1"))             # a reading came between the check and its warning
+    assert texts(hub, a) == []
+    s.add_event(Phase.LOW_ROAST, now - timedelta(hours=3), 250.0)
+    s.expect_probes({"rib-1": "meat"}, {}, now - timedelta(minutes=30))
+    s.check_probes()
+    assert any(x.startswith("Check probe 1") for x in texts(hub, a))
+    s.add_event(Phase.DONE, now, None)                                    # unplugged to serve; beef has no safe temperature to wait for
+    s.predict()
+    assert texts(hub, a) == []
+
+
 def test_a_repeated_pull_alarm_is_on_the_list_once(live):
     c, hub = live
     a = start(c)

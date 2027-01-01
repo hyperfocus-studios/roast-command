@@ -155,6 +155,35 @@ def test_a_step_raised_again_keeps_its_new_alarm(browser, site):
     page.close()
 
 
+def test_two_alerts_with_one_id_do_not_replace_each_other(browser, site):
+    """Ids start again after a server restart, and a step that is up keeps its old one."""
+    page, st, problems = _page(browser, site, "index.html", 1512, 860, step_alerts=["sear-out"])
+    old = _alert(st, 1, "Sear time is up.", step_alert="sear-out")
+    new = _alert(st, 1, "Check probe 1.", "warn", t=st["now"], rev=11)
+    _list(page, st, 11, old, new)
+    page.evaluate("window.__was = [...document.querySelectorAll('.banner')]")
+    _list(page, st, 12, old, new)
+    assert sorted(_banners(page)) == ["Check probe 1.", "Sear time is up."]
+    assert page.evaluate("window.__was.every(b => b.isConnected)")          # not built again
+    _list(page, st, 13, new)
+    assert _banners(page) == ["Check probe 1."] and not problems, problems
+    page.close()
+
+
+@pytest.mark.parametrize("silenced", [False, True])
+def test_an_alarm_this_page_never_sounded_comes_back_without_sound(browser, site, silenced):
+    page, st, problems = _page(browser, site, "index.html", 1512, 860, step_alerts=["oven-late", "sear-in"])
+    first = {**_alert(st, 1, "Check oven.", step_alert="oven-late"), **({"silenced": True} if silenced else {})}
+    second = _alert(st, 2, "Sear now.", step_alert="sear-in", t="2026-12-24T16:06:00-08:00")
+    _list(page, st, 10, first, second)
+    assert _banners(page) == ["Sear now."]
+    _list(page, st, 11, first)
+    page.wait_for_timeout(900)
+    assert _banners(page) == ([] if silenced else ["Check oven."])
+    assert page.evaluate(SOUNDING) is False and not problems, problems
+    page.close()
+
+
 def test_another_cooks_list_only_takes_down(browser, site):
     page, st, problems = _page(browser, site, "index.html", 1512, 860)
     other = {**st, "cook_id": "other", "cook_name": "Top loin"}
