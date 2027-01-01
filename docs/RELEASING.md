@@ -18,7 +18,7 @@ Everything is **Actions > (workflow name) > Run workflow** on `master`, unless i
 | 6 | **Release tag**, kind `final`, then approve it | Refuses unless a candidate passed on this very commit. After the approval it tags `vX.Y.Z` and starts **Release**: a **draft** release, and the tags `X.Y.Z`, `X.Y` and `latest` pointed at the **candidate's own image** (same digest, nothing rebuilt; `scripts/promote_image.py`). It builds only when no candidate was built from this commit. |
 | 7 | Nothing: **Release verify** is started again | The same checks on the final image, that `:X.Y` and `:latest` moved to it, and that it is the candidate's image. |
 | 8 | Nothing: Release verify publishes the release once it passes (the box `draft` on Release tag, final, leaves it a draft for you to publish) | The generated notes can be edited any time after, on the Releases page. |
-| 9 | Nothing starts it but Release verify: merge the pull request **Release after** opened | Master moves to the next version and `compose.yaml` to the new image; the checklist issue closes. |
+| 9 | Nothing starts it but Release verify: approve the pull request **Release after** opened (it merges itself when its checks pass; by hand if auto-merge is off) | Master moves to the next version and `compose.yaml` to the new image; the checklist issue closes. |
 
 A hotfix is the same from step 2, starting with **Release hotfix start** instead of Release start.
 
@@ -37,6 +37,8 @@ If a release turns out bad, run **Release yank** (see below). The fix is always 
    requests"). Release after needs it. An organization can switch this off for all its repositories (Organization settings >
    Actions > General), and then it is greyed out here. Without it, Release after still makes the branch and says so on the
    checklist issue with a link to open the pull request by hand; or set `RELEASE_TOKEN` and it opens the pull request itself.
+   Also set **Allow auto-merge** (Settings > General > Pull Requests): Release after then turns on auto-merge for that pull
+   request, and it merges by itself after its checks and the approval the ruleset asks for. Without it, merge it by hand.
 3. **Tags.** The ruleset "Protect release tags" must let the workflow create tags, or you need a token (next point).
    A tag pushed with the workflow's own token does not start other workflows, so Release tag starts Release itself with
    `gh workflow run release.yml --ref <tag> -f publish=true`. That run only works on a tag, never on a branch.
