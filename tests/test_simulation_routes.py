@@ -123,7 +123,7 @@ def test_a_pull_that_is_too_low_keeps_its_warning(server):
     c, *_ = server
     pork = {"cut": "pork_loin", "bone_in": False, "ribs": None, "weight_lb": 4.2, "length_in": 9, "girth_in": 13}
     code, (head, *_) = _run(c, _body(1, roast=pork, profile="pork-loin", pull_temp_f=125))
-    assert code == 200 and head["notes"][0].startswith("NOT SAFE")
+    assert code == 200 and head["notes"][0]["unsafe"] and head["notes"][0]["text"].startswith("NOT SAFE")
 
 
 @pytest.mark.parametrize("change,why", [

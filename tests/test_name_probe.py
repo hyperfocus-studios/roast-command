@@ -73,7 +73,7 @@ def device(c, dev, headers=H):
 def test_the_radio_starts_with_an_empty_list_and_says_where_to_name_probes(fresh):
     c, hub = fresh
     assert hub.radio.running
-    assert any("Name them on the Probes page" in n["text"] and "probes.json" in n["text"] for n in hub._notices)
+    assert any("Name them on the Probes page" in n["text"] for n in hub._notices)
     assert device(c, "201")["unnamed"] == [
         {"probe": 1, "temp_f": 69.8, "read_at": device(c, "201")["last_heard"]},
         {"probe": 2, "temp_f": 39.2, "read_at": device(c, "201")["last_heard"]}]
@@ -101,6 +101,66 @@ def test_an_empty_list_is_read_again_until_the_radio_runs(tmp_path):
     assert r.roles() == {}
     path.write_text(json.dumps(SIX), encoding="utf-8")   # discover ran meanwhile
     assert len(r.roles()) == 6
+
+
+# ---------------------------------------------------------------- the path of the list is for the server log only (#627)
+def _empty(p):
+    p.write_text(json.dumps(EMPTY), encoding="utf-8")
+
+
+def _damaged(p):
+    p.write_text("{", encoding="utf-8")
+
+
+@pytest.mark.parametrize("make, says", [
+    (_empty, "No probes are set up yet. Name them on the Probes page."),
+    (lambda p: None, "the probe list is missing"),
+    (_damaged, "the probe list can't be read: Expecting property name"),
+    (lambda p: p.mkdir(), "the probe list can't be read: "),   # the system's own error text holds the path
+], ids=["empty", "missing", "damaged", "not-readable"])
+def test_the_path_of_the_list_is_in_the_log_and_not_shown_without_a_key(tmp_path, monkeypatch, caplog, make, says):
+    monkeypatch.chdir(tmp_path)
+    hub = radio_hub(tmp_path)
+    (tmp_path / "probes.json").unlink()
+    make(tmp_path / "private-list.json")
+    hub.radio.probes_path = "private-list.json"   # a relative path, like the default: the log has it in full
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        with c.websocket_connect("/ws") as ws:
+            ws.receive_json()   # by now the start-up notices have gone out
+            for _ in range(100):
+                kept = c.get("/api/notices").json()["app"]
+                if kept:
+                    break
+                time.sleep(0.05)
+        heard_ = c.get("/api/radio/heard").json()
+        seen = json.dumps([kept, heard_, c.get("/api/state").json(), c.get("/api/overview").json()])
+    assert any(says in n["text"] for n in kept)
+    assert heard_["full"] is False
+    if make is _empty:
+        assert heard_["summary"]["start_error"] is None
+    else:
+        assert says in heard_["summary"]["start_error"]
+    assert "private-list" not in seen and tmp_path.name not in seen
+    assert str((tmp_path / "private-list.json").resolve()) in caplog.text
+
+
+def test_another_failure_to_start_shows_no_path_either(tmp_path, monkeypatch, caplog):
+    hub = radio_hub(tmp_path)
+
+    def refused(*_a, **_k):
+        raise PermissionError(13, "Permission denied", str(tmp_path / "radio"))
+    monkeypatch.setattr(RadioService, "start", refused)
+    hub.start_radio()
+    text, = [n["text"] for n in hub._notices]
+    assert text == "radio: it did not start. The server log says why."
+    assert "Permission denied" in caplog.text
+
+
+def test_the_command_line_still_names_the_file(tmp_path):
+    path = tmp_path / "none.json"
+    with pytest.raises(RadioError) as e:
+        RadioService("x", str(path)).load_map()
+    assert str(path) in str(e.value) and str(path) not in e.value.shown
 
 
 def test_listen_runs_with_an_empty_list(tmp_path, capsys):

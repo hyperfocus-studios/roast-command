@@ -1,0 +1,3292 @@
+{
+ "not_yet": {
+  "now": "2026-12-24T17:34:00-08:00",
+  "speed": 1.0,
+  "mode": "demo",
+  "can_control": false,
+  "cook_id": "20261224-1600-pork",
+  "cook_name": "Boneless pork loin roast",
+  "phase": "rest",
+  "oven_setpoint_f": 250.0,
+  "roast": {
+   "weight_lb": 4.5,
+   "length_in": 9.0,
+   "girth_in": 13.0,
+   "bone_in": false,
+   "ribs": null,
+   "start_temp_f": 40.0,
+   "cut": "pork_loin",
+   "cut_quality": "unstated"
+  },
+  "plan": {
+   "pull_temp_f": 140.0,
+   "dinner_time": "2026-12-24T18:00:00-08:00",
+   "low_oven_f": 250.0,
+   "oven_min_f": 220.0,
+   "oven_max_f": 425.0,
+   "rest_min": 25.0,
+   "sear_oven_f": 500.0,
+   "sear_preheat_min": 15.0,
+   "sear_min": 0.0,
+   "buffer_min": 0.0,
+   "convection": false,
+   "cold_start": false,
+   "rest_uncovered": false,
+   "profile": "pork-loin",
+   "serve_temp_f": null
+  },
+  "profile": {
+   "id": "pork-loin",
+   "name": "Boneless pork loin roast (changed)",
+   "cut": "pork_loin",
+   "cut_name": "boneless pork loin roast",
+   "safe_temp_f": 145.0,
+   "safe_spot": "the thickest part",
+   "safe_two_spots": false,
+   "can_serve_temp": true,
+   "visual": "pork_loin"
+  },
+  "events": [
+   {
+    "t": "2026-12-24T16:00:00-08:00",
+    "phase": "low_roast",
+    "oven_setpoint_f": 250.0,
+    "note": "In the oven"
+   },
+   {
+    "t": "2026-12-24T17:30:00-08:00",
+    "phase": "rest",
+    "oven_setpoint_f": null,
+    "note": "Pulled"
+   }
+  ],
+  "prediction": {
+   "computed_at": "2026-12-24T17:34:00-08:00",
+   "status": "on_track",
+   "pull_time": "2026-12-24T17:30:00-08:00",
+   "pull_time_lo": "2026-12-24T17:30:00-08:00",
+   "pull_time_hi": "2026-12-24T17:30:00-08:00",
+   "dinner_ready_time": "2026-12-24T17:55:00-08:00",
+   "minutes_vs_target": 5.0,
+   "recommendation": null,
+   "core_forecast": [],
+   "profile": [],
+   "fitted_params": {
+    "phase": "rest",
+    "peak_temp_f": null,
+    "at_serve_temp": false
+   },
+   "notes": [
+    {
+     "code": "not-safe-yet",
+     "level": "warn",
+     "unsafe": true,
+     "text": "NOT SAFE YET: peak so far 139 F, needs 145 F. Before carving, check the thickest part with a thermometer you trust. It must read 145 F or higher. If the temperature stops rising before that, put the roast back in the oven."
+    },
+    {
+     "code": "resting",
+     "level": "info",
+     "unsafe": false,
+     "text": "Resting: 21 min left, probe left in. Then carve and serve."
+    },
+    {
+     "code": "peak-since-pull",
+     "level": "info",
+     "unsafe": false,
+     "text": "Meat peak since pull: 139 F."
+    }
+   ],
+   "safety": "not_yet"
+  },
+  "prediction_history": [
+   {
+    "computed_at": "2026-12-24T17:34:00-08:00",
+    "pull_time": "2026-12-24T17:30:00-08:00",
+    "pull_time_lo": "2026-12-24T17:30:00-08:00",
+    "pull_time_hi": "2026-12-24T17:30:00-08:00",
+    "dinner_ready_time": "2026-12-24T17:55:00-08:00"
+   }
+  ],
+  "probes": [
+   {
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "label": "probe 1",
+    "source": "rtl_433",
+    "last_seen": "2026-12-24T17:34:00-08:00",
+    "last_temp_f": 139.0,
+    "stale": false,
+    "signal": null
+   },
+   {
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "label": "oven air",
+    "source": "rtl_433",
+    "last_seen": "2026-12-24T17:34:00-08:00",
+    "last_temp_f": 200.0,
+    "stale": false,
+    "signal": null
+   }
+  ],
+  "schedule": [
+   {
+    "phase": "low_roast",
+    "start": "2026-12-24T16:00:00-08:00",
+    "estimated": false
+   },
+   {
+    "phase": "rest",
+    "start": "2026-12-24T17:30:00-08:00",
+    "estimated": false
+   },
+   {
+    "phase": "done",
+    "start": "2026-12-24T17:55:00-08:00",
+    "estimated": true
+   }
+  ],
+  "radio": {
+   "enabled": true,
+   "running": true,
+   "gain": null,
+   "last_packet": "2026-12-24T17:34:00-08:00",
+   "silent_since": null,
+   "relink": []
+  },
+  "peak_temp_f": null,
+  "pull_alarm": null,
+  "step_alerts": [],
+  "moved_probes": [],
+  "rest_oven": null,
+  "cookers": {},
+  "readings": [
+   {
+    "t": "2026-12-24T16:00:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 40.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:00:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:01:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 41.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:01:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:02:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 42.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:02:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:03:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 43.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:03:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:04:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 44.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:04:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:05:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 45.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:05:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:06:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 46.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:06:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:07:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 47.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:07:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:08:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 48.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:08:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:09:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 49.5,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:09:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:10:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 50.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:10:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:11:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 51.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:11:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:12:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 52.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:12:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:13:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 53.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:13:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:14:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 54.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:14:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:15:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 55.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:15:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:16:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 56.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:16:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:17:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 57.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:17:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:18:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 59.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:18:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:19:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 60.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:19:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:20:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 61.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:20:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:21:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 62.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:21:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:22:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 63.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:22:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:23:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 64.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:23:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:24:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 65.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:24:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:25:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 66.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:25:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:26:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 67.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:26:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:27:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 68.5,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:27:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:28:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 69.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:28:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:29:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 70.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:29:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:30:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 71.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:30:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:31:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 72.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:31:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:32:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 73.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:32:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:33:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 74.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:33:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:34:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 75.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:34:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:35:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 76.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:35:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:36:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 78.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:36:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:37:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 79.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:37:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:38:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 80.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:38:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:39:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 81.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:39:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:40:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 82.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:40:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:41:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 83.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:41:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:42:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 84.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:42:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:43:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 85.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:43:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:44:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 86.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:44:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:45:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 87.5,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:45:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:46:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 88.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:46:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:47:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 89.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:47:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:48:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 90.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:48:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:49:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 91.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:49:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:50:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 92.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:50:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:51:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 93.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:51:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:52:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 94.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:52:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:53:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 95.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:53:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:54:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 97.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:54:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:55:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 98.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:55:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:56:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 99.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:56:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:57:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 100.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:57:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:58:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 101.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:58:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:59:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 102.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:59:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:00:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 103.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:00:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:01:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 104.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:01:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:02:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 105.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:02:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:03:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 106.5,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:03:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:04:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 107.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:04:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:05:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 108.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:05:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:06:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 109.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:06:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:07:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 110.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:07:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:08:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 111.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:08:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:09:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 112.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:09:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:10:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 113.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:10:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:11:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 114.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:11:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:12:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 116.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:12:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:13:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 117.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:13:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:14:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 118.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:14:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:15:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 119.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:15:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:16:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 120.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:16:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:17:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 121.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:17:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:18:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 122.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:18:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:19:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 123.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:19:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:20:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 124.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:20:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:21:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 125.5,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:21:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:22:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 126.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:22:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:23:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 127.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:23:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:24:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 128.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:24:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:25:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 129.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:25:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:26:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 130.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:26:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:27:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 131.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:27:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:28:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 132.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:28:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:29:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 133.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:29:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:30:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 135.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:30:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:31:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 136.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:31:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:32:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 137.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:32:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:33:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 138.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:33:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:34:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 139.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:34:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   }
+  ]
+ },
+ "reached": {
+  "now": "2026-12-24T17:55:00-08:00",
+  "speed": 1.0,
+  "mode": "demo",
+  "can_control": false,
+  "cook_id": "20261224-1600-pork",
+  "cook_name": "Boneless pork loin roast",
+  "phase": "rest",
+  "oven_setpoint_f": 250.0,
+  "roast": {
+   "weight_lb": 4.5,
+   "length_in": 9.0,
+   "girth_in": 13.0,
+   "bone_in": false,
+   "ribs": null,
+   "start_temp_f": 40.0,
+   "cut": "pork_loin",
+   "cut_quality": "unstated"
+  },
+  "plan": {
+   "pull_temp_f": 140.0,
+   "dinner_time": "2026-12-24T18:00:00-08:00",
+   "low_oven_f": 250.0,
+   "oven_min_f": 220.0,
+   "oven_max_f": 425.0,
+   "rest_min": 25.0,
+   "sear_oven_f": 500.0,
+   "sear_preheat_min": 15.0,
+   "sear_min": 0.0,
+   "buffer_min": 0.0,
+   "convection": false,
+   "cold_start": false,
+   "rest_uncovered": false,
+   "profile": "pork-loin",
+   "serve_temp_f": null
+  },
+  "profile": {
+   "id": "pork-loin",
+   "name": "Boneless pork loin roast (changed)",
+   "cut": "pork_loin",
+   "cut_name": "boneless pork loin roast",
+   "safe_temp_f": 145.0,
+   "safe_spot": "the thickest part",
+   "safe_two_spots": false,
+   "can_serve_temp": true,
+   "visual": "pork_loin"
+  },
+  "events": [
+   {
+    "t": "2026-12-24T16:00:00-08:00",
+    "phase": "low_roast",
+    "oven_setpoint_f": 250.0,
+    "note": "In the oven"
+   },
+   {
+    "t": "2026-12-24T17:30:00-08:00",
+    "phase": "rest",
+    "oven_setpoint_f": null,
+    "note": "Pulled"
+   }
+  ],
+  "prediction": {
+   "computed_at": "2026-12-24T17:55:00-08:00",
+   "status": "on_track",
+   "pull_time": "2026-12-24T17:30:00-08:00",
+   "pull_time_lo": "2026-12-24T17:30:00-08:00",
+   "pull_time_hi": "2026-12-24T17:30:00-08:00",
+   "dinner_ready_time": "2026-12-24T17:55:00-08:00",
+   "minutes_vs_target": 5.0,
+   "recommendation": null,
+   "core_forecast": [],
+   "profile": [],
+   "fitted_params": {
+    "phase": "rest",
+    "peak_temp_f": 147.3,
+    "at_serve_temp": false
+   },
+   "notes": [
+    {
+     "code": "safe-temp-reached",
+     "level": "info",
+     "unsafe": false,
+     "text": "Reached 145 F at the probe."
+    },
+    {
+     "code": "resting",
+     "level": "info",
+     "unsafe": false,
+     "text": "Resting: 0 min left, probe left in. Then carve and serve."
+    },
+    {
+     "code": "peak-since-pull",
+     "level": "info",
+     "unsafe": false,
+     "text": "Meat peak since pull: 147 F."
+    },
+    {
+     "code": "expected-peak",
+     "level": "info",
+     "unsafe": false,
+     "text": "Expected peak: 147 F."
+    }
+   ],
+   "safety": "reached"
+  },
+  "prediction_history": [
+   {
+    "computed_at": "2026-12-24T17:55:00-08:00",
+    "pull_time": "2026-12-24T17:30:00-08:00",
+    "pull_time_lo": "2026-12-24T17:30:00-08:00",
+    "pull_time_hi": "2026-12-24T17:30:00-08:00",
+    "dinner_ready_time": "2026-12-24T17:55:00-08:00"
+   }
+  ],
+  "probes": [
+   {
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "label": "probe 1",
+    "source": "rtl_433",
+    "last_seen": "2026-12-24T17:55:00-08:00",
+    "last_temp_f": 147.3,
+    "stale": false,
+    "signal": null
+   },
+   {
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "label": "oven air",
+    "source": "rtl_433",
+    "last_seen": "2026-12-24T17:55:00-08:00",
+    "last_temp_f": 200.0,
+    "stale": false,
+    "signal": null
+   }
+  ],
+  "schedule": [
+   {
+    "phase": "low_roast",
+    "start": "2026-12-24T16:00:00-08:00",
+    "estimated": false
+   },
+   {
+    "phase": "rest",
+    "start": "2026-12-24T17:30:00-08:00",
+    "estimated": false
+   },
+   {
+    "phase": "done",
+    "start": "2026-12-24T17:55:00-08:00",
+    "estimated": true
+   }
+  ],
+  "radio": {
+   "enabled": true,
+   "running": true,
+   "gain": null,
+   "last_packet": "2026-12-24T17:55:00-08:00",
+   "silent_since": null,
+   "relink": []
+  },
+  "peak_temp_f": 147.3,
+  "pull_alarm": null,
+  "step_alerts": [
+   "rest-over"
+  ],
+  "moved_probes": [],
+  "rest_oven": null,
+  "cookers": {},
+  "readings": [
+   {
+    "t": "2026-12-24T16:00:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 40.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:00:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:01:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 41.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:01:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:02:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 42.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:02:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:03:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 43.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:03:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:04:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 44.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:04:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:05:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 45.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:05:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:06:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 46.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:06:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:07:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 47.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:07:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:08:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 48.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:08:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:09:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 49.5,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:09:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:10:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 50.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:10:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:11:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 51.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:11:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:12:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 52.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:12:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:13:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 53.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:13:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:14:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 54.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:14:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:15:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 55.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:15:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:16:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 56.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:16:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:17:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 57.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:17:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:18:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 59.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:18:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:19:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 60.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:19:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:20:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 61.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:20:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:21:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 62.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:21:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:22:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 63.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:22:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:23:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 64.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:23:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:24:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 65.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:24:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:25:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 66.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:25:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:26:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 67.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:26:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:27:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 68.5,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:27:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:28:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 69.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:28:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:29:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 70.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:29:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:30:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 71.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:30:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:31:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 72.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:31:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:32:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 73.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:32:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:33:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 74.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:33:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:34:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 75.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:34:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:35:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 76.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:35:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:36:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 78.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:36:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:37:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 79.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:37:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:38:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 80.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:38:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:39:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 81.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:39:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:40:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 82.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:40:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:41:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 83.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:41:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:42:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 84.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:42:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:43:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 85.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:43:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:44:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 86.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:44:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:45:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 87.5,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:45:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:46:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 88.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:46:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:47:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 89.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:47:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:48:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 90.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:48:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:49:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 91.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:49:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:50:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 92.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:50:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:51:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 93.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:51:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:52:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 94.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:52:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:53:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 95.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:53:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:54:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 97.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:54:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:55:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 98.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:55:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:56:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 99.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:56:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:57:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 100.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:57:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:58:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 101.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:58:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:59:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 102.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T16:59:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:00:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 103.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:00:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:01:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 104.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:01:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:02:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 105.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:02:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:03:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 106.5,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:03:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:04:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 107.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:04:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:05:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 108.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:05:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:06:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 109.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:06:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:07:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 110.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:07:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:08:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 111.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:08:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:09:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 112.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:09:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:10:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 113.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:10:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:11:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 114.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:11:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:12:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 116.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:12:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:13:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 117.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:13:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:14:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 118.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:14:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:15:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 119.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:15:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:16:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 120.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:16:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:17:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 121.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:17:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:18:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 122.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:18:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:19:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 123.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:19:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:20:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 124.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:20:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:21:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 125.5,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:21:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:22:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 126.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:22:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:23:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 127.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:23:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:24:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 128.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:24:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:25:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 129.7,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:25:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:26:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 130.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:26:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:27:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 131.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:27:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:28:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 132.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:28:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:29:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 133.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:29:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 250.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:30:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 135.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:30:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:31:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 136.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:31:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:32:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 137.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:32:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:33:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 138.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:33:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:34:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 139.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:34:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:35:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 139.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:35:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:36:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 140.5,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:36:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:37:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 141.2,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:37:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:38:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 141.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:38:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:39:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 142.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:39:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:40:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 142.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:40:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:41:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 143.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:41:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:42:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 143.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:42:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:43:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 144.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:43:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:44:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 144.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:44:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:45:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 145.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:45:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:46:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 145.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:46:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:47:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 145.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:47:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:48:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 145.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:48:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:49:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 146.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:49:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:50:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 146.4,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:50:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:51:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 146.6,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:51:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:52:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 146.8,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:52:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:53:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 146.9,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:53:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:54:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 147.1,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:54:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:55:00-08:00",
+    "probe_id": "tp08s-1",
+    "role": "meat",
+    "temp_f": 147.3,
+    "source": "rtl_433"
+   },
+   {
+    "t": "2026-12-24T17:55:00-08:00",
+    "probe_id": "tp07s-1",
+    "role": "ambient",
+    "temp_f": 200.0,
+    "source": "rtl_433"
+   }
+  ]
+ }
+}

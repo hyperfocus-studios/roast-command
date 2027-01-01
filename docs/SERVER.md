@@ -15,7 +15,7 @@ Install once: `pip install -r requirements.txt` (FastAPI + uvicorn).
 | Demo with a year of simulated past cooks (below) | `python -m roastcmd.server --demo --history` |
 | Replay a recorded cook | `python -m roastcmd.server --replay COOK_ID [--speed 60]` |
 
-Other options: `--host` (default `0.0.0.0`, all interfaces), `--port` (8433), `--exe` (rtl_433
+Other options: `--host` (default `0.0.0.0`, all interfaces; a name given here is also answered to), `--port` (8433), `--exe` (rtl_433
 path), `--probes` (`data/probes.json`), `--data` (cooks directory; replay reads from it, demo
 writes to a temp dir unless given), `--gain`, `--radio-args` and `--radio-sim`/`--sim-speed` (a stand-in or simulated
 radio, see below), `--seed` and `--loop`, `--ask-resume` (offer to resume the unfinished cooks from the last 24 h),
@@ -88,9 +88,10 @@ probe (unchanged); the server says which cook holds each probe:
   server started (a flat battery at the start looks like this), which `worst` ranks first, then lost, weak and connected;
   among equals `worst` is one with a hint. "Connected" means the transmitter is heard, not that a probe is plugged in
   (an unplugged jack still counts). When rtl_433 itself prints nothing, every transmitter turns "lost", so the card should
-  check `radio_silent` first and say the radio is silent, as the pages do. `start_error` is why the radio is not running (a probe list that is missing or does not load), as in its notice, else null; the Probes page shows it in place of the advice to restart the server (#584). `receiver_error` is what rtl_433 said when it keeps ending at once without printing (the `usb_open` or `usb_claim_interface` line when another program holds the USB receiver, "No supported devices found" when none is plugged in, otherwise its exit code; #274), otherwise null, and it clears when a run stays alive for 30 s or the radio is started again. `receiver_message` is what is wrong with the receiver in plain words, the same as the notice, and null while `receiver_error` is null; the Probes page and the home card show it with `receiver_error` in place of the advice to check the dongle and the antenna, also for a transmitter that was heard earlier in the cook (#312); the cook gets a notice too, and while `receiver_message` is set the Probes page and the home card say "the radio can't hear anything" in place of the counts, the silence notice, the Probes page and the home card leave out the advice to switch each transmitter off and on (the receiver message is the only advice), and every `not_heard` row's hint says what is wrong with the receiver, not that the battery is flat. A device that is not ours is named with "or a
+  check `radio_silent` first and say the radio is silent, as the pages do. `start_error` is why the radio is not running (a probe list that is missing or does not load), as in its notice, else null; it never holds the path of the list, which is only in the server log, because no key is needed to read it (#627). The Probes page shows it in place of the advice to restart the server (#584). `receiver_error` is what rtl_433 said when it keeps ending at once without printing (the `usb_open` or `usb_claim_interface` line when another program holds the USB receiver, "No supported devices found" when none is plugged in, otherwise its exit code; #274), otherwise null, and it clears when a run stays alive for 30 s or the radio is started again. `receiver_message` is what is wrong with the receiver in plain words, the same as the notice, and null while `receiver_error` is null; the Probes page and the home card show it with `receiver_error` in place of the advice to check the dongle and the antenna, also for a transmitter that was heard earlier in the cook (#312); the cook gets a notice too, and while `receiver_message` is set the Probes page and the home card say "the radio can't hear anything" in place of the counts, the silence notice, the Probes page and the home card leave out the advice to switch each transmitter off and on (the receiver message is the only advice), and every `not_heard` row's hint says what is wrong with the receiver, not that the battery is flat. A device that is not ours is named with "or a
   similar model", because the TP12 decoder also covers other ThermoPro models. `unheard` lists those never-heard
   transmitters in the shape of a device (with `probes`, `hint` and status `not_heard`, but no signal, first or last heard, or packet fields; `seconds_since` is a placeholder), so a page can show them.
+  The setup page's systems check (#603) reads this route: one line for the radio and one for each selected probe. It never blocks Start.
   The 10 dB hint is a guess. In 4,795 packets from our logs (Dec 20 to 23) nothing was weaker than -12.1 dB, which looks like
   rtl_433's detection floor, and our best five-minute averages are -2.3 to +1.4 dB, so the hint can only fire when a probe is
   almost out of range. The logs hold no battery change, so they cannot say whether signal follows a dying battery. The
@@ -396,7 +397,7 @@ browser's history keeps the full link, as it does for `?key=`. On a phone, **Ope
 the cook. It is not shown in full screen (the page's own or the browser window's). A view-only viewer's code has no key. The pages also accept the key as `#key=`
 where they accept `?key=`. Anyone
 with the view URL sees everything but cannot change the cook. The key is new each run; pass
-`--key` to fix it, or set `ROAST_KEY` (`--key` wins; empty means a new key each run). Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
+`--key` to fix it, or set `ROAST_KEY` (`--key` wins; spaces at either end are dropped, and empty or blank means a new key each run). Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
 `/debrief.html` (past cooks), `/record.html`, `/notifications.html`, `/probes.html`, `/cookers.html`, `/settings.html`, `/faq.html`, `/assets/...`.
 
 ### What the server refuses
@@ -405,7 +406,7 @@ The server is plain HTTP for a home network, with two checks against a web page 
 
 * **Host.** A request is answered only if its `Host` is an IP address, `localhost`, a name with no dots
   (`brianserver`, a Docker service name), a name ending in `.local`, `.lan`, `.home`, `.home.arpa` or
-  `.internal`, or a name you list. Anything else gets a 421 with this text (the name is the one that was asked for):
+  `.internal`, the name given to `--host`, or a name you list. Anything else gets a 421 with this text (the name is the one that was asked for):
   `Roast Command does not answer to the name 'roast.example.com'. Open it by its IP address or local name, or, if this
   is your own address (a reverse proxy, a domain), start the server with --allow-host roast.example.com (or set
   ROAST_ALLOWED_HOSTS=roast.example.com).` This stops DNS rebinding, where
@@ -418,10 +419,13 @@ The server is plain HTTP for a home network, with two checks against a web page 
   so pages load, but if a proxy sends `Host: roast`, commands and live updates get a 403: pass the public name through.
 * **Origin.** A WebSocket, or a POST, PUT, PATCH or DELETE, that carries an `Origin` header is refused (403) unless
   that origin is the request's own `Host`. Requests with no `Origin` (curl, scripts) are not affected. If a proxy
-  rewrites `Host`, pass it through unchanged. The refusal is a 403 with "Roast Command: this request came from another
-  site, so it was refused." (for a WebSocket, the browser never sees a close code: the handshake fails with a 403, also when the host name is wrong).
+  rewrites `Host`, pass it through unchanged. The refusal is a 403 with the JSON
+  `{"ok": false, "message": "Roast Command: this request came from another site, so it was refused."}` (for a WebSocket, the browser never sees a close code: the handshake fails with a 403, also when the host name is wrong).
 
-Every response carries `Referrer-Policy: no-referrer` (the key in a control URL is not sent on to other sites) and
+The server's window shows one warning for each refused name or origin (the first 100 since it started), because a refused
+page can only say that it is reconnecting.
+
+Every response carries `Referrer-Policy: same-origin` (the key in a control URL is not sent on to other sites) and
 `X-Content-Type-Options: nosniff`. A JSON request body over 256 KB is refused with 413 (cook notes: 64 KB; a cook
 import: 32 MB).
 
@@ -525,7 +529,7 @@ and one that does not reach its pull temperature in 16 hours.
   is killed. A stop ends the run first (`launch.make_server`), so it does not wait for the cooks that are left.
 
 It streams one JSON object a line: first `{n, can_start_earlier_min, t_in, starts_now, dinner, post_pull_min, pull_temp_f,
-temp_off_f, safe_temp_f, notes}`, then each cook as it finishes: `{run, seed, story, response, start_min, dinner, delay_min, oven_off_f,
+temp_off_f, safe_temp_f, notes}` (`notes` as in `prediction.notes`), then each cook as it finishes: `{run, seed, story, response, start_min, dinner, delay_min, oven_off_f,
 door_min, pull_min, pull_f, early_min, not_safe, off_plan, finished, sets: [[min, set point]], out: [from, power back, on again] | null, did:
 [[min, "oven" | "oven_found_off" | "turned_up" | "check" | "own_check" | "slip" | "dies" | "dinner", value]], curve: [[min, temp]]}`, with minutes
 from the roast going in. `notes` holds the NOT SAFE warning of a pull that is too low. `response` is what the person does

@@ -34,7 +34,7 @@ from ..cooker_runs import CookerRuns, cooks_with_cookers, set_cooker
 from ..cookers import CookerExists, CookerStore, NoCooker, cooker_to_dict, cookers_dir
 from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_crew, check_serve_temp, check_when
-from ..models import Cooker, CrewMember, CookPlan, Phase, Reading, Roast
+from ..models import Cooker, CrewMember, CookPlan, Note, Phase, Reading, Roast
 from ..probe_names import first_word
 from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, NameRefused, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
@@ -62,6 +62,8 @@ RECENT_S = 15 * 60.0              # how long a warning's banner stays on a page 
 
 
 def jsonable(v: Any) -> Any:
+    if isinstance(v, Note):
+        return v.to_dict()
     if isinstance(v, datetime):
         return v.isoformat()
     if isinstance(v, Enum):
@@ -206,6 +208,7 @@ class Hub:
                  radio: dict | None = None):
         self.store = store
         self.mode = mode
+        self.temp_data = False  # the cooks folder is a temp one (a simulated radio without --data): always new
         self.key = key or secrets.token_urlsafe(9)
         self.clock = clock or RealClock()
         self.radio_cfg = radio  # {"exe", "probes", "gain"} (tests: also "args", "max_restarts") or None
@@ -391,7 +394,8 @@ class Hub:
             self.radio.start(self._on_radio_reading, on_watch=self._check_probes)
         except (RadioError, OSError) as e:
             logging.getLogger("roastcmd.server").warning("radio is off: %s", e)
-            self.notice(f"radio: {e}", "alarm")
+            # `e` itself can hold a path of this computer, and anyone with the view link reads the notices (#627)
+            self.notice(f"radio: {e.shown if isinstance(e, RadioError) else 'it did not start. The server log says why.'}", "alarm")
             return
         for cid in self.cook_ids():
             self._refresh_probes(cid)
@@ -576,7 +580,7 @@ class Hub:
                 if ev.get("pull_reached") or any(r.source == "manual" for r in ev["readings"]):
                     sl.predict_now = True
             elif ev["type"] == "notice":
-                extra = {k: ev[k] for k in ("pull_alarm", "step_alert", "moved_probe", "moved_at", "confirmed_probe") if k in ev}
+                extra = {k: ev[k] for k in ("pull_alarm", "step_alert", "moved_probe", "moved_at", "confirmed_probe", "door_dip", "pull_next") if k in ev}
                 self._flag(sl, ev["level"], f"{sl.cid}/{ev['id']}", ev["t"])
                 self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
                                       "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name, **extra})
@@ -1061,10 +1065,17 @@ class Hub:
             raise ValueError("name the alarm: its notice's id and t, or its pull_alarm")
         if not all(isinstance(v, str) and len(v) <= 200 for v in which.values()):
             raise ValueError("id, t and pull_alarm must be short text")
+        snooze = args.get("snooze_min")   # Not yet at the pull question: quiet for this long, on every screen, then it asks again
+        if snooze is not None:
+            if "pull_alarm" not in which or isinstance(snooze, bool) or not isinstance(snooze, (int, float)) or not 0 < snooze <= 60:
+                raise ValueError("snooze_min is minutes from 0 to 60, for a pull alarm")
+            which["snooze"] = True
         with self._mx:
             self._send_silence({"cook_id": cook_id, **which})
         s = self.find(cook_id) if cook_id and "pull_alarm" in which else None   # last: a forecast may hold the cook's lock
-        return s.silence_alarm(which["pull_alarm"]) if s else "alarm silenced"
+        if s is None:
+            return "alarm silenced"
+        return s.silence_alarm(which["pull_alarm"]) if snooze is None else s.silence_alarm(which["pull_alarm"], float(snooze))
 
     def _send_silence(self, about: dict) -> None:
         """Tell every screen, and the pages that connect later. The caller holds `_mx`."""
@@ -1084,6 +1095,8 @@ class Hub:
         check_when(t, now)
         sp = args.get("setpoint_f")
         sp = None if sp is None else float(sp)
+        if cmd == "pull" and args.get("prompt"):
+            return " ".join(s.pull_from_prompt(t))   # the question at the pull temp: Yes or Earlier (#586)
         if cmd in PHASE_CMDS:
             return " ".join(s.phase_change(PHASE_CMDS[cmd], t, sp))
         if cmd == "setpoint":
@@ -1357,10 +1370,12 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
         pull, note = plan.pull_temp_f, unsafe_pull_note(roast.cut, plan.pull_temp_f)
     else:
         pull = round(_prior_pull(rk, pk, plan.low_oven_f), 1)
-        note = planner.low_pull_note(roast.cut, pull)
+        text = planner.low_pull_note(roast.cut, pull)
         if pull <= planner.min_pull_f(roast.cut):
-            note += f"{' ' if note else ''}The pull is never set below {pull:.0f} F, so it may be served hotter."
+            text += f"{' ' if text else ''}The pull is never set below {pull:.0f} F, so it may be served hotter."
+        note = text and Note(text, "serve-plan")
     uneven = planner.uneven_setup_note(roast.cut, plan.low_oven_f, p.low_oven_f)
+    uneven = uneven and Note(uneven, "uneven-oven")
     return jsonable({"prior_minutes": {k: main[k] for k in ("p10", "p50", "p90")},
                      "put_in_by": main["put_in_by"], "table": table, "pull_temp_f": pull, "notes": [n for n in (note, uneven) if n]})
 
@@ -1408,8 +1423,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
             hub.driver.start()
         yield
         task.cancel()
-        await asyncio.to_thread(simulations.stop)
-        await asyncio.to_thread(hub.shutdown)
+        try:
+            await asyncio.to_thread(simulations.stop)
+        finally:
+            await asyncio.to_thread(hub.shutdown)   # it ends the radio process (#620)
 
     app = FastAPI(title="Roast Command", lifespan=lifespan)
     app.state.hub = hub

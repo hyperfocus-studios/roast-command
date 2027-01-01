@@ -599,8 +599,11 @@ def test_import_leaves_the_live_cook_alone(live, good):
     assert c.post("/api/cook/resume", json={}, headers=AUTH).json()["cook_id"] == cid
 
 
-def test_importing_alerts_sends_and_sounds_nothing(live, good):
+def test_importing_alerts_sends_and_sounds_nothing(live, good, monkeypatch):
     c, hub = live
+    # The tick runs a forecast, which rightly warns that this cook's last reading is old. Stopped, so that only the
+    # import can add an alert here.
+    monkeypatch.setattr(hub, "_tick", lambda: None)
     cid = make_cook(hub.store)
     hub.resume(cid)
     queued = list(hub._notices)   # what the next tick sends to the pages, and keeps

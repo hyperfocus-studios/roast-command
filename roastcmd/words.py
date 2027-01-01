@@ -61,6 +61,19 @@ def preheat(target_f: float) -> str:
     return f"Heat oven to {target_f:.0f} F for the sear and mark the preheat."
 
 
+def pull_ask(rest: str, sear_f: float | None, heat_now: bool, heat_at: datetime | None, roasting: tuple[str, ...] = ()) -> str:
+    """The question at the pull temp (#586): what Yes starts. `rest`: "30 min" or "until 4:20 PM". `sear_f`: the sear oven, None for a cook
+    with no sear. The oven is the cook's to turn on: Yes marks the preheat only when `heat_now`, else it says when (`heat_at`).
+    `roasting`: other roasts that may still be in that oven, which the oven alert would have named."""
+    text = f"Pull roast? Rest {rest}."
+    if sear_f is None:
+        return text
+    if heat_now:
+        others = f" If {' or '.join(roasting)} is still in this oven, don't turn it up." if roasting else ""
+        return f"{text} Turn oven to {sear_f:.0f} F now.{others}"
+    return f"{text} Turn oven to {sear_f:.0f} F at {clock(heat_at)}."
+
+
 def preheat_at(target_f: float, t: datetime) -> str:
     return f"Heat oven to {target_f:.0f} F at {clock(t)}."
 
