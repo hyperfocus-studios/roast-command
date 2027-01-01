@@ -442,9 +442,9 @@ def test_undoing_the_pull_stops_the_steps():
     assert steps(eng, range(0, 60), fired) == [] and fired == {}
 
 
-def test_the_text_says_which_roast_and_names_one_still_roasting():
-    out = steps(cook(rest=30), [15, 30], kitchen=Kitchen("2.4 lb roast", ("Top loin",)))
-    assert all(t.startswith("2.4 lb roast: ") and "If Top loin is still in this oven, don't turn it up. Heat oven" in t for *_, t in out)
+def test_the_text_names_a_roast_still_roasting():
+    out = steps(cook(rest=30), [15, 30], kitchen=Kitchen(("Top loin",)))
+    assert all("If Top loin is still in this oven, don't turn it up. Heat oven" in t for *_, t in out)
 
 
 # ---------------------------------------------------------------- the forecast and its note agree with the alerts (#219)

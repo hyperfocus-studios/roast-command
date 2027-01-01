@@ -32,6 +32,7 @@ from ..archive import is_imported, own_cooks
 from ..cli import PHASE_CMDS, parse_clock
 from ..cooker_runs import CookerRuns, cooks_with_cookers, set_cooker
 from ..cookers import CookerExists, CookerStore, NoCooker, cooker_to_dict, cookers_dir
+from ..debrief import cook_label
 from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_crew, check_serve_temp, check_when
 from ..models import Cooker, CrewMember, CookPlan, Phase, Reading, Roast
@@ -184,7 +185,8 @@ def _question(ids: dict[str, Any]) -> tuple[str, ...]:
 
 
 def cook_name(s: CookSession) -> str:
-    """A short name for notices and the overview: the profile's name, else the cut's, else the id."""
+    """A cook's own short name: the profile's name, else the cut's, else the id. Two cooks can share it, so what people
+    read uses `Hub.name_of`."""
     info = profiles.display_info(s.eng.roast, s.eng.plan)
     name = info.get("name") or info.get("cut_name") or s.cid
     return name.removesuffix(" (changed)")
@@ -291,33 +293,55 @@ class Hub:
     def _insert(self, s: CookSession) -> None:
         with self._mx:
             now = self.now()
-            for cid, sl in list(self.slots.items()):
-                if cid == s.cid:
-                    self._drop(cid)
-                elif sl.session.eng.phase_at(now) == Phase.DONE:
-                    # its pages lose the cook: say why before they are sent to the list of cooks
-                    self._cook_notice(sl, f"{sl.name} is done and was closed because another cook started. "
-                                          "Resume it to see it again.")
-                    self._drop(cid)
+            self._drop(s.cid)
+            done = [x for x in self.slots.values() if x.session.eng.phase_at(now) == Phase.DONE]
             self._recent = [(at, n) for at, n in self._recent if n["cook_id"] != s.cid]   # from before it was closed
             sl = Slot(s)
             s.add_listener(lambda ev, sl=sl: self._on_event(sl, ev))  # before readings can be routed to it
             s.kitchen = lambda sl=sl: self._kitchen(sl)
             self.slots[s.cid] = sl
-            self._roster_changed = True
+            for x in done:   # after the new cook is in, so that a done one with the same name is told apart from it
+                # its pages lose the cook: say why before they are sent to the list of cooks
+                self._cook_notice(x, f"{self.name_of(x)} is done and was closed because another cook started. "
+                                     "Resume it to see it again.")
+            for x in done:
+                self._drop(x.cid)
+            self._names_changed()
+
+    def tag_of(self, sl: Slot) -> str:
+        """Which cook this is, when another active cook has the same name: its label, else its weight, else its id.
+        "" when the name is enough. This is the one rule for it. It is worked out each time, because the other
+        cook may start or close at any moment, and it takes no lock: the list is copied in one step."""
+        twins = [x for x in list(self.slots.values()) if x is not sl and x.name == sl.name]
+        if not twins:
+            return ""
+
+        def ways(x: Slot) -> list[str]:
+            label = cook_label(x.cid) or ""
+            return [label[:1].upper() + label[1:], f"{x.session.eng.roast.weight_lb:g} lb roast"]
+        taken = {w for x in twins for w in ways(x)}   # a label can read like another cook's weight
+        return next((w for w in ways(sl) if w and w not in taken), f"Cook {sl.cid}")
+
+    def name_of(self, sl: Slot) -> str:
+        """The name people read: no two active cooks have the same one. What differs comes first, so that a narrow
+        screen that cuts the name keeps it."""
+        tag = self.tag_of(sl)
+        return f"{tag} ({sl.name})" if tag else sl.name
+
+    def _about(self, sl: Slot) -> dict[str, Any]:
+        """Which cook a notice is about. `cook_tag` is there only while another active cook has the same name."""
+        tag = self.tag_of(sl)
+        return {"cook_id": sl.cid, "cook_name": self.name_of(sl), **({"cook_tag": tag} if tag else {})}
+
+    def _names_changed(self) -> None:
+        """A cook started or closed: another one's name may be different now, so every page gets its State again."""
+        for sl in list(self.slots.values()):
+            sl.dirty = True
 
     def _kitchen(self, sl: Slot) -> Kitchen:
         """What this cook's step alerts say about the other active cooks. Called with the cook's lock held, so it
         takes no lock: the list is copied in one step."""
         slots = list(self.slots.values())
-
-        def which(x: Slot) -> str:
-            """Tells apart cooks with the same name: by weight, else by cook id. "" when the name is enough."""
-            same = [y for y in slots if y is not x and y.name == x.name]
-            if not same:
-                return ""
-            lb = f"{x.session.eng.roast.weight_lb:g} lb"
-            return f"{lb} roast" if all(f"{y.session.eng.roast.weight_lb:g} lb" != lb for y in same) else f"Cook {x.cid}"
 
         def air(x: Slot) -> set[str]:
             return {pid for pid, role in list(x.session.radio_expected.items()) if role == "ambient"}
@@ -328,8 +352,8 @@ class Hub:
                 continue
             if air(sl) and air(x) and not air(sl) & air(x):
                 continue   # each has its own oven probe: another oven
-            roasting.append(f"{x.name} ({which(x)})" if which(x) else x.name)
-        return Kitchen(which(sl), tuple(roasting))
+            roasting.append(self.name_of(x))
+        return Kitchen(tuple(roasting))
 
     def _drop(self, cid: str) -> CookSession | None:
         """Take a cook out of the hub (call with `_mx` held). Since the radio moved to the hub, a
@@ -339,6 +363,7 @@ class Hub:
             return None
         sl.session.listeners.clear()
         self._roster_changed = True
+        self._names_changed()
         return sl.session
 
     ATTENTION_FOR = timedelta(minutes=10)   # how long an alarm or warning keeps its cook flagged in the overview
@@ -363,7 +388,7 @@ class Hub:
                 sl.session.notice_about[nid.partition("/")[2]] = about
                 sl.session.notice_at[nid.partition("/")[2]] = now   # notice_over names the notice by id and t
             self._notices.append({"type": "notice", "id": nid, "level": level,
-                                  "text": text, "t": now, "cook_id": sl.cid, "cook_name": sl.name,
+                                  "text": text, "t": now, **self._about(sl),
                                   **extra})
 
     def close(self, cid: str) -> str:
@@ -559,10 +584,11 @@ class Hub:
         """A notice on the cook that lost a probe, so the person watching it knows why it went quiet."""
         with self._mx:
             sl = self.slots.get(cid)
-            other = self.slots.get(to).name if to in self.slots else to
+            other = self.name_of(self.slots[to]) if to in self.slots else to
+            mine = (self.tag_of(sl) or sl.name) if sl else cid
             meat = self.radio is not None and self.radio.roles().get(pid) == "meat"
         where = f"moved to {other}" if to else "was removed"
-        text = f"{first_word(name, pid)} {where}. " + (f"{sl.name if sl else cid}'s pull no longer waits for that probe: check that spot "
+        text = f"{first_word(name, pid)} {where}. " + (f"{mine}'s pull no longer waits for that probe: check that spot "
                                     "by hand before you pull." if meat else "This cook no longer gets its readings.")
         if sl is not None:
             self._cook_notice(sl, text, "warn" if meat else "info", about=("lost", pid))
@@ -580,7 +606,7 @@ class Hub:
                 extra = {k: ev[k] for k in ("pull_alarm", "step_alert", "moved_probe", "moved_at", "confirmed_probe", "door_dip", "pull_next") if k in ev}
                 self._flag(sl, ev["level"], f"{sl.cid}/{ev['id']}", ev["t"])
                 self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
-                                      "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name, **extra})
+                                      "text": ev["text"], "t": ev["t"], **self._about(sl), **extra})
                 if STEP_PHASES.get(extra.get("step_alert"), (None,))[0] == Phase.REST:
                     sl.dirty = sl.predict_now = True   # the pages' text and the rest note change with the alarm, not up to 30 s later
             elif ev["type"] == "alarm_over":
@@ -653,7 +679,7 @@ class Hub:
             raise LookupError("The radio is off.")
 
         def held() -> dict[str, str]:   # called with _mx held; a done cook holds nothing back
-            return {p: self.slots[cid].name for cid in self._active_others() for p in self.assignments.probes_of(cid)}
+            return {p: self.name_of(self.slots[cid]) for cid in self._active_others() for p in self.assignments.probes_of(cid)}
         pid, msg = self.radio.name_probe(model, dev, n, probe_id=pid, name=name or "", role=role, held=held, guard=self._mx)
         with self._mx:
             self.radio_last.pop(pid, None)   # read by the transmitter that had the name before
@@ -725,7 +751,7 @@ class Hub:
             pred = s.prediction
             radio.update(last_packet=s.radio_last_packet)
             base.update(
-                now=now, cook_id=s.cid, cook_name=sl.name, phase=phase.value,
+                now=now, cook_id=s.cid, cook_name=self.name_of(sl), phase=phase.value,
                 oven_setpoint_f=self._setpoint(eng, now, phase),
                 roast=roast_to_dict(eng.roast), plan=plan_to_dict(eng.plan),
                 profile=profiles.display_info(eng.roast, eng.plan),
@@ -783,7 +809,7 @@ class Hub:
             oven = [p["last_temp_f"] for p in probes if p["role"] == "ambient" and not p["stale"]
                     and p["last_temp_f"] is not None]
             return jsonable({
-                "cook_id": s.cid, "name": sl.name, "phase": phase.value,
+                "cook_id": s.cid, "phase": phase.value,
                 "profile": profiles.display_info(eng.roast, eng.plan),
                 "meat_f": min(meat) if meat else None, "oven_f": oven[-1] if oven else None,
                 "oven_setpoint_f": self._setpoint(eng, now, phase), "pull_temp_f": eng.plan.pull_temp_f,
@@ -808,9 +834,10 @@ class Hub:
             with self._mx:
                 attention = self._attention(sl)
             cooks.append({**(sl.headline or {  # busy since it started: nothing measured to show yet
-                "cook_id": sl.cid, "name": sl.name, "phase": None, "profile": None, "meat_f": None,
+                "cook_id": sl.cid, "phase": None, "profile": None, "meat_f": None,
                 "oven_f": None, "oven_setpoint_f": None, "pull_temp_f": None, "serve_temp_f": None, "status": None,
-                "pull_time": None, "pull_due": None, "dinner_ready_time": None, "probe_ids": []}), "attention": jsonable(attention)})
+                "pull_time": None, "pull_due": None, "dinner_ready_time": None, "probe_ids": []}),
+                          "name": self.name_of(sl), "tag": self.tag_of(sl) or None, "attention": jsonable(attention)})
         active = {sl.cid for sl in slots}
         probes = []
         if self.radio is not None:
@@ -908,12 +935,14 @@ class Hub:
         now, texts, out = time.monotonic(), set(), []
         with self._mx:
             recent = list(self._recent)
+            mine = self.slots.get(st["cook_id"])
+            about = self._about(mine) if mine else {}   # the name may have changed since the notice was sent
         for at, n in reversed(recent):
             if at >= since:
                 out.append(n)
             elif (n["level"] == "warn" and st["cook_id"] and n["cook_id"] == st["cook_id"] and now - at < RECENT_S
                   and n["text"] not in texts and self._still_holds(n, st)):
-                out.append({**n, "age_s": round(now - at, 1)})
+                out.append({**n, **about, "age_s": round(now - at, 1)})
             else:
                 continue
             texts.add(n["text"])

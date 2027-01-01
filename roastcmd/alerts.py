@@ -254,7 +254,6 @@ def moved_alerts(moves: dict[str, ProbeMove], fired: set[str],
 @dataclass(frozen=True)
 class Kitchen:
     """What a cook's step alerts need to know about the other active cooks. The server fills it in."""
-    roast: str = ""                  # which roast this is ("2.4 lb roast"), when another cook has the same name
     roasting: tuple[str, ...] = ()   # other cooks still in the low roast, maybe in this oven
 
 
@@ -324,7 +323,7 @@ def step_alerts(eng: CookEngine, now: datetime, fired: dict[str, datetime],
         if now < due or (last is not None and last >= (again_after or due)):
             return []
         fired[key] = now
-        return [(level, f"{kitchen.roast}: {text}" if kitchen.roast else text, key)]
+        return [(level, text, key)]
 
     check = carve_check(eng.roast.cut)
 

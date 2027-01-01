@@ -40,10 +40,10 @@ function derive() {
 // ------------------------------------------------------------------ header / annunciators
 function renderHeader(d) {
   const { st, roast, plan } = d;
-  const label = cookLabel(st.cook_id);
+  const own = cookLabel(st.cook_id), label = own && st.cook_name?.startsWith(own + ' (') ? '' : own;   // the name has it already
   const cut = st.profile?.cut_name || 'prime rib';
   const pieces = planPieces(st);
-  $('mission').textContent = [label || 'Cook', st.cook_name || null, st.cook_name ? (roast.ribs ? roast.ribs + ' ribs' : null) : roast.ribs ? roast.ribs + '-bone ' + cut : cut, roast.weight_lb ? roast.weight_lb + ' lb' : null].filter(Boolean).join(' · ');
+  $('mission').textContent = [label || (own ? null : 'Cook'), st.cook_name || null, st.cook_name ? (roast.ribs ? roast.ribs + ' ribs' : null) : roast.ribs ? roast.ribs + '-bone ' + cut : cut, roast.weight_lb ? roast.weight_lb + ' lb' : null].filter(Boolean).join(' · ');
   $('mission').title = [st.profile?.name, ...pieces].filter(Boolean).join('\n');
   $('planLine').textContent = pieces.join(' · '); $('planLine').hidden = !pieces.length;
   const sp = st.oven_setpoint_f;

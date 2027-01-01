@@ -430,6 +430,17 @@ def test_the_cook_that_loses_a_probe_is_told(two_ovens):
         assert n["level"] == "info" and n["cook_id"] == a
 
 
+def test_a_probe_moved_between_two_same_named_cooks_says_which(two_ovens):   # #651
+    c, hub = two_ovens
+    a = start(c, {**RIB, "label": "Rib 1"}, probes=["rib-1", "rib-2", "air-a"])
+    b = start(c, {**RIB, "label": "Rib 2"}, probes=["loin-1", "air-b"])
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()
+        assert c.post("/api/probes/assign", json={"probe_id": "rib-2", "cook_id": b}, headers=H).json()["ok"]
+        n = wait_notice(ws, lambda m: m["text"].startswith("Probe 2 moved"))
+    assert "moved to Rib 2 (Prime rib, medium-rare). Rib 1's pull no longer waits for that probe" in n["text"]
+
+
 def test_cook_and_assign_requests_that_cannot_be_right_are_400(two_ovens, tmp_path):
     c, hub = two_ovens
     a = start(c, RIB, probes=["rib-1", "air-a"])
