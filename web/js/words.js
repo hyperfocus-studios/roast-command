@@ -12,5 +12,7 @@ export const preheatAt = (deg, time) => `Heat oven to ${deg} at ${time}.`;
 export const tentShort = uncovered => `${uncovered ? 'Tent roast' : 'Keep roast tented'} with foil`;
 export const tent = (uncovered, cool) => `${tentShort(uncovered)} until the sear.${cool ? '' : ' It cools while it waits for dinner.'}`;   // cool: coolBy gives the reason
 export const coolBy = time => `To serve roast warmer, move dinner earlier. It will be cool by ${time}.`;
+// Done, on a cut with two spots that did not both reach the safe temperature (VIEW_STATE `one_spot`), else ''. "maybe": the app cannot tell.
+export const oneSpot = v => (v === 'one' ? 'Only one spot was checked.' : v === 'maybe' ? 'Only one spot may have been checked.' : '');
 // The check before carving. Food safety: do not shorten it. `both`: the profile's safe_two_spots.
 export const carveCheck = (spot, safeF, both) => `Before carving, check ${spot} with a thermometer you trust. ${both ? 'Both' : 'It'} must read ${Math.round(safeF)}°F or higher.`;

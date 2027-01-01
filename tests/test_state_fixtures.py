@@ -114,6 +114,8 @@ def test_the_safety_examples_are_what_the_server_sends():
             p = st["prediction"]
             assert st["phase"] == "rest" and st["profile"]["safe_temp_f"] == 145 and p["safety"] == name
             assert p["notes"][0]["code"] == code and [n["unsafe"] for n in p["notes"]].count(True) == (name == "not_yet")
+    for st in (made["one_spot"], saved["one_spot"]):   # #647
+        assert st["phase"] == "done" and st["profile"]["safe_two_spots"] and st["prediction"]["fitted_params"]["one_spot"] == "one"
     assert read("state.json")["prediction"]["safety"] is None            # beef: no safe temperature to check
 
 

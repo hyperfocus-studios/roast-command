@@ -142,7 +142,7 @@ svg text.lb{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linej
 .alarmcard{background:var(--rc-tint-crit);border:2px solid var(--crit);border-radius:6px;padding:calc(var(--u)*.8) calc(var(--u)*.9);animation:blink 1.4s steps(2,start) infinite}
 .alarmcard b{display:block;color:var(--rc-text-primary);font-size:max(24px,calc(var(--u)*2.2));line-height:1.05}
 .rec.info{background:var(--rc-tint-info);border-color:var(--rc-edge-info)}
-.status[hidden],.rec[hidden]{display:none}
+.status[hidden],.rec[hidden],#resBtn[hidden]{display:none}
 .notes{display:grid;gap:.5em}
 .notes:empty{display:none}
 .note.moved{align-items:center;flex-wrap:wrap}.note.moved span{flex:1 1 12em;-webkit-line-clamp:none}.note.moved button{flex:none;font-size:max(13px,calc(var(--u)*.9))}

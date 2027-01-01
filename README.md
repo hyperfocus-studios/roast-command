@@ -66,7 +66,8 @@ other web sites (it checks the `Host` and `Origin` headers; see
 To leave it running on a home server, there is a Dockerfile and `compose.yaml`: in a checkout run
 `docker compose up -d --build`, and see [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for the control key, time zone,
 backups and updating. Docker support is experimental. From v0.2.1 each release also publishes an image to
-`ghcr.io/hyperfocus-studios/roast-command`, which `compose.yaml` names; before that, you build it yourself.
+`ghcr.io/hyperfocus-studios/roast-command`, which `compose.yaml` names; before that, you build it yourself. How releases
+are made: [docs/RELEASING.md](docs/RELEASING.md).
 
 ### Probe hardware
 

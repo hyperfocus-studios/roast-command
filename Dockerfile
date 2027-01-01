@@ -19,10 +19,13 @@ COPY assets ./assets
 COPY scenarios/stories ./scenarios/stories
 COPY LICENSE THIRD-PARTY-NOTICES.md ./
 
-# The release tag this image is built from (empty for a build that is not a release). The "Source and license" link in
-# Settings opens that tag; without it, it opens SOURCE_URL as written.
+# The commit this image is built from and, for a build made by hand, a tag (both empty for a build that is not a release).
+# The release workflow sets only the commit: a release is the image of its candidate, so the image cannot know which tag
+# it will end up with, but it always knows its commit. The "Source and license" link in Settings opens the tag if there
+# is one, else the commit; without either it opens SOURCE_URL as written.
 ARG ROAST_SOURCE_TAG=""
-ENV ROAST_SOURCE_TAG=$ROAST_SOURCE_TAG
+ARG ROAST_SOURCE_COMMIT=""
+ENV ROAST_SOURCE_TAG=$ROAST_SOURCE_TAG ROAST_SOURCE_COMMIT=$ROAST_SOURCE_COMMIT
 
 # Cooks live in /data/cooks (the radio log and probe map sit next to it in /data). Mount a volume there.
 RUN useradd --system --uid 10001 --home-dir /app roast \

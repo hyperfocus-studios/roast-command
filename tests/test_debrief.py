@@ -1108,6 +1108,19 @@ def test_a_settled_silent_probe_is_named_and_poultry_says_to_check_both_spots(st
     assert t["safe_why"].endswith(" settled it. A hand check does not say which spot it read, so check both before carving.")
 
 
+def test_the_debrief_says_if_only_one_spot_of_a_bird_was_checked(store):
+    """#647: the results page shows it, in the same words as the live pages"""
+    probe2 = [replace(r, probe_id="tp08s-2") for r in radio(60, 84, 155)]
+    assert chicken_temps(store, radio(60, 84, 155))["one_spot"] == "one"
+    assert chicken_temps(store, [*radio(60, 84, 155), typed(68, 161)])["one_spot"] == "maybe"   # left out, but it was a check
+    assert chicken_temps(store, [*radio(60, 84, 155), typed(95, 168)])["one_spot"] == "maybe"   # after Done
+    assert silent_temps(store, [typed(72, 168)])["one_spot"] == "maybe"                         # settled by hand (#605)
+    for readings, reached in (([*radio(60, 84, 155), *probe2], True), (radio(60, 84, 140), False)):
+        t = chicken_temps(store, readings)
+        assert (t["reached_safe"], t["one_spot"]) == (reached, None)
+    assert silent_temps(store)["one_spot"] is None                                              # not confirmed
+
+
 def test_a_settled_silent_probe_still_says_that_a_low_check_before_the_pull_was_not_counted(store):
     """#646: the page shows `safe_why` in place of its own line, so the left-out check is in it"""
     t = chicken_temps(store, [*[meat(m, 80 + m, "tp08s-2") for m in range(10, 41, 5)],

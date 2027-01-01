@@ -210,6 +210,16 @@ docker compose pull
 docker compose up -d
 ```
 
+Which tag you follow is your choice:
+
+- `:0.3` (what `compose.yaml` names) follows the newest patch of that minor version: fixes, no new features.
+- `:0.3.1` is exactly that release and never changes. Use it to stay put.
+- `:latest` is the newest stable release of any line.
+- `:0.4.0-rc.1` is a release candidate, for anyone who wants to test before the release. It never moves `:0.4` or `:latest`.
+
+A release that turns out bad is withdrawn, not deleted: its notes say so at the top, and `:latest` and `:0.3` go back to
+the last good image. An image you pinned by its full number keeps working, but do not stay on it.
+
 If `docker compose pull` prints an error, stop there: `up -d` would go on with the old image you already have.
 Fix the problem (network, registry) and pull again, or update from a checkout with `--build` as below.
 

@@ -912,6 +912,21 @@ def test_source_link_uses_the_tag_the_image_was_built_from(monkeypatch):
     assert source_link() == SOURCE_URL
 
 
+def test_source_link_falls_back_to_the_commit_the_image_was_built_from(monkeypatch):
+    from roastcmd import SOURCE_URL
+    from roastcmd.server.app import source_link
+    sha = "ab" * 20
+    monkeypatch.delenv("ROAST_SOURCE_TAG", raising=False)
+    monkeypatch.setenv("ROAST_SOURCE_COMMIT", sha)
+    assert source_link() == f"{SOURCE_URL}/tree/{sha}"
+    monkeypatch.setenv("ROAST_SOURCE_TAG", "v0.3.0")         # a build that names a tag still opens the tag
+    assert source_link() == f"{SOURCE_URL}/tree/v0.3.0"
+    monkeypatch.delenv("ROAST_SOURCE_TAG")
+    for bad in ("", "abc", "AB" * 20 + "z", "../x", sha + "0"):
+        monkeypatch.setenv("ROAST_SOURCE_COMMIT", bad)
+        assert source_link() == SOURCE_URL                  # an odd value is not put into a link
+
+
 def test_about_follows_the_build_tag(live, monkeypatch):
     from roastcmd import SOURCE_URL
     c, _ = live
