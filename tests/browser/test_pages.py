@@ -1666,7 +1666,7 @@ def test_a_check_replaced_by_the_real_alarm_and_silence_reach_the_server(browser
     _wait_alarm(page, f"{pull_cards}.some(t => t.includes('157'))", "no repeated pull alarm")
     assert len(page.evaluate(pull_cards)) == 1                             # the older reading is gone
     page.locator(".banner-alarm button", has_text="SILENCE").click()
-    for _ in range(50):
+    for _ in range(600):   # 60 s, as in _wait_alarm: the click goes through the same slow page
         if s.pull_alarms["pull-now"].silenced:
             break
         page.wait_for_timeout(100)
