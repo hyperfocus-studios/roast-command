@@ -47,7 +47,12 @@ IN = 0.0254
 # three and 9-11 early on two tri-tips, sized from their girth alone (0-9 early with Cut.taper, #158). Fitted roast by
 # roast: about 6 to 10.5 (#83).
 H_CONVENTIONAL = 10.0
-H_CONVECTION = 30.0
+# The fan multiplies the surface heat, whatever the cut starts from. Not fitted to our cooks: none is logged with the
+# setting on. 1.5 reproduces the one controlled comparison found on beef loin: 6 roasts a side at 300 F to 126 F in the
+# center, 141 min without the fan and 119 with it (Funk, Michigan State University, 1965,
+# https://d.lib.msu.edu/etd/24775). Worked out from H_CONVENTIONAL = 10: do it again if that changes. It was a fixed
+# 30, three times H_CONVENTIONAL, which promised 27-43% off (#653).
+CONVECTION_RATIO = 1.5
 H_REST_TENTED = 7.0
 # The sear, for the rise after the rest. PROVISIONAL, and not a calibration result: it is the low end of profile_check's
 # assumed 20-35, not fitted to any cook. Two seared roasts were logged with the probes left in, and replayed the model
@@ -329,7 +334,7 @@ def default_params(roast: Roast, convection: bool = False) -> ThermalParams:
     g = roast_geometry(roast)
     cut = CUTS.get(roast.cut)
     h = (cut.surface_h if cut else None) or H_CONVENTIONAL
-    return ThermalParams(radius_m=g.radius_m, h=H_CONVECTION if convection else h,
+    return ThermalParams(radius_m=g.radius_m, h=h * CONVECTION_RATIO if convection else h,
                          end_factor=g.end_factor)
 
 

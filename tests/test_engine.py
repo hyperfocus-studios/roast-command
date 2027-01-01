@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.optimize import brentq
 
 from roastcmd import planner, profiles
 from roastcmd.cli import Session, create_interactive, fmt_hm, format_prediction, parse_clock, split_when
@@ -1440,7 +1441,28 @@ def test_uncovered_rest_rise_is_closer_to_the_logged_tri_tips():
 
 def test_chicken_keeps_its_own_surface_heat():
     assert default_params(CHICKEN).h == 14.0 and default_params(replace(CHICKEN, cut="prime_rib")).h == 10.0
-    assert default_params(CHICKEN, convection=True).h == default_params(ROAST, convection=True).h
+    assert default_params(CHICKEN, convection=True).h > default_params(ROAST, convection=True).h
+
+
+def test_convection_matches_the_published_comparison():
+    # Funk 1965: strip loin halves at 300 F to 52 C in the center: 141 min without the fan, 119 with it. They thawed at
+    # 5 C. The thesis gives no girth, so the size is the one that takes 141 min without the fan.
+    def minutes(radius_m, fan):
+        p = replace(default_params(ROAST, convection=fan), radius_m=radius_m, end_factor=1.1)
+        core = simulate(p, f2c(41.0), np.full(400, f2c(300.0)))[:, 0]
+        return first_crossing(np.arange(len(core)) * 60.0, core, 52.0) / 60
+    radius = brentq(lambda r: minutes(r, False) - 141, 0.03, 0.09)
+    assert minutes(radius, True) == pytest.approx(119, abs=4)
+
+
+@pytest.mark.parametrize("profile_id", ["tri-tip", "top-loin-low-slow", "prime-rib-rare", "roast-chicken"])
+def test_convection_takes_about_a_fifth_off_the_first_estimate(profile_id):
+    # #653: it took 27-43% off. A fan may not promise more than the evidence supports: dinner would be late.
+    plan = plan_for(profile_id)
+    prof = get_profile(profile_id)
+    roast = Roast(*CUTS[prof.cut].example, bone_in=prof.bone_in, start_temp_f=38, cut=prof.cut)
+    still, fan = (planner.prior_cook_minutes(roast, replace(plan, convection=on), plan.low_oven_f)[1] for on in (False, True))
+    assert 0.77 < fan / still < 0.88
 
 
 def test_chicken_cook_time_is_realistic():

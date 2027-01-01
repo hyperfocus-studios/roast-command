@@ -90,7 +90,7 @@ in `roastcmd/limits.py`; they catch typos, so being inside them does not make a 
 | `sear_min` | min, 0-600 | Everything | 0 means no sear: roast, rest, serve. |
 | `sear_oven_f`, `sear_preheat_min` | F, 60-700; min, 0-600 | Schedule, advice | Preheating overlaps the rest. Without a sear use `low_oven_f` and 0. |
 | `buffer_min` | min, default 0 | Planner | How early to aim for the pull. 0 suits a long roast: the put-in time already allows for a slow one, and there is time for oven advice to catch up. Give a short cook, about 2 hours or less, some slack: chicken and tri-tip use 10. |
-| `convection` | bool, default False | Engine (surface heat) | False unless the method needs a fan. |
+| `convection` | bool, default False | Engine (surface heat) | False unless the method needs a fan. The fan starts the surface heat at `physics.CONVECTION_RATIO` = 1.5 times the cut's own, from one published comparison and **not a calibration result**: no cook is logged with it on. |
 | `cold_start` | bool, default False | Engine, advice | True if it goes into a cold oven that is then turned on. |
 | `cut` | id in `CUTS` | Everything | |
 | `bone_in` | bool, default **True** | Engine | True makes the cut heat slower, as a rib rack does (radius x 1.12). Set it to **False** for anything else, even if it has bones: chicken does. |
