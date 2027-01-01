@@ -65,7 +65,7 @@ fillSeg('ribs', [2, 3, 4, 5, 6, 7]);
 ['ribs', 'bone', 'conv', 'cold', 'uncovered'].forEach(id => $(id).addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   st[id] = parseFloat(b.dataset.v); press(id);
-  if (id === 'ribs') { st.length = Math.round(st.ribs * 2.25 * 2 + 2) / 2; $('length').value = st.length; }
+  if (id === 'ribs' && prof) { typed.add('ribs'); fillLength(prof); }
   changed();
 }));
 
@@ -164,14 +164,20 @@ function useMethod(from) {
   $('pullIn').value = custom ? st.pull : '';
   showPull();
 }
+// The length, until the cook types one: from the ribs they chose, on a cut that has them, else the cut's example. An emptied box is filled again.
+function fillLength(p) {
+  if ($('length').value === '') typed.delete('length');
+  if (typed.has('length')) return;
+  st.length = p.has_ribs && typed.has('ribs') ? Math.round(st.ribs * 2.25 * 2 + 2) / 2 : p.example[1];
+  $('length').value = st.length;
+}
 function useProfile(p) {
   prof = p;
   fillSeg('pull', p.pull_options.map(o => o[0]), '°');
   $('pull').insertAdjacentHTML('beforeend', '<button type="button" data-v="custom">Custom</button>');
   serving = false; st.serve = null; $('serveIn').value = ''; $('serveIn').min = Math.max(90, Math.ceil(p.safe_temp_f || 0)); showBy();
   useMethod(p);   // a custom pull belongs to the cut it was typed for: this clears it
-  SIZE.forEach((k, i) => { if (!typed.has(k)) { st[k] = p.example[i]; if (k === 'weight') { entered = { lb: String(st.weight), oz: '', unit: 'lb' }; showWeight(); } else $(k).value = st[k]; } });
-  if (p.has_ribs && !typed.has('weight')) { st.ribs = 4; press('ribs'); }
+  SIZE.forEach((k, i) => { if (k === 'length') fillLength(p); else if (!typed.has(k)) { st[k] = p.example[i]; if (k === 'weight') { entered = { lb: String(st.weight), oz: '', unit: 'lb' }; showWeight(); } else $(k).value = st[k]; } });
   $('probeHint').textContent = `Insert it ${p.probe_hint}.`;
   $('ovenLabel').textContent = hasSear(p) ? 'Low oven set point' : 'Oven set point';
   document.querySelectorAll('[data-sear]').forEach(el => el.toggleAttribute('hidden', !hasSear(p)));
