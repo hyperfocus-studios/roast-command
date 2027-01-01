@@ -35,7 +35,6 @@
 
 .pic{display:inline-flex;flex:none;width:48px;height:48px;color:var(--rc-text-secondary);vertical-align:middle;margin-right:10px}
 .pic svg{width:100%;height:100%}
-.pic svg.rc-cut{width:100%;height:100%}
 .cuts-card li{display:grid;grid-template-columns:48px 1fr;column-gap:10px;align-items:center}
 .cuts-card li>.pic{margin:0;grid-row:span 3}
 .cuts-card li>:not(.pic){grid-column:2}
@@ -44,7 +43,6 @@
 .cuts-list li{list-style:none;display:flex;align-items:center;min-height:36px}
 .cuts-list ul{padding-left:0}
 .cuts-list .pic{width:36px;height:36px;margin-right:8px}
-.ph-note{margin:10px 0 0;font-size:13px;color:var(--rc-text-secondary)}
 .cuts-card li>.pic{align-self:start}
 
 .cuts-search{margin:0 0 16px}
