@@ -1,0 +1,62 @@
+/* Cuts page (cuts.html, spike #576): a beef drawing in dashed sections, a card for the open section, and a plain list. */
+.cuts{display:grid;grid-template-columns:minmax(0,640px) minmax(0,1fr);gap:24px;align-items:start}
+.cuts-draw{display:flex;flex-direction:column;gap:14px}
+#chart{width:100%;height:auto;display:block;background:var(--rc-bg-card);border:1px solid var(--rc-line);border-radius:var(--rc-radius-md)}
+#chart .body{fill:none;stroke:var(--rc-text-secondary);stroke-width:1.5}
+.cuts-ph{margin:0;color:var(--rc-text-secondary);font-size:13px}
+.cuts-tabs[hidden],#groupNote[hidden],.cuts-ph[hidden]{display:none}
+#chart .reg{cursor:pointer;outline:none}
+#chart .reg path{fill:transparent;stroke:var(--rc-text-secondary);stroke-width:1.5;stroke-dasharray:6 4;stroke-linejoin:round}
+#chart .reg text{fill:var(--rc-text-secondary);font:15px var(--rc-font-mono);text-anchor:middle;pointer-events:none}
+#chart .reg:hover path,#chart .reg.on path{fill:var(--rc-tint-info);stroke:var(--rc-accent);stroke-dasharray:none}
+#chart .reg:hover text,#chart .reg.on text{fill:var(--rc-text-primary)}
+#chart .reg:focus-visible path{stroke:var(--rc-text-primary);stroke-width:3;stroke-dasharray:none}
+#chart .reg.has path{stroke-dasharray:6 4}
+.cuts-card{background:var(--rc-bg-card);border:1px solid var(--rc-line);border-radius:var(--rc-radius-md);padding:14px 16px;min-height:120px;line-height:1.45}
+.cuts-card h2{margin:0 0 8px;font-size:18px;color:var(--rc-text-primary)}
+.cuts-card .hint{color:var(--rc-text-secondary);margin:0}
+.cuts-card ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.cuts-card li>b{color:var(--rc-text-primary);font-weight:400}
+.cuts-card .none{color:var(--rc-text-secondary)}
+.cuts-card .prof{margin:6px 0 0;padding:8px 10px;border:1px solid var(--rc-line);border-left:3px solid var(--rc-accent);border-radius:var(--rc-radius-sm);background:var(--rc-bg-raised)}
+.cuts-card .prof p{margin:2px 0;color:var(--rc-text-secondary)}
+.cuts-card .prof .nm{color:var(--rc-text-primary)}
+.cuts-card .prof a{display:inline-block;margin-top:4px}
+.cuts-list h2,.cuts-other h2{font-size:18px;margin:0 0 8px}
+.cuts-list section{margin:0 0 14px}
+.cuts-list h3{margin:0 0 4px;font-size:16px}
+.cuts-list h3 button{min-height:44px;width:100%;justify-content:flex-start;text-align:left}
+.cuts-list ul,.cuts-other ul{margin:0;padding:0 0 0 18px}
+.cuts-list li small{color:var(--rc-text-secondary)}
+@media (max-width:900px){.cuts{grid-template-columns:minmax(0,1fr)}}
+.cuts-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.cuts-tabs button[aria-pressed=true]{background:var(--rc-tint-info);border-color:var(--rc-accent);color:var(--rc-text-primary)}
+#chart[hidden],#noDrawing[hidden]{display:none}
+
+.pic{display:inline-flex;flex:none;width:48px;height:48px;color:var(--rc-text-secondary);vertical-align:middle;margin-right:10px}
+.pic svg{width:100%;height:100%}
+.pic svg.rc-cut{width:100%;height:100%}
+.cuts-card li{display:grid;grid-template-columns:48px 1fr;column-gap:10px;align-items:center}
+.cuts-card li>.pic{margin:0;grid-row:span 3}
+.cuts-card li>:not(.pic){grid-column:2}
+.cuts-card .pic{width:64px;height:64px}
+.cuts-card li{grid-template-columns:64px 1fr}
+.cuts-list li{list-style:none;display:flex;align-items:center;min-height:36px}
+.cuts-list ul{padding-left:0}
+.cuts-list .pic{width:36px;height:36px;margin-right:8px}
+.ph-note{margin:10px 0 0;font-size:13px;color:var(--rc-text-secondary)}
+.cuts-card li>.pic{align-self:start}
+
+.cuts-search{margin:0 0 16px}
+.cuts-search label{display:block;margin:0 0 4px;color:var(--rc-text-secondary)}
+.cuts-search input{width:100%;max-width:420px;box-sizing:border-box;font:inherit;color:var(--rc-text-primary);background:var(--rc-bg-raised);border:1px solid var(--rc-line);border-radius:var(--rc-radius-md);padding:8px 10px}
+.cuts-found{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.cuts-found[hidden]{display:none}
+.cuts-found button small{color:var(--rc-text-secondary)}
+
+/* The 3D model (roast3d/cuts3d.js) takes the drawing's place; its box is black like the roast viewer. */
+.cuts-3d{display:flex;flex-direction:column;gap:8px}
+.cuts-3d[hidden],.cuts-to3d[hidden]{display:none}
+.cuts-3d-view{position:relative;width:100%;aspect-ratio:4/3;min-height:300px;background:#000;border:1px solid var(--rc-line);border-radius:var(--rc-radius-md);overflow:hidden}
+.cuts-3d .cuts-ph button,.cuts-to3d{min-height:44px}
+li.picked{outline:2px solid var(--rc-accent);outline-offset:2px}

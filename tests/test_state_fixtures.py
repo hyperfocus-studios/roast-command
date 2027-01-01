@@ -174,3 +174,8 @@ def test_another_machines_forecast_is_not_a_difference(made):
     other["peak_temp_f"] += 0.4
     assert differences(made["state.json"], other) == []
     assert differences(made["overview.json"], json.loads(json.dumps(fx.overview(other)))) == []
+
+
+def test_the_catalog_says_which_cuts_need_two_probe_spots():   # #577: the Cuts page reads it instead of matching the wording
+    two = {p["id"]: p["safe_two_spots"] for p in catalog()["profiles"]}
+    assert two["roast-chicken"] is True and two["prime-rib-medium"] is False

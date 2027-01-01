@@ -55,7 +55,8 @@
     9.5,
     23.0
    ],
-   "serve_rise_share": 1.0
+   "serve_rise_share": 1.0,
+   "safe_two_spots": false
   },
   {
    "id": "prime-rib-rare",
@@ -111,7 +112,8 @@
     9.5,
     23.0
    ],
-   "serve_rise_share": 1.0
+   "serve_rise_share": 1.0,
+   "safe_two_spots": false
   },
   {
    "id": "prime-rib-medium",
@@ -167,7 +169,8 @@
     9.5,
     23.0
    ],
-   "serve_rise_share": 1.0
+   "serve_rise_share": 1.0,
+   "safe_two_spots": false
   },
   {
    "id": "prime-rib-preheated",
@@ -223,7 +226,8 @@
     9.5,
     23.0
    ],
-   "serve_rise_share": 1.0
+   "serve_rise_share": 1.0,
+   "safe_two_spots": false
   },
   {
    "id": "roast-chicken",
@@ -267,7 +271,8 @@
     8.0,
     17.0
    ],
-   "serve_rise_share": null
+   "serve_rise_share": null,
+   "safe_two_spots": true
   },
   {
    "id": "top-loin-low-slow",
@@ -323,7 +328,8 @@
     7.5,
     18.5
    ],
-   "serve_rise_share": 1.0
+   "serve_rise_share": 1.0,
+   "safe_two_spots": false
   },
   {
    "id": "pork-rib-roast",
@@ -367,7 +373,8 @@
     8.0,
     15.5
    ],
-   "serve_rise_share": 0.5
+   "serve_rise_share": 0.5,
+   "safe_two_spots": false
   },
   {
    "id": "pork-loin",
@@ -411,7 +418,8 @@
     10.0,
     12.5
    ],
-   "serve_rise_share": 0.5
+   "serve_rise_share": 0.5,
+   "safe_two_spots": false
   },
   {
    "id": "tri-tip",
@@ -467,7 +475,8 @@
     11.0,
     13.5
    ],
-   "serve_rise_share": 1.0
+   "serve_rise_share": 1.0,
+   "safe_two_spots": false
   }
  ]
 }
