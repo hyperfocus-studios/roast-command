@@ -228,7 +228,9 @@ After a restart, `--resume A B` (or `--ask-resume`, which offers every unfinishe
 
 A damaged line in a cook's `readings.jsonl` does not stop a resume, here or through `POST /api/cook/resume` (#448): that reading is
 skipped and stays in the file, the cook gets a `warn` notice that names the file and the line, and the server log says what was wrong
-with it. Damage to `roast.json`, `plan.json` or an event still refuses the cook.
+with it. The same goes for a line of `events.jsonl` that is not JSON, usually one cut short by a power cut (#650). It may have been a pull or
+another phase, so the notice also says to check the phase and the oven set point, and the cook's debrief lists the line under its problems.
+Damage to `roast.json` or `plan.json`, or an event that is JSON with a time or phase that makes no sense, still refuses the cook.
 
 ### Two roasts in two ovens
 

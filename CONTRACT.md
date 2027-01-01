@@ -89,7 +89,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   2 minutes after it (`CookEngine._without_slips`, #466). If the probe did not go back, only those 2 minutes are left out. The log and the chart keep them. `engine.MARKERS` lists the notes that do not start a phase.
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
   `events.jsonl`, `predictions.jsonl`, `notices.jsonl` (the alerts raised during the cook, from #203), and `notes.txt` once someone writes a note (`timed-notes.jsonl` for notes with a time, #463; the engine never reads either). Every cook gets logged so it can be replayed in the backtester.
-  `CookStore.load` skips a damaged line of `readings.jsonl` (`bad_readings` lists them, and a resume warns); damage to `roast.json`, `plan.json` or an event refuses the cook.
+  `CookStore.load` skips a damaged line of `readings.jsonl` (`bad_readings` lists them) and a line of `events.jsonl` that is not JSON, such as one cut short by a power cut (`bad_events`, #650), and a resume warns about both. Damage to `roast.json` or `plan.json`, or an event that is JSON with a value that makes no sense, refuses the cook.
   `plans.jsonl` (#132) holds how `plan.json` changed during the cook, one `{t, field, old, new, by}` per line, oldest first: `t` with its
   time zone, `field` a `CookPlan` field, `old` and `new` as `plan.json` writes them (null for a value that is not set). `plan.json` stays the
   current plan. `by` is `"cook"` for a change someone made, `"app"` for a pull temperature worked out from the serving temperature,

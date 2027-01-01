@@ -528,7 +528,8 @@ Other endpoints:
   machine. An imported cook is resumed only by its id. The response has `probe_notes`: probes the cook does
   not get back because another active cook holds them now (a meat probe is never in two cooks); the cook
   gets the same as `warn` notices. An unknown id, or nothing to resume, is a 404. A cook whose files are there but damaged (not JSON, the wrong shape, a time or phase that makes no sense)
-  is a 400 with `{ok, message}`, and the traceback goes in the server log.
+  is a 400 with `{ok, message}`, and the traceback goes in the server log. A damaged line of `readings.jsonl`, or one of `events.jsonl`
+  that is not JSON, is skipped instead, with a `warn` notice.
 * `GET /api/cooks/{cook_id}/export` returns the cook as a zip (`application/zip`). `?raw=1` adds the raw radio
   log: every nearby thermometer heard during the cook, not only yours, with their ids. Names are included by default; `?names=0` leaves out the names of the cook's crew (`roast.crew`). Names in the notes (`notes.txt`, timed notes, event notes) and in the cook's name (the cook id and the zip's file name) stay. Any other value of `names` is a 400. Needs the control key. Errors are `{ok, message}`: 404 for an
   unknown cook, 413 if it is too big.

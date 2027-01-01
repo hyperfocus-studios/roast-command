@@ -35,8 +35,8 @@ from .probe_names import typed_name
 from .session import HISTORY_EVERY, STALE_AFTER
 from .safecheck import RECENT, around_pull, safe_result, silent_probes
 from .store import PlanChange, plan_at
-from .store import CookStore, _dt, event_from_dict, plan_from_dict, plan_to_dict, roast_from_dict, roast_to_dict
-from .words import clock
+from .store import CookStore, _dt, plan_from_dict, plan_to_dict, roast_from_dict, roast_to_dict
+from .words import clock, skipped_events
 
 CHECKPOINTS = (0.0, 0.25, 0.5, 0.75, 1.0)   # fractions of the time from roast in to pull
 OPEN_COOK_TAIL = timedelta(minutes=30)      # a cook without a pull ends this long after its last entry
@@ -558,6 +558,8 @@ def debrief(store: CookStore, cid: str) -> dict[str, Any]:
     eng = store.load_engine(cid)
     eng.plan.dinner_time = _aware(eng.plan.dinner_time)
     records, problems = _predictions(store, cid)
+    if bad := store.bad_events(cid):
+        problems.append(skipped_events([b.line for b in bad]))
     t_in, pull, done = eng.t_in, _logged_pull(eng), eng.phase_start(Phase.DONE)
     last_entry = max([r.t for r in eng.readings[-1:]] + [e.t for e in eng.events[-1:]], default=None)
     fs = _cook_forecasts(eng, records, last_entry)
@@ -614,8 +616,8 @@ def _list_entry(store: CookStore, cid: str) -> dict[str, Any]:
     d = store.path(cid)
     eng = CookEngine(roast_from_dict(json.loads((d / "roast.json").read_text(encoding="utf-8"))),
                      plan_from_dict(json.loads((d / "plan.json").read_text(encoding="utf-8"))))
-    for x in store._read_jsonl(d / "events.jsonl"):
-        eng.add_event(event_from_dict(x))
+    for e in store.events(cid):
+        eng.add_event(e)
     pull = _logged_pull(eng)
     fs = _cook_forecasts(eng, _predictions(store, cid)[0], None) if eng.t_in and pull else []
     return {**_summary(cid, eng), "error_min": _accuracy(fs, eng.t_in, pull)["error_min"], "problem": None}

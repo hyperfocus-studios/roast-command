@@ -57,6 +57,16 @@ def skipped_readings(lines: list[int]) -> str:
     return f"Skipped {len(lines)} damaged readings in readings.jsonl. The first is line {lines[0]}."
 
 
+def skipped_events(lines: list[int]) -> str:
+    """Damaged lines of a cook's events.jsonl (#650), on its debrief and, after `CHECK_PHASE`, when it is resumed."""
+    if len(lines) == 1:
+        return f"Skipped line {lines[0]} of events.jsonl: damaged entry."
+    return f"Skipped {len(lines)} damaged entries in events.jsonl. The first is line {lines[0]}."
+
+
+CHECK_PHASE = "Check phase and oven set point."   # what a skipped event may have changed
+
+
 def preheat(target_f: float) -> str:
     return f"Heat oven to {target_f:.0f} F for the sear and mark the preheat."
 
