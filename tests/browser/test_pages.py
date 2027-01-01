@@ -1630,7 +1630,7 @@ def test_an_answered_check_leaves_the_page_and_stops_sounding(browser, live, pag
     b = post("/api/cook", {**LOIN, "probes": []})["cook_id"]
     page, problems = _live_page(browser)
     page.goto(f"{base}/{page_name}?cook={a}&key={LIVE_KEY}")
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live')", "the page did not connect", timeout=60)
     page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
     _overdue(post, a)
     _overdue(post, b)
@@ -1654,7 +1654,7 @@ def test_a_check_replaced_by_the_real_alarm_and_silence_reach_the_server(browser
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
     page, problems = _live_page(browser)
     page.goto(f"{base}/?cook={a}&key={LIVE_KEY}")
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live')", "the page did not connect", timeout=60)
     _overdue(post, a)
     _wait_alarm(page, "!!document.querySelector('.banner-alarm')", "no alarm")
     assert post("/api/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 150}})["ok"]
@@ -1711,7 +1711,7 @@ def test_done_takes_the_sear_alarm_down_and_leaves_the_other_cooks(browser, live
     b = post("/api/cook", {**RIB, "probes": []})["cook_id"]
     page, problems = _live_page(browser)
     page.goto(f"{base}/{page_name}?cook={a}&key={LIVE_KEY}")
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live')", "the page did not connect", timeout=60)
     page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
     sear_cards = "(document.querySelector('#alarm').textContent.match(/Sear time is up/g) || []).length"
     for cook in (a, b):
@@ -1724,7 +1724,7 @@ def test_done_takes_the_sear_alarm_down_and_leaves_the_other_cooks(browser, live
         if left:
             assert page.locator(".banner-alarm a.othercook, .banner-alarm", has_text="Sear time is up").count() == 1
     assert post(f"/api/cooks/{a}/command", {"cmd": "undo", "args": {}})["ok"]          # not done after all
-    page.wait_for_function(f"document.querySelectorAll('.banner-alarm').length === 1 && {sear_cards} === 1", timeout=20000)
+    _wait_alarm(page, f"document.querySelectorAll('.banner-alarm').length === 1 && {sear_cards} === 1", "the alarm did not come back")
     assert page.evaluate(SOUNDING) is True
     assert not problems, problems
     page.close()
@@ -1737,7 +1737,7 @@ def test_the_pull_takes_its_warnings_down_and_no_other(browser, live):   # #244
     b = post("/api/cook", {**LOIN, "probes": []})["cook_id"]
     page, problems = _live_page(browser)
     page.goto(f"{base}/?cook={a}&key={LIVE_KEY}")
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live')", "the page did not connect", timeout=60)
     for cook in (a, b):
         t = (datetime.now().astimezone() - timedelta(minutes=30)).isoformat()
         assert post(f"/api/cooks/{cook}/command", {"cmd": "in", "args": {"setpoint_f": 250}, "t": t})["ok"]
@@ -1764,7 +1764,7 @@ def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live,
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
     page, problems = _live_page(browser)
     page.goto(f"{base}/?cook={a}&key={LIVE_KEY}")
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live')", "the page did not connect", timeout=60)
     now = datetime.now().astimezone()
 
     def mark(cmd, ago=None):
@@ -1807,7 +1807,7 @@ def test_a_page_that_missed_the_end_of_an_alarm_catches_up(browser, live, own):
     page, problems = _live_page(browser)
     page.add_init_script("const W = WebSocket; window.WebSocket = class extends W { constructor(...a) { super(...a); window.__ws = this; } }")
     page.goto(f"{base}/?cook={a if own else b}&key={LIVE_KEY}")
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live')", "the page did not connect", timeout=60)
     _sear_overdue(post, a)
     _wait_alarm(page, "!!document.querySelector('.banner-alarm')", "the alarm did not show")
     page.evaluate("window.__ws.onmessage = null")         # the network is gone, and the page does not know yet
@@ -1831,7 +1831,7 @@ def _late_page(browser, url):
       window.__tones = 0;
       for (const C of [OscillatorNode, AudioBufferSourceNode]) { const s = C.prototype.start; C.prototype.start = function (...a) { window.__tones++; return s.apply(this, a); }; }""")
     page.goto(url)
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live' && !!s.store.view.state)")
+    _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live' && !!s.store.view.state)", "the page did not connect", timeout=60)
     return page, problems
 
 
@@ -1852,7 +1852,7 @@ def test_a_page_opened_after_a_resume_shows_its_probe_note(browser, live, page_n
     note.wait_for(timeout=10000)                          # not dismissed: still there after a reload
     note.locator("button", has_text="Dismiss").click()
     page.reload()
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.notices.length > 0)", timeout=10000)
+    _until(page, "import('/js/state.js').then(s => s.store.view.notices.length > 0)", "no notice came")
     page.wait_for_timeout(500)
     assert note.count() == 0
     assert not problems, problems
@@ -1868,7 +1868,7 @@ def test_a_warning_from_before_the_page_makes_no_sound_and_no_second_banner(brow
     page.locator(".banner-warn", has_text="drip pan").wait_for(timeout=10000)
     assert page.evaluate("import('/js/alerts.js').then(a => { a.soundApi.set(true); })") is None
     page.mouse.click(5, 5)
-    page.wait_for_function("import('/js/alerts.js').then(a => a.soundApi.isOn())", timeout=10000)
+    _until(page, "import('/js/alerts.js').then(a => a.soundApi.isOn())", "the sound is not on")
     page.wait_for_timeout(500)                            # the test chime of switching the sound on
     page.evaluate("window.__ws.onmessage = null")         # the network is gone, and a warning comes meanwhile
     hub.notice("Check the foil", "warn", a)
@@ -1994,7 +1994,7 @@ def _two_screens(browser, base, cook, names=("", "phone.html"), key=True):
         page.add_init_script("const W = WebSocket; window.WebSocket = class extends W { constructor(...a) { super(...a); window.__ws = this; } }")
         q = "&".join(([f"cook={cook}"] if cook else []) + ([f"key={LIVE_KEY}"] if key else []))
         page.goto(f"{base}/{name}?{q}")
-        page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live' && !!s.store.view.state)")
+        _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live' && !!s.store.view.state)", "the page did not connect", timeout=60)
         page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
         out.append((page, problems))
     return out
@@ -2012,10 +2012,10 @@ def _wait_alarm(page, js, what, arg=None):
     try:
         page.wait_for_function(js, arg=arg, timeout=60000)
     except PWTimeout:
-        try:   # not evaluate(): it has no time limit if the page is stuck
-            seen = page.wait_for_function("""import('/js/state.js').then(s => ({
+        try:   # not evaluate(): it has no time limit if the page is stuck. A promise itself counts as true, so wait for what it leaves behind
+            seen = page.wait_for_function("""window.__seen || (import('/js/state.js').then(s => { window.__seen = {
                 banners: [...document.querySelectorAll('.banners')].map(b => b.innerText),
-                notices: s.store.view.notices.map(n => [n.level, n.cook_id, n.text]) }))""", timeout=10000).json_value()
+                notices: s.store.view.notices.map(n => [n.level, n.cook_id, n.text]) }; }), null)""", timeout=10000).json_value()
             seen = f"banners: {seen['banners']}\nnotices: {seen['notices']}"
         except PWTimeout:
             seen = "the page did not answer for 10 s more, so its banners and notices are not known"
@@ -8682,7 +8682,7 @@ def test_marking_a_cook_done_opens_the_results_and_they_stay_reachable(browser, 
     _finish(post, a)
     page, problems = _live_page(browser)
     page.goto(f"{base}/?cook={a}&key={LIVE_KEY}")
-    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    _until(page, "import('/js/state.js').then(s => s.store.view.conn === 'live')", "the page did not connect", timeout=60)
     assert page.locator(".results-screen").count() == 0
     assert post(f"/api/cooks/{a}/command", {"cmd": "done", "args": {}})["ok"]
     page.wait_for_selector(".results-screen[role=dialog] #doneT", timeout=20000)
@@ -9465,7 +9465,7 @@ def _stopped(page):
     """The banner is gone and the sound has stopped. The page takes the banner down as soon as the state says the roast is out, the
     sound a moment later, when the reply to the tap arrives."""
     page.wait_for_function("!document.querySelector('.banner-alarm')", timeout=10000)
-    page.wait_for_function("import('/js/alerts.js').then(a => !a.isSounding())", timeout=10000)
+    _until(page, "import('/js/alerts.js').then(a => !a.isSounding())", "an alarm still sounds")
 
 
 def _buttons(page):
