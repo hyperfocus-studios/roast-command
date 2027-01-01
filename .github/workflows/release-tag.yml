@@ -40,6 +40,11 @@ on:
         required: false
         default: false
         type: boolean
+      draft:
+        description: "final only: leave the release a draft after Release verify passes, to read the notes before anyone sees it (you publish it)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -305,6 +310,7 @@ jobs:
         env:
           VERSION: ${{ needs.check.outputs.version }}
           KIND: ${{ inputs.kind }}
+          DRAFT: ${{ inputs.draft }}
         run: |
           set -uo pipefail
           number="$(gh issue list --state open --limit 100 --json number,title \
@@ -318,5 +324,10 @@ jobs:
             tick "Tag the candidate"
           else
             tick "Tag the release on the same commit"
+            # Release verify publishes the release unless the checklist issue carries this label
+            if [ "$DRAFT" = true ]; then
+              gh label create release-draft --color FBCA04 --description "Release verify leaves this release a draft" 2>/dev/null || true
+              gh issue edit "$number" --add-label release-draft || echo "::warning::could not label #$number: the release will be published"
+            fi
           fi
           gh issue edit "$number" --body-file "$RUNNER_TEMP/body.md"

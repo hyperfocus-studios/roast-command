@@ -308,7 +308,7 @@ def checklist(version: str, hotfix: bool = False, why: str = "") -> str:
 - [ ] Release verify passed on the candidate (it pulls the image with no login on a clean runner and runs `scripts/qa_docker.py`). Anything it cannot check: the bind-mount and backup steps of the Docker check list in CONTRIBUTING.md, on a machine that is not the development machine.
 - [ ] Tag the release on the same commit: **Actions > Release tag > Run workflow** (version `{version}`, kind `final`; it waits for an approval). By hand: `git tag -a v{version} -m "v{version}" v{version}-rc.N^{{}} && git push origin v{version}`
 - [ ] Release verify passed on `v{version}`, and the image answers anonymously: `docker pull ghcr.io/hyperfocus-studios/roast-command:{version}`
-- [ ] Release notes read and edited in the draft release, then published (generated from the merged pull requests).
+- [ ] Release published with notes generated from the merged pull requests (Release verify does it once the image checks pass, unless this issue has the label `release-draft`). The notes can be edited any time after.
 - [ ] Master is ahead of `{version}` (Release after opens the pull request; merging it closes this issue).
 """
 

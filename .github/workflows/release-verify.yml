@@ -10,7 +10,8 @@ name: Release verify
 #   - `scripts/qa_docker.py` passes against it on a clean runner: health and user, pages, the host/origin/key refusals,
 #     a cook that survives a restart, export, a volume backup, the demo, the compose file and a ./data folder.
 # Then it ticks the lines of the checklist issue it answers and writes the result there. If the Release workflow itself
-# failed, it says so there too. Publishing the draft release stays a person's decision.
+# failed, it says so there too. For a stable tag it then publishes the draft release (with "latest" only when no newer
+# release exists), unless the checklist issue has the label `release-draft` (Release tag, final, box `draft`). Notes can be edited after.
 on:
   workflow_run:
     workflows: [Release]
@@ -170,7 +171,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: read
+      contents: write
       issues: write
       actions: write
     env:
@@ -223,7 +224,19 @@ jobs:
             next="If the candidate is fine, run **Actions > Release tag** with kind \`final\`."
           else
             tick "Release verify passed on \`$GIVEN_TAG\`"
-            next="The release is a **draft** until you publish it: read its notes, edit them, then publish (Releases page). If this is a patch of an older line (a newer release is already out), untick \"Set as the latest release\" when you publish: GitHub does not keep that on a draft."
+            labels="$(gh issue view "$number" --json labels --jq '[.labels[].name] | join(",")')"
+            if [[ ",$labels," == *,release-draft,* ]]; then
+              next="The release is left a **draft** (the issue has the label \`release-draft\`). Read its notes, edit them and publish it (Releases page). If a newer release is already out, untick \"Set as the latest release\": GitHub does not keep that on a draft."
+            else
+              # "latest" is set here, not kept from the draft: GitHub does not keep it on a draft. A patch of an older
+              # line must not take it from a newer release.
+              newest="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --paginate --jq '.[].ref' \
+                | sed 's#^refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"
+              if [ "$newest" = "$GIVEN_TAG" ]; then latest=--latest; else latest=--latest=false; fi
+              gh release edit "$GIVEN_TAG" --draft=false "$latest"
+              tick "Release published with notes"
+              next="The release is **published** ($(gh release view "$GIVEN_TAG" --json url --jq .url)). The generated notes can be edited any time after: Releases page, or \`gh release edit $GIVEN_TAG --notes-file ...\`. To hold the next one as a draft, tick \`draft\` on Release tag."
+            fi
           fi
           gh issue edit "$number" --body-file "$RUNNER_TEMP/body.md"
           gh issue comment "$number" --body "Release verify **passed** on \`$GIVEN_TAG\`: pulled with no login (amd64 and arm64), tags right, no known fixable flaw, \`scripts/qa_docker.py\` green. $RUN_URL

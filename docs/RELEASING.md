@@ -17,7 +17,7 @@ Everything is **Actions > (workflow name) > Run workflow** on `master`, unless i
 | 5 | Run the rest of the Docker check list by hand | The bind mount and the volume backup, on a machine that is not the development machine. |
 | 6 | **Release tag**, kind `final`, then approve it | Refuses unless a candidate passed on this very commit. After the approval it tags `vX.Y.Z` and starts **Release**: a **draft** release, and the tags `X.Y.Z`, `X.Y` and `latest` pointed at the **candidate's own image** (same digest, nothing rebuilt; `scripts/promote_image.py`). It builds only when no candidate was built from this commit. |
 | 7 | Nothing: **Release verify** is started again | The same checks on the final image, that `:X.Y` and `:latest` moved to it, and that it is the candidate's image. |
-| 8 | Read the generated notes in the draft release, edit them, **publish** it | The only step that makes the release public to readers. |
+| 8 | Nothing: Release verify publishes the release once it passes (the box `draft` on Release tag, final, leaves it a draft for you to publish) | The generated notes can be edited any time after, on the Releases page. |
 | 9 | Nothing starts it but Release verify: merge the pull request **Release after** opened | Master moves to the next version and `compose.yaml` to the new image; the checklist issue closes. |
 
 A hotfix is the same from step 2, starting with **Release hotfix start** instead of Release start.
@@ -80,7 +80,8 @@ both happen on `release/X.Y`. It does not block deleting, so an ordinary fix bra
   promoted the candidate's image, or stopped before building anything, when it cannot read it: it does not build a new
   image that nobody tested when a candidate is on the commit, so running it again is safe.
 - **A start workflow stopped half way.** Run it again; it carries on from the branch it made. Release after does too.
-- **You publish a patch of an older line.** Untick "Set as the latest release": GitHub does not keep that on a draft.
+- **A patch of an older line.** Release verify sets "latest" only when no newer stable tag exists, so nothing to untick. If you held it as a draft, untick "Set as the latest release" when you publish: GitHub does not keep that on a draft.
+- **You want to read the notes first.** Tick `draft` on Release tag (final). The checklist issue gets the label `release-draft` (you can add it by hand before verify ends) and the release stays a draft.
 
 ## Yank
 
@@ -99,7 +100,7 @@ gh workflow run release-start.yml                     # step 1
 gh workflow run release-tag.yml -f kind=rc            # step 3
 gh workflow run release-tag.yml -f kind=final         # step 6, then a person approves
 gh run list --workflow release-verify.yml --limit 3   # step 4 and 7; the title of each run names its tag
-gh release view vX.Y.Z --json isDraft                 # step 8: a person publishes after reading the notes
+gh release view vX.Y.Z --json isDraft                 # step 8: false once Release verify passed (true if held with the draft box)
 ```
 
 Every workflow refuses, with the reason on the run page, rather than doing half of the job. If one refuses, read the reason

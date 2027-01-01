@@ -97,8 +97,8 @@ publish a release candidate first and tag the stable version only when the candi
 5. **Release.** When a candidate passes, run **Release tag** with kind `final`. It refuses unless the newest candidate is
    on the tip of the branch, its release was published and Release verify passed on its image; then it waits for an
    approval (environment `release`) and tags `vX.Y.Z` on that same commit. The release's image is the candidate's own
-   image, given the new tags (not built again), so what you tested is what ships. The release it makes is a **draft**: read the
-   generated notes, edit them and publish it after Release verify has passed on the final image. Merge nothing
+   image, given the new tags (not built again), so what you tested is what ships. The release starts as a draft and **Release verify publishes it**
+   once it has passed on the final image (tick `draft` to keep it a draft and publish it yourself); the generated notes can be edited after. Merge nothing
    else first. The branch stays for patches. **Release after** then opens the pull request that moves master to the next
    version and `compose.yaml` to the new image; merging it closes the checklist issue.
 
