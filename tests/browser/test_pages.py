@@ -7455,6 +7455,82 @@ def test_cook_this_again_copies_a_serving_temperature_and_checks_it(browser, liv
     page.close()
 
 
+def _pulled_prime_rib(hub):
+    from roastcmd.models import Phase, PhaseEvent, Roast
+    from roastcmd.profiles import plan_for
+    t = datetime.now().astimezone() - timedelta(days=3)
+    cid = hub.store.create(Roast(9.6, 9.5, 23, ribs=4), plan_for("prime-rib-cold-start", low_oven_f=230), t, "rib")
+    for m, phase, sp in [(0, Phase.LOW_ROAST, 230), (90, Phase.REST, None), (110, Phase.DONE, None)]:
+        hub.store.append_event(cid, PhaseEvent(t + timedelta(minutes=m), phase, sp, ""))
+    return cid
+
+
+def _ribs_and_length(page):
+    return page.get_attribute("#ribs [aria-checked=true]", "data-v"), page.input_value("#length")
+
+
+@pytest.mark.parametrize("weight", ["14", None])
+def test_setup_keeps_the_length_of_the_chosen_ribs(browser, live_one_oven, weight):   # #652
+    base, hub, _ = live_one_oven
+    cid = _pulled_prime_rib(hub)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#copyFrom:not([disabled])")
+    page.select_option("#profile", "prime-rib-rare")
+    assert _ribs_and_length(page) == ("4", "9.5")                   # no ribs chosen: the example
+    page.select_option("#profile", "prime-rib-cold-start")
+    if weight:
+        page.fill("#weight", weight)
+    page.click("#ribs [data-v='6']")
+    assert _ribs_and_length(page) == ("6", "14.5")
+    page.select_option("#copyFrom", cid)
+    assert page.input_value("#oven") == "230" and _ribs_and_length(page) == ("6", "14.5")
+    page.select_option("#copyFrom", "")
+    assert page.input_value("#oven") != "230" and _ribs_and_length(page) == ("6", "14.5")
+    page.select_option("#profile", "prime-rib-rare")
+    assert _ribs_and_length(page) == ("6", "14.5")
+    page.select_option("#profile", "pork-loin")                     # no ribs: its own example, not the ribs' length
+    assert page.is_hidden("#ribs") and page.input_value("#length") == "10"
+    page.select_option("#profile", "prime-rib-cold-start")
+    assert _ribs_and_length(page) == ("6", "14.5")
+    with page.expect_request(lambda r: "/api/plan_preview" in r.url and "length_in=14.5" in r.url and "ribs=6" in r.url):
+        page.fill("#dinner", "18:00")                               # the plan uses what the page shows
+    page.close()
+
+
+def test_debrief_cook_this_again_keeps_ribs_and_length_together(browser, live_one_oven):   # #652
+    base, hub, _ = live_one_oven
+    cid = _pulled_prime_rib(hub)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/setup.html?from={cid}&key={LIVE_KEY}")
+    page.wait_for_function("id => document.getElementById('copyFrom')?.value === id", arg=cid)
+    assert _ribs_and_length(page) == ("4", "9.5")
+    page.click("#ribs [data-v='3']")
+    assert _ribs_and_length(page) == ("3", "8")
+    page.select_option("#copyFrom", "")
+    assert _ribs_and_length(page) == ("3", "8")
+    page.close()
+
+
+@pytest.mark.parametrize("ribs_first", [True, False])
+def test_setup_keeps_a_typed_length_whatever_the_ribs(browser, site, ribs_first):   # #652
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    steps = [lambda: page.click("#ribs [data-v='6']"), lambda: page.fill("#length", "13")]
+    for step in steps if ribs_first else steps[::-1]:
+        step()
+    assert _ribs_and_length(page) == ("6", "13")
+    for profile in ("prime-rib-rare", "pork-loin", "prime-rib-cold-start"):
+        page.select_option("#profile", profile)
+        assert page.input_value("#length") == "13", profile
+    page.fill("#length", "")                                        # an emptied box takes the length of the ribs again
+    page.click("#ribs [data-v='5']")
+    assert _ribs_and_length(page) == ("5", "12.5")
+    page.select_option("#profile", "pork-loin")
+    assert page.input_value("#length") == "10"
+    assert not problems, problems
+    page.close()
+
+
 def test_debrief_cook_this_again_opens_setup_with_its_settings(browser, live_one_oven):
     base, hub, _ = live_one_oven
     cid = _past_cook(hub, "good one", pull_temp_f=145, low_oven_f=310)
