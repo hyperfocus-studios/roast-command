@@ -28,13 +28,13 @@ async function post(path, body) {
 }
 
 // t: optional Date/ms/iso to backdate the command
-export function command(cmd, args = {}, t = null) {
+export function command(cmd, args = {}, t = null, cookId = COOK) {   // cookId: another cook's (an alarm raised for it)
   let iso = null;
   if (t != null) {  // local time with offset, matching the server's aware datetimes
     const d = new Date(t), o = -d.getTimezoneOffset(), p = n => String(Math.floor(Math.abs(n))).padStart(2, '0');
     iso = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${o >= 0 ? '+' : '-'}${p(o / 60)}:${p(o % 60)}`;
   }
-  const path = COOK ? `/api/cooks/${encodeURIComponent(COOK)}/command` : '/api/command';
+  const path = cookId ? `/api/cooks/${encodeURIComponent(cookId)}/command` : '/api/command';
   return post(path, { cmd, args, t: iso }).then(r => {
     // 409: several cooks are active and this page named none; 404: this cook is no longer active
     if (r.status === 409 || (COOK && r.status === 404)) toOverview();
@@ -91,6 +91,10 @@ export function bindRelinkButtons(el) {
 export const silenceAlarm = n =>
   post(n.cook_id ? `/api/cooks/${encodeURIComponent(n.cook_id)}/command` : '/api/command',
     { cmd: 'silence', args: { id: n.id, t: n.t, ...(n.pull_alarm ? { pull_alarm: n.pull_alarm } : {}) }, t: null });
+// Not yet at the question at the pull temp: the alarm is quiet on every screen for `min` minutes, then asks again (#586).
+export const snoozeAlarm = (n, min) =>
+  post(n.cook_id ? `/api/cooks/${encodeURIComponent(n.cook_id)}/command` : '/api/command',
+    { cmd: 'silence', args: { id: n.id, t: n.t, pull_alarm: n.pull_alarm, snooze_min: min }, t: null });
 // The cook checked a probe that may have moved: its position is right. It may be another cook's than this page's.
 export const confirmProbe = (cookId, probeId) =>
   post(`/api/cooks/${encodeURIComponent(cookId)}/command`, { cmd: 'confirm_probe', args: { probe_id: probeId }, t: null });

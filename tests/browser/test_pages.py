@@ -21,6 +21,7 @@ import os
 import re
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
@@ -2031,6 +2032,8 @@ def test_silence_stops_a_pull_alarm_that_is_ringing_on_another_screen(browser, l
     for page, _ in screens:
         page.wait_for_function("document.querySelector('#alarm').textContent.includes('Is the roast still in?')", timeout=10000)
         assert page.locator(".banner-alarm").count() == 0
+    with s.lock:   # a new alarm, known to the server too: its next State takes down one that it does not know
+        s.pull_alarms["check"] = replace(alarm, id="another", silenced=False)
     s.notice("Pull roast now", "alarm", pull_alarm="another")
     for page, _ in screens:
         _rings(page, "Pull roast now")
@@ -5272,6 +5275,23 @@ def test_the_setup_cut_quality_points_at_its_faq_answer_and_fits_a_phone(browser
     assert not problems, "\n".join(problems)
 
 
+def test_the_cut_quality_faq_maps_grades_from_other_countries_to_a_choice(browser, site):
+    page, problems = _open(browser, site, "faq.html", 390, 844)
+    text = page.evaluate("document.getElementById('cut-quality').textContent")
+    lines = {li.split(":")[0]: " ".join(li.split()) for li in page.evaluate(
+        "[...document.querySelectorAll('#cut-quality li')].map(li => li.textContent)")}
+    assert "A and AA are Budget or tough, AAA is Typical, Prime is Premium" in lines["Canada"]
+    assert "MSA graded or MSA 3 stars is Typical, 4 and 5 stars are Premium" in lines["Australia"]
+    assert "1++ and 1+ are Premium, 1 is Typical, 2 and 3 are Budget or tough" in lines["South Korea"]
+    assert "pork" in lines["South Korea"]
+    assert "ending in 4 or 5 is Premium" in lines["Japan"] and "Wagyu" in lines["Japan"]
+    assert "leave it on Not stated" in lines["UK and EU"]
+    assert "US beef with no grade" in text
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 @pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission", "ember"])
 def test_faq_text_and_links_are_readable_in_every_theme(browser, site, theme):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
@@ -5357,7 +5377,7 @@ def test_the_probe_pages_leave_out_the_switch_off_advice_while_the_receiver_has_
 
 def test_the_probes_page_says_why_the_radio_did_not_start(browser, site):
     """#584: a missing probe map used to leave only "restart the server" with no reason."""
-    reason = "can't load probe map data/probes.json: there is no such file."
+    reason = "the probe list is missing. Correct the --probes path or create the list (the server log says how), then restart the server."
     page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx.update(running=False) or fx["summary"].update(start_error=reason))
     assert f"The radio did not start: {reason}" in page.inner_text("#ours")
     page.close()
@@ -9210,3 +9230,109 @@ def test_no_sends_nothing_and_without_control_there_is_no_question_to_answer(bro
     page.wait_for_function("document.querySelectorAll('.banner').length === 2")
     assert not page.locator(".banner button", has_text="Yes, door opened").count()
     page.close()
+
+
+# ---------------------------------------------------------------- the question at the pull temp (#586)
+NOW_ROAST = {"roast": RIB["roast"], "label": "rib"}   # no dinner time: the oven is due 15 min after the pull
+
+
+def _pull_question(browser, live, plan=NOW_ROAST, view_only=True):
+    """A cook whose meat probe is at the pull temp: screens with the control key (a page and a phone page), and a view-only one.
+    Returns (cook id, session, control screens, view-only screens)."""
+    base, hub, post = live
+    a = post("/api/cook", {**plan, "probes": []})["cook_id"]
+    control = _two_screens(browser, base, a)
+    only = _two_screens(browser, base, a, names=("phone.html",), key=False) if view_only else []
+    _overdue(post, a)
+    for page, _ in control:
+        _rings(page, CHECK)
+        assert page.locator(".banner-alarm button", has_text="Yes").count() == 0   # a check is no reading to pull on
+    assert post("/api/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 150}})["ok"]
+    for page, _ in control + only:
+        _rings(page, "Pull roast now")
+    return a, hub.find(a), control, only
+
+
+def _stopped(page):
+    """The banner is gone and the sound has stopped. The page takes the banner down as soon as the state says the roast is out, the
+    sound a moment later, when the reply to the tap arrives."""
+    page.wait_for_function("!document.querySelector('.banner-alarm')", timeout=10000)
+    page.wait_for_function("import('/js/alerts.js').then(a => !a.isSounding())", timeout=10000)
+
+
+def _buttons(page):
+    return [b.inner_text() for b in page.locator(".banner-alarm button").all()]
+
+
+def test_yes_at_the_pull_question_pulls_and_marks_the_preheat_on_every_screen(browser, live):   # #586
+    base, hub, post = live
+    a, s, control, only = _pull_question(browser, live)
+    for page, _ in control:
+        assert _buttons(page) == ["Yes", "Earlier", "Not yet"]
+        assert "Pull roast? Rest 30 min. Turn oven to 550 F now." in page.inner_text(".banner-alarm")
+    assert _buttons(only[0][0]) == ["SILENCE"] and "Turn oven to 550 F now." in only[0][0].inner_text(".banner-alarm")   # no key: no Yes
+    assert s.eng.phase_at(s.now()).value == "low_roast"                                  # nothing starts before the tap
+    control[0][0].locator(".banner-alarm button", has_text="Yes").click()
+    for page, _ in control + only:
+        _stopped(page)
+    assert [e.phase.value for e in s.eng.events[-2:]] == ["rest", "sear_preheat"]
+    assert "pull-now" not in s.pull_alarms or s.pull_alarms["pull-now"].gone is not None
+    _close(control + only)
+
+
+def test_a_yes_that_does_not_get_through_keeps_the_question_and_says_why(browser, live):   # #586
+    base, hub, post = live
+    a, s, control, _ = _pull_question(browser, live, view_only=False)
+    page = control[0][0]
+    page.route("**/api/cooks/*/command", lambda route: route.abort())
+    page.locator(".banner-alarm button", has_text="Yes").click()
+    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Not sent')", timeout=10000)
+    shown = page.inner_text(".banner-alarm")
+    assert "Not sent: the server cannot be reached." in shown and "TypeError" not in shown   # not the browser's own error text
+    assert _buttons(page) == ["Yes", "Earlier", "Not yet"] and page.evaluate(SOUNDING) is True
+    assert s.eng.phase_at(s.now()).value == "low_roast"
+    page.unroute("**/api/cooks/*/command")
+    page.locator(".banner-alarm button", has_text="Yes").click()                          # the same question, answered again
+    _stopped(page)
+    assert [e.phase.value for e in s.eng.events[-2:]] == ["rest", "sear_preheat"]
+    for _, problems in control:
+        problems[:] = [p for p in problems if "ERR_FAILED" not in str(p) and "Failed to load resource" not in str(p)]
+    _close(control)
+
+
+def test_earlier_backdates_the_pull_and_marks_the_preheat_now(browser, live):   # #586
+    base, hub, post = live
+    a, s, control, _ = _pull_question(browser, live, view_only=False)
+    page = control[0][0]
+    page.locator(".banner-alarm button", has_text="Earlier").click()
+    assert _buttons(page) == ["2 min", "5 min", "10 min", "Back"] and "Pulled how long ago?" in page.inner_text(".banner-alarm")
+    s.notice("Pull roast now. 151 F", "alarm", pull_alarm=s.pull_alarms["pull-now"].id, pull_next=s.pull_next())   # a repeat arrives
+    page.wait_for_timeout(500)
+    assert "Pulled how long ago?" in page.inner_text(".banner-alarm")                      # the choices stay open
+    page.locator(".banner-alarm button", has_text="5 min").click()
+    for p, _ in control:
+        _stopped(p)
+    rest, pre = s.eng.events[-2:]
+    assert (rest.phase.value, pre.phase.value) == ("rest", "sear_preheat")
+    assert 4.5 <= (pre.t - rest.t).total_seconds() / 60 <= 5.5                           # the oven was not on 5 min ago
+    _close(control)
+
+
+def test_not_yet_is_five_quiet_minutes_on_every_screen_and_then_it_asks_again(browser, live):   # #586
+    base, hub, post = live
+    a, s, control, only = _pull_question(browser, live)
+    alarm = s.pull_alarms["pull-now"]
+    control[1][0].locator(".banner-alarm button", has_text="Not yet").click()
+    for page, _ in control + only:
+        _stopped(page)
+    for _ in range(50):
+        if alarm.snooze_until:
+            break
+        control[0][0].wait_for_timeout(100)
+    assert alarm.snooze_until and not alarm.silenced and s.eng.phase_at(s.now()).value == "low_roast"
+    assert "pull-now" not in control[0][0].evaluate("localStorage.getItem('rc-silenced') || ''")   # not hushed for good
+    s.notice("Pull roast now. 153 F", "alarm", pull_alarm=alarm.id, pull_next=s.pull_next())   # the server asks again
+    for page, _ in control + only:
+        _rings(page, "153 F")
+    assert _buttons(control[0][0]) == ["Yes", "Earlier", "Not yet"]
+    _close(control + only)

@@ -584,6 +584,23 @@ def test_list_reuses_entries_until_a_cook_changes(store, monkeypatch):
     assert db.list_cooks(store)[0]["label"] != "changed"
 
 
+def test_list_does_not_keep_an_entry_whose_forecasts_could_not_be_read(store, monkeypatch):
+    # #154: a file lock that lasts a moment left the forecast error blank until the server restarted
+    save(store, label="a")
+    real, calls = store.load_predictions, []
+
+    def locked_once(cid):
+        calls.append(cid)
+        if len(calls) == 1:
+            raise PermissionError("in use")
+        return real(cid)
+    monkeypatch.setattr(store, "load_predictions", locked_once)
+    first = db.list_cooks(store)[0]
+    assert first["error_min"] is None and first["problem"] is None and first["finished"] is True
+    assert db.list_cooks(store)[0]["error_min"] == 12.0
+    assert db.list_cooks(store)[0]["error_min"] == 12.0 and len(calls) == 2   # the good entry is kept
+
+
 def test_list_follows_a_cook_that_is_damaged_and_then_removed(store):
     cid = save(store, label="x")
     assert db.list_cooks(store)[0]["problem"] is None

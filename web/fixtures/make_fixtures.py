@@ -389,6 +389,11 @@ def main():
                               (DROP_B + timedelta(seconds=30), "relink", "info", "Radio relinked Meat 2 after a channel hop")):
         msgs.append({"at": iso(nt), "msg": {"type": "notice", "id": nid, "level": lvl, "text": txt, "t": iso(nt),
                                             "cook_id": COOK_ID, "cook_name": display_info(roast, plan)["name"]}})
+    # the question at the pull temp (#586): the engine says what Yes starts, as the server sends it with the alarm
+    msgs.append({"at": iso(PULL_T), "msg": {"type": "notice", "id": "pull-now", "level": "alarm",
+                 "text": "Pull roast now and confirm meat temperature with a thermometer you trust.", "t": iso(PULL_T),
+                 "cook_id": COOK_ID, "cook_name": display_info(roast, plan)["name"], "pull_alarm": f"pull-now-{iso(PULL_T)}",
+                 "pull_next": engine_at(PULL_T - timedelta(seconds=1)).pull_next(PULL_T)}})
     msgs.append({"at": iso(DONE_T + timedelta(minutes=3)), "msg": {"type": "notice", "id": "radio-stop", "level": "alarm",
                  "text": "Radio stopped: rtl_433 exited (dongle unplugged?)", "t": iso(DONE_T + timedelta(minutes=3)),
                  "cook_id": None, "cook_name": None}})
