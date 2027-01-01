@@ -15,7 +15,7 @@ from roastcmd.server.app import Hub, create_app
 from roastcmd.server.launch import unfinished_cooks
 from roastcmd.session import CookSession
 from roastcmd.store import CookStore
-from roastcmd.words import CHECK_PHASE, skipped_events
+from roastcmd.words import CHECK_PHASE, MARK_IN, skipped_events
 
 T0 = datetime.now().astimezone().replace(microsecond=0) - timedelta(hours=2)
 TORN = b'{"t": "2026-12-31T15:16:10-08:00", "phase": "low_ro'
@@ -152,6 +152,74 @@ def test_the_debrief_lists_the_damaged_line_and_the_list_still_has_the_cook(cook
     add(file, NOT_JSON[2])
     assert debrief(store, cid)["problems"] == ["Skipped line 2 of events.jsonl: damaged entry."]
     assert list_cooks(store)[0]["problem"] is None
+
+
+def resumed_with_the_put_in_line(tmp_path, torn):
+    """A roast two hours into the low oven, resumed by the server. `torn`: the cut left half of its only event."""
+    store = CookStore(tmp_path / ("torn" if torn else "whole"))
+    cid = store.create(Roast(9, 9, 19, ribs=4, start_temp_f=38), plan_for(), T0)
+    store.append_event(cid, IN)
+    for m in range(0, 120, 5):
+        store.append_reading(cid, Reading(T0 + timedelta(minutes=m), "a", ProbeRole.MEAT, 38 + 0.35 * m, "rtl_433"))
+    file = store.path(cid) / "events.jsonl"
+    if torn:
+        file.write_bytes(file.read_bytes()[:50])
+    hub = Hub(store, mode="live", key="k" * 20)
+    hub.resume_cook(cid)
+    return hub, cid
+
+
+def pull_time(hub):
+    return hub.session.predict(hub.now()).pull_time
+
+
+def test_a_torn_put_in_asks_for_it_again_and_marking_it_repairs_the_forecast(tmp_path):
+    """The first event is the torn one. Without it the app takes the roast to be outside the oven."""
+    whole, _ = resumed_with_the_put_in_line(tmp_path, torn=False)
+    hub, cid = resumed_with_the_put_in_line(tmp_path, torn=True)
+    assert notices(hub) == [f"{MARK_IN} {skipped_events([1])}"]
+    for h in (whole, hub):   # it does not say that the roast is in
+        h.command("door", {}, None)
+    assert hub.session.eng.phase_at(hub.now()) == Phase.SETUP
+    right = pull_time(whole)
+    assert abs(pull_time(hub) - right) > timedelta(minutes=15)
+    hub.command("in", {"setpoint_f": IN.oven_setpoint_f}, T0, cid)
+    assert hub.session.eng.phase_at(hub.now()) == Phase.LOW_ROAST
+    assert abs(pull_time(hub) - right) < timedelta(minutes=2)
+    assert hub.store.bad_events(cid)[0].line == 1
+
+
+def test_a_pull_after_a_torn_put_in_counts_and_the_next_resume_says_to_check_the_phase(tmp_path):
+    hub, cid = resumed_with_the_put_in_line(tmp_path, torn=True)
+    hub.command("pull", {}, None, cid)
+    pulled = hub.session.eng.phase_start(Phase.REST)
+    hub = Hub(hub.store, mode="live", key="k" * 20)
+    hub.resume_cook(cid)
+    # marking the roast in now would take it back out of the rest
+    assert notices(hub) == [f"{CHECK_PHASE} {skipped_events([1])}"]
+    assert hub.session.eng.phase_at(hub.now()) == Phase.REST and pull_time(hub) == pulled
+
+
+def test_a_slipped_probe_is_not_called_safe_after_a_torn_put_in(tmp_path):
+    """Jumps are judged from the put-in on. Without one, no probe may pass for the safe temperature."""
+    store = CookStore(tmp_path / "cooks")
+    cid = store.create(Roast(5, 6, 10, start_temp_f=38, bone_in=False, cut="chicken"), plan_for("roast-chicken"), T0)
+    file = store.path(cid) / "events.jsonl"
+    file.write_bytes(TORN)
+    for m in range(0, 110):
+        store.append_reading(cid, Reading(T0 + timedelta(minutes=m), "a", ProbeRole.MEAT, 38 + 0.8 * m if m < 80 else 175.0, "rtl_433"))
+    store.append_event(cid, PhaseEvent(T0 + timedelta(minutes=90), Phase.REST))
+    notes = store.load_engine(cid).predict(T0 + timedelta(minutes=110)).notes
+    assert any(n.startswith("NOT SAFE YET") for n in notes) and not any(n.startswith("Reached") for n in notes)
+    assert debrief(store, cid)["temps"]["reached_safe"] is not True
+
+
+def test_the_terminal_app_asks_for_a_torn_put_in(cook, capsys, monkeypatch):
+    store, cid, file = cook
+    file.write_bytes(TORN)
+    monkeypatch.setattr(cli.Session, "loop", lambda self: None)
+    assert cli.main(["--data", str(store.root), "resume", cid]) == 0
+    assert f"{MARK_IN} Skipped line 1 of events.jsonl: damaged entry." in capsys.readouterr().out
 
 
 def test_a_cook_whose_only_event_was_cut_short_is_still_offered(cook):

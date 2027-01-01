@@ -39,7 +39,7 @@ from .physics import roast_geometry
 from .profiles import CUTS, DEFAULT_PROFILE, PROFILES, Profile, display_info, plan_for
 from .session import PROBES, CookSession, RadioError, fmt_t, now_local
 from .store import CookStore
-from .words import CHECK_PHASE, skipped_events, skipped_readings
+from .words import CHECK_PHASE, MARK_IN, skipped_events, skipped_readings
 from .ingest.rtl433 import setup_logging
 
 DEFAULT_RTL433_EXE = r"C:\rtl_433\rtl_433.exe" if Path(r"C:\rtl_433\rtl_433.exe").exists() else "rtl_433"
@@ -518,7 +518,8 @@ def main(argv: list[str] | None = None) -> int:
             print(e)
             return 1
         if lost := store.bad_events(cid):
-            print(f"  ! {CHECK_PHASE} {skipped_events([b.line for b in lost])}")
+            todo = MARK_IN if eng.phase_at(now_local()) == Phase.SETUP else CHECK_PHASE
+            print(f"  ! {todo} {skipped_events([b.line for b in lost])}")
         bad = store.bad_readings(cid)
         if bad:
             print(f"  ! {skipped_readings([b.line for b in bad])}")
