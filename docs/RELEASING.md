@@ -76,13 +76,6 @@ both happen on `release/X.Y`. It does not block deleting, so an ordinary fix bra
 - **A start workflow stopped half way.** Run it again; it carries on from the branch it made. Release after does too.
 - **You publish a patch of an older line.** Untick "Set as the latest release": GitHub does not keep that on a draft.
 
-## One thing to know about promoted images
-
-A release is the candidate's image, so the image still carries the candidate's build tag: Settings > "Source and license"
-opens `.../tree/vX.Y.Z-rc.N`, and each cook records that build tag. It is the same commit as `vX.Y.Z`, and a tag is never
-moved, so the link stays valid. If that should say the release tag instead, it needs a change to how the build tag is read
-(`roastcmd/identity.py` and `source_link`), not to the workflows.
-
 ## Yank
 
 **Release yank** with the tag and one sentence of reason. It is a dry run unless you turn that off: read the plan in the
