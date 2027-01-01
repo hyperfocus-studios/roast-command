@@ -111,7 +111,7 @@ probe (unchanged); the server says which cook holds each probe:
   starts, a notice says to name the probes on the Probes page, and the file is written when the first one is named. A path given with
   `--probes` that does not exist, a damaged file, and a file with no `probes` list still stop the radio with a message that names the file.
 * `GET /api/about` gives `{version, source}`: this copy's version and the address of its source code (`SOURCE_URL` in
-  `roastcmd/__init__.py`, which a fork changes to its own; a release image opens its own tag, from the `ROAST_SOURCE_TAG` environment variable that the release build sets). Settings shows it as "Source and license". Fixture: `web/fixtures/about.json`.
+  `roastcmd/__init__.py`, which a fork changes to its own; a release image opens the commit it was built from, from the `ROAST_SOURCE_COMMIT` environment variable that the release build sets, or a tag named by `ROAST_SOURCE_TAG` when a build sets one; a release is the image of its candidate, so it cannot know its own tag). Settings shows it as "Source and license". Fixture: `web/fixtures/about.json`.
 * `GET /api/radio/models` lists the supported probe models (`roastcmd/device_models.py`): `[{transport, model, name, band,
   probes, battery_reported, tested, note}]`. `tested` is `real cooks`, `decoder only` or `untested`.
 * `POST /api/probes/assign` with `{"probe_id", "cook_id", "action": "move" | "share" | "remove"}`

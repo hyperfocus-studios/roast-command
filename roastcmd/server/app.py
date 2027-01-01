@@ -1469,11 +1469,15 @@ def what_if_changes(q: dict[str, str], now: datetime) -> what_if.Changes:
 # ---------------------------------------------------------------------- app
 
 def source_link(tag: str | None = None) -> str:
-    """Where this copy's source is: SOURCE_URL at the release tag the image was built from, else SOURCE_URL as written."""
+    """Where this copy's source is: SOURCE_URL at the tag the build names, else at the commit it was built from (a release
+    image knows its commit, not the tag it will be given), else SOURCE_URL as written."""
     tag = (os.environ.get("ROAST_SOURCE_TAG", "") if tag is None else tag).strip()
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", tag):
-        return SOURCE_URL
-    return f"{SOURCE_URL.rstrip('/')}/tree/{tag}"
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", tag):
+        return f"{SOURCE_URL.rstrip('/')}/tree/{tag}"
+    commit = os.environ.get("ROAST_SOURCE_COMMIT", "").strip().lower()
+    if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit):
+        return f"{SOURCE_URL.rstrip('/')}/tree/{commit}"
+    return SOURCE_URL
 
 
 def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
