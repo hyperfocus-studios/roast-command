@@ -10,7 +10,7 @@
 //   import { initBanners, showBanner, removeBanner } from './banners.js';
 //   initBanners(store, { mount: element });   // the banners go at the top of `mount` (or `after: element`)
 //   initBanners(store, { overlay: true });    // or float over the top of the page, so they never move the page's content
-import { esc, hm, ampm, T, isMarker, noteList } from './util.js';
+import { esc, hm, ampm, T, isMarker, noteList, notYetSafe } from './util.js';
 import { noticeHtml, noticeText, alertKey } from './state.js';
 import { confirmProbe, logDoorAt } from './commands.js';
 
@@ -180,6 +180,46 @@ const OPENED = 'rc-complete-opened';   // the results were shown for this cook s
 const unsafeMark = id => id + '|unsafe';
 const RECENT_MS = 6 * 3600000;   // an old finished cook opened later is not news
 
+const get = k => { try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; } };
+const put = (k, id) => { try { sessionStorage.setItem(k, id); } catch (e) { /* storage blocked */ } };
+const markOpened = id => put(OPENED, id);
+const drop = (k, v) => { if (get(k) === v) { try { sessionStorage.removeItem(k); } catch (e) { /* storage blocked */ } } };
+let results = null;   // done.js, once it has been loaded here
+let opening = null;   // { id }: the cook whose results were asked for and are not drawn yet (done.js or the debrief is still loading)
+export const openResults = (st, opts) => {
+  const mine = opening = { id: st.cook_id };
+  markOpened(st.cook_id);
+  import('./done.js').then(m => { results = m; if (opening === mine) return m.openDone(st.cook_id, opts); })
+    .catch(() => { if (opening === mine) showComplete(st); })
+    .finally(() => { if (opening === mine) opening = null; });
+};
+const closeResults = id => { if (results && results.isOpen() && results.openCook() === id) results.closeDone(); };
+// Give up on results that are still loading. They were never seen, so the cook gets its banner, and the way to them, once it is safe.
+const cancelOpening = () => {
+  const { id } = opening;
+  opening = null;
+  drop(OPENED, id);
+  closeResults(id);
+};
+
+// The Results button (#559): shown while the cook on this page is done and safe, so the way back to the results stays
+// after they are closed. A cook that is not safe yet keeps the warning as its message and has no button, and so does a
+// cook with no forecast yet (after a restart), unless it has no safe temperature to wait for.
+export function initResultsButton(store, btn) {
+  let now = null;
+  store.subscribe(view => {
+    const st = view.state;
+    const said = st && (st.prediction || !st.profile?.safe_temp_f);   // no forecast yet says nothing about the food
+    now = st;
+    btn.hidden = !(st && st.cook_id && st.phase === 'done' && said && !notYetSafe(st));
+  });
+  btn.addEventListener('click', () => {
+    if (btn.hidden || !now) return;
+    removeBanner('complete');
+    openResults(now);
+  });
+}
+
 export function initBanners(store, { mount, after, overlay } = {}) {
   const h = ensureHost();
   if (overlay) {
@@ -194,28 +234,8 @@ export function initBanners(store, { mount, after, overlay } = {}) {
     }
   }
   else if (after) after.after(h); else if (mount) mount.prepend(h);
-  const get = k => { try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; } };
-  const put = (k, id) => { try { sessionStorage.setItem(k, id); } catch (e) { /* storage blocked */ } };
   const seen = () => get(SEEN), markSeen = id => put(SEEN, id);
-  const opened = () => get(OPENED), markOpened = id => put(OPENED, id);
-  const drop = (k, v) => { if (get(k) === v) { try { sessionStorage.removeItem(k); } catch (e) { /* storage blocked */ } } };
-  let results = null;   // done.js, once it has been loaded here
-  let opening = null;   // { id }: the cook whose results were asked for and are not drawn yet (done.js or the debrief is still loading)
-  const openResults = (st, opts) => {
-    const mine = opening = { id: st.cook_id };
-    markOpened(st.cook_id);
-    import('./done.js').then(m => { results = m; if (opening === mine) return m.openDone(st.cook_id, opts); })
-      .catch(() => { if (opening === mine) showComplete(st); })
-      .finally(() => { if (opening === mine) opening = null; });
-  };
-  const closeResults = id => { if (results && results.isOpen() && results.openCook() === id) results.closeDone(); };
-  // Give up on results that are still loading. They were never seen, so the cook gets its banner, and the way to them, once it is safe.
-  const cancelOpening = () => {
-    const { id } = opening;
-    opening = null;
-    drop(OPENED, id);
-    closeResults(id);
-  };
+  const opened = () => get(OPENED);
   let prev = null;   // the cook and phase last drawn, to tell a cook marked done from one that was already done when the page opened
   store.subscribe((view, why) => {
     if (why === 'seek') {

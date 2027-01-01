@@ -9083,8 +9083,9 @@ def test_the_serving_temp_row_hides_once_the_roast_is_out(browser, site, phase, 
 # ---------------------------------------------------------------- Results button on the dashboard and the phone page (#559)
 def _done_state(unsafe=False, phase="done"):
     st = _state(phase=phase, profile={"safe_temp_f": 165.0})
-    notes = [n for n in st["prediction"]["notes"] if not n.startswith("NOT SAFE")]
-    st["prediction"]["notes"] = (["NOT SAFE YET: peak so far 150 F, needs 165 F."] if unsafe else []) + notes
+    notes = [n for n in st["prediction"]["notes"] if not n["text"].startswith("NOT SAFE")]
+    st["prediction"]["safety"] = "not_yet" if unsafe else "reached"
+    st["prediction"]["notes"] = ([_note("NOT SAFE YET: peak so far 150 F, needs 165 F.", unsafe=True)] if unsafe else []) + notes
     return st
 
 
@@ -9110,7 +9111,8 @@ def test_no_results_button_while_the_cook_is_not_safe_or_not_done(browser, site,
     page.close()
 
 
-_UNSAFE = "st.prediction.notes = ['NOT SAFE YET: peak so far 150 F, needs 165 F.'].concat(st.prediction.notes)"
+_UNSAFE = ("st.prediction.safety = 'not_yet'; st.prediction.notes = [{code: 'not-safe-yet', level: 'warn', unsafe: true, "
+           "text: 'NOT SAFE YET: peak so far 150 F, needs 165 F.'}].concat(st.prediction.notes)")
 
 
 def _open_pushable(browser, site, page_name, w, h, state):
@@ -9178,7 +9180,7 @@ def test_no_results_button_until_the_first_forecast_of_a_done_cook(browser, site
 def test_the_results_button_takes_the_cook_complete_banner_away(browser, site, page_name, w, h):
     page = _open_pushable(browser, site, page_name, w, h, _done_state())
     _push(page, _UNSAFE)
-    _push(page, "st.prediction.notes = st.prediction.notes.filter(n => !/^NOT SAFE/i.test(n))")   # a hand check cleared it
+    _push(page, "st.prediction.safety = 'reached'; st.prediction.notes = st.prediction.notes.filter(n => !/^NOT SAFE/i.test(n.text))")   # a hand check cleared it
     page.wait_for_selector(".banner-complete", timeout=10000)
     page.click("#resBtn")
     _results_open(page)
