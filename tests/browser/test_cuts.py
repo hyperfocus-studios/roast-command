@@ -134,7 +134,7 @@ def test_every_cut_the_app_plans_sits_in_some_animal_and_pork_shows_its_profile(
     catalog = json.loads((ROOT / "web/fixtures/profiles.json").read_text())["profiles"]
     assert page.is_hidden("#other")   # nothing is left off every chart
     page.click("#animals button[data-animal='pork']")
-    assert page.is_visible("#chart") and page.is_hidden("#noDrawing")
+    assert page.is_visible("#chart")
     page.click("#chart .reg[data-id='pork-loin']")
     loin = next(p for p in catalog if p["cut"] == "pork_loin")
     text = page.inner_text("#card [data-profile]")
@@ -164,39 +164,16 @@ def _go(page, g, a):
         page.click(f"#animals button[data-animal='{a}']")
 
 
-def test_groups_hold_their_animals_and_a_group_with_one_animal_has_no_animal_row(browser, site):
+def test_the_page_ships_only_the_five_animals_with_a_model(browser, site):   # #576
     page, _ = _open(browser, site)
     names = lambda sel: page.eval_on_selector_all(sel, "els => els.map(e => e.textContent)")   # noqa: E731
-    assert names("#groups button") == ["Meat", "Poultry", "Game", "Exotic", "Variety meats", "Seafood"]
-    assert names("#animals button") == ["Beef", "Veal", "Pork", "Lamb", "Mutton", "Goat"]
+    assert names("#groups button") == ["Meat", "Poultry"]
+    assert names("#animals button") == ["Beef", "Pork", "Lamb"]
     _group(page, "poultry")
-    assert names("#animals button")[:4] == ["Chicken", "Turkey", "Duck", "Goose"]
-    _group(page, "game")
-    assert names("#animals button")[:3] == ["Venison", "Elk", "Moose"] and "Bison" in names("#animals button")
-    _group(page, "exotic")
-    assert {"Alligator", "Kangaroo", "Ostrich", "Emu", "Frog"} <= set(names("#animals button"))
-    _group(page, "variety")
-    assert page.is_hidden("#chart") and page.is_visible("#noDrawing")   # lists only
-    assert "Oxtail" in page.inner_text("#list")
-    _group(page, "seafood")
-    assert names("#animals button") == ["Whole fish", "Sides and loins"]
-    assert "thick roasts, not quick-cook or raw seafood" in page.inner_text("#groupNote")
-    page.close()
-
-
-def test_seafood_is_whole_fish_and_thick_sides_only_and_none_has_a_profile(browser, site):
-    page, _ = _open(browser, site)
-    _group(page, "seafood")
-    assert page.is_visible("#animals") and "thick roasts, not quick-cook or raw seafood" in page.inner_text("#groupNote")
-    cuts = page.eval_on_selector_all("#list li", "els => els.map(e => e.dataset.cut)")
-    assert {"Whole sea bass", "Whole branzino", "Whole trout", "Whole red snapper", "Whole salmon", "Whole black cod", "Whole turbot",
-            "Whole grouper", "Whole sturgeon", "Whole roasted fish"} <= set(cuts)
-    page.click("#list button[data-id='fish-fillet']")
-    assert page.locator("#card [data-profile]").count() == 0 and page.locator("#card .none").count() == 10
-    page.click("#animals button[data-animal='fishside']")
-    cuts = page.eval_on_selector_all("#list li", "els => els.map(e => e.dataset.cut)")
-    assert {"Thick salmon side", "Halibut", "Thick cod loin", "Swordfish loin roast"} <= set(cuts)
-    assert page.is_visible("#chart") and page.locator("#chart .reg").count() == 2
+    assert names("#animals button") == ["Chicken", "Turkey"]
+    text = page.inner_text("main").lower()
+    assert "coming soon" not in text and "spike" not in text and "oxtail" not in page.get_attribute("#search", "placeholder")
+    assert page.inner_text(".rc-lede") == "Pick an animal, then a section, to see its cuts. Cuts with a profile can be planned here."
     page.close()
 
 
@@ -207,9 +184,6 @@ def test_every_animal_has_a_drawing_or_a_list_and_every_region_and_cut_lines_up(
         _go(page, g, a)
         listed = page.eval_on_selector_all("#list section", "els => els.map(e => e.dataset.id)")
         assert listed and page.locator("#list li").count() > 0, a
-        if g == "variety":
-            assert page.is_hidden("#chart"), a
-            continue
         assert page.is_visible("#chart") and page.is_visible("#placeholder") == (a != "beef"), a
         ids = page.eval_on_selector_all("#chart .reg", "els => els.map(e => e.dataset.id)")
         assert set(ids) == set(listed), (a, ids, listed)   # a polygon for every section, a section for every polygon
@@ -217,7 +191,7 @@ def test_every_animal_has_a_drawing_or_a_list_and_every_region_and_cut_lines_up(
             page.click(f"#list button[data-id='{sid}']")
             assert page.locator("#card li[data-cut]").count() == page.locator(f"#list section[data-id='{sid}'] li").count(), sid
         seen.add(a)
-    assert {"venison", "bison", "rabbit", "seafood", "alligator", "hare", "kangaroo", "frog", "quail", "ostrich", "fishside"} <= seen
+    assert seen == {"beef", "pork", "lamb", "chicken", "turkey"}
     page.close()
     assert not problems, problems
 
@@ -226,16 +200,16 @@ def test_the_birds_have_their_own_silhouettes(browser, site):
     page, _ = _open(browser, site)
     _group(page, "poultry")
     marks = {}
-    for a in ("chicken", "turkey", "duck", "goose"):
+    for a in ("chicken", "turkey"):
         page.click(f"#animals button[data-animal='{a}']")
         marks[a] = page.inner_html("#regions")
-    assert len(set(marks.values())) == 4
+    assert len(set(marks.values())) == 2
     page.close()
 
 
 def test_whole_animals_are_a_control_and_a_list_entry_with_a_card_and_no_facts(browser, site):
     page, _ = _open(browser, site)
-    for a, sid, name in (("pork", "pork-whole", "Whole pig"), ("lamb", "lamb-whole", "Whole lamb"), ("goat", "goat-whole", "Whole goat")):
+    for a, sid, name in (("pork", "pork-whole", "Whole pig"), ("lamb", "lamb-whole", "Whole lamb")):
         _go(page, "meat", a)
         assert page.locator(f"#list section[data-id='{sid}'] li").inner_text().strip() == name
         reg = page.locator(f"#chart .reg[data-id='{sid}']")
@@ -252,12 +226,14 @@ def test_whole_animals_are_a_control_and_a_list_entry_with_a_card_and_no_facts(b
 
 def test_the_search_finds_cuts_across_animals_and_a_click_opens_its_section(browser, site):
     page, problems = _open(browser, site)
-    page.fill("#search", "oxtail")
+    page.fill("#search", "oxtail")   # a cut of an animal the page no longer ships
+    assert "No cut matches" in page.inner_text("#found")
+    page.fill("#search", "picanha")
     assert page.locator("#found button").count() == 1
     page.click("#found button")
-    assert page.get_attribute("#card", "data-open") == "beef-variety-all"
+    assert page.get_attribute("#card", "data-open") == "sirloin"
     page.fill("#search", "rack")
-    assert page.locator("#found button").count() > 3
+    assert page.locator("#found button").count() >= 3
     page.fill("#search", "zzzz")
     assert "No cut matches" in page.inner_text("#found")
     page.fill("#search", "")
@@ -306,7 +282,7 @@ def test_every_cut_on_the_page_has_a_small_valid_picture_and_it_shows_in_the_car
     import re
     page, problems = _open(browser, site)
     ids = page.evaluate("import('/js/cuts.js').then(m => m.cutIds())")
-    assert len(ids) == len(set(ids)) > 300
+    assert len(ids) == len(set(ids)) > 100
     for i in ids:
         f = ROOT / "web/img/cuts" / f"{i}.svg"
         assert f.exists(), f"missing picture for {i}"
@@ -319,6 +295,7 @@ def test_every_cut_on_the_page_has_a_small_valid_picture_and_it_shows_in_the_car
     page.wait_for_function("document.querySelectorAll('#card .pic svg').length === 5")
     assert "Placeholder pictures" in page.inner_text("#card")
     assert page.get_attribute("#card [data-cut-id='beef-rib-eye-steak'] .pic", "aria-label") == "Placeholder picture of rib-eye steak"
+    assert page.get_attribute("#card [data-cut-id='beef-prime-rib-roast'] .pic", "aria-label") == "Picture of prime rib roast"   # a cut with a profile has the finished picture
     page.close()
     assert not problems, problems
 
@@ -416,7 +393,7 @@ def test_on_a_phone_a_tap_in_the_list_or_the_search_brings_the_card_to_the_top(b
     page.fill("#search", "picanha")
     page.click("#found button")
     assert page.get_attribute("#card", "data-open") == "sirloin"
-    page.wait_for_function(f"(t => t >= 0 && t < 300)(({CARD_TOP})())")
+    page.wait_for_function(f"(t => t >= 0 && t < innerHeight - 120)(({CARD_TOP})())")   # on screen; a card already in view is not moved
     page.close()
 
 
@@ -527,14 +504,12 @@ def test_the_list_still_has_every_cut_and_the_drawing_comes_back_on_request(brow
     page.close()
 
 
-def test_an_animal_with_no_model_keeps_the_drawing_and_a_modelled_one_gets_the_viewer(browser, site):
+def test_every_animal_on_the_page_gets_the_viewer(browser, site):
     page = _open3d(browser, site)
     page.wait_for_selector("#view3d canvas", timeout=20000)
-    page.click("#animals button[data-animal='veal']")
-    assert page.is_visible("#chart") and page.is_hidden("#model3d") and page.locator("#view3d canvas").count() == 0
-    page.click("#animals button[data-animal='pork']")
-    page.wait_for_selector("#view3d canvas", timeout=20000)
-    assert page.get_attribute("#model3d", "data-animal") == "pork"
+    for g, a in (("meat", "pork"), ("meat", "lamb"), ("poultry", "chicken"), ("poultry", "turkey")):
+        _go(page, g, a)
+        page.wait_for_selector(f"#model3d[data-animal='{a}'] #view3d canvas", timeout=20000)
     page.close()
 
 

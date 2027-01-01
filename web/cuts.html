@@ -28,9 +28,9 @@
 </header>
 <main>
   <h1 class="pageh">Cuts</h1>
-  <p class="rc-lede">Pick a group and an animal, then hover, tap, or press Enter on a section to see its cuts and what the app can plan. Cuts with no profile say coming soon. Spike: beef, pork, lamb, chicken and turkey have a 3D model (a drawing stands in where a cut has none yet), every other animal has a placeholder drawing, and the variety meats are lists.</p>
+  <p class="rc-lede">Pick an animal, then a section, to see its cuts. Cuts with a profile can be planned here.</p>
   <p id="msg" class="msg" role="status"></p>
-  <div class="cuts-search"><label for="search">Search every cut</label><input id="search" type="search" autocomplete="off" placeholder="Try oxtail, tongue, or rack"><ul id="found" class="cuts-found" hidden></ul></div>
+  <div class="cuts-search"><label for="search">Search every cut</label><input id="search" type="search" autocomplete="off" placeholder="Try brisket, thigh, or rack"><ul id="found" class="cuts-found" hidden></ul></div>
   <div id="groups" class="cuts-tabs" role="group" aria-label="Group"></div>
   <div id="animals" class="cuts-tabs" role="group" aria-label="Animal"></div>
   <p id="groupNote" class="rc-lede" hidden></p>
@@ -46,7 +46,6 @@
         <g id="regions"></g>
       </svg>
       <p id="placeholder" class="cuts-ph" hidden>Placeholder drawing. The final art will replace it.</p>
-      <p id="noDrawing" class="cuts-card hint" hidden>Drawing coming soon. The list has its cuts.</p>
       <aside id="card" class="cuts-card" aria-live="polite" aria-label="Section details"></aside>
     </div>
     <nav id="list" class="cuts-list" aria-label="Cuts by section"></nav>

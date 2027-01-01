@@ -10,23 +10,10 @@
 //     id there holds the cuts that a click on the polygon shows. Every drawing has a polygon for every section, and every
 //     section lists its cuts. Section ids by drawing:
 //       beef: chuck, rib, short-loin, sirloin, round, brisket, shank, plate, flank
-//       veal: veal-shoulder, veal-rib, veal-loin, veal-sirloin, veal-leg, veal-breast, veal-shank, veal-plate, veal-flank
-//       pork, wild boar: <p>-shoulder, <p>-rib, <p>-loin, <p>-belly, <p>-leg (p = pork or boar); pork also has pork-whole,
-//         the entire pig, drawn first so the others sit on top
-//       lamb, mutton, goat: <p>-shoulder, <p>-rack, <p>-loin, <p>-leg, <p>-breast, <p>-shank (p = lamb, mutton or goat);
-//         lamb and goat also have <p>-whole, the entire animal, drawn first
-//       every bird (chicken, turkey, duck, goose, guinea fowl, quail, pheasant, partridge, squab, ostrich, emu), the same five
-//         ids: bird-breast, bird-body (the whole bird is cut from here), bird-wing, bird-thigh, bird-drumstick
-//       venison, elk, moose, caribou, antelope: <p>-neck, <p>-shoulder, <p>-rib, <p>-loin, <p>-leg
-//       bison, yak, buffalo (water buffalo): <p>-front, <p>-rib, <p>-loin, <p>-round
-//       rabbit, hare: <p>-foreleg, <p>-body (the whole animal), <p>-saddle, <p>-hind
-//       alligator: alligator-head, alligator-neck, alligator-back, alligator-ribs, alligator-tail, alligator-leg
-//       kangaroo: kangaroo-shoulder, kangaroo-loin, kangaroo-leg, kangaroo-tail
-//       frog: frog-body, frog-leg
-//       fish (seafood, whole fish): fish-head, fish-collar, fish-fillet (also the whole roasted fish), fish-belly, fish-tail
-//       side (sides and loins of fish): side-thick, side-center
-//       Variety meats (beef, pork, lamb and goat, poultry) are lists: one section each, <key>-all, no drawing.
-//     The groups, animals, sections and cuts themselves are typed in js/cuts-data.js. Several drawings are one silhouette
+//       pork: pork-shoulder, pork-rib, pork-loin, pork-belly, pork-leg, and pork-whole, the entire pig, drawn first so the others sit on top
+//       lamb: lamb-shoulder, lamb-rack, lamb-loin, lamb-leg, lamb-breast, lamb-shank, and lamb-whole, the entire animal, drawn first
+//       chicken, turkey, the same five ids: bird-breast, bird-body (the whole bird is cut from here), bird-wing, bird-thigh, bird-drumstick
+//     The groups, animals, sections and cuts themselves are typed in js/cuts-data.js. The two birds are one silhouette
 //     adapted (see cuts-art.js); each has its own block and can be redrawn alone.
 //   * A section in the table with no polygon still shows in the plain list; a polygon with no section is ignored.
 //   * Set `placeholder: false` in the block when the art is final, and the "placeholder drawing" note goes away.
@@ -36,7 +23,7 @@
 // CUT PICTURES (placeholders, for whoever draws the final ones)
 // Every cut the page lists has one picture: web/img/cuts/<cut-id>.svg.
 //   * <cut-id> is <animal key>-<the cut's name in lower case, words joined by hyphens>, e.g. beef-prime-rib-roast,
-//     pork-baby-back-ribs, chicken-whole-chicken, seafood-thick-salmon-side. The page shows the id as data-cut-id in the list.
+//     pork-baby-back-ribs, chicken-whole-chicken, chicken-bone-in-thigh. The page shows the id as data-cut-id in the list.
 //     Renaming a cut in the ANIMALS table means renaming its file. A new cut needs a new file (a test checks every cut has one).
 //   * viewBox="0 0 96 96", no width or height. Drawn with strokes and fills of currentColor only (the page inlines the file,
 //     so the picture takes the theme's colors). No <script>, no event attributes, no external links or images, no id attributes
@@ -46,6 +33,7 @@
 import { FIXTURE } from './state.js';
 import { getProfiles, planPreview } from './commands.js';
 import { $, esc, durHM, withKey } from './util.js';
+import { CUTS, cut } from './icons.js';
 import { carveCheck } from './words.js';
 import { ART } from './cuts-art.js';
 import { ANIMALS, GROUPS, MODEL_3D } from './cuts-data.js';
@@ -68,12 +56,14 @@ function getSvg(id) {
     }));
   return svgCache.get(id);
 }
-const pic = c => `<span class="pic" role="img" data-pic="${esc(c.id)}" aria-label="Placeholder picture of ${esc(c.name.toLowerCase())}"></span>`;
+// A cut with a finished picture (icons.js, the cuts the app has a profile for) shows it; every other cut has the placeholder file.
+const pic = c => CUTS[c.cut] ? `<span class="pic" role="img" aria-label="Picture of ${esc(c.name.toLowerCase())}">${cut(c.cut)}</span>`
+  : `<span class="pic" role="img" data-pic="${esc(c.id)}" aria-label="Placeholder picture of ${esc(c.name.toLowerCase())}"></span>`;
 function fillPics(root) { for (const sp of root.querySelectorAll('[data-pic]')) getSvg(sp.dataset.pic).then(el => sp.replaceChildren(el.cloneNode(true))); }
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const centre = r => r.at || r.pts.split(' ').map(p => p.split(',').map(Number)).reduce((a, [x, y], _, l) => [a[0] + x / l.length, a[1] + y / l.length], [0, 0]).map(Math.round);
 
-let profiles = [], times = {}, open = null, pinned = null, group = GROUPS[0], animalId = 'beef';
+let profiles = [], profilesFailed = false, times = {}, open = null, pinned = null, group = GROUPS[0], animalId = 'beef';
 const animal = () => ANIMALS[animalId];
 const art = () => ART[animal().art];
 const poly = r => art()?.regions[r.id];
@@ -94,7 +84,7 @@ function profileHtml(p) {
 function cutHtml(c) {
   const ps = c.cut ? byCut(c.cut) : [];
   return `<li data-cut="${esc(c.name)}" data-cut-id="${esc(c.id)}">${pic(c)}<b>${esc(c.name)}</b>` +
-    (ps.length ? ps.map(profileHtml).join('') : '<div class="none">No profile yet.</div>') + '</li>';
+    (ps.length ? ps.map(profileHtml).join('') : profilesFailed ? '' : '<div class="none">No profile yet.</div>') + '</li>';
 }
 function drawCard() {
   const r = open && section(open), el = $('card');
@@ -208,7 +198,7 @@ $('search').addEventListener('input', drawSearch);
 function pick(g, id) { group = g; animalId = id || g.animals[0]; open = pinned = pendingCut = null; drawTabs(); drawAll(); }
 function drawAll() {
   const a = art();
-  $('chart').toggleAttribute('hidden', !a); $('noDrawing').hidden = !!a; $('placeholder').hidden = !a?.placeholder;
+  $('chart').toggleAttribute('hidden', !a); $('placeholder').hidden = !a?.placeholder;
   drawChart(); drawList(); drawCard();
   mount3d();
 }
@@ -223,7 +213,7 @@ const hasWebgl = () => { try { const c = document.createElement('canvas'); retur
 function show3d(on) {
   const a = art();
   $('model3d').hidden = !on; $('to3d').hidden = on || !MODEL_3D[animalId] || broken3d;
-  $('chart').toggleAttribute('hidden', on || !a); $('placeholder').hidden = on || !a?.placeholder; $('noDrawing').hidden = on || !!a;
+  $('chart').toggleAttribute('hidden', on || !a); $('placeholder').hidden = on || !a?.placeholder
 }
 function unmount3d() { viewer?.dispose(); viewer = null; $('view3d').replaceChildren(); show3d(false); }
 async function mount3d() {
@@ -262,7 +252,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && (open || p
 addEventListener('pointerdown', e => { if (pinned && !e.target.closest('#chart, #model3d, #card, #list')) close(); });   // the model is part of the picture (#577)
 (async () => {
   try { profiles = (await getProfiles()).profiles; }
-  catch (e) { console.warn(e); $('msg').textContent = 'Could not load the cook profiles. Check that the server is running, then reload this page.'; }
+  catch (e) { console.warn(e); profilesFailed = true; $('msg').textContent = 'Could not load the cook profiles. Check that the server is running, then reload this page.'; }
   drawTabs(); drawAll(); drawOther();
   document.body.dataset.ready = '1';
 })();
