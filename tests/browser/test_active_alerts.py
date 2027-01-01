@@ -133,6 +133,17 @@ def test_an_alarm_still_sounds_when_the_list_has_it_first(browser, site, page_na
     page.close()
 
 
+def test_an_alarm_whose_notice_is_still_to_come_is_not_shown_silent_first(browser, site):
+    page, st, problems = _page(browser, site, "index.html", 1512, 860)
+    a = _alert(st, 1, "Sear time is up.", step_alert="sear-out", t=st["now"])
+    _tell(page, {"type": "state", "state": {**st, "step_alerts": ["sear-out"], "alerts": [{**a, "age_s": 0.0, "pending": True}], "alerts_rev": 10}})
+    assert _banners(page) == []
+    _tell(page, {"type": "notice", **a})
+    _list(page, st, 10, {**a, "pending": True})           # a State that was made before the notice went out
+    assert _banners(page) == ["Sear time is up."] and page.evaluate(SOUNDING) is True and not problems, problems
+    page.close()
+
+
 def test_a_step_raised_again_keeps_its_new_alarm(browser, site):
     page, st, problems = _page(browser, site, "index.html", 1512, 860)
     old = _alert(st, 1, "Sear time is up.", step_alert="sear-out", t=st["now"])

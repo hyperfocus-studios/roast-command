@@ -141,6 +141,27 @@ def test_every_page_gets_every_cooks_list_when_it_changes(live):
         assert next_list(ws, b, [])[0]["alerts_rev"] > up["alerts_rev"]
 
 
+def test_an_alert_is_pending_until_its_notice_has_gone_out(tmp_path):
+    """So that a page does not show an alarm without sound a moment before the notice that has the sound."""
+    hub = Hub(CookStore(tmp_path), mode="live", key=KEY)                   # no push loop here: the test says when it ticks
+    a = hub.new_cook(RIB)
+    s = hub.find(a)
+    s.notice("Oven ready", "warn", about=("phase", "setup"))
+    assert hub.state(cook_id=a)["alerts"][0]["pending"] is True
+    with hub._mx:
+        sl, notices, hub._notices = hub.slots[a], hub._notices, []
+    assert [n["text"] for n in notices] == ["Oven ready"]
+    hub._notices = notices
+    hub._predict_due = lambda sl: False
+    sl.pushing = True                                                     # no State push: there is no event loop
+    hub._tick()
+    assert "pending" not in hub.state(cook_id=a)["alerts"][0]
+    s.end_notices("phase", "setup")
+    hub._tick()
+    assert hub.state(cook_id=a)["alerts"] == [] and not sl.told
+    hub.shutdown()
+
+
 def test_the_list_goes_on_after_a_restart(live):
     """A step that is up is not raised again after a restart, so its words come from the kept alerts."""
     c, hub = live

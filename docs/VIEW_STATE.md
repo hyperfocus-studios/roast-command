@@ -182,7 +182,8 @@ A cook busy with a slow forecast answers with the numbers from its last overview
       quiet probe, a lost probe, no meat reading, and the oven-ready note. Not on it: `info` notices, something that happened
       once (a failed command, the door question), a warning with no end the server knows, and battery-change questions (`radio.relink`).
     - Each is its notice, with the same `id` and `t`, plus `"age_s": number`, its age in real seconds, and `"silenced": true` once the alarm
-      was silenced on the server (it still holds). A step alert that is up when the server restarts is back on the list with the
+      was silenced on the server (it still holds). `"pending": true` means that its own notice has not gone out yet: it comes within a
+      second, with the sound, so a page does not show it from the list. A step alert that is up when the server restarts is back on the list with the
       same `id` and `t`; every other kind is raised anew while it holds.
     - `alerts_rev` goes up with every change of the list, also across a restart. A notice that is on the list has the number from when it
       was put there. A page ignores a list older than the newest it has, and takes down an alert only when a list **at least as new as that

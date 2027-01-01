@@ -112,7 +112,7 @@ function endAlerts(done) {
 const holds = (n, st) => n.pull_alarm ? n.pull_alarm === st.pull_alarm : !st.step_alerts || st.step_alerts.includes(n.step_alert);
 // The cook's list of active alerts (#561), from its State or an `alerts` message. An alert on this page that is not on a list
 // at least as new as itself is over. One on the list that this page does not have was raised while it was away: it comes as a
-// notice with its age, so without sound, for this page's own cook only.
+// notice with its age, so without sound, for this page's own cook only. Not a `pending` one: its own notice, with the sound, is next.
 const listed = new Map();   // cook id -> the number of its newest list; an older list that comes late is ignored
 const nid = n => n.id + '|' + n.t;
 function setAlerts(cook, rev, list) {
@@ -125,7 +125,7 @@ function setAlerts(cook, rev, list) {
     view.notices = view.notices.filter(n => !gone.includes(n));
     emit('over');
   }
-  if (view.state?.cook_id === cook) for (const a of list) if (!view.notices.some(n => nid(n) === nid(a))) handle({ type: 'notice', ...a });
+  if (view.state?.cook_id === cook) for (const a of list) if (!a.pending && !view.notices.some(n => nid(n) === nid(a))) handle({ type: 'notice', ...a });
 }
 const overByState = st => endAlerts(n => n.cook_id === st.cook_id && !holds(n, st) && T(st.now) >= T(n.t));
 

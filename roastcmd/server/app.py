@@ -173,6 +173,7 @@ class Slot:
         self.predicting = False
         self.steps_failed = False
         self.alerts_rev = session.active[0]   # the newest list of active alerts sent to the pages
+        self.told = {(a["id"], a["t"]) for a in session.active[1]}   # the active alerts whose own notice has gone out (or did before a restart)
         self.pushing = False
         # after an undo the pages need the whole reading history again: nothing else takes a reading off them (#649)
         self.resend = False      # the next push is a snapshot, not a state
@@ -791,7 +792,8 @@ class Hub:
         about, now = self._about(sl), time.monotonic()
         return {"alerts_rev": rev, "alerts": [
             {**{k: v for k, v in a.items() if k not in ("about", "at")}, "id": f"{sl.cid}/{a['id']}", **about,
-             "alerts_rev": rev, "age_s": round(max(0.0, now - a["at"]), 1)} for a in alerts]}
+             "alerts_rev": rev, "age_s": round(max(0.0, now - a["at"]), 1),
+             **({} if (a["id"], a["t"]) in sl.told else {"pending": True})} for a in alerts]}
 
     def _radio_block(self, cook_id: str | None = None) -> dict[str, Any]:
         """The radio, with its open battery-change questions (see `_questions`)."""
@@ -1079,6 +1081,8 @@ class Hub:
         for n in notices:
             m = dumps(n)
             self.broadcast({False: m, True: m}, everyone=True)
+            if n.get("alerts_rev") is not None and (of := self.slots.get(n["cook_id"])):
+                of.told = {*of.told, (n["id"].partition("/")[2], n["t"])}
             if n["type"] == "notice_over":
                 self._overs.append(n)
             if n["type"] != "silenced":   # that ends no alert, and may name none
@@ -1089,6 +1093,7 @@ class Hub:
             active = sl.session.active
             if active[0] != sl.alerts_rev:
                 sl.alerts_rev = active[0]
+                sl.told = sl.told & {(a["id"], a["t"]) for a in sl.session.active[1]}   # forget the ones that are over
                 m = self._alerts_message(sl, active)
                 self.broadcast({False: m, True: m}, everyone=True)
         if roster:
