@@ -561,10 +561,36 @@ def test_two_cooks_with_one_profile_never_share_a_name(live, labels, lbs, want):
     assert len(set(names)) == 2 and all(n.endswith(f" ({PR})") for n in names)
     for name, tag, cid in zip(names, want or (), ids):
         assert name == f"{tag or 'Cook ' + cid} ({PR})"
-    other = start(c, LOIN)   # a cook with another name keeps it, and changes nothing here
+    start(c, LOIN)           # a cook with another name keeps it, and changes nothing here
     assert _names(c, hub) == [*names, "Top loin, low and slow"]
     hub.close(ids[1])        # alone again: the plain name
-    assert _names(c, hub) == [PR, "Top loin, low and slow"] and hub.slots[other].dirty
+    assert _names(c, hub) == [PR, "Top loin, low and slow"]
+
+
+def test_an_open_page_gets_its_new_name_when_a_same_named_cook_starts_or_closes(live, monkeypatch):   # #651
+    """The start or the close must send it: the 60 s heartbeat and the forecasts, which also send State, are off here."""
+    from roastcmd.server import app
+    c, hub = live
+    monkeypatch.setattr(app, "STATE_HEARTBEAT_S", float("inf"))
+    monkeypatch.setattr(hub, "_predict_due", lambda sl: False)
+
+    def told(ws, name):
+        late = threading.Timer(20, hub.notice, ("the page was not told",))   # fail then, not wait forever
+        late.start()
+        try:
+            m = wait_for(ws, lambda m: m["type"] == "notice" or m["type"] == "state" and m["state"]["cook_name"] == name)
+        finally:
+            late.cancel()
+        assert m["type"] == "state", m["text"]
+        poll(lambda: not any(sl.dirty or sl.pushing for sl in list(hub.slots.values())))   # nothing else is on its way
+
+    a = start(c, {**RIB, "label": "Rib 1"})
+    with c.websocket_connect("/ws?cook=" + a) as ws:
+        told(ws, PR)
+        b = start(c, {**RIB, "label": "Rib 2"})
+        told(ws, f"Rib 1 ({PR})")
+        hub.close(b)
+        told(ws, PR)
 
 
 def test_the_same_label_twice_falls_back_to_the_weight_or_the_id(live, monkeypatch):   # #651
