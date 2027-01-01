@@ -2044,6 +2044,26 @@ def test_undo_of_a_typed_reading_takes_it_off_every_open_page(browser, live, bef
     _close(screens + other)
 
 
+def test_an_undo_does_not_make_old_readings_look_new(browser, live):   # #649
+    from roastcmd.models import Phase, ProbeRole, Reading
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    s = hub.find(a)
+    now = s.now()
+    s.add_event(Phase.LOW_ROAST, now - timedelta(minutes=30))
+    s.ingest_reading(Reading(now - timedelta(minutes=10), "rib-1", ProbeRole.MEAT, 60, "sim"))
+    (page, problems), = _two_screens(browser, base, a, names=("",))
+    stale = "document.querySelector('#ann').textContent.includes('DATA STALE')"
+    post(f"/api/cooks/{a}/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 160}})
+    _shows(page, 160)
+    assert not page.evaluate(stale)
+    post(f"/api/cooks/{a}/command", {"cmd": "undo", "args": {}})
+    _shows(page, 60)
+    page.wait_for_function(stale, timeout=20000)
+    assert page.evaluate("import('/js/state.js').then(s => Date.now() - s.store.view.lastReadingRx)") > 9 * 60000
+    _close([(page, problems)])
+
+
 def test_silence_stops_a_step_alarm_on_every_screen(browser, live):   # #487
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]

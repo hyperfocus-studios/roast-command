@@ -206,8 +206,8 @@ A cook busy with a slow forecast answers with the numbers from its last overview
   `readings` and `state` go only to sockets of their cook, and to bare sockets while it is the
   only active cook.
 * Clients keep the reading history themselves: the snapshot, then appended `readings`
-  batches. Every later snapshot replaces it (a reconnect, or an undo: an undone reading must not stay on screen). Countdowns tick locally from
-  `now` plus the local time elapsed × `speed`.
+  batches. Every later snapshot replaces it (a reconnect, or an undo: an undone reading must
+  not stay on screen). Countdowns tick locally from `now` plus the local time elapsed × `speed`.
 
 ## State
 

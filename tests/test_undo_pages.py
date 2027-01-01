@@ -166,6 +166,33 @@ def test_a_reading_that_comes_during_the_undo_is_not_lost(live, monkeypatch):
         assert s.temps == [61]
 
 
+def test_the_snapshot_goes_before_the_forecast_also_when_a_state_is_on_its_way(live, monkeypatch):
+    c, hub = live
+    a = start(c, "a")
+    cmd(c, a, "reading", probe="m", temp_f=160)
+    sl, state, order = hub.slots[a], hub.state, []
+    wait(lambda: hub.find(a).prediction and not sl.predict_now and not sl.predicting)
+    made, go = threading.Event(), threading.Event()
+
+    def slow(include_readings=True, cook_id=None):
+        st = state(include_readings, cook_id)
+        order.append("snapshot" if include_readings else "state")
+        if not include_readings and not made.is_set():
+            made.set()
+            assert go.wait(20)
+        return st
+    predict = sl.session.predict
+    monkeypatch.setattr(hub, "state", slow)
+    monkeypatch.setattr(sl.session, "predict", lambda *x, **k: (order.append("forecast"), predict(*x, **k))[1])
+    assert made.wait(20)                           # a plain state, by the heartbeat
+    order.clear()
+    cmd(c, a, "undo")
+    time.sleep(0.6)
+    go.set()
+    wait(lambda: "forecast" in order)
+    assert "snapshot" in order[:order.index("forecast")]
+
+
 def test_an_undo_while_a_page_connects_reaches_it(live, monkeypatch):
     c, hub = live
     a = start(c, "a")

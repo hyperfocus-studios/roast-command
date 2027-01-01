@@ -966,7 +966,7 @@ class Hub:
             sl.dirty = sl.resend and not full   # an undo since this push was planned: a snapshot follows it
             sl.last_state = time.monotonic()
             if full:
-                with self._mx:   # those waiting to be sent are in the snapshot already, or undone; later ones follow it
+                with self._mx:   # those waiting to be sent will be in the snapshot, or are undone; later ones follow it (one may be in both)
                     sl.resend, sl.readings = False, []
             st = await asyncio.to_thread(self.state, full, sl.cid)
             if self.slots.get(sl.cid) is not sl:
@@ -1051,7 +1051,7 @@ class Hub:
             if sl.resend and sl.dirty and not sl.pushing:   # before the forecast, which can hold the cook's lock for seconds
                 sl.pushing = sl.resending = True
                 asyncio.create_task(self._push_state(sl))
-            if not sl.resending and self._predict_due(sl):
+            if not (sl.resending or sl.resend and sl.dirty) and self._predict_due(sl):   # not dirty: the snapshot failed, go on
                 sl.predicting, sl.predict_now = True, False
                 sl.last_pred_real, sl.last_pred_virtual = time.monotonic(), sl.session.now()
                 asyncio.create_task(self._predict(sl))
