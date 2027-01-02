@@ -5795,6 +5795,70 @@ def test_a_short_window_follows_alarms_large_text_and_the_larger_chart(browser, 
     page.close()
 
 
+# --- chart headings in a small window (#669, #670) ---
+# Text is measured as drawn and compared with its own box, its neighbors and its card.
+_HEADS_JS = """() => {
+    const box = e => e.getBoundingClientRect(), text = e => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); };
+    const meets = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    const inside = (r, c) => r.left >= c.left - 1 && r.right <= c.right + 1 && r.top >= c.top - 1 && r.bottom <= c.bottom + 1;
+    const q = s => document.querySelector(s), bad = [], items = [...document.querySelectorAll('#tlegend span')];
+    const title = document.createRange(); title.selectNode(q('.chart h2').firstChild);
+    const around = [['the title', title.getBoundingClientRect()], ['the button', box(q('#bigBtn'))], ['the plot', box(q('#tplot'))]];
+    items.forEach((e, i) => {
+        const t = text(e), name = e.textContent;
+        if (t.width > box(e).width + 1) bad.push(`${name}: ${t.width} px of text in ${box(e).width} px`);
+        if (!inside(t, box(q('.chart')))) bad.push(`${name} is outside its card`);
+        items.slice(i + 1).forEach(o => { if (meets(t, text(o))) bad.push(`${name} overlaps ${o.textContent}`); });
+        around.forEach(([what, r]) => { if (meets(t, r)) bad.push(`${name} overlaps ${what}`); });
+    });
+    if (q('.side2').offsetWidth) {
+        const t = text(q('#convS')), h = document.createRange(); h.selectNode(q('.side2 h2').firstChild);
+        if (!inside(t, box(q('.side2')))) bad.push('the forecast figure is cut off');
+        if (meets(t, h.getBoundingClientRect())) bad.push('the forecast figure overlaps its title');
+        if (meets(t, box(q('#eplot')))) bad.push('the forecast figure overlaps its plot');
+    }
+    for (const s of ['#tplot', '#eplot']) {
+        const e = q(s), svg = e.querySelector('svg');
+        if (e.offsetWidth && (e.clientHeight < 150 || !inside(box(svg), box(e.closest('.p'))))) bad.push(`${s} is too short or cut off`);
+    }
+    if (document.documentElement.scrollWidth > innerWidth) bad.push('the page is wider than the window');
+    return { bad, lines: new Set(items.map(e => Math.round(box(e).top))).size, figure: q('#convS').textContent, items: items.length };
+}"""
+HEAD_SIZES = [(1024, 600), (1280, 610), (1366, 650), (901, 600), (1280, 720), (1920, 1080), (3840, 2160), (390, 844)]
+
+
+@pytest.mark.parametrize("case", ["fixture", "long_names", "three_digits"])
+def test_the_chart_headings_are_whole_in_a_small_window(browser, site, case):
+    st = _state()
+    if case == "long_names":   # one with spaces, one without, and a third meat probe
+        meat = [p for p in st["probes"] if p["role"] == "meat"]
+        meat[1]["label"] = "Thick end near the bone"
+        st["probes"].insert(2, {**meat[1], "probe_id": "tp08s-3", "label": "Thickest_end_beside_the_rib_bone"})
+    if case == "three_digits":   # the widest forecast: 125 minutes each way
+        pull = datetime.fromisoformat(st["prediction"]["pull_time"])
+        for p in (st["prediction"], st["prediction_history"][-1]):
+            p.update(pull_time=pull.isoformat(), pull_time_lo=(pull - timedelta(minutes=125)).isoformat(),
+                     pull_time_hi=(pull + timedelta(minutes=125)).isoformat())
+    page = browser.new_page(viewport={"width": 1024, "height": 600}, timezone_id="America/Los_Angeles")
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
+    page.route("**/roast3d/roast3d.js", lambda r: r.abort())   # not under test, and slow to draw at 4K without a graphics card
+    page.goto(_url(site, "index.html"))
+    _ready(page, settle=False)
+    for big in (False, True):
+        if big:
+            page.click("#bigBtn")
+        for w, h in HEAD_SIZES:
+            page.set_viewport_size({"width": w, "height": h})
+            page.wait_for_timeout(200)
+            got = page.evaluate(_HEADS_JS)
+            assert not got["bad"], f"{w}x{h}, larger chart {big}: {got['bad']}"
+            assert got["items"] == (5 if case == "long_names" else 4)
+            assert got["figure"] == ("80% ±125 min" if case == "three_digits" else "80% ±13 min")
+            if w >= 1280 and case != "long_names":   # one line, so the plot keeps its height
+                assert got["lines"] == 1, f"{w}x{h}"
+    page.close()
+
+
 # --- review of #253: ages, a stopped radio, calm zeros, no page rebuild ---
 
 def test_probes_page_dims_an_old_probe_and_replaces_one_that_has_not_been_read_for_minutes(browser, site):
