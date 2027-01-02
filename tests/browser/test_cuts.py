@@ -1,5 +1,5 @@
-"""The cuts page (cuts.html, spike #576): the beef drawing opens a card on click and from the keyboard, works at phone width,
-lists the same cuts as the drawing, and shows a profile's own temperatures. Same setup as test_demo_scrub.py (fixture mode)."""
+"""The cuts page (cuts.html, spike #576): the list and the 3D model open a card on click and from the keyboard, at phone width
+too, and the card shows a profile's own temperatures. Same setup as test_demo_scrub.py (fixture mode)."""
 from __future__ import annotations
 
 import http.server
@@ -16,8 +16,10 @@ pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-URL = "/cuts.html?fixture=1&3d=0"   # the drawing; the 3D tests below use URL3D
-URL3D = "/cuts.html?fixture=1"
+URL = "/cuts.html?fixture=1"
+# A browser that cannot draw in 3D: the list and the card do the whole job. Most tests use it, because the model takes seconds to load here.
+NO_WEBGL = """const g = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (t, ...a) { return /webgl/.test(t) ? null : g.call(this, t, ...a); };"""
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
@@ -58,8 +60,13 @@ def _no_page_left_open(browser):
         context.close()
 
 
+CARD_TOP = "() => Math.round(document.getElementById('card').getBoundingClientRect().top)"
+
+
 def _open(browser, site, w=1280, h=900):
+    """The page with no 3D model, and the list of everything that went wrong on it."""
     page = browser.new_page(viewport={"width": w, "height": h})
+    page.add_init_script(NO_WEBGL)
     problems: list[str] = []
     page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
     page.on("console", lambda m: problems.append(f"console error: {m.text}") if m.type == "error" else None)
@@ -69,22 +76,40 @@ def _open(browser, site, w=1280, h=900):
     return page, problems
 
 
-def test_a_click_opens_the_card_for_that_section(browser, site):
+def _box(page):
+    """The height of the card with its border, and of the column it is in."""
+    return page.evaluate("['#card', '.cuts-draw'].map(s => document.querySelector(s).getBoundingClientRect().height)")
+
+
+def test_the_card_takes_no_space_until_a_section_opens_and_stays_a_live_region(browser, site):
     page, problems = _open(browser, site)
-    assert page.get_attribute("#card", "data-open") == ""
-    page.click("#chart .reg[data-id='rib']")
-    assert page.get_attribute("#card", "data-open") == "rib"
+    assert page.get_attribute("#card", "data-open") == "" and page.inner_html("#card") == ""
+    assert _box(page) == [0, 0]
+    # still rendered: a screen reader announces what arrives only in a live region that was there before
+    assert page.get_attribute("#card", "aria-live") == "polite"
+    assert page.evaluate("(s => s.display !== 'none' && s.visibility === 'visible')(getComputedStyle(document.getElementById('card')))")
+    page.click("#list button[data-id='rib']")
+    assert page.get_attribute("#card", "data-open") == "rib" and page.inner_text("#card h2").lower() == "rib"
     assert "Rib-eye steak" in page.inner_text("#card h2 + ul")
-    assert page.get_attribute("#chart .reg[data-id='rib']", "aria-expanded") == "true"
-    page.click("#chart .reg[data-id='rib']")   # a second click closes it
-    assert page.get_attribute("#card", "data-open") == ""
+    assert min(_box(page)) > 120
+    page.mouse.click(1270, 300)   # a press outside closes it
+    assert page.get_attribute("#card", "data-open") == "" and _box(page) == [0, 0]
     page.close()
     assert not problems, problems
 
 
+def test_a_press_outside_closes_the_card_and_leaves_the_focus_where_the_press_went(browser, site):
+    page, _ = _open(browser, site)
+    page.click("#list button[data-id='rib']")
+    page.click("#search")
+    assert page.get_attribute("#card", "data-open") == ""
+    assert page.evaluate("document.activeElement.id") == "search"
+    page.close()
+
+
 def test_the_keyboard_opens_a_card_and_escape_closes_it_and_gives_focus_back(browser, site):
     page, _ = _open(browser, site)
-    page.focus("#chart .reg[data-id='chuck']")
+    page.focus("#list button[data-id='chuck']")
     assert page.get_attribute("#card", "data-open") == ""   # focus alone opens nothing
     page.keyboard.press("Enter")
     assert page.get_attribute("#card", "data-open") == "chuck"
@@ -94,35 +119,22 @@ def test_the_keyboard_opens_a_card_and_escape_closes_it_and_gives_focus_back(bro
     page.keyboard.press("Tab")
     page.keyboard.press("Space")
     assert page.get_attribute("#card", "data-open") == "rib"
-    page.close()
-
-
-def test_hover_with_a_mouse_shows_the_card_and_leaving_hides_it(browser, site):
-    page, _ = _open(browser, site)
-    page.hover("#chart .reg[data-id='flank']")
-    assert page.get_attribute("#card", "data-open") == "flank"
-    page.mouse.move(2, 2)
-    assert page.get_attribute("#card", "data-open") == ""
-    page.close()
-
-
-def test_the_list_and_the_drawing_have_the_same_sections_and_cuts(browser, site):
-    page, _ = _open(browser, site)
-    drawn = page.eval_on_selector_all("#chart .reg", "els => els.map(e => e.dataset.id)")
-    listed = page.eval_on_selector_all("#list section", "els => els.map(e => e.dataset.id)")
-    assert drawn == listed and len(drawn) == 9
-    for sid in drawn:
-        in_list = page.eval_on_selector_all(f"#list section[data-id='{sid}'] li", "els => els.map(e => e.dataset.cut)")
-        page.click(f"#list button[data-id='{sid}']")   # the list opens the same card
-        in_card = page.eval_on_selector_all("#card li[data-cut]", "els => els.map(e => e.dataset.cut)")
-        assert in_list == in_card, sid
+    page.focus("#card a")   # from inside the card, which goes away
+    page.keyboard.press("Escape")
+    assert page.evaluate("document.activeElement.dataset.id") == "rib"
+    page.fill("#search", "picanha")   # from the search: the section the cut is in
+    page.click("#found button")
+    assert page.locator("#list .picked").count() == 1
+    page.keyboard.press("Escape")
+    assert page.evaluate("document.activeElement.dataset.id") == "sirloin"
+    assert page.locator(".picked").count() == 0
     page.close()
 
 
 def test_a_cut_with_a_profile_shows_the_profiles_own_temperatures_and_one_without_says_so(browser, site):
     page, _ = _open(browser, site)
     catalog = json.loads((ROOT / "web/fixtures/profiles.json").read_text())["profiles"]
-    page.click("#chart .reg[data-id='rib']")
+    page.click("#list button[data-id='rib']")
     prime = [p for p in catalog if p["cut"] == "prime_rib"]
     shown = page.eval_on_selector_all("#card [data-profile]", "els => els.map(e => [e.dataset.profile, e.innerText])")
     assert [s[0] for s in shown] == [p["id"] for p in prime]
@@ -140,10 +152,9 @@ def _group(page, name):
 def test_every_cut_the_app_plans_sits_in_some_animal_and_pork_shows_its_profile(browser, site):
     page, _ = _open(browser, site)
     catalog = json.loads((ROOT / "web/fixtures/profiles.json").read_text())["profiles"]
-    assert page.is_hidden("#other")   # nothing is left off every chart
+    assert page.is_hidden("#other")   # every cut is in a section
     page.click("#animals button[data-animal='pork']")
-    assert page.is_visible("#chart")
-    page.click("#chart .reg[data-id='pork-loin']")
+    page.click("#list button[data-id='pork-loin']")
     loin = next(p for p in catalog if p["cut"] == "pork_loin")
     text = page.inner_text("#card [data-profile]")
     assert f"Pull at {loin['pull_temp_f']:g}°F" in text
@@ -185,44 +196,28 @@ def test_the_page_ships_only_the_five_animals_with_a_model(browser, site):   # #
     page.close()
 
 
-def test_every_animal_has_a_drawing_or_a_list_and_every_region_and_cut_lines_up(browser, site):
+def test_every_section_of_every_animal_opens_a_card_with_the_cuts_of_the_list(browser, site):
     page, problems = _open(browser, site)
-    seen = set()
+    seen = {}
     for g, a in _tabs(page):
         _go(page, g, a)
-        listed = page.eval_on_selector_all("#list section", "els => els.map(e => e.dataset.id)")
-        assert listed and page.locator("#list li").count() > 0, a
-        assert page.is_visible("#chart") and page.is_visible("#placeholder") == (a != "beef"), a
-        ids = page.eval_on_selector_all("#chart .reg", "els => els.map(e => e.dataset.id)")
-        assert set(ids) == set(listed), (a, ids, listed)   # a polygon for every section, a section for every polygon
-        for sid in ids:   # every cut is in a section that opens a card
+        ids = page.eval_on_selector_all("#list section", "els => els.map(e => e.dataset.id)")
+        for sid in ids:
             page.click(f"#list button[data-id='{sid}']")
-            assert page.locator("#card li[data-cut]").count() == page.locator(f"#list section[data-id='{sid}'] li").count(), sid
-        seen.add(a)
-    assert seen == {"beef", "pork", "lamb", "chicken", "turkey"}
+            cuts = [page.eval_on_selector_all(f"{at} li[data-cut]", "els => els.map(e => e.dataset.cut)") for at in (f"#list section[data-id='{sid}']", "#card")]
+            assert cuts[0] and cuts[0] == cuts[1], (a, sid)
+        seen[a] = len(ids)
+    assert seen == {"beef": 9, "pork": 6, "lamb": 7, "chicken": 5, "turkey": 5}
     page.close()
     assert not problems, problems
 
 
-def test_the_birds_have_their_own_silhouettes(browser, site):
-    page, _ = _open(browser, site)
-    _group(page, "poultry")
-    marks = {}
-    for a in ("chicken", "turkey"):
-        page.click(f"#animals button[data-animal='{a}']")
-        marks[a] = page.inner_html("#regions")
-    assert len(set(marks.values())) == 2
-    page.close()
-
-
-def test_whole_animals_are_a_control_and_a_list_entry_with_a_card_and_no_facts(browser, site):
+def test_whole_animals_are_a_list_entry_with_a_card_and_no_facts(browser, site):
     page, _ = _open(browser, site)
     for a, sid, name in (("pork", "pork-whole", "Whole pig"), ("lamb", "lamb-whole", "Whole lamb")):
         _go(page, "meat", a)
         assert page.locator(f"#list section[data-id='{sid}'] li").inner_text().strip() == name
-        reg = page.locator(f"#chart .reg[data-id='{sid}']")
-        assert reg.get_attribute("tabindex") == "0" and reg.get_attribute("role") == "button"
-        reg.focus()
+        page.focus(f"#list button[data-id='{sid}']")
         page.keyboard.press("Enter")
         assert page.get_attribute("#card", "data-open") == sid
         card = page.inner_text("#card")
@@ -265,8 +260,9 @@ def test_the_typed_names_hold_no_temperature_time_or_unwanted_seafood(browser, s
 def test_the_page_fits_a_phone_and_a_tap_opens_the_card_in_view(browser, site):
     page, problems = _open(browser, site, 390, 844)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.click("#chart .reg[data-id='short-loin']")
+    page.click("#list button[data-id='short-loin']")
     assert page.get_attribute("#card", "data-open") == "short-loin"
+    page.wait_for_function(f"(t => t >= 0 && t < 300)(({CARD_TOP})())")
     box = page.locator("#card").bounding_box()
     assert box["x"] >= 0 and box["x"] + box["width"] <= 390
     assert "Top loin roast" in page.inner_text("#card")
@@ -281,7 +277,6 @@ def test_the_page_fits_a_phone_in_every_group_and_animal(browser, site):
         _go(page, g, a)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (g, a)
         assert page.evaluate("[...document.querySelectorAll('#groups button, #animals button')].every(b => b.getBoundingClientRect().right <= innerWidth)"), (g, a)
-        assert page.evaluate("(() => { const r = document.querySelector('#chart').getBoundingClientRect(); return r.width === 0 || r.right <= innerWidth })()"), (g, a)
     page.close()
     assert not problems, problems
 
@@ -299,9 +294,8 @@ def test_every_cut_on_the_page_has_a_small_valid_picture_and_it_shows_in_the_car
         assert re.search(r'<svg[^>]*viewBox="0 0 96 96"', text) and not re.search(r"<script|\son\w+=|href=|<image|<foreignObject| id=", text, re.I), i
     assert {f.stem for f in (ROOT / "web/img/cuts").glob("*.svg")} == set(ids)   # no file without a cut
     page.wait_for_function("document.querySelectorAll('#list .pic svg').length === document.querySelectorAll('#list .pic').length")
-    page.click("#chart .reg[data-id='rib']")
+    page.click("#list button[data-id='rib']")
     page.wait_for_function("document.querySelectorAll('#card .pic svg').length === 5")
-    assert "Placeholder" not in page.inner_text("#card")
     assert page.get_attribute("#card [data-cut-id='beef-rib-eye-steak'] .pic", "aria-label") == "Picture of rib-eye steak"
     assert page.get_attribute("#card [data-cut-id='beef-prime-rib-roast'] .pic", "aria-label") == "Picture of prime rib roast"
     assert page.get_attribute("#card [data-cut-id='beef-prime-rib-roast'] .pic", "data-pic") == "beef-prime-rib-roast"   # a cut with a profile uses its file too
@@ -313,11 +307,12 @@ def test_a_missing_picture_file_falls_back_to_a_generic_one_without_breaking_the
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)))
+    page.add_init_script(NO_WEBGL)
     page.route("**/img/cuts/beef-back-ribs.svg", lambda r: r.fulfill(status=404, body=""))
     page.route("**/img/cuts/beef-rib-eye-steak.svg", lambda r: r.fulfill(status=200, content_type="image/svg+xml", body="<svg onload='window.hit=1'><script>window.hit=1</script></svg>"))
     page.goto(site + URL)
     page.wait_for_selector("body[data-ready='1']")
-    page.click("#chart .reg[data-id='rib']")
+    page.click("#list button[data-id='rib']")
     page.wait_for_function("document.querySelectorAll('#card .pic svg').length === 5")
     assert page.locator("#card [data-cut-id='beef-back-ribs'] .pic svg path").count() == 1   # the generic picture
     assert page.evaluate("window.hit") is None   # a file's script never runs
@@ -356,15 +351,16 @@ def _click_label(page, name, **how):
 
 def _open3d(browser, site, w=1280, h=900, **ctx):
     page = browser.new_page(viewport={"width": w, "height": h}, **ctx)
-    page.goto(site + URL3D)
+    page.goto(site + URL)
     page.wait_for_selector("body[data-ready='1']")
     return page
 
 
-def test_beef_shows_the_3d_model_in_place_of_the_drawing_and_a_click_opens_the_card(browser, site):
+def test_beef_shows_the_3d_model_and_a_click_opens_the_card(browser, site):
     page = _open3d(browser, site)
     _wait3d(page)
-    assert page.is_visible("#model3d") and page.is_hidden("#chart")
+    assert page.is_visible("#model3d")
+    assert page.evaluate("document.querySelector('.cuts-draw').getBoundingClientRect().height === document.getElementById('view3d').getBoundingClientRect().height")   # no box or gap under it
     assert page.locator("#view3d button").count() > 0   # the 3D labels are buttons
     _click_label(page, "Sirloin")   # the whole animal names its sections
     assert page.get_attribute("#card", "data-open") == "sirloin"
@@ -400,9 +396,6 @@ def test_a_drag_to_turn_the_3d_model_does_not_close_the_card(browser, site):
     page.mouse.up()
     assert page.get_attribute("#card", "data-open") == "sirloin"
     page.close()
-
-
-CARD_TOP = "() => Math.round(document.getElementById('card').getBoundingClientRect().top)"
 
 
 def test_on_a_phone_a_tap_on_the_model_brings_the_card_into_view_under_it(browser, site):
@@ -449,7 +442,7 @@ def test_a_cut_found_in_the_search_lights_up_in_the_card_the_list_and_the_model(
 
 def test_a_cut_without_a_safe_temperature_still_names_the_check_and_never_a_number(browser, site):
     page, _ = _open(browser, site)
-    page.click("#chart .reg[data-id='rib']")
+    page.click("#list button[data-id='rib']")
     text = page.inner_text("#card [data-profile]")
     assert "Before carving, check the thickest part with a thermometer you trust." in text and "must read" not in text and "Safe" not in text
     page.close()
@@ -467,31 +460,26 @@ def test_plan_this_cut_opens_that_cuts_profile_on_the_setup_page(browser, site):
     page.close()
 
 
-def test_the_drawing_is_named_for_its_animal_and_the_page_asks_for_planner_times_only_for_the_open_card(browser, site):
-    page = browser.new_page(viewport={"width": 1280, "height": 900})
-    page.goto(site + URL)
-    page.wait_for_selector("body[data-ready='1']")
-    assert page.get_attribute("#chart", "aria-label") == "Beef sections"
-    page.click("#animals button[data-animal='lamb']")
-    assert page.get_attribute("#chart", "aria-label") == "Lamb sections" and page.evaluate("document.querySelector('#chart title').textContent") == "Lamb sections"
-    page.close()
+def test_the_page_asks_for_planner_times_only_for_the_open_card(browser, site):
     # live mode asks the planner: nothing on load, then only the profiles of the card that is opened
     page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.add_init_script(NO_WEBGL)
     asked = []
     page.route("**/api/plan_preview**", lambda r: (asked.append(r.request.url), r.fulfill(status=200, content_type="application/json", body='{"prior_minutes":{"p50":200}}'))[1])
     with open(ROOT / "web/fixtures/profiles.json") as f:
         profiles = f.read()
     page.route("**/api/profiles", lambda r: r.fulfill(status=200, content_type="application/json", body=profiles))
-    page.goto(site + "/cuts.html?3d=0")
+    page.goto(site + "/cuts.html")
     page.wait_for_selector("body[data-ready='1']")
     page.wait_for_timeout(500)
     assert asked == []
-    page.click("#chart .reg[data-id='rib']")
+    page.click("#list button[data-id='rib']")
     page.wait_for_function("document.querySelector('#card').textContent.includes('Estimated 3h 20m to the pull, for a')")
     rib = [p["id"] for p in json.loads(profiles)["profiles"] if p["cut"] == "prime_rib"]
     assert len(asked) == len(rib) and all(any(f"profile={i}" in u for u in asked) for i in rib)   # only that card's profiles, once each
-    page.click("#chart .reg[data-id='rib']")   # closing and opening again asks for nothing more
-    page.click("#chart .reg[data-id='rib']")
+    page.keyboard.press("Escape")   # closing and opening again asks for nothing more
+    assert page.get_attribute("#card", "data-open") == ""
+    page.click("#list button[data-id='rib']")
     page.wait_for_timeout(300)
     assert len(asked) == len(rib)
     page.close()
@@ -499,11 +487,12 @@ def test_the_drawing_is_named_for_its_animal_and_the_page_asks_for_planner_times
 
 def test_the_planners_time_arriving_keeps_the_marked_cut_and_the_focus(browser, site):   # #577 third review
     page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.add_init_script(NO_WEBGL)
     page.route("**/api/plan_preview**", lambda r: (time.sleep(0.4), r.fulfill(status=200, content_type="application/json", body='{"prior_minutes":{"p50":200}}'))[1])
     with open(ROOT / "web/fixtures/profiles.json") as f:
         profiles = f.read()
     page.route("**/api/profiles", lambda r: r.fulfill(status=200, content_type="application/json", body=profiles))
-    page.goto(site + "/cuts.html?3d=0")
+    page.goto(site + "/cuts.html")
     page.wait_for_selector("body[data-ready='1']")
     page.fill("#search", "tri-tip")
     page.click("#found button")
@@ -525,14 +514,15 @@ def test_escape_in_the_3d_view_gives_focus_to_a_name_in_the_model_not_the_top_of
     page.close()
 
 
-def test_the_list_still_has_every_cut_and_the_drawing_comes_back_on_request(browser, site):
+def test_escape_after_a_press_in_the_list_gives_focus_to_the_list_with_the_model_there_too(browser, site):
     page = _open3d(browser, site)
     _wait3d(page)
-    assert page.locator("#list li").count() > 25
-    page.click("#to2d")
-    assert page.is_visible("#chart") and page.is_hidden("#model3d") and page.locator("#view3d canvas").count() == 0
-    page.click("#to3d")
-    _wait3d(page)
+    page.focus("#list button[data-id='rib']")
+    page.keyboard.press("Enter")
+    page.keyboard.press("Escape")
+    assert page.get_attribute("#card", "data-open") == ""
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.activeElement.closest('#list')?.id + document.activeElement.dataset.id") == "listrib"
     page.close()
 
 
@@ -545,11 +535,11 @@ def test_every_animal_on_the_page_gets_the_viewer(browser, site):
     page.close()
 
 
-def test_reduced_motion_gets_the_still_model_not_the_drawing(browser, site):
+def test_reduced_motion_gets_the_still_model(browser, site):
     """#577 review: reduced motion hid the model with no way back to it, but the viewer has a still version of its own."""
     page = _open3d(browser, site, reduced_motion="reduce")
     _wait3d(page)
-    assert page.is_visible("#model3d") and page.is_hidden("#chart")
+    assert page.is_visible("#model3d")
     _click_label(page, "Sirloin", delay=100)   # and it still works
     assert page.get_attribute("#card", "data-open") == "sirloin"
     page.close()
@@ -558,38 +548,61 @@ def test_reduced_motion_gets_the_still_model_not_the_drawing(browser, site):
 def test_the_apps_own_reduced_motion_setting_gets_the_still_model_too(browser, site):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.add_init_script("try { localStorage.setItem('rc-motion', 'reduce'); } catch (e) {}")
-    page.goto(site + URL3D)
+    page.goto(site + URL)
     page.wait_for_selector("body[data-ready='1']")
     _wait3d(page)
     assert page.evaluate("document.documentElement.getAttribute('data-motion')") == "reduce"
-    assert page.is_visible("#model3d") and page.is_hidden("#chart")
+    assert page.is_visible("#model3d")
     page.close()
 
 
-def test_with_no_webgl_the_drawing_stays_and_the_page_does_not_offer_the_model(browser, site):
+def test_with_no_webgl_there_is_no_black_box_and_the_list_brings_the_card_into_view(browser, site):
+    page, problems = _open(browser, site)
+    for g, a in (("meat", "beef"), ("meat", "pork"), ("poultry", "turkey")):
+        _go(page, g, a)
+        assert page.is_hidden("#model3d") and _box(page) == [0, 0], a
+    page.click("#list button[data-id='bird-drumstick']")
+    _go(page, "meat", "beef")
+    page.click("#list button[data-id='flank']")   # far down the list: on a wide page too, the card is all that answers
+    assert page.get_attribute("#card", "data-open") == "flank"
+    page.wait_for_function(f"(t => t >= 0 && t < innerHeight - 100)(({CARD_TOP})())")
+    page.close()
+    assert not problems, problems
+
+
+def test_a_viewer_that_fails_leaves_no_black_box_and_the_next_animal_tries_again(browser, site):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
-    page.add_init_script("""const g = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (t, ...a) { return /webgl/.test(t) ? null : g.call(this, t, ...a); };""")
-    page.goto(site + URL3D)
+    page.add_init_script("""let fail = true; window.mend = () => { fail = false; };
+      const g = HTMLCanvasElement.prototype.getContext;   // the page's own check passes, the viewer, which asks with options, gets nothing
+      HTMLCanvasElement.prototype.getContext = function (t, ...a) { return fail && /webgl/.test(t) && a.length ? null : g.call(this, t, ...a); };""")
+    warned: list[str] = []
+    page.on("console", lambda m: warned.append(m.text))
+    page.goto(site + URL)
     page.wait_for_selector("body[data-ready='1']")
-    assert page.is_visible("#chart") and page.is_hidden("#model3d") and page.is_hidden("#to3d")
-    page.click("#animals button[data-animal='pork']")   # nor on another animal
-    assert page.is_visible("#chart") and page.is_hidden("#to3d")
-    page.click("#groups button[data-group='poultry']")
-    assert page.is_visible("#chart") and page.is_hidden("#to3d")
+    page.wait_for_selector("#model3d", state="hidden", timeout=30000)
+    assert any("3D view not available" in w for w in warned), warned
+    assert page.locator("#view3d > *").count() == 0 and _box(page) == [0, 0]
+    page.click("#list button[data-id='rib']")
+    assert page.get_attribute("#card", "data-open") == "rib"
+    page.evaluate("mend()")
+    page.click("#animals button[data-animal='lamb']")
+    _wait3d(page, "lamb")
+    assert page.is_visible("#model3d")
     page.close()
 
 
-def test_a_lost_3d_context_returns_to_the_drawing_and_the_button_tries_again(browser, site):
+def test_a_lost_3d_context_keeps_the_card_and_a_press_on_an_animal_brings_the_model_back(browser, site):
     page = _open3d(browser, site)
     _wait3d(page)
     _click_label(page, "Sirloin", delay=100)
     page.evaluate("document.querySelector('#view3d canvas').dispatchEvent(new Event('webglcontextlost', { cancelable: true }))")
-    assert page.is_visible("#chart") and page.is_hidden("#model3d") and page.locator("#view3d canvas").count() == 0
-    assert page.is_visible("#to3d")
-    page.click("#to3d")
+    assert page.is_hidden("#model3d") and page.locator("#view3d canvas").count() == 0
+    assert page.get_attribute("#card", "data-open") == "sirloin" and "Tri-tip roast" in page.inner_text("#card")
+    page.keyboard.press("Escape")   # opened in the model, which is gone: the list takes the focus
+    assert page.evaluate("document.activeElement.closest('#list')?.id + document.activeElement.dataset.id") == "listsirloin"
+    page.click("#animals button[data-animal='beef']")   # the same animal will do
     _wait3d(page)
-    assert page.is_visible("#model3d") and page.is_hidden("#chart")
+    assert page.is_visible("#model3d")
     page.close()
 
 
