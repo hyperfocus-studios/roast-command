@@ -440,6 +440,30 @@ def test_a_cut_found_in_the_search_lights_up_in_the_card_the_list_and_the_model(
     page.close()
 
 
+@pytest.mark.parametrize("then", ["Escape", "rib"])
+def test_a_model_that_arrives_late_does_not_reopen_a_cut_the_user_left(browser, site, then):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    held = []
+    page.route("**/roast3d/cuts3d.js", held.append)
+    page.goto(site + URL)
+    page.wait_for_selector("body[data-ready='1']")
+    page.fill("#search", "tri-tip")
+    page.click("#found button")
+    assert page.get_attribute("#card", "data-open") == "sirloin"
+    if then == "Escape":
+        page.keyboard.press("Escape")
+    else:
+        page.click(f"#list button[data-id='{then}']")
+    while not held:
+        page.wait_for_timeout(50)
+    held[0].continue_()
+    _wait3d(page)
+    page.wait_for_timeout(300)
+    assert page.get_attribute("#card", "data-open") == ("" if then == "Escape" else then)
+    assert page.locator(".picked").count() == 0
+    page.close()
+
+
 def test_a_cut_without_a_safe_temperature_still_names_the_check_and_never_a_number(browser, site):
     page, _ = _open(browser, site)
     page.click("#list button[data-id='rib']")

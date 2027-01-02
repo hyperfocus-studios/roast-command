@@ -82,10 +82,11 @@ function bringCard(from) {
   if (from === 'model' ? r.top > at : r.top < 0 || r.top > vh - 120) scrollBy({ top: r.top - at, behavior: reduced() ? 'auto' : 'smooth' });
 }
 let lastFrom = null;   // where the open card was asked for, 'model' or 'list' (the search too): Escape gives the focus back there
-function show(id, from) { open = id; drawCard(); viewer?.focus(id); if (from) bringCard(lastFrom = from); }
+// Both drop a found cut that still waits for the model: it would open its own section again when the model arrives.
+function show(id, from) { if (id !== open) markPicked(null); open = id; pendingCut = null; drawCard(); viewer?.focus(id); if (from) bringCard(lastFrom = from); }
 // `back`: where the keyboard focus goes. Without it the focus stays with what was pressed.
 function close(back) {
-  const had = open; open = null; drawCard(); markPicked(null); viewer?.focus(null);
+  const had = open; open = pendingCut = null; drawCard(); markPicked(null); viewer?.focus(null);
   if (!had || !back) return;
   if (back === 'model' && viewer) {   // the model's own section name, or focus on nothing drops to the top of the page
     requestAnimationFrame(() => { const b = [...$('view3d').querySelectorAll(`button[data-section="${had}"]`)].find(x => x.offsetParent) || [...$('view3d').querySelectorAll('button')].find(x => x.offsetParent); b?.focus(); });
