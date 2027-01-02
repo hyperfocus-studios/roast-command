@@ -67,15 +67,17 @@ function picker(boxes) {
   const say = (text, err) => { $('pickMsg').textContent = text; $('pickMsg').className = 'why' + (err ? ' err' : ''); };
   const picked = () => boxes.filter(b => b.box.checked);
   const allOn = () => all.length > 0 && all.every(b => b.box.checked);
-  let busy = false;
+  let going = null;   // the download under way, so that Cancel can stop it
   function show() {
     const n = picked().length;
     $('pickGo').textContent = n ? `Download ${n} cook${n === 1 ? '' : 's'}` : 'Download cooks';
-    $('pickGo').disabled = busy || !n;
+    $('pickGo').disabled = !!going || !n;
     $('pickAll').textContent = allOn() ? 'Select none' : 'Select all';
-    $('pickAll').disabled = !all.length;
+    $('pickAll').disabled = !!going || !all.length;
+    for (const b of boxes) b.box.disabled = !!going;
   }
   function mode(on) {
+    if (going) { going.abort(); going = null; }
     $('list').classList.toggle('picking', on);
     $('pickBar').hidden = !on; $('pickStart').parentElement.hidden = on;
     for (const b of boxes) { b.box.checked = false; if (on) b.link.removeAttribute('href'); else b.link.href = cookHref(b.c.id); }
@@ -97,17 +99,18 @@ function picker(boxes) {
   $('pickGo').addEventListener('click', async () => {
     if (FIXTURE) { say('Fixture mode: not downloaded'); return; }
     const sent = picked();
-    busy = true; show(); say('Preparing…');
+    const mine = going = new AbortController();
+    show(); say('Preparing…');
     try {
-      const r = await fetch('/api/cooks/export', { method: 'POST', headers: { 'X-Roast-Key': KEY, 'Content-Type': 'application/json' },
+      const r = await fetch('/api/cooks/export', { method: 'POST', signal: mine.signal, headers: { 'X-Roast-Key': KEY, 'Content-Type': 'application/json' },
         body: JSON.stringify({ cook_ids: sent.map(b => b.c.id) }) });
       if (r.ok) {
         await saveZip(r);
         const out = (r.headers.get('X-Roast-Skipped') || '').split(',').filter(Boolean).map(i => sent[i].name);   // places in the list sent
         say(out.length ? `Download started without ${out.join(', ')}: ${out.length === 1 ? 'it' : 'they'} could not be exported. The reason is in skipped.txt in the zip.` : 'Download started', out.length > 0);
       } else say(await refusal(r), true);
-    } catch (err) { say('Not downloaded: server unreachable', true); }
-    busy = false; show();
+    } catch (err) { if (going === mine) say('Not downloaded: server unreachable', true); }
+    if (going === mine) { going = null; show(); }
   });
 }
 

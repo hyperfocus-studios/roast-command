@@ -316,10 +316,13 @@ def export_cooks(store: CookStore, cids: Iterable[str], raw: bool = False, now: 
                 used.add(name.lower())
                 z.writestr(name, data)
                 done.append(cid)
+            # An id from a request can hold half a character pair, which UTF-8 can't.
+            lines = [f"{c}: {why}".encode("utf-8", errors="replace").decode("utf-8") for c, why in skipped]
             if skipped:
-                z.writestr(SKIPPED, "These cooks could not be exported:\n\n" + "".join(f"{c}: {why}\n" for c, why in skipped))
-        if not done:
-            raise ArchiveError("none of these cooks could be exported" + (f": {skipped[0][1]}" if len(skipped) == 1 else "")
+                z.writestr(SKIPPED, "These cooks could not be exported:\n\n" + "".join(f"{x}\n" for x in lines))
+        if not done:   # no zip, so no skipped.txt: say why here
+            more = f"; and {len(lines) - 5} more" if len(lines) > 5 else ""
+            raise ArchiveError(f"none of these cooks could be exported ({'; '.join(lines[:5])}{more})"
                                if skipped else "there are no finished cooks to export")
         f.seek(0)
         return Bundle(f, done, skipped)
@@ -605,7 +608,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if a.cmd == "export" and a.all:
             now = datetime.now().astimezone()
-            b = export_cooks(store, finished_cooks(store), raw=a.raw, now=now, with_names=not a.no_names)
+            try:
+                b = export_cooks(store, finished_cooks(store), raw=a.raw, now=now, with_names=not a.no_names)
+            except TooLarge:   # "choose fewer" is for the page: there is nothing to choose here
+                raise TooLarge(f"these cooks are over {MAX_BUNDLE // MB} MB together: {'leave out --raw, or ' if a.raw else ''}"
+                               "export them one at a time by COOK_ID") from None
             out = Path(a.out or bundle_name(now))
             with b.file, open(out, "xb") as f:
                 shutil.copyfileobj(b.file, f)

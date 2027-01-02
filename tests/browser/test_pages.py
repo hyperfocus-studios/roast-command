@@ -10356,3 +10356,24 @@ def test_several_cooks_download_and_a_skipped_one_is_named(browser, live_one_ove
     page.wait_for_function("document.querySelector('#pickMsg').textContent.startsWith('Download started without')")
     assert "skipped.txt" in page.inner_text("#pickMsg")
     page.close()
+
+
+def test_cancel_stops_a_download_of_several_cooks(browser, live_one_oven):
+    base, hub, _ = live_one_oven
+    _night_cook(hub)
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    held, saved = [], []
+    page.route("**/api/cooks/export", held.append)                 # the server is still making the zip
+    page.on("download", saved.append)
+    page.goto(f"{base}/debrief.html?key={LIVE_KEY}")
+    page.click("#pickStart")
+    page.click("#pickAll")
+    with page.expect_event("requestfailed"):
+        page.click("#pickGo")
+        page.wait_for_function("document.querySelector('#pickMsg').textContent === 'Preparing…'")
+        assert page.locator("#cooks input:not(:disabled)").count() == 0 and page.is_disabled("#pickAll")
+        page.click("#pickCancel")
+    page.click("#pickStart")
+    assert page.inner_text("#pickMsg") == "" and page.locator("#cooks input:disabled").count() == 0
+    assert len(held) == 1 and not saved
+    page.close()

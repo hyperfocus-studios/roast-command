@@ -345,7 +345,8 @@ python -m roastcmd.archive import FILE
 On a page: open the cook under Past cooks and use "Export this cook" (only with the control key). It always leaves out the crew's names and the raw radio log. There is no import button yet.
 
 For several cooks, tap "Select cooks" on the Past cooks list. The zip holds one zip per cook, and each of those imports by itself: unzip the
-outer one first. "Select all" and `--all` take the finished cooks recorded here, not imported ones. A cook that can't be exported is left
+outer one first. "Select all" and `--all` take the finished cooks recorded here, not imported ones.
+The page can't pick a cook it could not read; `--all` tries it and names it as skipped. A cook that can't be exported is left
 out, and `skipped.txt` in the zip says which and why. This is for sharing. To back up everything, copy the cooks folder.
 
 The server does the same with `GET /api/cooks/{id}/export`, `POST /api/cooks/export` (several) and `POST /api/cooks/import`, all with the

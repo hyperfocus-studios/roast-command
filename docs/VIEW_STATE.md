@@ -638,7 +638,7 @@ missing or can't be read is a 400 (and listed with a `problem`).
   time in the id, which does not say its time zone, sent as UTC: show it in UTC),
   `start` (roast in, or null), `cut_name`, `weight_lb`, `finished` (marked done), `phase`,
   `imported` (came from a zip, `archive.py`), `setup` (below, or null), `error_min` (below, or null) and `problem`: null, or why the cook's files could not be read.
-* `GET /api/cooks/{cook_id}/debrief` returns the same fields (without `error_min` and `problem`) plus:
+* `GET /api/cooks/{cook_id}/debrief` returns the same fields (without `imported`, `error_min` and `problem`) plus:
 
 | Field | What |
 |---|---|
