@@ -24,7 +24,7 @@ NOW = fx.at(16, 12)
 
 # What the engine forecast, and the times worked out from it. They move with every engine change and a little between
 # machines (#42), so only their fields are compared, not their values.
-FORECAST = {"prediction", "prediction_history", "schedule", "status", "pull_time", "dinner_ready_time", "peak_temp_f"}
+FORECAST = {"prediction", "prediction_history", "schedule", "status", "pull_time", "dinner_ready_time", "peak_temp_f", "ends_at", "rest_end"}
 
 
 def read(name):

@@ -40,6 +40,7 @@ from ..probe_names import first_word
 from ..radio import ASSIGNMENTS, RECEIVER_WORDS, UNASSIGNED, NameRefused, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_from_dict, plan_to_dict, reading_to_dict, roast_from_dict, roast_to_dict
+from ..steps import current_step
 from ..words import CHECK_PHASE, MARK_IN, skipped_events, skipped_readings
 from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
@@ -743,7 +744,8 @@ class Hub:
                 "cook_id": None, "cook_name": None, "phase": Phase.SETUP.value, "oven_setpoint_f": None,
                 "roast": None, "plan": None, "profile": None, "events": [], "prediction": None,
                 "prediction_history": [], "probes": [], "schedule": [], "radio": radio, "peak_temp_f": None,
-                "pull_alarm": None, "step_alerts": [], "alerts": [], "alerts_rev": 0, "moved_probes": [], "rest_oven": None, "cookers": {}}
+                "pull_alarm": None, "step_alerts": [], "alerts": [], "alerts_rev": 0, "moved_probes": [], "rest_oven": None,
+                "step": None, "cookers": {}}
         if include_readings:
             base["readings"] = []
         return base
@@ -780,7 +782,8 @@ class Hub:
                 moved_probes=[{"probe_id": m.probe_id, "t": m.t, "from_f": m.from_f, "to_f": m.to_f}
                               for m in s.probes_in_doubt(now).values()],
                 **self._alerts_of(sl, s.active_alerts(now)),
-                rest_oven=eng.rest_oven(now), cookers={} if imported else self.cookers.for_plan(eng.plan.cookers))
+                rest_oven=eng.rest_oven(now), step=current_step(eng, now, pred),
+                cookers={} if imported else self.cookers.for_plan(eng.plan.cookers))
             if include_readings:
                 base["readings"] = [reading_to_dict(r) for r in eng.readings]
         return jsonable(base)

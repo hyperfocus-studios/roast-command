@@ -1003,6 +1003,17 @@ class CookEngine:
             return planned
         return max(planned, min(plan.dinner_time - timedelta(minutes=plan.sear_min), limit))
 
+    def heated_at(self, pull: datetime) -> datetime | None:
+        """When the rest and the planned preheat are both over, or None with no preheat marked. With no oven reading the
+        roast goes in then. Marking the preheat again restarts its timer (#299)."""
+        pre = self.latest_preheat()
+        return None if pre is None else max(self.rest_end(pull), pre + timedelta(minutes=self.plan.sear_preheat_min))
+
+    def sear_end(self) -> datetime | None:
+        """The planned end of the marked sear. Dinner moves with the clock once the sear runs over (#387), this does not."""
+        sear = self.phase_start(Phase.SEAR)
+        return None if sear is None else sear + timedelta(minutes=self.plan.sear_min)
+
     def heat_oven_at(self, pull: datetime) -> datetime | None:
         """When to heat the oven in a rest that is stretched for a later dinner, or None in a planned rest: the oven can
         then be heated from the pull on."""
@@ -1032,7 +1043,7 @@ class CookEngine:
         return {"ask": pull_ask(rest, plan.sear_oven_f, now_, heat_at, roasting), "rest_min": plan.rest_min,
                 "preheat_f": plan.sear_oven_f, "preheat": now_, "heat_at": None if now_ else heat_at.isoformat()}
 
-    def rest_oven(self, now: datetime) -> dict[str, str | bool | float | datetime | None] | None:
+    def rest_oven(self, now: datetime, then: datetime | None = None) -> dict[str, str | bool | float | datetime | None] | None:
         """What to do about the sear oven in the rest and the preheat, or None in any other phase, in the final rest
         after the sear, and for a cook with no sear.
 
@@ -1043,6 +1054,7 @@ class CookEngine:
         the rest is stretched for a later dinner: heat it at `heat_at`), "heat" (not there).
         `tent`: the planned rest is over and the roast is still waiting for dinner, so it should be under foil.
         `cool`: the rest is stretched so long that the roast will be cool at dinner (`_wait_cools`). The cook can move dinner earlier.
+        `then`: the answer for that later time, by the oven readings of `now`.
         """
         pull = self.phase_start(Phase.REST)
         if self.phase_at(now) not in (Phase.REST, Phase.SEAR_PREHEAT) or pull is None or not planner.has_sear(self.plan):
@@ -1050,17 +1062,18 @@ class CookEngine:
         if self.final_rest(now):
             return None
         end, heat_at = self.rest_end(pull), self.heat_oven_at(pull)
-        over = now >= end
-        pre = self.latest_preheat()
-        marked = pre is not None
+        t = then or now
+        over = t >= end
+        heated = self.heated_at(pull)
+        marked = heated is not None
         oven, oven_f, target = self.sear_oven(now)
-        # with no oven reading the alarm and the note go by the clock: the rest and the planned preheat (alerts "heated")
-        checked = over and (not marked or now >= pre + timedelta(minutes=self.plan.sear_preheat_min))
+        # with no oven reading the alarm and the note go by the clock: the rest and the planned preheat
+        checked = t >= (heated or end)
         step = "in" if oven == "hot" else "check" if oven == "unknown" and checked else "heating" if marked else (
-            "wait" if heat_at is not None and now < heat_at else "heat")
+            "wait" if heat_at is not None and t < heat_at else "heat")
         return {"step": step, "rest_over": over, "marked": marked, "target_f": target, "oven_f": oven_f,
                 "rest_end": end, "heat_at": heat_at,
-                "tent": heat_at is not None and not over and now >= pull + timedelta(minutes=self.plan.rest_min),
+                "tent": heat_at is not None and not over and t >= pull + timedelta(minutes=self.plan.rest_min),
                 "cool": heat_at is not None and not over and self._wait_cools(pull, end)}
 
     def _wait_cools(self, pull: datetime, end: datetime) -> bool:
@@ -1386,7 +1399,7 @@ class CookEngine:
             # no planned sear (an edited or imported plan): there is no time to run over
             over = 0.0 if sear is None else (now - sear).total_seconds() / 60 - plan.sear_min
             notes.append(Note(f"Searing: {max(1, int(over))} min over the planned time." if over > 0 else
-                              f"Searing: out at {clock(ready if sear is None else sear + timedelta(minutes=plan.sear_min))}.", "searing"))
+                              f"Searing: out at {clock(self.sear_end() or ready)}.", "searing"))
         else:
             notes.append(Note("Done. Enjoy!", "done"))
         mvt = None

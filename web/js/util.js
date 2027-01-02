@@ -118,8 +118,8 @@ export const notYetSafe = st => st.prediction?.safety === 'not_yet'
 
 // How the roast rests, for use after "rest" or "resting" (plans without the field rest uncovered).
 export const restStyle = plan => plan.rest_uncovered === false ? 'tented with foil' : 'uncovered';
-// In the rest, every meat probe reads the serving temperature now (the server's call): words for it, else ''.
-export const atServe = st => (st.phase === 'rest' && st.prediction?.fitted_params?.at_serve_temp ? `at the serving temperature (${Math.round(st.plan.serve_temp_f)}°F)` : '');
+// In the rest, every meat probe reads the serving temperature now (the server's call).
+export const atServe = st => st.phase === 'rest' && !!st.prediction?.fitted_params?.at_serve_temp;
 // The pull temperature in words. With a serving temperature the server works it out again all through the cook, so show the latest.
 export const pullTemp = plan => (plan.pull_temp_f == null ? '--' : Math.round(plan.pull_temp_f)) + '°F';
 // Is every cooker the cook names an oven? By its saved kind, or by its id when this server has no record of it.
@@ -175,14 +175,12 @@ export function phaseTimes(st) {
   if (t.done == null && t.sear != null) t.done = t.sear + (plan.sear_min ?? 10) * MIN;
   return { t, actual };
 }
-// The roast is on its final rest: it is resting and the server says the sear stands (CookEngine.final_rest).
-export const finalRest = (st, pt) => st.phase === 'rest' && hasSear(st.plan || {}) && pt.actual.sear != null
+// The roast is on its final rest, after the sear: the server's step says so. Older servers: it is resting and the sear stands.
+export const finalRest = (st, pt) => st.step ? st.step.name === 'final_rest' : st.phase === 'rest' && hasSear(st.plan || {}) && pt.actual.sear != null
   && pt.actual.sear <= T(st.now);   // not a sear marked a few minutes ahead
 // Words to put after an expected peak: it covers the rest only, so a cook with a sear ends hotter (#302). Not for a
 // cook marked done with no sear logged: it had none.
 export const peakLeavesOut = st => (hasSear(st.plan || {}) && (st.phase !== 'done' || phaseTimes(st).actual.sear != null) ? ' without the sear' : '');
-// The planned end of the sear. The schedule's done entry moves with the clock once the sear runs over (#387).
-export const searEnd = (st, pt) => (pt.t.sear == null ? null : pt.t.sear + ((st.plan || {}).sear_min ?? 10) * MIN);
 // When dinner is ready: the schedule's done entry (the actual time once served), else
 // prediction.dinner_ready_time. The server computes both the same way.
 export function readyTime(st) {
@@ -198,11 +196,10 @@ export function dinnerLine(st, dinner) {
   const buffer = ['setup', 'low_roast'].includes(st.phase) ? Math.round((st.plan || {}).buffer_min || 0) : 0;
   return `Dinner at ${ampm(dinner)}` + (buffer ? ` · ${buffer} min buffer` : '');
 }
-// Rest end: the server's answer, which waits for a later dinner (CookEngine.rest_end), else pull + rest_min (the sear
-// preheat may overlap the rest).
+// Rest end: the server's answer, which waits for a later dinner (CookEngine.rest_end), and not after the sear starts. Older servers: pull + rest_min.
 export function restEnd(st, pt) {
   const r = pt.t.rest; if (r == null) return null;
-  const e = T(st.rest_oven?.rest_end) ?? r + ((st.plan || {}).rest_min ?? 30) * MIN;
+  const e = T(st.step?.rest_end) ?? T(st.rest_oven?.rest_end) ?? r + ((st.plan || {}).rest_min ?? 30) * MIN;
   return pt.t.sear != null ? Math.min(e, pt.t.sear) : e;
 }
 // Meat probes are pulled before the sear: silence then is expected, not a fault.

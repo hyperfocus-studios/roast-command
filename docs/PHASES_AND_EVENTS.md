@@ -1,6 +1,6 @@
 # Phases and events: the design for #62, #63 and #71
 
-**Status: proposal, with the direction agreed in review.** Nothing here is built. `models.py`, `CONTRACT.md` and `docs/VIEW_STATE.md` change when the steps below are built, each in its own PR. The aim is to settle three related changes together, so the shared contract changes once instead of three times.
+**Status: proposal, with the direction agreed in review.** Only a part of #62 is built (see there). `models.py`, `CONTRACT.md` and `docs/VIEW_STATE.md` change when the steps below are built, each in its own PR. The aim is to settle three related changes together, so the shared contract changes once instead of three times.
 
 | Issue | Change |
 |---|---|
@@ -81,6 +81,9 @@ Values of `event_kind` (one list, `MARKER_KINDS`, in `models.py`):
 - **Order.** This PR comes first. #78 reads `event_kind` when it lands after this, and adapts if it lands before.
 
 ## #62: show the rest and the preheat as overlapping
+
+**Partly built (#561, part 3):** State `step` (`docs/VIEW_STATE.md` "The current step") says when the rest is due to end, in one place on the server, and
+the pages read it. Still to do: a rest that shows beside the preheat, and the recorded length of a rest that has ended.
 
 Add `state.rest`, worked out in one place on the server:
 

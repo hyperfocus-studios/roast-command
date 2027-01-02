@@ -162,6 +162,16 @@
   "alerts_rev": 0,
   "moved_probes": [],
   "rest_oven": null,
+  "step": {
+   "name": "rest",
+   "ends_at": "2026-12-24T17:55:00-08:00",
+   "rest_end": "2026-12-24T17:55:00-08:00",
+   "label": "Rest ends in",
+   "headline": "Rest until {2026-12-24T17:55:00-08:00}, then carve",
+   "detail": "Leave meat probe in. Before carving, check the thickest part with a thermometer you trust. It must read 145\u00b0F or higher. If the temperature stops rising before that, put the roast back in the oven.",
+   "line": "Resting tented with foil \u00b7 check for 145\u00b0F before carving",
+   "over": null
+  },
   "cookers": {},
   "readings": [
    {
@@ -1679,6 +1689,16 @@
   "alerts_rev": 0,
   "moved_probes": [],
   "rest_oven": null,
+  "step": {
+   "name": "rest",
+   "ends_at": "2026-12-24T17:55:00-08:00",
+   "rest_end": "2026-12-24T17:55:00-08:00",
+   "label": "Rest ends in",
+   "headline": "Rest until {2026-12-24T17:55:00-08:00}, then carve",
+   "detail": "Leave meat probe in. Before carving, check the thickest part with a thermometer you trust. It must read 145\u00b0F or higher. If the temperature stops rising before that, put the roast back in the oven.",
+   "line": "Resting tented with foil \u00b7 check for 145\u00b0F before carving",
+   "over": null
+  },
   "cookers": {},
   "readings": [
    {
@@ -3468,6 +3488,16 @@
   "alerts_rev": 0,
   "moved_probes": [],
   "rest_oven": null,
+  "step": {
+   "name": "done",
+   "ends_at": null,
+   "rest_end": "2026-12-24T17:45:00-08:00",
+   "label": "Served",
+   "headline": "Ready to carve",
+   "detail": "Only one spot was checked.",
+   "line": "Ready to carve. Only one spot was checked.",
+   "over": null
+  },
   "cookers": {},
   "readings": [
    {

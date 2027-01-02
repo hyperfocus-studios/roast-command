@@ -18,6 +18,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `roastcmd/profiles.py` | lead | Cook profiles: the only place a method's defaults are written down |
 | `roastcmd/physics.py`, `oven.py`, `fit.py`, `planner.py`, `engine.py`, `spikes.py`, `safecheck.py`, `store.py`, `sim.py`, `backtest.py`, `profile_check.py`, `cli.py` | engine agent | Core engine + manual-entry CLI |
 | `roastcmd/presim.py`, `presim_stories.py`, `server/simulation_routes.py` | engine agent, server agent | Simulations on the setup page: simulated cooks of a plan, what each story in `scenarios/stories/` does to one, and who may run them (`docs/SERVER.md` "Simulations"). They save nothing |
+| `roastcmd/steps.py` | engine agent, server agent | The current step of a cook: its name, when it ends and its words, sent as State `step` (`docs/VIEW_STATE.md` "The current step"). Its times are the engine's, which the alerts use too |
 | `roastcmd/probe_names.py` | server agent | What the pages, alerts and engine notes call a probe: its label, or a name without one |
 | `roastcmd/ingest/` | ingest agent | `rtl_433` reader → `Reading` objects |
 | `assets/` | blender agent | 3D models, their build scripts and the spec (`ROAST_MODEL.md`) |
@@ -115,4 +116,4 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 - Forecast accuracy of a cook is one number: `debrief.debrief(store, cook_id)["accuracy"]["error_min"]`, the signed error
   (forecast minus actual, minutes) of the last forecast made at or before halfway between roast in and the logged pull.
   It reads the forecasts shown on the day, and is None without a pull. The debrief is computed when opened, never saved.
-- Server <-> browser: see `docs/VIEW_STATE.md`.
+- Server <-> browser: see `docs/VIEW_STATE.md`. The server works out the current step and writes its words (#561): a page shows them and does not work them out again.

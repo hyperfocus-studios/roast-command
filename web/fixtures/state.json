@@ -497,6 +497,16 @@
  "alerts_rev": 0,
  "moved_probes": [],
  "rest_oven": null,
+ "step": {
+  "name": "low_roast",
+  "ends_at": "2026-12-24T17:58:46.125300-08:00",
+  "rest_end": "2026-12-24T18:28:46.125300-08:00",
+  "label": "Pull from oven in",
+  "headline": null,
+  "detail": "",
+  "line": null,
+  "over": null
+ },
  "cookers": {},
  "readings": [
   {

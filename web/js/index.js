@@ -1,10 +1,9 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY, SCRUB, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions, drawMoved, bindMoved } from './commands.js';
-import { pullTemp, atServe, peakLeavesOut, MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, allOvens, hm, ampm, hms, clock, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, alarmNotes, noteList, pullDue, pullNow, pullCount, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, finalRest, searEnd, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName, PHASE_NAME, isMarker } from './util.js';
-import { oneSpot } from './words.js';
+import { pullTemp, atServe, peakLeavesOut, MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, allOvens, hm, ampm, hms, clock, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, alarmNotes, noteList, pullDue, pullCount, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, finalRest, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, hasSear, roastName, phaseName, PHASE_NAME, isMarker } from './util.js';
 import { lookFor } from './looks.js';
-import { restOvenText } from './rest-oven.js';
+import { stepAt } from './step.js';
 import { initAlerts, soundKey, placeKey } from './alerts.js';
 import { mountNav, setHere } from './nav.js';
 import { initBanners, initResultsButton } from './banners.js';
@@ -89,28 +88,25 @@ const ST = {
 // While the readings are under a safe minimum the safe temperature stays next to it (`said`: the text already has it).
 const expectedPeak = (st, said = false) => st.peak_temp_f == null ? '' : ` · expected peak <span class="v">${f0(st.peak_temp_f)}°F</span>${peakLeavesOut(st)}`
   + (notYetSafe(st) && !said ? ` · must reach ${f0(st.profile.safe_temp_f)}°F first` : '');
-const doneLine = P => { const one = oneSpot(P.fitted_params?.one_spot); return one ? `Ready to carve. ${one}` : 'Carve and enjoy'; };
+// What is over the clock, what it counts to, and the line under it. The step and its words are the server's (step.js); the
+// pull time and the expected peak are figures, and stay here.
 function countTarget(d) {
-  const { phase, pt, pull, P, plan } = d;
+  const { phase, pt, pull, P, plan, st } = d, s = stepAt(st, d.now), line = esc(s.line);
   switch (phase) {
-    case 'setup': return ['Not in the oven yet · est. ' + roastName(plan).toLowerCase(), null, `Pull at ${ampm(pull)} <span>if it goes in now</span>`];
-    case 'low_roast': if (pullDue(P)?.since) return ['Pull is due · check the meat', pull, `Due since <span class="v">${ampm(T(pullDue(P).since))}</span> <span>(estimated) at</span> ${pullTemp(plan)}`];
-      return [pullNow(P) ? 'Pull from oven now' : 'Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${pullTemp(plan)}`];
-    case 'rest': if (finalRest(d.st, pt)) return ['Sear is done', null, d.st.profile?.safe_temp_f ? `Check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : 'Carve when you are ready'];
-      if (hasSear(plan)) { const end = restEnd(d.st, pt), r = restOvenText(d.st, end); return [r.label, end, r.line + expectedPeak(d.st)]; }
-      if (atServe(d.st)) return ['Ready · planned rest ends in', restEnd(d.st, pt), `Carve now: ${atServe(d.st)} · check with a thermometer you trust`];
-      return ['Rest ends in', restEnd(d.st, pt), `Resting ${restStyle(plan)} · ` + (d.st.profile?.safe_temp_f ? `check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : 'then carve and serve') + expectedPeak(d.st, true)];
-    case 'sear_preheat': return ['Roast back in for the sear in', pt.t.sear, (d.st.rest_oven ? restOvenText(d.st, pt.t.sear).line : `Oven heating to ${f0(plan.sear_oven_f)}°F`) + expectedPeak(d.st)];
-    case 'sear': { const end = searEnd(d.st, pt) ?? T(P.dinner_ready_time);
-      return [end != null && V.now() > end ? 'Sear time is up' : 'Out of the oven in', end, `Searing at ${f0(plan.sear_oven_f)}°F · ${f0(plan.sear_min)} min`]; }
-    case 'done': return ['Served', null, (notYetSafe(d.st) ? `Check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : doneLine(P))
-      + (pt.actual.sear == null ? expectedPeak(d.st, true) : '')];
-    default: return ['--', null, '--'];
+    case 'setup': return [s.label, null, `Pull at ${ampm(pull)} <span>if it goes in now</span>`];
+    case 'low_roast': return [s.label, s.end, pullDue(P)?.since ? `Due since <span class="v">${ampm(T(pullDue(P).since))}</span> <span>(estimated) at</span> ${pullTemp(plan)}`
+      : `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${pullTemp(plan)}`];
+    case 'rest': if (s.name === 'final_rest' || atServe(st)) return [s.label, s.end, line];
+    // falls through
+    case 'sear_preheat': return [s.label, s.end, line + expectedPeak(st, !hasSear(plan))];
+    case 'done': return [s.label, null, line + (pt.actual.sear == null ? expectedPeak(st, true) : '')];
+    default: return [s.label || '--', s.end, line || '--'];
   }
 }
 function renderHero(d) {
   const { P, lo, hi, pull, latest, dinner, phase } = d;
   const [lbl, , sub] = countTarget(d);
+  renderHero.said = lbl + sub;
   $('countL').textContent = lbl;
   $('pullat').innerHTML = sub;
   const showBand = lo != null && hi != null && ['setup', 'low_roast'].includes(phase);
@@ -566,7 +562,8 @@ function tick() {
   $('wall').textContent = clock(n);
   if (!st || !st.cook_id) return;
   const d = { ...derive() };
-  const [, target] = countTarget(d);
+  const [lbl, target, sub] = countTarget(d);
+  if (renderHero.said && lbl + sub !== renderHero.said) renderHero(d);   // the step ended between two messages
   const P = d.P;
   if (d.phase === 'done') $('count').textContent = 'DONE';
   else if (d.phase === 'setup') $('count').textContent = P.pull_time && P.computed_at ? hms((T(P.pull_time) - T(P.computed_at)) / 1000) : '-:--:--';

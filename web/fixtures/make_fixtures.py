@@ -37,11 +37,12 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from roastcmd.engine import CookEngine  # noqa: E402
-from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast  # noqa: E402
+from roastcmd.models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast  # noqa: E402
 from roastcmd.profiles import catalog, display_info, plan_for  # noqa: E402
 from roastcmd.server.app import Hub, jsonable  # noqa: E402
 from roastcmd.server.demo import SimRadio  # noqa: E402
 from roastcmd.session import CookSession  # noqa: E402
+from roastcmd.steps import current_step  # noqa: E402
 from roastcmd.store import CookStore, plan_to_dict, reading_to_dict, roast_to_dict  # noqa: E402
 
 TZ = timezone(timedelta(hours=-8))
@@ -199,6 +200,7 @@ def dc(o) -> dict:
 
 ALL_READ = readings_between(IN_T, END_T)
 PREDICT_CACHE: dict[datetime, dict] = {}
+FORECASTS: dict[datetime, Prediction] = {}   # the same, before to_dict()
 
 
 def engine_at(now: datetime) -> CookEngine:
@@ -218,7 +220,8 @@ def predict(now: datetime) -> dict | None:
         return PREDICT_CACHE[now]
     if now < SETUP_T:
         return None
-    p = engine_at(now).predict(now).to_dict()
+    FORECASTS[now] = engine_at(now).predict(now)
+    p = FORECASTS[now].to_dict()
     PREDICT_CACHE[now] = p
     return p
 
@@ -283,7 +286,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
              "cook_name": None, "phase": None, "oven_setpoint_f": None, "roast": None, "plan": None, "profile": None, "events": [],
              "prediction": None, "prediction_history": [], "probes": [], "schedule": [],
              "radio": radio(False, None),
-             "peak_temp_f": None, "pull_alarm": None, "step_alerts": [], "alerts": [], "alerts_rev": 0, "moved_probes": [], "rest_oven": None, "cookers": {}}
+             "peak_temp_f": None, "pull_alarm": None, "step_alerts": [], "alerts": [], "alerts_rev": 0, "moved_probes": [], "rest_oven": None, "step": None, "cookers": {}}
         if with_readings:
             s["readings"] = []
         return s
@@ -301,7 +304,8 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
         "probes": probes(now),
         "schedule": schedule(now, pred),
         "radio": radio(ph != Phase.SETUP, iso(last_pkt[-1].t) if last_pkt else None),
-        "peak_temp_f": pred["fitted_params"].get("peak_temp_f") if pred else None, "pull_alarm": None, "step_alerts": [], "alerts": [], "alerts_rev": 0, "moved_probes": [], "rest_oven": oven and {k: iso(v) for k, v in oven.items()}, "cookers": {},
+        "peak_temp_f": pred["fitted_params"].get("peak_temp_f") if pred else None, "pull_alarm": None, "step_alerts": [], "alerts": [], "alerts_rev": 0, "moved_probes": [], "rest_oven": oven and {k: iso(v) for k, v in oven.items()},
+        "step": jsonable(current_step(engine_at(now), now, FORECASTS.get(now))), "cookers": {},
     }
     if with_readings:
         s["readings"] = [reading_to_dict(r) for r in ALL_READ if r.t <= now]

@@ -11,6 +11,7 @@ CHECK_CENTER = "Check center with a thermometer and enter reading."
 CHECK_BEFORE_PULL = "Check center with another thermometer before you pull."
 MOVED = "Probe move suspected."
 PULL = "Pull roast now and mark it pulled."
+LEAVE_PROBE = "Leave meat probe in."
 SEAR = "Take meat probe out, put roast in oven, and mark the sear."
 RADIO_STOPPED = "Check that rtl_433 is installed, then restart the server."
 STALLED = "If the temperature stops rising before that, put the roast back in the oven."
@@ -87,19 +88,29 @@ def pull_ask(rest: str, sear_f: float | None, heat_now: bool, heat_at: datetime 
     return f"{text} Turn oven to {sear_f:.0f} F at {clock(heat_at)}."
 
 
-def preheat_at(target_f: float, t: datetime) -> str:
-    return f"Heat oven to {target_f:.0f} F at {clock(t)}."
+def preheat_at(target_f: float, when: datetime | str) -> str:
+    """`when`: a time, or for a step on the pages the text that stands for one (roastcmd/steps.py)."""
+    return f"Heat oven to {target_f:.0f} F at {when if isinstance(when, str) else clock(when)}."
+
+
+def tent_short(uncovered: bool) -> str:
+    return f"{'Tent roast' if uncovered else 'Keep roast tented'} with foil"
 
 
 def tent(uncovered: bool, cool: bool = False) -> str:
     """For a rest that has run past the planned one to wait for dinner. `uncovered`: how the plan rests the roast.
     `cool`: the cool-roast line comes with it and gives the reason."""
-    return f"{'Tent roast' if uncovered else 'Keep roast tented'} with foil until the sear.{'' if cool else ' It cools while it waits for dinner.'}"
+    return f"{tent_short(uncovered)} until the sear.{'' if cool else ' It cools while it waits for dinner.'}"
 
 
-def cool_by(dinner: datetime) -> str:
-    """For a wait that leaves the roast cool: the cook can choose to eat sooner."""
-    return f"To serve roast warmer, move dinner earlier. It will be cool by {clock(dinner)}."
+def cool_by(dinner: datetime | str) -> str:
+    """For a wait that leaves the roast cool: the cook can choose to eat sooner. `dinner`: as `when` in `preheat_at`."""
+    return f"To serve roast warmer, move dinner earlier. It will be cool by {dinner if isinstance(dinner, str) else clock(dinner)}."
+
+
+def one_spot_line(one_spot: str | None) -> str:
+    """Done, on a cut with two spots that did not both reach the safe temperature (VIEW_STATE `one_spot`), else ""."""
+    return {"one": "Only one spot was checked.", "maybe": "Only one spot may have been checked."}.get(one_spot or "", "")
 
 
 def sear_when(target: str) -> str:

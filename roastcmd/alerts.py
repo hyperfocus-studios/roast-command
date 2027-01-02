@@ -259,9 +259,8 @@ class Kitchen:
 def step_dues(eng: CookEngine) -> dict[str, datetime]:
     """Kind -> the earliest time it can be due, for the steps whose phases are marked."""
     plan, due = eng.plan, {}
-    sear = eng.phase_start(Phase.SEAR)
-    if sear is not None:
-        due["sear-out"] = sear + timedelta(minutes=plan.sear_min)
+    if (sear_end := eng.sear_end()) is not None:
+        due["sear-out"] = sear_end
     pre = eng.phase_start(Phase.SEAR_PREHEAT)
     pull = eng.phase_start(Phase.REST) or pre
     if pull is None:
@@ -271,10 +270,9 @@ def step_dues(eng: CookEngine) -> dict[str, datetime]:
     due["rest-over"] = due["sear-in"] = rest_end   # with no oven reading it waits for "heated"
     due["preheat-missed"] = max(rest_end, first)
     due["preheat"] = max(rest_end - timedelta(minutes=plan.sear_preheat_min), first)
-    last_pre = eng.latest_preheat()   # marking the preheat again restarts its timer (#299)
-    if last_pre is not None:
-        due["heated"] = max(rest_end, last_pre + timedelta(minutes=plan.sear_preheat_min))   # not an alert: the planned preheat is over too
-        due["oven-late"] = due["heated"] + timedelta(minutes=OVEN_LATE_MIN)
+    if (heated := eng.heated_at(pull)) is not None:
+        due["heated"] = heated   # not an alert: the planned preheat is over too
+        due["oven-late"] = heated + timedelta(minutes=OVEN_LATE_MIN)
     return due
 
 
