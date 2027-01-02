@@ -51,24 +51,31 @@ If a release turns out bad, run **Release yank** (see below). The fix is always 
    - Create it under the organization (Organization settings > Developer settings > GitHub Apps > New). Name
      for the organization, not this repository (say `Roast Command Mess Sergeant`; names are unique across GitHub and become the
      bot's login, `roast-command-mess-sergeant[bot]`). The App can serve other repositories of the organization, but each one needs its own
-     install, its own `release-app` environment and its own ruleset bypass. The key is the same everywhere, so rotate it
+     install and its own `release-app` environment. The key is the same everywhere, so rotate it
      in every repository. Homepage the organization or this repository, **untick Webhook > Active**, "Where can this be installed":
      **Only on this account**.
    - Repository permissions: **Contents** read and write, **Pull requests** read and write, **Issues** read and write,
-     **Actions** read and write, **Metadata** read. Nothing else.
+     **Metadata** read. Nothing else (no step uses Actions, and not Workflows). Each job asks for a token with only what it
+     uses: Release tag, contents; Release after, contents, pull requests and issues.
    - Generate a private key (it downloads a `.pem`), then install the App on this repository only.
    - Settings > Environments > New environment `release-app`: no reviewers, Deployment branches "Selected branches and
      tags": `master`. Add the secret `RELEASE_APP_PRIVATE_KEY` (the whole `.pem`) to that environment. Add the **variable**
-     `RELEASE_APP_ID` (the App ID, not secret) under Settings > Secrets and variables > Actions > Variables.
-   - Rulesets: in **Protect master** add the App under Bypass list with "**For pull requests only**". Not "always": it
-     must not push to master. Leave **Protect release tags** as it is, unless its tag push is refused (then add the App there).
+     `RELEASE_APP_ID` (the App ID, not secret) under Settings > Secrets and variables > Actions > Variables. Make the
+     environment before the first run: GitHub creates `release-app` with no protection if a workflow names it first.
+   - Rulesets: **do not** put the App on the bypass list of **Protect master**. GitHub's auto-merge ignores a bypass (only a
+     direct merge call uses it), so it would not remove the approval, and it would let the App's token merge past every rule,
+     the four checks included. The App opens the pull request, so either maintainer approves it: one click per release.
+     Leave **Protect release tags** as it is, unless its tag push is refused (then add the App there).
    - Delete the `.pem` from your machine once it is stored. If a person who had the key leaves, generate a new key and
      remove the old one (the App's settings page).
    Without `RELEASE_APP_ID` the workflows use `RELEASE_TOKEN`, then the workflow's own token, as before. With the App: Release
-   tag pushes the tag as the App (which starts Release), Release after opens the bump pull request as the App (which starts
-   its checks and lets auto-merge go ahead without a person's approval), and it turns on auto-merge only when the pull
-   request changes nothing but `roastcmd/__init__.py` and `compose.yaml`. The explicit starts of Release verify and Release
-   after stay as a safety net.
+   tag pushes the tag as the App (a tag push starts Release), Release after opens the bump pull request as the App (which
+   starts its own checks), and it turns on auto-merge only when the pull request changes nothing but `roastcmd/__init__.py`
+   and `compose.yaml`; the pull request then waits for the one approval the ruleset asks for. **With the App the explicit
+   starts do not run** (the last job of Release and the last step of Release verify act only for a run started by the
+   workflow's own token), so Release verify and Release after start from the `workflow_run` triggers alone. If one does not
+   start, run it by hand with the tag: Actions > Release verify (or Release after) > Run workflow. Only the manual Tests and
+   Lint runs on the bump branch still happen.
 6. **The image must be public** (Packages > roast-command > Package settings > Visibility). Release verify pulls it
    with no login, on purpose.
 7. **The four required checks** named in `release.yml` and `release-tag.yml` (`pytest (windows-latest)`,

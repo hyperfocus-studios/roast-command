@@ -169,7 +169,7 @@ jobs:
 
   report:
     needs: [verify]
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || (startsWith(github.event.workflow_run.head_branch, 'v') && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.conclusion != 'skipped')) }}
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || (startsWith(github.event.workflow_run.head_branch, 'v') && github.event.workflow_run.conclusion != 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -215,7 +215,7 @@ jobs:
             fix="The tag \`$GIVEN_TAG\` exists and is never moved. If the cause was not in the code (a runner or a registry error), re-run the failed jobs of the run that failed. Otherwise run **Release yank** on \`$GIVEN_TAG\` (it puts \`:latest\` and \`:X.Y\` back on the last good image), then **Release hotfix start** for the next patch. If Release yank refuses because the release or the image does not exist, Release stopped before it moved any image tag: there is nothing to put back, so go straight to **Release hotfix start**."
           fi
           if [ "$RELEASE_RESULT" != success ]; then
-            gh issue comment "$number" --body "The Release workflow **failed** on \`$GIVEN_TAG\`: ${RELEASE_RUN_URL:-$RUN_URL}. $fix"
+            gh issue comment "$number" --body "The Release workflow **failed or was cancelled** (a job may have run out of time) on \`$GIVEN_TAG\`: ${RELEASE_RUN_URL:-$RUN_URL}. $fix"
             exit 1
           fi
           if [ "$VERIFY_RESULT" != success ]; then
