@@ -178,6 +178,45 @@ def test_the_names_stay_clear_of_the_animal_and_each_other_through_the_sway(brow
     page.close()
 
 
+# the hovered name, where it is in each of 12 frames
+STILL = """async id => {
+    const b = document.querySelector(`.cut-labels button[data-id='${id}']`), seen = new Set();
+    for (let i = 0; i < 12; i++) { await new Promise(r => requestAnimationFrame(r)); seen.add(b.style.transform); }
+    return [b.matches(':hover'), seen.size];
+}"""
+
+
+@pytest.mark.parametrize("animal", ["beef", "pork", "lamb", "chicken", "turkey"])
+def test_a_name_stays_under_the_pointer_and_a_click_picks_that_cut(browser, site, animal):
+    """A lit piece moves out a little. Its name must not follow: Rib roast and Baby back ribs traded rows under the pointer."""
+    page = _open(browser, site, f"noplay&animal={animal}", 640, 480, reduced_motion="reduce")
+    page.wait_for_function(SETTLED)
+    for i in page.evaluate("viewer.cuts.map(c => c.id)"):
+        r = page.locator(f".cut-labels button[data-id='{i}']").bounding_box()
+        x, y = r["x"] + r["width"] / 2, r["y"] + r["height"] / 2
+        page.mouse.move(x, y)
+        assert page.evaluate(STILL, i) == [True, 1], i
+        page.mouse.down()
+        page.mouse.up()
+        assert page.evaluate("viewer.state.selected") == i
+        page.evaluate("viewer.select(null)")
+        page.mouse.move(2, 478)
+    page.close()
+
+
+def test_the_names_keep_their_rows_through_the_sway(browser, site):
+    page = _open(browser, site, "noplay&animal=beef", 640, 480)
+    page.wait_for_function(SETTLED)
+    page.evaluate("""() => { const raf = requestAnimationFrame;
+        window.orders = new Set(); viewer.setAutoRotate(true);
+        const look = () => { orders.add([...document.querySelectorAll('.cut-labels button')].filter(b => b.offsetParent)
+            .map(b => [b.dataset.id, b.getBoundingClientRect()]).sort((p, q) => p[1].top - q[1].top || p[1].left - q[1].left).map(p => p[0]).join()); raf(look); };
+        raf(look); }""")
+    page.wait_for_timeout(10000)     # past one end of the sway (4.5 s) and through the middle
+    assert page.evaluate("orders.size") == 1
+    page.close()
+
+
 RED_AT_THE_RIBS = """async id => {
     viewer.select(id);
     await new Promise(r => requestAnimationFrame(r));

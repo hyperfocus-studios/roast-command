@@ -287,7 +287,8 @@ export function createCuts(container, animal, opts = {}) {
     }
     const clip = S.clip != null, e = S.apart, lit = S.hover || wholeOf[S.sel] || [], sway = S.focus ? 0.16 : 0.30;
     if (o.autoRotate && !clip && !S.reduced && !drag && !lit.length && performance.now() > S.until) S.spin += dt;
-    stage.rotation.y = (clip ? CLIP.yaw(f) : S.yaw) + sway * Math.sin(S.spin * 0.35);          // sways: the labels stay readable
+    S.mid = clip ? CLIP.yaw(f) : S.yaw;
+    stage.rotation.y = S.mid + sway * Math.sin(S.spin * 0.35);          // sways: the labels stay readable
 
     for (const { id, section } of CUTS) {
       const l = looks[id], off = (S.sel && !wholeOf[S.sel].includes(id)) || (S.focus && S.focus !== section);
@@ -299,8 +300,9 @@ export function createCuts(container, animal, opts = {}) {
       setC(l.seam, WHITE, l.dim * (1 + l.k));
     }
     for (const p of pieces) {
-      const c = S.cuts * (1 + (p.ghost ? 0 : 0.25 * looks[p.id].k));
-      p.g.position.set(p.sOff[0] * e + p.off[0] * c, p.side * (p.sOff[1] * e + p.off[1] * c), p.sOff[2] * e + p.off[2] * c);
+      const place = (to, c) => to.set(p.sOff[0] * e + p.off[0] * c, p.side * (p.sOff[1] * e + p.off[1] * c), p.sOff[2] * e + p.off[2] * c);
+      place(p.rest ||= new THREE.Vector3(), S.cuts);
+      place(p.g.position, S.cuts * (1 + (p.ghost ? 0 : 0.25 * looks[p.id].k)));      // a lit piece comes out a little further
       p.holo.forEach(h => { h.visible = clip && f < 82; });
     }
     ghostWire.opacity = 0.5 - 0.22 * e;
@@ -334,7 +336,12 @@ export function createCuts(container, animal, opts = {}) {
     placeLabels(clip ? CLIP.marks(f) : S.cuts);
     if (composer) composer.render(); else renderer.render(scene, camera);
   }
-  const px = (p, x, y, z) => { v.set(x, y, z).applyMatrix4(p.g.matrixWorld).project(camera); return [(v.x + 1) / 2 * S.W, (1 - v.y) / 2 * S.H]; };
+  const toPx = () => { v.project(camera); return [(v.x + 1) / 2 * S.W, (1 - v.y) / 2 * S.H]; };
+  // Names are placed from where a piece rests, not from where it goes when lit: a name must not move away from the pointer that is on it.
+  const px = (p, x, y, z) => { v.set(x, y, z).add(p.rest).applyMatrix4(root.matrixWorld); return toPx(); };
+  const pxLit = (p, c) => { v.copy(c).applyMatrix4(p.g.matrixWorld); return toPx(); };
+  // and their order from the middle of the sway, so that two names side by side do not keep trading places
+  const UP = new THREE.Vector3(0, 1, 0), midX = (p, c) => { v.copy(c).add(p.rest); v.set(v.x, v.z, -v.y).applyAxisAngle(UP, S.mid); return toPx()[0]; };
   // The upper cuts are named in rows above the animal and the lower ones below it, spread so that no two names overlap.
   function placeLabels(show) {
     layer.style.visibility = show > 0.6 ? 'visible' : 'hidden'; layer.style.opacity = Math.max(0, (show - 0.6) / 0.4);
@@ -348,9 +355,10 @@ export function createCuts(container, animal, opts = {}) {
     if (view.over && !S.focus) for (const p of pieces) if (p.ghost) hiY = Math.min(hiY, px(p, (p.box.min.x + p.box.max.x) / 2, 0, p.box.max.z)[1]);   // a head or tail that stands up
     for (const up of [true, false]) {
       const row = live.filter(l => l.up === up).map(l => {
-        const ps = (l.one ? l.of.slice(0, 1) : l.of).map(p => { const c = p.box.getCenter(new THREE.Vector3()); return px(p, c.x, c.y, c.z); });
-        return { l, x: ps.reduce((s, p) => s + p[0], 0) / ps.length, y: ps.reduce((s, p) => s + p[1], 0) / ps.length, w: (l.w ||= l.b.offsetWidth) + 8, h: l.b.offsetHeight };
-      }).sort((a, b) => a.x - b.x);
+        const ps = (l.one ? l.of.slice(0, 1) : l.of).map(p => { const c = p.box.getCenter(new THREE.Vector3()); return [px(p, c.x, c.y, c.z)[0], ...pxLit(p, c), midX(p, c)]; });
+        const [x, toX, toY, order] = [0, 1, 2, 3].map(k => ps.reduce((s, p) => s + p[k], 0) / ps.length);      // toX, toY: the end of its line
+        return { l, x, toX, toY, order, w: (l.w ||= l.b.offsetWidth) + 8, h: l.b.offsetHeight };
+      }).sort((a, b) => a.order - b.order);
       if (!row.length) continue;
       const lanes = Math.ceil(row.reduce((s, r) => s + r.w, 0) / (S.W * 0.86)), step = row[0].h + 5, room = row[0].h / 2 + 5 + (lanes - 1) * step, gap = 26;
       const lineY = up ? Math.max(room, hiY - gap) : Math.min(S.H - room, loY + gap);
@@ -362,9 +370,9 @@ export function createCuts(container, animal, opts = {}) {
         [...rs].reverse().forEach(r => { r.cx = Math.min(edge - r.w / 2, r.cx); edge = r.cx - r.w / 2; });
         rs.forEach(r => { r.cy = lineY + (up ? -1 : 1) * lane * step; });
       }
-      for (const { l, x, y, cx, cy, h } of row) {
+      for (const { l, toX, toY, cx, cy, h } of row) {
         l.b.style.transform = `translate(${cx.toFixed(1)}px,${cy.toFixed(1)}px) translate(-50%,-50%)`;
-        l.line.setAttribute('d', `M${cx.toFixed(1)} ${(cy + (up ? h : -h) / 2).toFixed(1)}L${x.toFixed(1)} ${y.toFixed(1)}m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0`);
+        l.line.setAttribute('d', `M${cx.toFixed(1)} ${(cy + (up ? h : -h) / 2).toFixed(1)}L${toX.toFixed(1)} ${toY.toFixed(1)}m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0`);
         l.line.setAttribute('stroke', S.sel === l.id ? '#ffb02e' : '#26ffe6');
       }
     }
