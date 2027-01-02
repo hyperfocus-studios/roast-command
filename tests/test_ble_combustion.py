@@ -12,6 +12,7 @@ import pytest
 from roastcmd import ble_bridge as bb
 from roastcmd.ingest import ble_combustion as cb
 from roastcmd.ingest.rtl433 import ProbeAssignment, ProbeMap, parse_line
+from roastcmd.models import ProbeRole
 
 T = datetime(2027, 1, 2, 12, 0, tzinfo=timezone.utc)
 RAW = [500, 520, 560, 640, 900, 1800, 2400, 2800]   # T1..T8: 5, 6, 8, 12, 25, 70, 100, 120 C
@@ -48,8 +49,37 @@ def test_the_picked_sensors_and_the_battery_bit():
     a = cb.decode(packet(status=0b10_01_010_1))   # ambient T7, surface T5, core T3, battery low
     assert (a.core, a.surface, a.ambient, a.battery_low) == (2, 4, 6, True)
     obj = json.loads(cb.to_line(a, T, -60.0))
-    assert (obj["temperature_1_C"], obj["temperature_2_C"], obj["temperature_3_C"]) == (8, 100, 25)
+    assert (obj["temperature_1_C"], obj["temperature_2_C"]) == (8, 100)
     assert (obj["core_sensor"], obj["ambient_sensor"], obj["surface_sensor"]) == (3, 7, 5) and len(obj["sensors_c"]) == 8
+
+
+def test_the_surface_is_logged_but_is_not_a_probe_that_could_count_as_a_second_spot():
+    obj = json.loads(cb.to_line(cb.decode(packet()), T))
+    assert [k for k in obj if k.startswith("temperature_")] == ["temperature_1_C", "temperature_2_C"] and obj["surface_sensor"] == 4
+
+
+def test_when_the_core_pick_changes_the_line_follows_it_and_says_which_sensor():
+    a, b = (json.loads(cb.to_line(cb.decode(packet(status=s)), T)) for s in (0b000_0, 0b011_0))
+    assert (a["core_sensor"], a["temperature_1_C"]) == (1, 5) and (b["core_sensor"], b["temperature_1_C"]) == (4, 12)
+
+
+def test_a_serial_with_a_leading_zero_survives_saving_the_probe_list(tmp_path):
+    line = cb.to_line(cb.decode(packet(serial="10000001")), T)   # 01000010
+    pm = ProbeMap([ProbeAssignment("Combustion", "01000010", 1, "c", ProbeRole.MEAT)])
+    pm.save(tmp_path / "probes.json")
+    assert [len(parse_line(line, m)) for m in (pm, ProbeMap.load(tmp_path / "probes.json"))] == [1, 1]
+
+
+def test_too_hot_sensors_are_logged_and_said_once():
+    p = bytearray(packet())
+    p[21] = 0b1000_0001   # T8 is the top bit, T1 the lowest
+    out, logs = listen([[bytes(p)] * 3])
+    assert out[0]["overheating"] == [1, 8] and [s for s in logs if "too hot" in s] == ["Combustion probe 1000ABCD: too hot at sensor T1, T8"]
+
+
+def test_a_long_silence_is_said_once():
+    _, logs = listen([[], [], []])
+    assert sum("Scanning again" in s for s in logs) == 1
 
 
 def test_the_simulators_encoder_writes_the_same_bytes():

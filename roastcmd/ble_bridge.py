@@ -153,6 +153,7 @@ class CombustionLines:
         self.emit, self.log, self.every = emit, log, every
         self.spacers: dict[str, Spacer] = {}
         self.low: set[str] = set()
+        self.hot: set[str] = set()
 
     def __call__(self, data: bytes, rssi: float | None) -> bool:
         """Takes one advertisement's manufacturer data; True if it came from a probe."""
@@ -165,6 +166,9 @@ class CombustionLines:
         if a.battery_low and a.serial not in self.low:
             self.low.add(a.serial)
             self.log(f"Combustion probe {a.serial}: battery low")
+        if a.overheating and a.serial not in self.hot:
+            self.hot.add(a.serial)
+            self.log(f"Combustion probe {a.serial}: too hot at sensor {', '.join(f'T{n}' for n in a.overheating)}")
         line = cb.to_line(a, _now(), rssi)
         if line is not None and self.spacers[a.serial].due():   # an Instant Read packet must not use up the turn
             self.emit(line)
@@ -177,7 +181,7 @@ async def run_combustion(emit: Callable[[str], None], bleak=None, stop: asyncio.
     """Listen for Combustion probes until `stop` is set. It never connects."""
     bleak = bleak or ble_survey._bleak()
     stop = stop or asyncio.Event()
-    lines, last, tries = CombustionLines(emit, log, every), [0.0], 0
+    lines, last, tries, quiet = CombustionLines(emit, log, every), [0.0], 0, False
 
     def on_advert(_device, adv) -> None:
         data = adv.manufacturer_data.get(cb.COMPANY_ID)
@@ -189,9 +193,11 @@ async def run_combustion(emit: Callable[[str], None], bleak=None, stop: asyncio.
         try:
             async with bleak.BleakScanner(on_advert):
                 last[0], tries = time.monotonic(), 0
+                begun = last[0]
                 while not stop.is_set() and time.monotonic() - last[0] < stale_s:
                     await asyncio.sleep(min(0.5, stale_s))
-            if not stop.is_set():
+            said, quiet = quiet and last[0] == begun, True   # said once per silence, not at every scan
+            if not stop.is_set() and not said:
                 log(f"no Combustion probe heard for {stale_s:g} s: is it out of its charger and close? Scanning again")
         except Exception as e:   # Bluetooth switched off, for example: say it and try again
             wait = backoff[min(tries, len(backoff) - 1)]

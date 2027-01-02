@@ -337,7 +337,7 @@ class ProbeAssignment:
 
     def to_dict(self) -> dict[str, Any]:
         id_out: Any = self.id
-        if id_out is not None and id_out.lstrip("-").isdigit():
+        if id_out is not None and id_out.lstrip("-").isdigit() and str(int(id_out)) == id_out:   # "01000010" must keep its zero
             id_out = int(id_out)
         return {
             "model": self.model,

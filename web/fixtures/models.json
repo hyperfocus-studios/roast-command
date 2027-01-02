@@ -24,10 +24,10 @@
   "model": "Combustion",
   "name": "Combustion Predictive Thermometer",
   "band": "2.4 GHz",
-  "probes": 3,
+  "probes": 2,
   "battery_reported": false,
   "tested": "untested",
-  "note": "One probe with eight sensors, Bluetooth. Experimental bridge: it only listens, so the maker's app can stay open. Probe 1 is the core, 2 the air next to the meat, 3 the surface."
+  "note": "One probe with eight sensors, Bluetooth. Experimental bridge: it only listens, so the maker's app can stay open. Probe 1 is the core, 2 the air next to the meat."
  },
  {
   "transport": "rtl_433",

@@ -89,15 +89,20 @@ In `probes.json`, map the numbers you want. The serial number is eight hex digit
 |---|---|
 | 1 | Core: the sensor the thermometer takes for the middle of the meat (T1 to T6) |
 | 2 | Ambient: the sensor it takes for the air (T5 to T8) |
-| 3 | Surface: the sensor it takes for the surface of the meat (T4 to T7) |
 
-- **The thermometer picks the sensors, and can change its mind in a cook.** Core can then step to another depth. Each line in the
-  raw log holds all eight sensors (`sensors_c`) and the three picks.
+- **It measures one spot in the meat.** The surface sensor is not offered as a probe, because it would count as a second spot.
+  Before serving, check other spots with a separate thermometer.
+- **The thermometer picks the core sensor, and can change it in a cook.** The meat reading then steps to another depth:
+  - A step up can be marked as a moved probe. Its readings then do not count for the safe temperature until you check with a
+    separate thermometer.
+  - A step down after the safe temperature was reached does not take that message back. Check with a separate thermometer.
+- Each line in the raw log holds all eight sensors (`sensors_c`), the sensors picked for core, surface and ambient, and any sensor
+  the probe reports as too hot. The bridge also prints a too-hot sensor once.
 - **Ambient is the air right next to the meat**, which can be cooler than the oven. Use a separate oven probe if you have one.
 - **Instant Read sends no cook readings**, because only the tip is measured then.
 - **Battery:** the probe reports only "low" or not. The bridge prints "battery low" once; the Probes page shows no percent.
 - **Repeaters are not read** (the Display and the Booster pass on a probe's data). Keep the computer in range of the probe itself.
-- The warning for a silent Bluetooth probe also says to close the TempPro app. That does not apply here.
+- The warning for a silent Bluetooth probe in a cook also says to close the TempPro app. That does not apply here.
 - If no probe is heard for 60 s, the bridge starts the scan again and prints no reading meanwhile.
 
 ## Safe-write rule
