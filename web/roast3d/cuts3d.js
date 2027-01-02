@@ -16,6 +16,7 @@ import { LineMaterial } from '../vendor/three/examples/jsm/lines/LineMaterial.js
 import { track } from './transitions.js';
 
 const FPS = 30, END = 210;
+const SECTIONS_UNDER = 560;       // px: in a narrower view the whole animal names its sections, not its cuts
 const CYAN = [0.15, 1, 0.9], WHITE = [0.8, 0.85, 1], AMBER = [1, 0.42, 0.03];
 const FAT = [0.86, 0.62, 0.44], LEAN = [[0.62, 0.10, 0.07], [0.52, 0.045, 0.035], [0.43, 0.022, 0.02], [0.34, 0.012, 0.014]];
 
@@ -120,6 +121,7 @@ export const CUTS_CLIP_S = (END - 1) / FPS;
 // animal: the data of one animal, such as BEEF of animals/beef.js
 export function createCuts(container, animal, opts = {}) {
   const SECTIONS = animal.sections, CUTS = cutsOf(animal), view = animal.view;
+  const wholeOf = Object.fromEntries(animal.cuts.map(c => [c.id, [c.id, ...(c.also || [])]]));   // the pieces that make up a cut
   const o = Object.assign({ autoRotate: true, play: true, quality: 'high', labels: true, onSelect: null, onFocus: null }, opts);
   const trash = [], keep = x => { trash.push(x); return x; };
   const renderer = new THREE.WebGLRenderer({ antialias: o.quality === 'low', powerPreference: 'high-performance' });
@@ -207,20 +209,21 @@ export function createCuts(container, animal, opts = {}) {
     b.type = 'button'; b.textContent = name; b.dataset.id = id; b.setAttribute('aria-pressed', 'false');
     line.setAttribute('fill', 'none'); line.setAttribute('opacity', '0.75');
     b.addEventListener('click', onClick);
-    b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') S.hover = of.map(p => p.id); });
+    b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') S.hover = of.flatMap(p => wholeOf[p.id]); });
     b.addEventListener('pointerleave', () => { S.hover = null; });
     svg.append(line); layer.append(b);
     return { id, of, b, line, up };
   };
   // the near side of the animal carries the names: every cut, or only the sections where a small view shows the whole animal
   const near = pieces.filter(p => !p.ghost && p.side < 0);
-  const cutLabels = !o.labels ? [] : near.map(p => ({ ...label(p.id, p.name, !!p.up, [p], () => select(S.sel === p.id ? null : p.id)), section: p.in }));
   const sectionLabels = !o.labels ? [] : SECTIONS.map(s => label(s.id, s.name, s.up ?? s.off[2] > 0, near.filter(p => p.in === s.id), e => {
     focus(s.id); draw(0);                                  // the pressed name is gone now: keep the keyboard on the names
     if (e.detail === 0) cutLabels.find(l => l.section === s.id).b.focus();
   }));
   sectionLabels.forEach((l, i) => { l.one = SECTIONS[i].apart;            // its cuts lie far from each other: point at the first
     delete l.b.dataset.id; l.b.dataset.section = l.id; });
+  const cutLabels = !o.labels ? [] : near.map(p => ({ ...label(p.id, p.name, !!p.up, [p], () => select(S.sel === p.id ? null : p.id)), section: p.in }));
+  cutLabels.forEach(l => { l.b.dataset.section = l.section; });          // a page can find the names of a section, whichever kind is on show
   container.appendChild(layer);
 
   // ---- commands
@@ -282,12 +285,12 @@ export function createCuts(container, animal, opts = {}) {
       if (S.want ? true : S.cuts < 0.15) S.apart = go(S.apart, S.want);
       if (S.want ? S.apart > 0.85 : true) S.cuts = go(S.cuts, S.want);
     }
-    const clip = S.clip != null, e = S.apart, lit = S.hover || (S.sel ? [S.sel] : []), sway = S.focus ? 0.16 : 0.30;
+    const clip = S.clip != null, e = S.apart, lit = S.hover || wholeOf[S.sel] || [], sway = S.focus ? 0.16 : 0.30;
     if (o.autoRotate && !clip && !S.reduced && !drag && !lit.length && performance.now() > S.until) S.spin += dt;
     stage.rotation.y = (clip ? CLIP.yaw(f) : S.yaw) + sway * Math.sin(S.spin * 0.35);          // sways: the labels stay readable
 
     for (const { id, section } of CUTS) {
-      const l = looks[id], off = (S.sel && S.sel !== id) || (S.focus && S.focus !== section);
+      const l = looks[id], off = (S.sel && !wholeOf[S.sel].includes(id)) || (S.focus && S.focus !== section);
       const t = S.reduced ? 1 : Math.min(1, dt * 9);
       l.k += ((lit.includes(id) ? 1 : 0) - l.k) * t; l.dim += ((off ? 0.3 : 1) - l.dim) * t;
       l.fill.color.setScalar(l.dim * (1 + 0.35 * l.k));
@@ -335,7 +338,7 @@ export function createCuts(container, animal, opts = {}) {
   // The upper cuts are named in rows above the animal and the lower ones below it, spread so that no two names overlap.
   function placeLabels(show) {
     layer.style.visibility = show > 0.6 ? 'visible' : 'hidden'; layer.style.opacity = Math.max(0, (show - 0.6) / 0.4);
-    const bySection = !S.focus && S.W < 700;
+    const bySection = !S.focus && S.W < SECTIONS_UNDER;
     const live = bySection ? sectionLabels : cutLabels.filter(l => !S.focus || l.section === S.focus);
     for (const l of [...cutLabels, ...sectionLabels]) { const d = live.includes(l) ? '' : 'none'; if (l.b.style.display !== d) l.b.style.display = l.line.style.display = d; }
     if (show <= 0.6 || !live.length) return;
@@ -378,7 +381,7 @@ export function createCuts(container, animal, opts = {}) {
   }
   const onDown = ev => { drag = { x: ev.clientX, yaw: S.yaw, moved: false }; canvas.setPointerCapture?.(ev.pointerId); };
   const onMove = ev => {
-    if (!drag) { if (ev.pointerType === 'mouse' && S.clip == null) { const id = pick(ev); S.hover = id && [id]; canvas.style.cursor = S.hover ? 'pointer' : 'grab'; } return; }
+    if (!drag) { if (ev.pointerType === 'mouse' && S.clip == null) { const id = pick(ev); S.hover = id && wholeOf[id]; canvas.style.cursor = S.hover ? 'pointer' : 'grab'; } return; }
     if (Math.abs(ev.clientX - drag.x) > 6) { drag.moved = true; S.hover = null; if (S.clip != null) { finish(); drag.yaw = S.yaw; } }
     if (drag.moved) S.yaw = drag.yaw + (ev.clientX - drag.x) / Math.max(200, S.W) * 4;
   };
@@ -386,7 +389,7 @@ export function createCuts(container, animal, opts = {}) {
     if (!drag) return;
     const d = drag; drag = null;
     if (d.moved) S.until = performance.now() + 8000;
-    else if (ev.type === 'pointerup') { if (S.clip != null) finish(); else { const id = pick(ev); if (id && !S.focus && S.W < 700) focus(CUTS.find(c => c.id === id).section); else select(id === S.sel ? null : id); } }
+    else if (ev.type === 'pointerup') { if (S.clip != null) finish(); else { const id = pick(ev); if (id && !S.focus && S.W < SECTIONS_UNDER) focus(CUTS.find(c => c.id === id).section); else select(id === S.sel ? null : id); } }
   };
   const onLeave = () => { S.hover = null; };
   const on = [[canvas, 'pointerdown', onDown], [canvas, 'pointermove', onMove], [canvas, 'pointerup', onUp], [canvas, 'pointercancel', onUp], [canvas, 'pointerleave', onLeave], [window, 'rc-theme', readMotion]];

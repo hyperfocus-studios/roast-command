@@ -114,7 +114,7 @@ hidden or the view is off screen. A clip that is playing when one of those start
 
 ## Cuts in 3D (`cuts3d.js`, `animals/`)
 
-`cuts3d.html` shows an animal that comes apart into its cuts: beef (27), pork (18), lamb (13), chicken and turkey (10 each).
+`cuts3d.html` shows an animal that comes apart into its cuts: beef (27), pork (19), lamb (13), chicken and turkey (10 each).
 Five more are there for fun: kangaroo (11), frog (4), alligator (9), ostrich (13) and T. rex (11). The app has no profile for them. All have
 the look of the roast and the clips: a scan turns a cyan hologram into meat, the cut lines flash, and the animal opens first into
 its sections and then into the cuts. The models are built in code, with no model file.
@@ -133,8 +133,10 @@ cuts.play(); cuts.select('rib-roast'); cuts.focus('pork-loin'); cuts.focus(null)
 - Section ids are the ones of the Cuts page (#576). Its whole pig and whole lamb are not pieces. A few cuts are in another section
   than on that page: bavette (here sirloin, there flank) and sirloin tip (here round, there sirloin). Lamb sirloin and flank, which
   that page does not list, are under leg and breast.
-- Steaks and chops that are slices of a roast (rib-eye, T-bone, rib chops) are not pieces of their own.
-- `focus()` moves in on one section. Under 700 px wide the whole animal names only its sections, and a tap moves in on one.
+- Steaks and chops that are slices of a roast (rib-eye, T-bone, rib chops) are not pieces of their own. Nor is a whole that is shown
+  as its parts (fresh ham: inside, outside and tip), or a cured cut (bacon, from the belly).
+- `focus()` moves in on one section. The whole animal names every cut. In a view under 560 px wide, such as a phone, it names only its
+  sections, and a tap moves in on one.
 - The labels are buttons, so touch, the keyboard and screen readers can use them. A drag turns the model.
 - Under reduced motion there is no clip and no turning: the pieces are shown apart.
 - The shapes and places are simplified, not a cutting guide. The colors only tell surface, fat and lean apart. They are not
@@ -150,7 +152,7 @@ An animal is one data file in `animals/`, listed in `animals/index.js`. X runs f
 | `trunk` | Rings along the body: `[x, top, bottom, half width]`. Empty for a body made only of tubes |
 | `split`, `skin`, `tones` | Ring angle where the surface color changes, the two surface colors, and the lean colors (optional) |
 | `sections` | `id`, `name` and `off`, where it goes when the animal opens. `apart`: its cuts lie far from each other, like shanks. `up`: name above or below |
-| `cuts` | A block of the trunk (`x` range, `a` angle range, `r` depth range) or a `tube` with an optional wedge `a`. `more` adds blocks to the same piece, `mid` is a single piece on the middle line, `off` is its own move, `up` names it above |
+| `cuts` | A block of the trunk (`x` range, `a` angle range, `r` depth range) or a `tube` with an optional wedge `a`. `more` adds blocks to the same piece, `mid` is a single piece on the middle line, `off` is its own move, `up` names it above, `also` lists other pieces that belong to this cut and light up with it |
 | `ghosts` | What is in no cut and stays a hologram: head, tail, feet |
 | `view` | Framing: center `at`, `half` width and `high` (whole, plus what opening adds), `scan` range, scan `sheet` size and corner `marks` |
 
@@ -161,7 +163,8 @@ through `[x, y, z, half height, half width]` rows, `part(path, from, to)` takes 
 
 - **Pork:** the National Pork Board chart ([copy at Illinois Extension](https://extension.illinois.edu/sites/default/files/ogle_pork_cuts.pdf))
   for shoulder butt, picnic, loin, side and leg; [USDA IMPS 400](https://www.ams.usda.gov/sites/default/files/media/IMPS_400_Fresh_Pork%5B1%5D.pdf)
-  for each cut, such as the inside, outside and tip of the leg (402G).
+  for each cut, such as the inside, outside and tip of the leg (402G). St. Louis ribs (416A) are the spare ribs (416) without the strip
+  along the breastbone. So that strip is the spare ribs' own piece, and choosing spare ribs lights up both.
 - **Lamb:** [USDA IMPS 200](https://www.ams.usda.gov/sites/default/files/media/Lamb_IMPS200Series_2022.pdf). The rack is ribs 5 to 12,
   the shoulder is in front of it and the loin behind. The sirloin comes off the leg.
 - **Chicken and turkey:** [9 CFR 381.170](https://www.law.cornell.edu/cfr/text/9/381.170) for breast, wishbone, back, neck, thigh,

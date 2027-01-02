@@ -25,8 +25,10 @@ const CUTS = [
   { id: 'loin-roast', name: 'Loin roast', in: 'pork-loin', x: [0.02, 0.72], a: [24, 90], r: [0.54, 1], off: [0, 0.06, 0.20], up: true, eye: EYE },
   { id: 'tenderloin', name: 'Tenderloin', in: 'pork-loin', x: [0.06, 1.00], a: [54, 62, 26, 80], r: [0.24, 0.5], off: [0, 0.24, -0.28], up: true },
   { id: 'sirloin-roast', name: 'Sirloin roast', in: 'pork-loin', x: [0.72, 1.08], a: [24, 90], r: [0.5, 1], off: [0.12, 0.06, 0.16], up: true },
-  { id: 'spare-ribs', name: 'Spare ribs', in: 'pork-belly', x: [-1.15, 0.36], a: [-58, 20], r: [0.66, 0.79], off: [-0.06, 0.02, 0.10] },
-  { id: 'belly', name: 'Belly', in: 'pork-belly', x: [-1.15, 1.08], a: [-90, 22], r: [0.81, 1], off: [0, 0.26, -0.18] },
+  // IMPS 416A: St. Louis ribs are the spare ribs without the strip along the breastbone, so the strip is the spare ribs' own piece
+  { id: 'st-louis-ribs', name: 'St. Louis ribs', in: 'pork-belly', x: [-1.15, 0.36], a: [-28, 20, -18, 20], r: [0.66, 0.79], off: [-0.06, 0.06, 0.36] },
+  { id: 'spare-ribs', name: 'Spare ribs', in: 'pork-belly', x: [-1.15, 0.36], a: [-58, -28, -58, -18], r: [0.66, 0.79], also: ['st-louis-ribs'], off: [-0.06, 0.16, 0.30] },
+  { id: 'belly', name: 'Belly', in: 'pork-belly', x: [-1.15, 1.08], a: [-90, 22], r: [0.81, 1], off: [0, 0.30, -0.30] },
   // the leg's three muscles, taken apart at the seams (IMPS 402G); the outside one carries the top of the rump
   { id: 'inside-ham', name: 'Inside ham', in: 'pork-leg', tube: HAM, a: [240, 340], off: [0.46, -0.06, -0.10] },
   { id: 'outside-ham', name: 'Outside ham', in: 'pork-leg', tube: HAM, a: [-20, 122], more: [{ x: [1.08, 1.88], a: [20, 90], r: [0.15, 1] }], off: [0.06, 0.16, 0.16], up: true },
