@@ -46,9 +46,39 @@ If a release turns out bad, run **Release yank** (see below). The fix is always 
    Issues and Actions read and write. With it, tags and pull requests are made as a person would make them: the tag push
    starts Release, and the pull request starts its own checks. Set it if step 3 or the checks on the Release after pull
    request give you trouble. Do not give it more than that.
-5. **The image must be public** (Packages > roast-command > Package settings > Visibility). Release verify pulls it
+5. **Recommended: a GitHub App for the release workflows** (instead of `RELEASE_TOKEN`). The App is private: install it
+   only on this repository, and it is not listed anywhere. Tokens it makes last about an hour and are made per run.
+   - Create it under the organization (Organization settings > Developer settings > GitHub Apps > New). Name
+     for the organization, not this repository (say `Roast Command Mess Sergeant`; names are unique across GitHub and become the
+     bot's login, `roast-command-mess-sergeant[bot]`). The App can serve other repositories of the organization, but each one needs its own
+     install and its own `release-app` environment. The key is the same everywhere, so rotate it
+     in every repository. Homepage the organization or this repository, **untick Webhook > Active**, "Where can this be installed":
+     **Only on this account**.
+   - Repository permissions: **Contents** read and write, **Pull requests** read and write, **Issues** read and write,
+     **Metadata** read. Nothing else (no step uses Actions, and not Workflows). Each job asks for a token with only what it
+     uses: Release tag, contents; Release after, contents, pull requests and issues.
+   - Generate a private key (it downloads a `.pem`), then install the App on this repository only.
+   - Settings > Environments > New environment `release-app`: no reviewers, Deployment branches "Selected branches and
+     tags": `master`. Add the secret `RELEASE_APP_PRIVATE_KEY` (the whole `.pem`) to that environment. Add the **variable**
+     `RELEASE_APP_ID` (the App ID, not secret) under Settings > Secrets and variables > Actions > Variables. Make the
+     environment before the first run: GitHub creates `release-app` with no protection if a workflow names it first.
+   - Rulesets: **do not** put the App on the bypass list of **Protect master**. GitHub's auto-merge ignores a bypass (only a
+     direct merge call uses it), so it would not remove the approval, and it would let the App's token merge past every rule,
+     the four checks included. The App opens the pull request, so either maintainer approves it: one click per release.
+     Leave **Protect release tags** as it is, unless its tag push is refused (then add the App there).
+   - Delete the `.pem` from your machine once it is stored. If a person who had the key leaves, generate a new key and
+     remove the old one (the App's settings page).
+   Without `RELEASE_APP_ID` the workflows use `RELEASE_TOKEN`, then the workflow's own token, as before. With the App: Release
+   tag pushes the tag as the App (a tag push starts Release), Release after opens the bump pull request as the App (which
+   starts its own checks), and it turns on auto-merge only when the pull request changes nothing but `roastcmd/__init__.py`
+   and `compose.yaml`; the pull request then waits for the one approval the ruleset asks for. **With the App the explicit
+   starts do not run** (the last job of Release and the last step of Release verify act only for a run started by the
+   workflow's own token), so Release verify and Release after start from the `workflow_run` triggers alone. If one does not
+   start, run it by hand with the tag: Actions > Release verify (or Release after) > Run workflow. Only the manual Tests and
+   Lint runs on the bump branch still happen.
+6. **The image must be public** (Packages > roast-command > Package settings > Visibility). Release verify pulls it
    with no login, on purpose.
-6. **The four required checks** named in `release.yml` and `release-tag.yml` (`pytest (windows-latest)`,
+7. **The four required checks** named in `release.yml` and `release-tag.yml` (`pytest (windows-latest)`,
    `pytest (ubuntu-latest)`, `unused and undefined names`, `browser smoke test`) must match the "Protect master" ruleset.
 
 ## Rulesets
