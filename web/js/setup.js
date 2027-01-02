@@ -671,6 +671,7 @@ function plainError(r, not = 'Not started') {
 }
 
 // ---------------------------------------------------------------- start / resume
+let failed = '';   // why the last Start or Resume failed: it gives way when a box is emptied after it
 function msg(t, err) { $('msg').textContent = t; $('msg').className = 'msg' + (err ? ' err' : ''); }
 function body() {
   const label = $('label').value.trim();
@@ -701,13 +702,13 @@ $('startBtn').addEventListener('click', async () => {
   if (r.ok) sessionStorage.setItem('roastCheckDinner', r.cook_id);
   if (r.ok && !FIXTURE) { location.href = cookPage(r.cook_id); return; }
   $('startBtn').textContent = 'Start cook'; gate();
-  msg(r.ok ? r.message || 'ok' : plainError(r), !r.ok);
+  msg(r.ok ? r.message || 'ok' : (failed = plainError(r)), !r.ok);
   if (!r.ok) loadOverview();
 });
 $('resumeBtn').addEventListener('click', async () => {
   const r = await resumeCook();
   if (r.ok && !FIXTURE) { location.href = cookPage(r.cook_id); return; }
-  msg(r.ok ? r.message || 'ok' : plainError(r, 'Not resumed'), !r.ok);
+  msg(r.ok ? r.message || 'ok' : (failed = plainError(r, 'Not resumed')), !r.ok);
 });
 // Start needs control and a loaded profile; resume only control.
 const NEED_PROBES = 'Choose this cook\'s probes under "Probes for this cook" first, or "No radio probes".';
@@ -724,7 +725,7 @@ function gate() {
   // Start waits for the pull temperature and the probe choice; say so beside the button too, since the picker is in the other column
   const none = missing().filter(k => k !== typing);
   const need = wanted && prof ? NEED_COPY : !weightOk() ? NEED_WEIGHT : none.length ? needNumber(none[0]) : !pullOk() ? needPull() : !probesChosen() ? NEED_PROBES : '', now = $('msg').textContent;
-  if (now !== need && (NEEDS.includes(now) || / temperature first\.$/.test(now) || (can && need && !now))) msg(can ? need : '', !!need);
+  if (now !== need && (NEEDS.includes(now) || / temperature first\.$/.test(now) || (can && need && (!now || (now === failed && (!weightOk() || none.length)))))) msg(can ? need : '', !!need);
 }
 function header() {
   simulations.allow(store.view.canControl || !!ov?.can_control, running().length > 0);

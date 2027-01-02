@@ -7635,7 +7635,7 @@ def test_setup_does_not_ask_while_a_number_is_typed(browser, site):   # #663
     page.close()
 
 
-def test_setup_refills_emptied_boxes_with_the_cut_and_the_copied_cook(browser, site):   # #663
+def test_setup_refills_emptied_boxes_with_the_cut(browser, site):   # #663
     page, problems = _open(browser, site, "setup.html", 1280, 900)
     _plan_back(page)
     page.click("details:has(#rest) > summary")
@@ -7644,7 +7644,13 @@ def test_setup_refills_emptied_boxes_with_the_cut_and_the_copied_cook(browser, s
     for box in ("length", "girth", "oven", "rest", "sear"):
         page.fill(f"#{box}", "")
     _plan_gone(page, "length")
-    page.select_option("#profile", "pork-loin")        # its own example and method fill every one
+    page.select_option("#profile", "pork-loin")        # its own example and method fill them
+    _plan_back(page)
+    page.fill("#start", "")
+    _plan_gone(page, "starting core temperature")
+    page.select_option("#profile", "tri-tip")          # the starting temperature is the roast's own: still asked for
+    _plan_gone(page, "starting core temperature")
+    page.fill("#start", "38")
     _plan_back(page)
     assert all(page.input_value(f"#{b}") for b in SETUP_NUMBERS)
     page.fill("#searF", "")
@@ -7715,6 +7721,15 @@ def test_setup_says_in_plain_words_that_the_server_is_unreachable(browser, live_
         page.wait_for_function("t => document.querySelector('#msg').textContent === t", arg=said)
         assert page.get_attribute("#msg", "class") == "msg err"
         assert page.is_enabled(button)                 # so it can be tried again
+        for box in ("weight", "length"):               # a box emptied after that is asked for in its place
+            old = page.input_value(f"#{box}")
+            page.fill(f"#{box}", "")
+            page.locator(f"#{box}").blur()
+            assert page.inner_text("#msg").startswith(f"Enter the {box}"), box
+            page.fill(f"#{box}", old)
+            page.wait_for_selector("#startBtn:not([disabled])")
+            page.click(button)
+            page.wait_for_function("t => document.querySelector('#msg').textContent === t", arg=said)
     page.close()
 
 
