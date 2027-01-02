@@ -1430,6 +1430,21 @@ def test_banners_leave_the_header_links_reachable(browser, site, w, h):
     assert not problems, problems
 
 
+@pytest.mark.parametrize("w,h", [(390, 700), (820, 1100)])
+def test_the_alarm_banner_stays_on_screen_after_a_scroll_and_a_resize(browser, site, w, h):   # #727
+    page, problems = _open(browser, site, "index.html", w, h)
+    page.evaluate("""() => { document.body.style.minHeight = '4000px'; window.scrollTo(0, document.documentElement.scrollHeight); }""")
+    page.set_viewport_size({"width": w, "height": h + 80})
+    page.evaluate("""Promise.all([import('/js/banners.js'), import('/js/alerts.js')]).then(([b, a]) => {
+      b.showBanner({ id: 'alarm', level: 'alarm', text: 'Pull roast now', actions: [{ label: 'SILENCE', run: a.silence }] });
+    })""")
+    page.wait_for_selector(".banner-alarm")
+    box = page.locator(".banner-alarm button", has_text="SILENCE").bounding_box()
+    assert box and box["y"] >= 0 and box["y"] + box["height"] <= h + 80, box
+    assert not problems, problems
+    page.close()
+
+
 def test_a_new_banner_does_not_replace_the_alarm_node(browser, site):
     page, _ = _open(browser, site, "index.html", 1512, 860)
     page.evaluate("""async () => {
