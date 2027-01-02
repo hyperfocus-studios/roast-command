@@ -18,7 +18,7 @@ Everything is **Actions > (workflow name) > Run workflow** on `master`, unless i
 | 6 | **Release tag**, kind `final`, then approve it | Refuses unless a candidate passed on this very commit. After the approval it tags `vX.Y.Z` and starts **Release**: a **draft** release, and the tags `X.Y.Z`, `X.Y` and `latest` pointed at the **candidate's own image** (same digest, nothing rebuilt; `scripts/promote_image.py`). It builds only when no candidate was built from this commit. |
 | 7 | Nothing: **Release verify** is started again | The same checks on the final image, that `:X.Y` and `:latest` moved to it, and that it is the candidate's image. |
 | 8 | Read the generated notes in the draft release, edit them, **publish** it. Or tick `publish` on Release tag (step 6) and Release verify publishes it by itself | People who watch the repository are emailed the notes when it is published, and editing them later does not correct the email: publish without reading them only when the generated notes are fine as they are. |
-| 9 | Nothing starts it but Release verify: approve the pull request **Release after** opened (it merges itself when its checks pass; by hand if auto-merge is off) | Master moves to the next version and `compose.yaml` to the new image; the checklist issue closes. |
+| 9 | Nothing starts it but Release verify: approve the pull request **Release after** opened (it merges itself when its checks pass; by hand if auto-merge is off) | Master moves to the next version and `compose.yaml` to the new image; the checklist issue closes, unless the release is still a draft: then the pull request only refers to the issue, and you close it after publishing. |
 
 A hotfix is the same from step 2, starting with **Release hotfix start** instead of Release start.
 
@@ -106,9 +106,9 @@ both happen on `release/X.Y`. It does not block deleting, so an ordinary fix bra
   image that nobody tested when a candidate is on the commit, so running it again is safe.
 - **A start workflow stopped half way.** Run it again; it carries on from the branch it made. Release after does too.
 - **A patch of an older line.** When you publish the draft by hand, tick "Set as the latest release" only if no newer release exists: GitHub does not keep that on a draft. With `publish` ticked, Release verify decides it (latest only for the newest stable tag).
-- **Release tag stops with "no open issue ... to record the request to publish on".** `publish` is recorded as the label `release-publish` on the checklist issue before the tag is made, and the tag waits for it. Open the issue (Release start does), or untick `publish`.
+- **Release tag stops with "no open issue ... to record the request to publish on".** For every final, the box of that run is recorded as the label `release-publish` on the checklist issue before the tag is made: put there when `publish` is ticked, taken off when it is not (so an old run or a hand-added label never publishes unread notes). If that cannot be done, nothing is tagged. Open the issue (Release start does), or untick `publish`.
 - **Release verify fails with "no open issue" on a stable tag.** The release was not published and Release after was not started. Publish the draft by hand, then run Release after with the tag.
-- **Release failed on a tag that Release tag started.** The last job of Release comments on the checklist issue, because Release verify does not start after a run started that way.
+- **Release failed, ran out of time, or could not start Release verify on a tag that Release tag started.** The last job of Release comments on the checklist issue, because Release verify does not start after a run started that way. Its `release` job has 25 minutes (it took 10 to 11 for v0.3.0).
 - **Auto-merge of the Release after pull request starts no push workflows on `master`** (Tests, Lint) unless `RELEASE_TOKEN` or an App made the merge: the pull request's own checks already passed. A patch of the old line, `release/0.3`, has the old `release.yml`: start Release verify by hand for it.
 
 ## Yank

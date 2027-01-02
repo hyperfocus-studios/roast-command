@@ -31,7 +31,7 @@ jobs:
   release:
     if: github.event_name == 'push' || (inputs.publish && github.ref_type == 'tag')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: write
       checks: read
@@ -251,10 +251,11 @@ jobs:
         run: gh workflow run release-verify.yml --ref master -f tag="$TAG"
 
   # A run that Release tag started by hand is not followed by the workflow_run trigger of Release verify, so nothing would
-  # say on the checklist issue that it failed. This job does.
+  # say on the checklist issue that it failed, ran out of time, or could not start Release verify. This job does.
   notify:
-    needs: [release, image]
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_type == 'tag' && (needs.release.result == 'failure' || needs.image.result == 'failure') }}
+    needs: [release, image, verify]
+    # a job that runs out of time has the result `cancelled`, so that counts too
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_type == 'tag' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -279,4 +280,4 @@ jobs:
           else
             fix="The tag \`$TAG\` exists and is never moved. If the cause was not in the code (a runner or a registry error), re-run the failed jobs of that run. Otherwise run **Release yank** on \`$TAG\`, then **Release hotfix start**. If Release yank refuses because the release or the image does not exist, Release stopped before it moved any image tag: go straight to **Release hotfix start**."
           fi
-          gh issue comment "$number" --body "The Release workflow **failed** on \`$TAG\`: $RUN_URL. Release verify did not start. $fix"
+          gh issue comment "$number" --body "The Release workflow **failed or was cancelled** (a job may have run out of time) on \`$TAG\`: $RUN_URL. Release verify may not have started: look at its runs, and start it by hand for \`$TAG\` if it did not. $fix"
