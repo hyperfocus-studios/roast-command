@@ -1,7 +1,7 @@
 /* banners (#70, web/js/banners.js). Shared by the dashboard and the phone. */
 .banners{display:flex;flex-direction:column;gap:8px;font-family:var(--font)}
 .banners:empty{display:none}
-.banners.over{position:fixed;top:var(--over-top,8px);left:50%;transform:translateX(-50%);width:min(760px,calc(100% - 24px));z-index:60;pointer-events:none}
+.banners.over{position:fixed;top:var(--over-top,8px);left:50%;transform:translateX(-50%);width:min(760px,calc(100% - 24px));z-index:calc(var(--rc-z-modal, 60) + 1);pointer-events:none}
 .banners.over{max-height:calc(100vh - var(--over-top,8px) - 8px);overflow-y:auto;overscroll-behavior:contain}
 .banners.over .banner,.banners.over .banner-more{pointer-events:auto}
 .banners.over .banner{box-shadow:0 6px 24px #000a}
