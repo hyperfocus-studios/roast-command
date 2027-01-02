@@ -156,6 +156,11 @@ jobs:
             echo "::error::CI is not green on $BRANCH:$bad. No candidate was tagged."
             exit 1
           fi
+          # read the tags again: someone may have tagged the candidate by hand while this waited
+          git fetch --tags --force origin && git tag --list 'v*' > "$RUNNER_TEMP/tags.txt"
+          if [ -n "$(python3 scripts/release_branch.py latest-rc --tags "$RUNNER_TEMP/tags.txt" "$VERSION")" ]; then
+            say "A candidate for \`$VERSION\` was tagged while this waited: not tagging another."; exit 0
+          fi
           gh workflow run release-tag.yml --ref master -f kind=rc -f version="$VERSION"
           say "CI is green on \`$BRANCH\`, so Release start started **Release tag** (kind \`rc\`) for the first candidate. It builds the image and Release verify starts after it. Then do the checks by hand that the checklist lists."
           echo "CI is green: started Release tag (rc) for $VERSION." >> "$GITHUB_STEP_SUMMARY"

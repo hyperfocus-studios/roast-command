@@ -77,7 +77,8 @@ publish a release candidate first and tag the stable version only when the candi
    a `bump` or type a `version`. By hand it is the same: branch from an up-to-date `master` as `release/X.Y` and push it.
    Pushes to `release/**` run the same checks as `master`. From now on only fixes go on the branch.
 2. **Tag the candidate.** The branch already has `__version__` at the final number (`0.3.0`, not an rc number) and
-   `compose.yaml` on the `X.Y` image. Wait for CI, then run **Actions > Release tag > Run workflow** with kind `rc`.
+   `compose.yaml` on the `X.Y` image. Release start tags the first candidate by itself when CI on the branch is green (box
+   `auto_rc`); for a later candidate, or with the box off, run **Actions > Release tag > Run workflow** with kind `rc`.
    It checks the version, the image tag, the required checks and that no pull request into the branch is open, then
    tags `vX.Y.Z-rc.N` on the tip and starts the Release workflow (by hand: tag it and push the tag, as the checklist
    says). The workflow runs the same checks, publishes a
@@ -97,8 +98,9 @@ publish a release candidate first and tag the stable version only when the candi
 5. **Release.** When a candidate passes, run **Release tag** with kind `final`. It refuses unless the newest candidate is
    on the tip of the branch, its release was published and Release verify passed on its image; then it waits for an
    approval (environment `release`) and tags `vX.Y.Z` on that same commit. The release's image is the candidate's own
-   image, given the new tags (not built again), so what you tested is what ships. The release starts as a draft and **Release verify publishes it**
-   once it has passed on the final image (tick `draft` to keep it a draft and publish it yourself); the generated notes can be edited after. Merge nothing
+   image, given the new tags (not built again), so what you tested is what ships. The release is a **draft**: read the generated notes, edit them and publish it
+   after Release verify has passed on the final image (or tick `publish` on Release tag and Release verify publishes it by itself;
+   watchers of the repository are emailed the notes at publish time). Merge nothing
    else first. The branch stays for patches. **Release after** then opens the pull request that moves master to the next
    version and `compose.yaml` to the new image; merging it closes the checklist issue.
 

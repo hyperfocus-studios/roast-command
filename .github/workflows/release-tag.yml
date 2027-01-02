@@ -40,8 +40,8 @@ on:
         required: false
         default: false
         type: boolean
-      draft:
-        description: "final only: leave the release a draft after Release verify passes, to read the notes before anyone sees it (you publish it)"
+      publish:
+        description: "final only: publish the release by itself once Release verify passes. Off (the default): it stays a draft, for you to read the notes and publish it"
         required: false
         default: false
         type: boolean
@@ -281,6 +281,20 @@ jobs:
             echo "::error::the Release workflow on $BRANCH cannot be started by hand (it predates that). Set the secret RELEASE_TOKEN (docs/RELEASING.md), or push the tag yourself: git tag -a $TAG -m $TAG $SHA && git push origin $TAG. Nothing was tagged."
             exit 1
           fi
+      # Whether the release may be published by itself is recorded BEFORE the tag is made, as a label on the checklist issue
+      # that Release verify reads. If it cannot be recorded, nothing is tagged: the default is a draft, never a publish.
+      - name: Record the request to publish
+        if: ${{ inputs.kind == 'final' && inputs.publish }}
+        shell: bash
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          number="$(gh issue list --state open --limit 100 --json number,title \
+            --jq "[.[] | select(.title == \"Release $VERSION\" or .title == \"Hotfix $VERSION\")][0].number // empty")"
+          [ -n "$number" ] || { echo "::error::no open issue 'Release $VERSION' to record the request to publish on. Nothing was tagged. Untick publish, or open the checklist issue first."; exit 1; }
+          gh label create release-publish --color 0E8A16 --description "Release verify publishes this release by itself" 2>/dev/null || true
+          gh issue edit "$number" --add-label release-publish
       - name: Make and push the tag
         shell: bash
         run: |
@@ -310,7 +324,6 @@ jobs:
         env:
           VERSION: ${{ needs.check.outputs.version }}
           KIND: ${{ inputs.kind }}
-          DRAFT: ${{ inputs.draft }}
         run: |
           set -uo pipefail
           number="$(gh issue list --state open --limit 100 --json number,title \
@@ -324,10 +337,5 @@ jobs:
             tick "Tag the candidate"
           else
             tick "Tag the release on the same commit"
-            # Release verify publishes the release unless the checklist issue carries this label
-            if [ "$DRAFT" = true ]; then
-              gh label create release-draft --color FBCA04 --description "Release verify leaves this release a draft" 2>/dev/null || true
-              gh issue edit "$number" --add-label release-draft || echo "::warning::could not label #$number: the release will be published"
-            fi
           fi
           gh issue edit "$number" --body-file "$RUNNER_TEMP/body.md"
