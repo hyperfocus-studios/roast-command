@@ -338,12 +338,17 @@ as in `--replay`. It reads the cook and writes only to a temp folder.
 
 ```
 python -m roastcmd.archive export COOK_ID [-o FILE] [--raw] [--no-names]     # writes cook-COOK_ID.zip
+python -m roastcmd.archive export --all [-o FILE] [--raw] [--no-names]       # every finished cook, in one zip
 python -m roastcmd.archive import FILE
 ```
 
 On a page: open the cook under Past cooks and use "Export this cook" (only with the control key). It always leaves out the crew's names and the raw radio log. There is no import button yet.
 
-The server does the same with `GET /api/cooks/{id}/export` and `POST /api/cooks/import`, both with the
+For several cooks, tap "Select cooks" on the Past cooks list. The zip holds one zip per cook, and each of those imports by itself: unzip the
+outer one first. "Select all" and `--all` take the finished cooks recorded here, not imported ones. A cook that can't be exported is left
+out, and `skipped.txt` in the zip says which and why. This is for sharing. To back up everything, copy the cooks folder.
+
+The server does the same with `GET /api/cooks/{id}/export`, `POST /api/cooks/export` (several) and `POST /api/cooks/import`, all with the
 control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
 
 * The raw radio log is left out unless you ask for it (`--raw`, `?raw=1`), because it holds every nearby

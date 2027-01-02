@@ -38,20 +38,77 @@ async function get(path, fixture) {
 function status(text, err) { $('status').textContent = text; $('status').className = 'status' + (err ? ' err' : ''); }
 
 // ---------------------------------------------------------------- list
-function renderList(cooks) {
+function renderList(cooks, canControl) {
+  const boxes = [];   // one per cook that can be picked
   $('cooks').append(...cooks.map(c => {
     const what = [title(c.cut_name), c.weight_lb != null ? c.weight_lb + ' lb' : null].filter(Boolean).join(', ');
     const at = cookTime(c), when = cookDay(c) + (at ? ', ' + at : '');
     const state = c.finished ? null : c.phase === 'setup' ? 'Never put in the oven' : `Not finished: ${(PHASE_NAME[c.phase] || '--').toLowerCase()}`;
     const kids = [
       h('div', {}, h('b', {}, title(c.label) || when), c.label ? h('span', {}, when) : null),
-      h('div', {}, h('span', {}, c.problem || what), state && !c.problem ? h('div', {}, h('span', {}, state)) : null),
+      h('div', {}, h('span', {}, c.problem || what), state && !c.problem ? h('div', {}, h('span', {}, state)) : null,
+        c.imported ? h('div', {}, h('span', {}, 'Imported')) : null),
       h('div', { class: 'e' }, h('b', {}, errText(c.error_min)), h('span', {}, 'forecast')),
     ];
-    return h('li', {}, c.problem ? h('div', { class: 'bad' }, ...kids) : h('a', { href: cookHref(c.id) }, ...kids));
+    if (c.problem) return h('li', {}, h('div', { class: 'bad' }, ...kids));
+    const name = title(c.label) || when;
+    const box = h('input', { type: 'checkbox', 'aria-label': `Select ${name}, ${when}` }), link = h('a', { class: 'row', href: cookHref(c.id) }, ...kids);
+    boxes.push({ c, name, box, link });
+    return h('li', {}, h('label', { class: 'pick' }, box), link);
   }));
+  if (canControl && boxes.length) picker(boxes);
   status(cooks.length ? '' : 'No cooks are saved yet.');
   $('list').hidden = false;
+}
+
+// Pick several cooks and download them as one zip. While picking, a row is not a link: a tap on it ticks its box.
+function picker(boxes) {
+  const all = boxes.filter(b => b.c.finished && !b.c.imported);
+  const say = (text, err) => { $('pickMsg').textContent = text; $('pickMsg').className = 'why' + (err ? ' err' : ''); };
+  const picked = () => boxes.filter(b => b.box.checked);
+  const allOn = () => all.length > 0 && all.every(b => b.box.checked);
+  let busy = false;
+  function show() {
+    const n = picked().length;
+    $('pickGo').textContent = n ? `Download ${n} cook${n === 1 ? '' : 's'}` : 'Download cooks';
+    $('pickGo').disabled = busy || !n;
+    $('pickAll').textContent = allOn() ? 'Select none' : 'Select all';
+    $('pickAll').disabled = !all.length;
+  }
+  function mode(on) {
+    $('list').classList.toggle('picking', on);
+    $('pickBar').hidden = !on; $('pickStart').parentElement.hidden = on;
+    for (const b of boxes) { b.box.checked = false; if (on) b.link.removeAttribute('href'); else b.link.href = cookHref(b.c.id); }
+    say(''); show();
+    $(on ? 'pickAll' : 'pickStart').focus();
+  }
+  $('pick').hidden = false;
+  $('pickStart').addEventListener('click', () => mode(true));
+  $('pickCancel').addEventListener('click', () => mode(false));
+  $('pickAll').addEventListener('click', () => {
+    const on = !allOn();
+    for (const b of on ? all : boxes) b.box.checked = on;
+    say(''); show();
+  });
+  for (const b of boxes) {
+    b.box.addEventListener('change', () => { say(''); show(); });
+    b.link.addEventListener('click', e => { if (!b.link.hasAttribute('href')) { e.preventDefault(); b.box.click(); } });
+  }
+  $('pickGo').addEventListener('click', async () => {
+    if (FIXTURE) { say('Fixture mode: not downloaded'); return; }
+    const sent = picked();
+    busy = true; show(); say('Preparing…');
+    try {
+      const r = await fetch('/api/cooks/export', { method: 'POST', headers: { 'X-Roast-Key': KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cook_ids: sent.map(b => b.c.id) }) });
+      if (r.ok) {
+        await saveZip(r);
+        const out = (r.headers.get('X-Roast-Skipped') || '').split(',').filter(Boolean).map(i => sent[i].name);   // places in the list sent
+        say(out.length ? `Download started without ${out.join(', ')}: ${out.length === 1 ? 'it' : 'they'} could not be exported. The reason is in skipped.txt in the zip.` : 'Download started', out.length > 0);
+      } else say(await refusal(r), true);
+    } catch (err) { say('Not downloaded: server unreachable', true); }
+    busy = false; show();
+  });
 }
 
 // ---------------------------------------------------------------- debrief
@@ -406,6 +463,18 @@ function notes(d) {
   });
 }
 
+// Hand a fetched zip to the browser to save. The page is not told whether the file was saved.
+async function saveZip(r) {
+  const url = URL.createObjectURL(await r.blob());
+  const name = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '');
+  h('a', { href: url, download: name ? name[1] : 'cook.zip' }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60e3);   // some browsers read it after the click
+}
+async function refusal(r) {
+  const j = await r.json().catch(() => null);
+  return `Not downloaded: ${(j && j.message) || `the server answered ${r.status}`}`;
+}
+
 // The zip is fetched, not linked to: a link would put the control key in the address and the browser's history.
 function exporter(d) {
   if (!d.can_control) return;   // the server gives the zip only to a page with the control key
@@ -420,16 +489,7 @@ function exporter(d) {
     $('exportBtn').disabled = true; say('Preparing…');
     try {
       const r = await fetch(`/api/cooks/${encodeURIComponent(d.id)}/export?names=0`, { headers: { 'X-Roast-Key': KEY } });
-      if (r.ok) {
-        const url = URL.createObjectURL(await r.blob());
-        const name = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '');
-        h('a', { href: url, download: name ? name[1] : 'cook.zip' }).click();
-        setTimeout(() => URL.revokeObjectURL(url), 60e3);   // some browsers read it after the click
-        say('Download started');   // the page is not told whether the file was saved
-      } else {
-        const j = await r.json().catch(() => null);
-        say(`Not downloaded: ${(j && j.message) || `the server answered ${r.status}`}`, true);
-      }
+      if (r.ok) { await saveZip(r); say('Download started'); } else say(await refusal(r), true);
     } catch (err) { say('Not downloaded: server unreachable', true); }
     $('exportBtn').disabled = false;
   });
@@ -510,7 +570,7 @@ $('allLink').href = withKey('debrief.html');
 const id = new URLSearchParams(location.search).get('cook');
 (async () => {
   try {
-    if (!id) { renderList(await get('/api/cooks', f => f.cooks).then(r => r.cooks || r)); return; }
+    if (!id) { const r = await get('/api/cooks', f => f); renderList(r.cooks, r.can_control); return; }
     $('allLink').hidden = false;
     const d = await get(`/api/cooks/${encodeURIComponent(id)}/debrief`, f => f.debriefs[id]);
     if (!d) throw new Error('this cook is not in the fixture');

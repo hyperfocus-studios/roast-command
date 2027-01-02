@@ -1,6 +1,7 @@
-"""Copy a cook to another machine: export one cook as a zip, import one from a zip.
+"""Copy a cook to another machine: export one cook or several as a zip, import one from a zip.
 
     python -m roastcmd.archive export COOK_ID [-o FILE] [--raw]
+    python -m roastcmd.archive export --all [-o FILE] [--raw]
     python -m roastcmd.archive import FILE
 
 The raw radio log holds every nearby thermometer heard during the cook, not only yours, with their ids (docs/RADIO_SETUP.md), so it is only
@@ -8,6 +9,8 @@ exported on request. It is kept for every cook together in `data/radio/`, and th
 lines from the cook's time span; a cook from before that keeps its own `rtl433_raw.jsonl`. A zip to import can come from anyone: it is read and checked completely, in
 memory, before anything is written, and it never replaces a cook that is already there. Imported cooks are
 marked by an `imported.json` in their folder, and "resume the latest cook" skips them.
+
+A zip of several cooks holds each cook's own zip, unchanged, so any one of them can be imported by itself.
 """
 from __future__ import annotations
 
@@ -20,14 +23,16 @@ import secrets
 import shutil
 import stat
 import sys
+import tempfile
 import time
 import zipfile
 import zlib
+from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from . import identity, timed_notes
 from .limits import OPTIONAL, PLAN_LIMITS, SETPOINT_F, check_cook, check_number
@@ -54,6 +59,9 @@ MAX_FILE = {MANIFEST: MB // 16, "roast.json": MB // 16, "plan.json": MB // 16,
             TIMED_NOTES: 4 * MB}   # room for timed_notes.MAX_NOTES of the longest
 MAX_TOTAL = 96 * MB
 MAX_ZIP = 32 * MB
+MAX_BUNDLE = 512 * MB         # several cooks in one zip; a cook is usually well under 1 MB
+MAX_BUNDLE_COOKS = 1000
+SKIPPED = "skipped.txt"      # in a zip of several cooks only: the cooks left out of it, and why
 
 TEMP_F = (-60, 1000)         # wider than any probe reads; catches junk, not unusual cooks
 YEARS = (2020, 2100)
@@ -184,7 +192,8 @@ def _read_object(path: Path) -> bytes:
             raise ArchiveError(f"this cook has no {path.name}") from None
         except (ValueError, PermissionError) as e:   # a save in another process may be swapping the file in
             problem = e
-    raise ArchiveError(f"{path.name} can't be read: {problem}")
+    # Not the whole OSError: its text holds the full path, and this can end up in a zip that gets shared.
+    raise ArchiveError(f"{path.name} can't be read: {getattr(problem, 'strerror', None) or problem}")
 
 
 def _without_crew(roast_json: bytes) -> bytes:
@@ -257,6 +266,68 @@ def export_cook(store: CookStore, cid: str, raw: bool = False, now: datetime | N
     return out
 
 
+@dataclass(frozen=True)
+class Bundle:
+    file: IO[bytes]                  # a temporary file at its start, gone once closed
+    cooks: list[str]                 # the ids in it
+    skipped: list[tuple[str, str]]   # (id, why) of each cook left out
+
+
+def bundle_name(now: datetime) -> str:
+    return f"roast-command-cooks-{now:%Y%m%d-%H%M}.zip"
+
+
+def finished_cooks(store: CookStore) -> list[str]:
+    """What "all" means: the finished cooks recorded here. Imported ones are someone else's to share. A cook that can't be read
+    is in the list too, so that an export names it as skipped instead of saying nothing."""
+    from .debrief import list_cooks
+    return [c["id"] for c in list_cooks(store) if (c["finished"] or c["problem"]) and not is_imported(store, c["id"])]
+
+
+def export_cooks(store: CookStore, cids: Iterable[str], raw: bool = False, now: datetime | None = None,
+                 lock_for: Callable[[str], AbstractContextManager | None] = lambda cid: None,
+                 with_names: bool = True) -> Bundle:
+    """Several cooks in one zip, each as the zip `export_cook` makes. A cook that can't be exported is left out and named in
+    `skipped.txt`. ArchiveError if none could be. The caller closes the file."""
+    now = now or datetime.now().astimezone()
+    done: list[str] = []
+    skipped: list[tuple[str, str]] = []
+    used: set[str] = set()
+    f = tempfile.TemporaryFile()
+    try:
+        with zipfile.ZipFile(f, "w", zipfile.ZIP_STORED) as z:   # the cooks are compressed already
+            for cid in dict.fromkeys(cids):
+                try:
+                    data = export_cook(store, cid, raw=raw, now=now, lock=lock_for(cid), with_names=with_names)
+                except ArchiveError as e:
+                    skipped.append((cid, str(e)))
+                    continue
+                except FileNotFoundError:
+                    skipped.append((cid, "not found, or one of its files is missing"))
+                    continue
+                except (OSError, ValueError, KeyError, TypeError):   # not its text: it can hold a path, and this file gets shared
+                    skipped.append((cid, "its files can't be read"))
+                    continue
+                if f.tell() + len(data) > MAX_BUNDLE:
+                    raise TooLarge("these cooks are too big for one file: choose fewer")
+                name, n = export_name(cid), 2
+                while name.lower() in used:   # only for folders renamed by hand
+                    name, n = f"cook-{_portable_id(cid)}-{n}.zip", n + 1
+                used.add(name.lower())
+                z.writestr(name, data)
+                done.append(cid)
+            if skipped:
+                z.writestr(SKIPPED, "These cooks could not be exported:\n\n" + "".join(f"{c}: {why}\n" for c, why in skipped))
+        if not done:
+            raise ArchiveError("none of these cooks could be exported" + (f": {skipped[0][1]}" if len(skipped) == 1 else "")
+                               if skipped else "there are no finished cooks to export")
+        f.seek(0)
+        return Bundle(f, done, skipped)
+    except BaseException:
+        f.close()
+        raise
+
+
 def _raw_from_radio_log(store: CookStore, cid: str, margin: timedelta = timedelta(minutes=5),
                         limit: int = MAX_FILE[RAW]) -> bytes:
     """The lines of the shared raw radio log (data/radio/) from this cook's first to last record."""
@@ -278,6 +349,9 @@ def _raw_from_radio_log(store: CookStore, cid: str, margin: timedelta = timedelt
 
 def _check_entries(infos: list[zipfile.ZipInfo]) -> None:
     seen = set()
+    inner = [i for i in infos if i.filename.startswith("cook-") and i.filename.endswith(".zip")]
+    if inner and len(inner) >= len(infos) - 1:   # all but skipped.txt
+        raise ArchiveError("this zip holds several cooks: unzip it, then import each cook's zip")
     for i in infos:
         # zipfile tidies `filename` (cuts it at a NUL, turns \ into / on Windows); the original must match too
         name = i.orig_filename
@@ -512,9 +586,11 @@ def import_cook(store: CookStore, data: bytes, now: datetime | None = None) -> I
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m roastcmd.archive", description="Copy a cook to another machine")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    ex = sub.add_parser("export", help="write a cook to a zip")
-    ex.add_argument("cook_id")
-    ex.add_argument("-o", "--out", help="zip to write (default: cook-<COOK_ID>.zip here)")
+    ex = sub.add_parser("export", help="write a cook, or all of them, to a zip")
+    which = ex.add_mutually_exclusive_group(required=True)
+    which.add_argument("cook_id", nargs="?")
+    which.add_argument("--all", action="store_true", help="every finished cook recorded here (not imported ones), in one zip")
+    ex.add_argument("-o", "--out", help="zip to write (default: cook-<COOK_ID>.zip here, or roast-command-cooks-<TIME>.zip for --all)")
     ex.add_argument("--no-names", action="store_true",
                     help="leave out the names of the people on the cook (notes are not changed)")
     ex.add_argument("--raw", action="store_true",
@@ -527,7 +603,16 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     store = CookStore(a.data)
     try:
-        if a.cmd == "export":
+        if a.cmd == "export" and a.all:
+            now = datetime.now().astimezone()
+            b = export_cooks(store, finished_cooks(store), raw=a.raw, now=now, with_names=not a.no_names)
+            out = Path(a.out or bundle_name(now))
+            with b.file, open(out, "xb") as f:
+                shutil.copyfileobj(b.file, f)
+            print(f"wrote {out} with {len(b.cooks)} cook{'' if len(b.cooks) == 1 else 's'}")
+            for cid, why in b.skipped:
+                print(f"skipped {cid}: {why}", file=sys.stderr)
+        elif a.cmd == "export":
             data = export_cook(store, a.cook_id, raw=a.raw, with_names=not a.no_names)
             out = Path(a.out or export_name(a.cook_id))
             with open(out, "xb") as f:   # never replaces a file

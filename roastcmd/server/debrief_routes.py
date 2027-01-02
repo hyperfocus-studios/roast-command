@@ -13,6 +13,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import Response
 
 from .. import debrief, timed_notes
+from ..archive import is_imported
 
 class MissingFile(ValueError):
     """A file of the cook is gone. The message holds a bare file name, so it is safe to show."""
@@ -94,12 +95,16 @@ def add_debrief_routes(app: FastAPI, hub: Any, can_control: Callable[[Request], 
             return reply({"ok": False, "message": f"the note could not be saved: {e.strerror}"}, 500)
         return reply({"ok": True, "message": done, "timed_notes": debrief.log_notes(notes)})
 
+    def list_all() -> list[dict[str, Any]]:
+        return [{**c, "imported": is_imported(hub.store, c["id"])} for c in debrief.list_cooks(hub.store)]
+
     @app.get("/api/cooks")
     async def get_cooks(request: Request):
         try:
-            cooks = await asyncio.to_thread(debrief.list_cooks, hub.store)
-            body: dict[str, Any] = {"cooks": cooks}
-            if can_control(request):   # a path can hold a person's name: not for a view-only link
+            cooks = await asyncio.to_thread(list_all)
+            control = can_control(request)
+            body: dict[str, Any] = {"cooks": cooks, "can_control": control}
+            if control:   # a path can hold a person's name: not for a view-only link
                 body["data_folder"] = await asyncio.to_thread(data_folder, hub, len(cooks))
             return reply(body)
         except OSError as e:

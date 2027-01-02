@@ -10302,3 +10302,57 @@ def test_not_yet_is_five_quiet_minutes_on_every_screen_and_then_it_asks_again(br
         _rings(page, "153 F")
     assert _buttons(control[0][0]) == ["Yes", "Earlier", "Not yet"]
     _close(control + only)
+
+
+# ---------------------------------------------------------------- several past cooks in one download (#720)
+@pytest.mark.parametrize("w,h", [(1440, 900), (390, 844)])
+def test_select_all_picks_finished_cooks_that_are_not_imported(browser, site, w, h):
+    page, problems = _open(browser, site, "debrief.html", w, h)
+    cooks = json.loads((ROOT / "web" / "fixtures" / "debrief.json").read_text(encoding="utf-8"))["cooks"]
+    mine = [i for i, c in enumerate(cooks) if c["finished"] and not c["imported"]]
+    ticked = "[...document.querySelectorAll('#cooks input')].flatMap((b, i) => b.checked ? [i] : [])"
+    assert page.locator("#cooks input").first.is_hidden()
+    page.click("#pickStart")
+    assert page.is_disabled("#pickGo") and page.evaluate("document.activeElement.id") == "pickAll"
+    page.click("#pickAll")
+    assert page.evaluate(ticked) == mine and len(mine) < len(cooks)
+    assert page.inner_text("#pickGo") == f"Download {len(mine)} cooks" and page.inner_text("#pickAll") == "Select none"
+    page.locator("#cooks .row").last.click()                       # an imported cook can still be picked by hand, and the row is no link
+    assert "cook=" not in page.url and len(cooks) - 1 in page.evaluate(ticked)
+    assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    assert page.evaluate("[...document.querySelectorAll('#cooks .pick')].every(l => l.offsetWidth >= 44 && l.offsetHeight >= 44)")
+    shots = os.environ.get("BROWSER_SHOTS")
+    if shots:
+        page.screenshot(path=str(Path(shots) / f"past-cooks-select-{w}x{h}.png"))
+    page.click("#pickAll")
+    assert page.evaluate(ticked) == [] and page.inner_text("#pickGo") == "Download cooks"
+    page.click("#pickCancel")
+    assert page.locator("#cooks input").first.is_hidden() and page.evaluate("document.activeElement.id") == "pickStart"
+    page.locator("#cooks a").first.click()                         # a link again
+    page.wait_for_selector("#debrief:not([hidden])")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_several_cooks_download_and_a_skipped_one_is_named(browser, live_one_oven):
+    import zipfile
+    base, hub, _ = live_one_oven
+    first, second = _night_cook(hub), _night_cook(hub)
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.goto(f"{base}/debrief.html")
+    page.wait_for_selector("#cooks li")
+    assert page.is_hidden("#pick")                                 # view only
+    page.goto(f"{base}/debrief.html?key={LIVE_KEY}")
+    page.click("#pickStart")
+    page.click("#pickAll")
+    with page.expect_download() as got:
+        page.click("#pickGo")
+    with zipfile.ZipFile(got.value.path()) as z:
+        assert {f"cook-{first}.zip", f"cook-{second}.zip"} <= set(z.namelist())
+    page.wait_for_function("document.querySelector('#pickMsg').textContent === 'Download started'")
+    (hub.store.path(first) / "plan.json").unlink()                 # damaged since the page was opened
+    with page.expect_download():
+        page.click("#pickGo")
+    page.wait_for_function("document.querySelector('#pickMsg').textContent.startsWith('Download started without')")
+    assert "skipped.txt" in page.inner_text("#pickMsg")
+    page.close()
