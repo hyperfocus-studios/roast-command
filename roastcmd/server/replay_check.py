@@ -17,6 +17,7 @@ path works in its own temp folder.
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 import tempfile
 from dataclasses import dataclass, replace
@@ -52,12 +53,23 @@ class PathResult:
     events: int
 
 
+def predict_step(every_min: float) -> timedelta:
+    """The time between predictions. Raises ValueError for one that would never reach the end of the cook."""
+    if not (math.isfinite(every_min) and every_min > 0):
+        raise ValueError(f"must be a number above 0 (got {every_min:g})")
+    step = timedelta(minutes=every_min)
+    if not step:   # under a microsecond rounds to no time at all
+        raise ValueError(f"is too small to move the clock (got {every_min:g})")
+    return step
+
+
 def predict_times(items, every_min: float) -> list[datetime]:
+    step = predict_step(every_min)
     t, end = items[0][0], items[-1][0] + timedelta(minutes=30)
     out = []
     while t <= end:
         out.append(t)
-        t += timedelta(minutes=every_min)
+        t += step
     return out
 
 
@@ -172,8 +184,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--data", default="data/cooks", help="cooks directory (read only)")
     ap.add_argument("--probes", default="data/probes.json",
                     help="probe map, for old cooks whose radio readings are only in rtl433_raw.jsonl")
-    ap.add_argument("--every", type=float, default=5.0, help="minutes between predictions")
+    ap.add_argument("--every", type=float, default=5.0, help="minutes between predictions, above 0")
     a = ap.parse_args(argv)
+    try:
+        predict_step(a.every)
+    except ValueError as e:
+        ap.error(f"--every {e}")
     probes = a.probes if Path(a.probes).exists() else None
     roast, plan, items = replay_timeline(CookStore(a.data), a.cook_id, probes)
     if not items:

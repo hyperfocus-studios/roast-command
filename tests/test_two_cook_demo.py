@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import roastcmd.server.__main__ as server_main
+import roastcmd.server.replay_check as replay_check
 from roastcmd.ingest.rtl433 import TimestampFormatter
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
 from roastcmd.profiles import plan_for
@@ -180,6 +181,32 @@ def test_companion_predicts_the_same_next_to_the_replayed_cook(tmp_path):
     assert any(p["pull_time"] for p in alone.predictions)
     assert alone.readings == beside.readings > 100
     assert alone.predictions != results["replay"][0].predictions  # really a different cook
+
+
+@pytest.mark.parametrize("every", ["0", "-5", "nan", "inf", "1e-9"])
+def test_replay_check_refuses_an_every_that_never_ends(every, monkeypatch, capsys):
+    """#659. Nothing here can loop, even without the check: the cook is never loaded, and the
+    list given to `predict_times` ends before it starts."""
+    def loaded(*_):
+        raise AssertionError("the cook was loaded before --every was checked")
+    monkeypatch.setattr(replay_check, "replay_timeline", loaded)
+    with pytest.raises(SystemExit) as stop:
+        replay_check.main(["a-cook", "--every", every])
+    assert stop.value.code == 2
+    assert "error: --every " + ("is too small" if every == "1e-9" else "must be a number above 0") in capsys.readouterr().err
+    with pytest.raises(ValueError, match="above 0|too small"):
+        replay_check.predict_times([(START, None), (START - timedelta(hours=1), None)], float(every))
+
+
+@pytest.mark.parametrize("argv, every", [([], 5.0), (["--every", "0.5"], 0.5)])
+def test_replay_check_takes_fractions_and_defaults_to_5_minutes(argv, every, monkeypatch):
+    got = []
+    monkeypatch.setattr(replay_check, "replay_timeline", lambda *_: (None, None, [(START, None)]))
+    monkeypatch.setattr(replay_check, "compare", lambda roast, plan, items, e: got.append(e) or ({}, []))
+    assert replay_check.main(["a-cook", *argv]) == 0
+    assert got == [every]
+    times = replay_check.predict_times([(START, None)], every)
+    assert times[1] - times[0] == timedelta(minutes=every) and times[-1] == START + timedelta(minutes=30)
 
 
 def test_replay_check_catches_a_reading_leaking_into_the_companion(tmp_path, monkeypatch):
