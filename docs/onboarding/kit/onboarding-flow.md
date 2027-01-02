@@ -21,7 +21,7 @@ Two paths run through this flow. Path A (no hardware) is the default for everyon
 
 ## 3. Start the demo - WORKS TODAY
 - Person does: runs `python -m roastcmd.server --demo --open`.
-- App shows: a browser tab opening on the command center, playing a simulated cook at 60x speed. The server also prints a view link and a control link with a key. README: add `--host 127.0.0.1` to keep it off the home network.
+- App shows: a browser tab opening on Home, with a simulated cook running at 60x speed. Pressing the cook opens its dashboard. The server also prints a view link and a control link with a key. README: add `--host 127.0.0.1` to keep it off the home network.
 - Can go wrong: port or firewall prompts; the browser does not open on its own (then copy the printed link); confusion about which of the two links to use.
 - We send/say: "Use the control link. Add --host 127.0.0.1 if you do not want other devices on your Wi-Fi to see it." Explain in one sentence that the cook on screen is a simulation, so nothing is at risk.
 

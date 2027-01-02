@@ -40,7 +40,7 @@ python -m pip install -r requirements.txt
 python -m roastcmd.server --demo --open
 ```
 
-That plays a simulated cook at 60x speed in your browser. Add `--host 127.0.0.1` to keep it off
+That opens Home with a simulated cook running at 60x speed. Press the cook to open its dashboard. Add `--host 127.0.0.1` to keep it off
 your network, and `--history` to start with a year of simulated past cooks and awards.
 
 ## Cook with it
