@@ -5456,7 +5456,7 @@ def test_the_dashboard_plays_clips_only_for_an_oven_cook(browser, site, cookers,
     page.close()
 
 
-@pytest.mark.parametrize("look", ["rib_roast", "top_loin", "tri_tip", "pork_rack", "pork_loin", "chicken"])
+@pytest.mark.parametrize("look", ["rib_roast", "top_loin", "tri_tip", "bottom_round", "pork_rack", "pork_loin", "chicken"])
 def test_every_roast_fits_the_pan_and_the_oven(browser, site, look):
     page, problems = _viewer(browser, site, f"&look={look}")
     size = page.evaluate("""async () => {

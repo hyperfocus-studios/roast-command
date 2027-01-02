@@ -80,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="resume these cooks (default: the most recent one)")
     ap.add_argument("--ask-resume", action="store_true",
                     help="offer to resume the unfinished cooks from the last 24 h")
-    ap.add_argument("--open", action="store_true", help="open the control page in the browser")
+    ap.add_argument("--open", action="store_true", help="open Home in the browser")
     ap.add_argument("--allow-sleep", action="store_true",
                     help="live mode: don't keep the PC and its display awake")
     ap.add_argument("--data", help="cooks directory (default data/cooks; replay reads from it; demo writes to a temp dir unless given)")
@@ -180,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     print("  Ctrl+C to stop.", flush=True)
     if a.open:
         local = "localhost" if a.host in ("0.0.0.0", "::") else a.host
-        open_when_ready(f"http://{local}:{a.port}/?key={hub.key}", a.port)
+        open_when_ready(f"http://{local}:{a.port}/cooks.html?key={hub.key}", a.port)
     if hub.mode != "live" or a.allow_sleep:
         serve(app, a.host, a.port)
         return 0

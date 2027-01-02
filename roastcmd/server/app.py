@@ -819,9 +819,24 @@ class Hub:
                     and p["last_temp_f"] is not None]
             oven = [p["last_temp_f"] for p in probes if p["role"] == "ambient" and not p["stale"]
                     and p["last_temp_f"] is not None]
+            info = profiles.display_info(eng.roast, eng.plan)
+            # food safety: after the pull, anything but "reached" is not confirmed, and so is a cook with no forecast yet (#725)
+            pulled, safe_f = phase not in (Phase.SETUP, Phase.LOW_ROAST), info["safe_temp_f"]
+            check_f = safe_f if pulled and not (pred and pred.safety == "reached") else None
+            # A silent probe matters until the pull, and after it while the meat is not confirmed safe. A cut with no safe temperature has
+            # only its rest: until the sear, or the end of a rest with none. In the sear every probe is out.
+            if safe_f is None and pulled:
+                pull = eng.phase_start(Phase.REST) or eng.phase_start(Phase.SEAR_PREHEAT)
+                out = (phase in (Phase.SEAR, Phase.DONE) or eng.final_rest(now)
+                       or (pull is not None and not planner.has_sear(eng.plan) and now >= eng.rest_end(pull)))
+            else:
+                out = phase in (Phase.SETUP, Phase.SEAR) or (pulled and check_f is None)
             return jsonable({
-                "cook_id": s.cid, "phase": phase.value,
-                "profile": profiles.display_info(eng.roast, eng.plan),
+                "cook_id": s.cid, "phase": phase.value, "profile": info, "check_f": check_f,
+                "unsafe_note": next((str(n) for n in pred.notes if n.unsafe), None) if pred else None,
+                "one_spot": pred.fitted_params.get("one_spot") if pred and pulled and check_f is None else None,
+                "silent_meat": [{k: p[k] for k in ("probe_id", "label", "last_seen", "last_temp_f")} for p in probes
+                                if p["role"] == "meat" and p["stale"] and p["source"] != "manual" and not out],
                 "meat_f": min(meat) if meat else None, "oven_f": oven[-1] if oven else None,
                 "oven_setpoint_f": self._setpoint(eng, now, phase), "pull_temp_f": eng.plan.pull_temp_f,
                 "serve_temp_f": planner.serve_target_f(eng.plan, eng.roast.cut), "status": pred.status if pred else None,
@@ -845,7 +860,7 @@ class Hub:
             with self._mx:
                 attention = self._attention(sl)
             cooks.append({**(sl.headline or {  # busy since it started: nothing measured to show yet
-                "cook_id": sl.cid, "phase": None, "profile": None, "meat_f": None,
+                "cook_id": sl.cid, "phase": None, "profile": None, "check_f": None, "unsafe_note": None, "one_spot": None, "silent_meat": [], "meat_f": None,
                 "oven_f": None, "oven_setpoint_f": None, "pull_temp_f": None, "serve_temp_f": None, "status": None,
                 "pull_time": None, "pull_due": None, "dinner_ready_time": None, "probe_ids": []}),
                           "name": self.name_of(sl), "tag": self.tag_of(sl) or None, "attention": jsonable(attention)})

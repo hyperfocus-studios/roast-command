@@ -12,7 +12,7 @@ running early or late. It reads wireless ThermoPro probes live, or you can type 
 
 **[Try the demo in your browser](https://hyperfocus-studios.github.io/roast-command/demo/index.html?fixture=1&play=1)**, a simulated cook where nothing is saved. More: the [website](https://hyperfocus-studios.github.io/roast-command/) and [Discussions](https://github.com/hyperfocus-studios/roast-command/discussions).
 
-It also has experimental profiles for top loin, tri-tip, pork rib roast, pork loin and chicken.
+It also has experimental profiles for top loin, tri-tip, bottom round, pork rib roast, pork loin and chicken.
 
 The demo needs only Python and a browser; live probes need an RTL-SDR USB dongle. It is developed and live-tested
 on Windows 11 with Python 3.14, and CI also runs the tests on Ubuntu. See [Supported hardware and cuts](#supported-hardware-and-cuts).
@@ -40,19 +40,19 @@ python -m pip install -r requirements.txt
 python -m roastcmd.server --demo --open
 ```
 
-That plays a simulated cook at 60x speed in your browser. Add `--host 127.0.0.1` to keep it off
+That opens Home with a simulated cook running at 60x speed. Press the cook to open its dashboard. Add `--host 127.0.0.1` to keep it off
 your network, and `--history` to start with a year of simulated past cooks and awards.
 
 ## Cook with it
 
 | How | Command |
 |---|---|
-| Dashboard with live probes | `python -m roastcmd.server --radio --open` |
-| Dashboard, typing readings in | `python -m roastcmd.server --open` |
+| In the browser, with live probes | `python -m roastcmd.server --radio --open` |
+| In the browser, typing readings in | `python -m roastcmd.server --open` |
 | Terminal only, typing readings in | `python -m roastcmd.cli new` |
 
-On Windows, double-clicking `Roast Command.cmd` starts the live-probe dashboard and offers to
-resume an unfinished cook. It expects Python 3.14.
+`--open` opens Home in your browser. On Windows, double-clicking `Roast Command.cmd` does the same with
+live probes, and offers to resume an unfinished cook. It expects Python 3.14.
 
 The server prints two links: a view link for any TV, laptop or phone on your Wi-Fi, and a control
 link with a key that can change the cook. It uses plain HTTP and is meant for a home network, so
@@ -97,7 +97,7 @@ and a TP-07S (oven air). Both have been used in real cooks, the TP-07S has the w
 | **Tested** by the maintainers | ThermoPro TP-08S, two meat probes (used in real cooks; the decoder is rated Medium in [RADIO_SETUP](docs/RADIO_SETUP.md), a rating written before the hardware arrived: the TP-08 it is based on is well reported, but few others have reported on the "S"). ThermoPro TP-07S, oven air (used in real cooks, with the weaker signal of the two; rated Medium-low there, also before the hardware arrived: it decodes as a TP11, and the one outside report covers a TP07B, not the S). Nooelec NESDR Smart v5. Windows 11 for the live radio. CI runs the tests on Windows and Ubuntu (tests only, no radio). Docker with typed readings, on macOS and on a Linux server with the published image ([experimental](docs/SELF_HOSTING.md#what-is-and-is-not-tested)). The demo, also run on macOS (without a radio). | Prime rib, low and slow (one real cook). The rare, medium-rare and medium variants are not experimental, but have not been checked against a real cook yet. |
 | **Expected to work**, not tried | RTL-SDR Blog V3 and V4 dongles (the radio guide marks the V4 steps "not tried"). The server without a radio (demo, typed readings) on Linux. | |
 | **Untested** (not "unsupported") | Live radio on Linux and macOS. Docker with a radio (Docker cannot pass USB through on Windows or macOS). | |
-| **Experimental cuts** | | Top loin (checked against one real cook), bone-in pork rib roast (one), boneless pork loin (one), tri-tip (two), roast chicken (none). Go by the probe for timing. Before serving, check with a separate thermometer that pork has reached 145 F and chicken 165 F, in more than one place. |
+| **Experimental cuts** | | Top loin (checked against one real cook), bone-in pork rib roast (one), boneless pork loin (one), tri-tip (two), bottom round (none), roast chicken (none). Go by the probe for timing. Before serving, check with a separate thermometer that pork has reached 145 F and chicken 165 F, in more than one place. |
 | **Not supported** | ThermoPro TP-829B, TP828B and any other model with no decoder in the app. Bluetooth probes, except the TempPro TP930 and the Combustion Predictive Thermometer through an [experimental bridge](docs/BLE_BRIDGE.md) (the Combustion one has not been tried on a real probe). Smokers and grills: you can save one and name it in a cook, but the forecast treats it as an oven. Any cooker other than an oven. | |
 
 The models the app reads are also listed on the probes page (`/probes.html`).

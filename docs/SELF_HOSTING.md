@@ -71,7 +71,7 @@ arguments are the server's own (`docs/SERVER.md`): what you pass after the image
 
 ```
 python -m pip install -r requirements.txt
-python -m roastcmd.server --open                 # typed readings
+python -m roastcmd.server --open                 # typed readings; opens Home in your browser
 python -m roastcmd.server --host 127.0.0.1       # this machine only
 ```
 

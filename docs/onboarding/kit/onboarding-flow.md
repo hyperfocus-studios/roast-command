@@ -21,7 +21,7 @@ Two paths run through this flow. Path A (no hardware) is the default for everyon
 
 ## 3. Start the demo - WORKS TODAY
 - Person does: runs `python -m roastcmd.server --demo --open`.
-- App shows: a browser tab opening on the command center, playing a simulated cook at 60x speed. The server also prints a view link and a control link with a key. README: add `--host 127.0.0.1` to keep it off the home network.
+- App shows: a browser tab opening on Home, with a simulated cook running at 60x speed. Pressing the cook opens its dashboard. The server also prints a view link and a control link with a key. README: add `--host 127.0.0.1` to keep it off the home network.
 - Can go wrong: port or firewall prompts; the browser does not open on its own (then copy the printed link); confusion about which of the two links to use.
 - We send/say: "Use the control link. Add --host 127.0.0.1 if you do not want other devices on your Wi-Fi to see it." Explain in one sentence that the cook on screen is a simulation, so nothing is at risk.
 
@@ -39,7 +39,7 @@ Two paths run through this flow. Path A (no hardware) is the default for everyon
 
 ## 6. Stop the demo, then decide how to feed it readings - WORKS TODAY
 - Person does: stops the demo first (Ctrl+C in its terminal), then chooses Path A2 (typed-in readings) or Path B (radio).
-- A2 typed readings: `python -m roastcmd.server --open` for the dashboard, or `python -m roastcmd.cli new` for terminal only. Needs only a thermometer they trust and a clock. This is the recommended first real cook.
+- A2 typed readings: `python -m roastcmd.server --open` for the browser (it opens Home), or `python -m roastcmd.cli new` for terminal only. Needs only a thermometer they trust and a clock. This is the recommended first real cook.
 - Can go wrong: starting the real cook while the demo is still running. The app accepts it, but the clock runs at 60x and the cook is saved in a temporary folder. Also: forgetting to enter readings often enough; typing the wrong unit (the app is Fahrenheit-facing, so it should match a US thermometer).
 - We send/say: "Stop the demo before your real cook." Also a "mission log" card (see welcome-kit.md) to write readings on when away from the screen.
 

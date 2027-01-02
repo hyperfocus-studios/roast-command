@@ -290,7 +290,8 @@ def test_dual_operations_needs_two_cooks_in_the_oven_at_once():
     assert levels(awards.evaluate([a, c], TODAY), "dual-operations") == 0
 
 
-def test_full_muster_needs_every_cut_full_method():
+def test_full_muster_needs_every_cut_full_method(monkeypatch):
+    monkeypatch.setattr(awards, "CUT_ADDED", {})       # as if every cut had been there from the start
     cuts = [c for c, _, _ in awards.CUTS]
     facts = [cook(i, day=f"2026-11-{i + 1:02d}", cut=c) for i, c in enumerate(cuts)]
     assert levels(awards.evaluate(facts, TODAY), "full-muster") == 1
@@ -1269,6 +1270,7 @@ def test_every_cut_the_app_plans_has_a_campaign_medal_so_full_muster_stays_in_st
 
 
 def test_adding_a_cut_keeps_an_earned_full_muster(monkeypatch):
+    monkeypatch.setattr(awards, "CUT_ADDED", {})
     cuts = [c for c, _, _ in awards.CUTS]
     facts = [cook(i, day=f"2026-11-{i + 1:02d}", cut=c) for i, c in enumerate(cuts)]
     monkeypatch.setattr(awards, "CUTS", awards.CUTS + (("brisket", "Brisket", True),))
@@ -1403,7 +1405,7 @@ def test_bronze_silver_and_gold_are_a_quarter_half_and_three_quarters_of_a_group
     res = awards.evaluate([], TODAY)
     # the levels needed are fixed by the catalog: pin them so a new trophy has to move them on purpose
     assert {g["id"]: [t["need"] for t in g["tiers"]] for g in res["groups"]} == {
-        "service": [5, 9, 14], "accuracy": [7, 14, 21], "completion": [2, 4, 6], "craft": [8, 15, 23], "discipline": [3, 6, 9]}
+        "service": [5, 9, 14], "accuracy": [7, 14, 21], "completion": [2, 4, 6], "craft": [9, 17, 25], "discipline": [3, 6, 9]}
     assert [(t["name"], t["percent"]) for t in res["groups"][0]["tiers"]] == [("Bronze", 25), ("Silver", 50), ("Gold", 75)]
     assert all(g["tier"] is None and not any(t["earned"] for t in g["tiers"]) for g in res["groups"])
     # one real cook earns 7 accuracy levels, exactly Bronze there, and nothing yet elsewhere

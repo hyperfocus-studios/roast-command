@@ -341,14 +341,15 @@ def _overlaps(cooks: list[Facts]) -> list[str]:
 
 
 CUTS = (("prime_rib", "Prime Rib", False), ("chicken", "Whole Chicken", True), ("top_loin", "Top Loin", True),
-        ("pork_rib_roast", "Pork Rib Roast", True), ("pork_loin", "Pork Loin", True), ("tri_tip", "Tri-Tip", True))
+        ("pork_rib_roast", "Pork Rib Roast", True), ("pork_loin", "Pork Loin", True), ("tri_tip", "Tri-Tip", True),
+        ("bottom_round", "Bottom Round", True))
 
 
 # The day each cut was added to CUTS, for cuts added after Full Muster existed (#542). A cut missing here was there from the start.
 # Add a line here when you add a cut: use the day AFTER the planned release, never an earlier day (a trophy earned on or after
 # this date but before the cook has the new version is taken back on update). If the release slips, move the date.
 # A cook who finished before that day is judged without the cut, so an earned Full Muster stays.
-CUT_ADDED: dict[str, date] = {}
+CUT_ADDED: dict[str, date] = {"bottom_round": date(2027, 2, 1)}
 
 
 def _full_muster(cooks: list[Facts]) -> list[str]:

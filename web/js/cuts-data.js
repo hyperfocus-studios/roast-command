@@ -11,7 +11,7 @@ const BEEF = mk('', [
   ['rib', 'Rib', { name: 'Prime rib roast', cut: 'prime_rib' }, 'Rib-eye steak', 'Back ribs', 'Tomahawk steak', 'Rib cap'],
   ['short-loin', 'Short loin', { name: 'Top loin roast', cut: 'top_loin' }, 'Strip steak', 'T-bone steak', 'Porterhouse steak', 'Tenderloin roast', 'Filet mignon'],
   ['sirloin', 'Sirloin', 'Top sirloin steak', { name: 'Tri-tip roast', cut: 'tri_tip' }, 'Picanha', 'Bavette'],
-  ['round', 'Round', 'Top round roast', 'Bottom round roast', 'Eye of round roast', 'Rump roast', 'Sirloin tip (knuckle)'],
+  ['round', 'Round', 'Top round roast', { name: 'Bottom round roast', cut: 'bottom_round' }, 'Eye of round roast', 'Rump roast', 'Sirloin tip (knuckle)'],
   ['brisket', 'Brisket', 'Brisket', 'Brisket flat', 'Brisket point'],
   ['shank', 'Shank', 'Fore shank', 'Cross-cut shank'],
   ['plate', 'Plate', 'Skirt steak', 'Short ribs', 'Hanger steak'],

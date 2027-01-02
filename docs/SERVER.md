@@ -19,7 +19,7 @@ Other options: `--host` (default `0.0.0.0`, all interfaces; a name given here is
 path), `--probes` (`data/probes.json`), `--data` (cooks directory; replay reads from it, demo
 writes to a temp dir unless given), `--gain`, `--radio-args` and `--radio-sim`/`--sim-speed` (a stand-in or simulated
 radio, see below), `--seed` and `--loop`, `--ask-resume` (offer to resume the unfinished cooks from the last 24 h),
-`--open` (open the control page in the browser), `--allow-sleep` (live mode: do not keep the PC awake) and
+`--open` (open Home, `/cooks.html`, in the browser), `--allow-sleep` (live mode: do not keep the PC awake) and
 `--allow-host NAME` (also answer to this host name; repeatable; see "What the server refuses"). `--key` sets the
 control key (or `ROAST_KEY`); it is hidden from `--help`, but it works.
 `python -m roastcmd.server --help` lists the rest.
@@ -242,9 +242,9 @@ own oven air probe.
 1. **Map the probes once**, with the server stopped: `docs/RADIO_SETUP.md`, section 5, "Two ovens, two
    of each model". Name them after the roast and oven, for example `rib-1`, `rib-2`, `air-rib`,
    `loin-1`, `loin-2`, `air-loin`.
-2. **Start the server** with the launcher, `Roast Command.cmd`. It starts the radio and opens the
-   control page. Keep its window open for the whole cook.
-3. **Check the overview** (`/cooks.html`): all six probes should show a
+2. **Start the server** with the launcher, `Roast Command.cmd`. It starts the radio and opens
+   Home. Keep its window open for the whole cook.
+3. **Check Home** (`/cooks.html`): all six probes should show a
    temperature, each marked "Not in any cook" for now. If one is missing, check that its transmitter is on.
 4. **Set up the first cook** on the setup page. Under probes, select only its three: `rib-1`, `rib-2`
    and `air-rib`. (With more than one air probe in the map, the setup page starts with nothing selected,
@@ -376,7 +376,7 @@ control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
 ## Desktop launcher and staying awake
 
 `Roast Command.cmd` runs `python -m roastcmd.server --radio --ask-resume --open`: it offers to
-resume the cooks from the last 24 h that never reached `done`, and opens the control page.
+resume the cooks from the last 24 h that never reached `done`, and opens Home (`/cooks.html`).
 
 It uses `py -3.14`, not `python`: in a terminal where another project's virtual environment is
 active, `python` is that environment's and fails with `No module named 'fastapi'`.

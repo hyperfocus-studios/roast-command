@@ -59,8 +59,8 @@
    "cook_ids": [
     "2026-12-24_1455_loin"
    ],
-   "last_seen": "2026-12-24T16:11:25-08:00",
-   "last_temp_f": 111.8
+   "last_seen": "2026-12-24T15:59:00-08:00",
+   "last_temp_f": 98.2
   },
   {
    "probe_id": "tp07s-2",
@@ -98,6 +98,10 @@
     "can_serve_temp": true,
     "visual": "rib_roast"
    },
+   "check_f": null,
+   "unsafe_note": null,
+   "one_spot": null,
+   "silent_meat": [],
    "meat_f": 85.7,
    "oven_f": 259.7,
    "oven_setpoint_f": 250.0,
@@ -130,6 +134,17 @@
     "can_serve_temp": true,
     "visual": "top_loin"
    },
+   "check_f": null,
+   "unsafe_note": null,
+   "one_spot": null,
+   "silent_meat": [
+    {
+     "probe_id": "tp08s-4",
+     "label": "Loin end",
+     "last_seen": "2026-12-24T15:59:00-08:00",
+     "last_temp_f": 98.2
+    }
+   ],
    "meat_f": 104.3,
    "oven_f": 226.0,
    "oven_setpoint_f": 225.0,
