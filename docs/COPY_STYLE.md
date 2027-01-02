@@ -212,7 +212,9 @@ to match these rules, and don't joke in one. A pull alert is not a food-safety l
 2. Search for the old words in `web/`, `roastcmd/`, and `tests/`. The same message can appear on several pages, and tests check some
    of the wording.
 3. Check every number and claim against the code.
-4. Put before and after text in the PR. Add screenshots too where the new text wraps or changes the layout, and for any
+4. Run `python scripts/check.py --quick`. It notes a few words this guide rules out, such as "setpoint" and "usually", in text your
+   branch adds. It can't judge the rest, and it never asks you to change a food-safety line.
+5. Put before and after text in the PR. Add screenshots too where the new text wraps or changes the layout, and for any
    change to one page or a few.
 
 Some older text doesn't follow this guide yet. Fix it when you are already changing that text, or in a PR of its own.

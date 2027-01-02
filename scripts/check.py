@@ -25,6 +25,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import style_rules  # noqa: E402  (same folder)
+
 ROOT = Path(__file__).resolve().parents[1]
 RUFF_VERSION = "0.17.8"          # keep equal to lint.yml and rules-comment.yml in .github/workflows (tests check)
 MAX_SUBJECT = 80
@@ -186,6 +189,17 @@ def safe_identity(make) -> list[Finding]:
         return make()
     except Exception as e:   # noqa: BLE001 (a note must never block a push)
         return [Finding("note", f"the commit identity check could not run ({type(e).__name__}: {e}); skipped.")]
+
+
+def style(base: str, files: set[str]) -> list[Finding]:
+    """New typed-in colors, undefined CSS names and ruled-out words (style_rules.py). Notes only, so a problem in the
+    scan itself is one line and never a stopped push."""
+    if not any(f.startswith(tuple(s + "/" for s in style_rules.SCOPE)) for f in files):
+        return []
+    try:
+        return [Finding("note", text) for text in style_rules.check(ROOT, git("merge-base", base, "HEAD").strip())]
+    except Exception as e:
+        return [Finding("note", f"The color and wording check did not run ({type(e).__name__}: {' '.join(str(e).split())[:200]}).")]
 
 
 def git(*args: str) -> str:
@@ -350,7 +364,9 @@ def main(argv: list[str] | None = None) -> int:
         print("No origin/master or master to compare with: skipping the repo rules.")
     else:
         print(f"== Repo rules (changes since {base})")
-        findings = rules(*changed_files(base)) + subjects([s for s in git("log", "--format=%s", f"{base}..HEAD").split("\n") if s])
+        tracked, untracked = changed_files(base)
+        findings = rules(tracked, untracked) + style(base, tracked | untracked)
+        findings += subjects([s for s in git("log", "--format=%s", f"{base}..HEAD").split("\n") if s])
         findings += safe_identity(lambda: identity(branch_commits(base), known_emails(base)))
         for f in findings:
             emit(f"   {f.level.upper()}: {f.text}")
