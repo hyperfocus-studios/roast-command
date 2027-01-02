@@ -129,6 +129,7 @@ class ThermalParams:
     # Evaporative cooling of the (partly) wet surface, linearized: q_evap = beta*(Ts - T_wb)
     # with beta = evap_frac * h. Equivalent to a larger coefficient (h + beta) toward a
     # lower effective air temperature, so it stays linear and the fit absorbs errors in it.
+    # Fitted per cook from its readings (fit.py); this is only the start.
     evap_frac: float = 0.0   # 0.6 tested: biased late vs the 2D drying-surface generator
     t_wb_c: float = 40.0                   # wet-bulb-ish surface sink temperature in a dry oven
     # optional extra constant-ish flux that decays as the surface dries (off by default)
@@ -338,8 +339,8 @@ def default_params(roast: Roast, convection: bool = False) -> ThermalParams:
                          end_factor=g.end_factor)
 
 
-def with_fit(p: ThermalParams, r_mult: float = 1.0, h_mult: float = 1.0) -> ThermalParams:
-    return replace(p, radius_m=p.radius_m * r_mult, h=p.h * h_mult)
+def with_fit(p: ThermalParams, r_mult: float = 1.0, h_mult: float = 1.0, evap_frac: float | None = None) -> ThermalParams:
+    return replace(p, radius_m=p.radius_m * r_mult, h=p.h * h_mult, evap_frac=p.evap_frac if evap_frac is None else evap_frac)
 
 
 def estimate_cook_minutes(roast: Roast, oven_f: float, pull_f: float = 118.0,

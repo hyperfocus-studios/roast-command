@@ -91,9 +91,47 @@ def test_fit_moves_a_parameter_that_starts_near_zero():
     t_s = np.arange(10, 240, 10) * 60.0
     truth = temp_at(simulate(with_fit(base, 1.0, 1.6), f2c(40.0), air), 0.0)
     obs = Obs(["m1"], [t_s], [np.interp(t_s, np.arange(241) * 60.0, truth)])
-    warm = np.array([0.0, 1e-21, f2c(40.0), 0.0, 0.02])
+    warm = np.array([0.0, 1e-21, f2c(40.0), 0.0, 0.0, 0.02])
     fit = Fitter(base).fit(obs, air, f2c(40.0), 1.5 * 5 / 9, warm=warm)
     assert np.exp(fit.theta[1]) > 1.15
+
+
+def _tri_tip_forecast(evap):
+    """(error of the forecast in min, fitted evaporation) 70% of the way to 135 F in 240 F air."""
+    roast = Roast(cut="tri_tip", weight_lb=3.0, length_in=12, girth_in=15, start_temp_f=48, bone_in=False)
+    plan = CookPlan(pull_temp_f=135.0, low_oven_f=240.0, serve_temp_f=None)
+    e = CookEngine(roast, plan)
+    p = with_fit(e.base, 1.1, 0.9, evap)
+    cen = c2f(simulate(p, f2c(48.0), np.full(900, f2c(240.0)))[:, 0])
+    truth = first_crossing(np.arange(901.0), cen, 135.0)
+    e.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=240))
+    for m in range(0, int(0.7 * truth) + 1, 2):
+        t = T0 + timedelta(minutes=m)
+        e.add_reading(Reading(t, "m1", ProbeRole.MEAT, float(cen[m]), "rtl_433"))
+        e.add_reading(Reading(t, "a1", ProbeRole.AMBIENT, 240.0, "rtl_433"))
+    fc = e._build(t)
+    return (e.predict(t).pull_time - T0).total_seconds() / 60 - truth, float(fc.fit.theta[4]) ** 2
+
+
+def test_a_wet_roast_is_forecast_by_the_evaporation_it_shows():
+    # the tri-tip of #508: at 135 F it warmed as if the 240 F air were far cooler, and the forecast ran 22 min early in the third quarter
+    err, evap = _tri_tip_forecast(1.5)
+    assert evap > 0.5
+    assert abs(err) < 12
+
+
+def test_a_dry_roast_shows_no_evaporation():
+    err, evap = _tri_tip_forecast(0.0)
+    assert evap < 0.02
+    assert abs(err) < 5
+
+
+def test_the_range_never_dries_or_wets_the_roast():
+    from roastcmd.fit import FitResult
+    th = np.array([0.0, 0.0, 5.0, 0.0, 0.7, 0.1])
+    A = np.random.default_rng(1).standard_normal((6, 6)) * 0.1
+    s = FitResult(th, A @ A.T, ["m1"], 1.0, 9, th).samples(50)
+    assert np.allclose(s[0], th) and np.all(s[:, 4] == 0.7) and s[:, 0].std() > 0
 
 
 @pytest.mark.scenario(166)

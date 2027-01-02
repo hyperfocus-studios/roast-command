@@ -297,7 +297,7 @@ def serve_rises_f(params, fld_c: np.ndarray, rho: float, plan: CookPlan) -> tupl
     in_rest = rise(M, c)
     if not has_sear(plan):
         return in_rest, in_rest
-    sear = replace(with_fit(params, 1.0, H_SEAR / params.h), evap_wm2=0.0)
+    sear = replace(with_fit(params, 1.0, H_SEAR / params.h), evap_frac=0.0, evap_wm2=0.0)
     for p, air, minutes in ((sear, f2c(plan.sear_oven_f), plan.sear_min), (rest, room, STAND_MIN)):
         M2, c2 = end_map(p, np.full(max(0, round(minutes)), air))
         M, c = M2 @ M, M2 @ c + c2
