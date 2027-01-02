@@ -47,12 +47,12 @@ your network, and `--history` to start with a year of simulated past cooks and a
 
 | How | Command |
 |---|---|
-| Dashboard with live probes | `python -m roastcmd.server --radio --open` |
-| Dashboard, typing readings in | `python -m roastcmd.server --open` |
+| In the browser, with live probes | `python -m roastcmd.server --radio --open` |
+| In the browser, typing readings in | `python -m roastcmd.server --open` |
 | Terminal only, typing readings in | `python -m roastcmd.cli new` |
 
-On Windows, double-clicking `Roast Command.cmd` starts the live-probe dashboard and offers to
-resume an unfinished cook. It expects Python 3.14.
+`--open` opens Home in your browser. On Windows, double-clicking `Roast Command.cmd` does the same with
+live probes, and offers to resume an unfinished cook. It expects Python 3.14.
 
 The server prints two links: a view link for any TV, laptop or phone on your Wi-Fi, and a control
 link with a key that can change the cook. It uses plain HTTP and is meant for a home network, so
