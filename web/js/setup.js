@@ -13,7 +13,27 @@ const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38, quality: '
 const METHOD = { bone: 'bone_in', pull: 'pull_temp_f', cold: 'cold_start', oven: 'low_oven_f', rest: 'rest_min', uncovered: 'rest_uncovered', searF: 'sear_oven_f', pre: 'sear_preheat_min', sear: 'sear_min', buffer: 'buffer_min', conv: 'convection' };
 const SIZE = ['weight', 'length', 'girth'], typed = new Set();   // typed: measurements the cook has entered
 const NUM = ['weight', 'length', 'girth', 'start', 'oven', 'rest', 'searF', 'pre', 'sear', 'buffer'];
-NUM.forEach(k => { $(k).value = st[k] ?? ''; if (k !== 'weight') $(k).addEventListener('input', () => { const v = parseFloat($(k).value); if (!isNaN(v)) { st[k] = v; typed.add(k); changed(); } }); });
+// Each number box but the weight, in words. While one on the page is empty or holds no number its st is null: no plan is shown and
+// Start waits, so no earlier value stands in for it (#663). It can be a number half typed, so the page asks for it only after a pause.
+const WORDS = { length: 'length', girth: 'girth', start: 'starting core temperature', oven: 'oven set point', rest: 'rest time', searF: 'sear oven temperature', pre: 'sear preheat time', sear: 'sear time', buffer: 'buffer before dinner' };
+const SEAR = ['searF', 'pre', 'sear'], ASK_AFTER_MS = 1000;   // SEAR: hidden for a cut with no sear, where they hold nothing up
+const missing = () => (prof ? Object.keys(WORDS).filter(k => !Number.isFinite(st[k]) && !(SEAR.includes(k) && !hasSear(prof))) : []);
+let typing = '', askTimer = 0;   // typing: the box the page waits to ask for
+// Show what is missing, if anything. Then no plan stays, and none on its way comes back.
+function ask() { clearTimeout(askTimer); typing = ''; if (!ready()) { seq++; lastPreview = null; } render(lastPreview, true); gate(); }
+NUM.forEach(k => { $(k).value = st[k] ?? ''; if (k !== 'weight') {
+  $(k).addEventListener('input', () => {
+    const asked = st[k] == null && typing !== k;
+    st[k] = $(k).value === '' ? null : Number($(k).value);
+    if (st[k] == null && SIZE.includes(k)) typed.delete(k); else typed.add(k);   // an emptied measurement: another cut fills in its example again
+    if (!missing().includes(k)) { changed(); return; }
+    if (asked) return;
+    simulations.reset(); clearTimeout(timer); seq++; waitForCheck();   // the old plan stays, dimmed, until the page asks
+    clearTimeout(askTimer); typing = k; askTimer = setTimeout(ask, ASK_AFTER_MS);
+    document.querySelector('.big').style.opacity = .6; gate();
+  });
+  $(k).addEventListener('blur', () => { if (typing === k) ask(); });
+} });
 // Weight: decimal pounds in one box, or pounds and ounces in two (the toggle, saved with the settings of this browser).
 // st.weight is always pounds. Until the boxes hold a weight the server takes (limits.ROAST_LIMITS) it is null: no plan
 // is shown and Start waits, so no earlier weight stands in for it.
@@ -107,7 +127,7 @@ const pullText = pv => (!serving ? `${st.pull}°F` : servePull(pv) != null ? `${
 function serveWords(pv) {
   const el = $('serveIn'), safe = prof && prof.safe_temp_f, bad = st.serve == null && (el.value !== '' || el.validity.badInput);
   const pull = servePull(pv), warn = bad ? [`Enter ${serveRange()}.${safe && Number(el.value) < safe ? ` This cut must reach ${safe}°F.` : ''}`] : pull != null ? noteList(pv.notes).map(n => n.text) : [];
-  if (st.serve != null && st.serve >= st.oven) warn.push(`The oven is set to ${st.oven}°F, so the center can't reach ${st.serve}°F.`);
+  if (st.serve != null && st.oven != null && st.serve >= st.oven) warn.push(`The oven is set to ${st.oven}°F, so the center can't reach ${st.serve}°F.`);
   el.setAttribute('aria-invalid', bad);
   $('serveHint').textContent = bad ? '' : st.serve == null ? `Enter ${serveRange()}.`
     : pull == null ? (offline ? 'The planner did not answer, so the pull temperature is not known yet.' : 'Working out the pull…')
@@ -136,7 +156,7 @@ $('pullIn').addEventListener('input', () => {
 function pullWords(pv) {
   const el = $('pullIn'), safe = prof && prof.safe_temp_f, bad = custom && st.pull == null && (el.value !== '' || el.validity.badInput);
   const checked = pv && pv.pullKey === pullKey() ? pv.notes : null, warn = bad ? [`Enter ${PULL_RANGE}.`] : noteList(checked).map(n => n.text);
-  if (custom && st.pull != null && st.pull >= st.oven) warn.push(`The oven is set to ${st.oven}°F, so the center can't reach ${st.pull}°F.`);
+  if (custom && st.pull != null && st.oven != null && st.pull >= st.oven) warn.push(`The oven is set to ${st.oven}°F, so the center can't reach ${st.pull}°F.`);
   let hint = doneness();
   if (custom && st.pull == null) hint = bad ? '' : `Enter ${PULL_RANGE}.`;
   else if (custom && !hint) hint = 'Custom temperature: no doneness note.' + (safe ? ` Check for ${safe}°F before carving.` : '')
@@ -150,7 +170,7 @@ const pullKey = () => `${prof && prof.id} ${serving ? 'serve ' + st.serve : st.p
 // the page first. It never waits on the result: an unsafe pull warns only, and a check that fails or takes too long lets go.
 const CHECK_WAIT_MS = 10000;
 let gaveUp = false, checkTimer = 0;
-const checking = () => !!(custom && !serving && weightOk() && prof && prof.safe_temp_f && st.pull != null && !gaveUp && !(lastPreview && lastPreview.pullKey === pullKey()));
+const checking = () => !!(custom && !serving && weightOk() && !missing().length && prof && prof.safe_temp_f && st.pull != null && !gaveUp && !(lastPreview && lastPreview.pullKey === pullKey()));
 function waitForCheck() {
   clearTimeout(checkTimer); gaveUp = false;
   if (checking()) checkTimer = setTimeout(() => { gaveUp = true; render(lastPreview, true); gate(); }, CHECK_WAIT_MS);
@@ -292,13 +312,15 @@ let timer = 0, seq = 0;
 function changed() {
   simulations.reset();
   clearTimeout(timer);
-  if (pullOk() && weightOk()) timer = setTimeout(fetchPreview, 350); else { seq++; lastPreview = null; }   // drop a preview on its way too
+  if (ready()) timer = setTimeout(fetchPreview, 350);
   waitForCheck();
-  render(lastPreview, true); gate();
+  ask();
 }
+// The boxes a plan needs all hold a value.
+const ready = () => pullOk() && weightOk() && !missing().length;
 let lastPreview = null, offline = false;
 async function fetchPreview() {
-  if (!prof || !pullOk() || !weightOk()) return;
+  if (!prof || !ready()) return;
   const my = ++seq, din = dinnerMs(), key = pullKey();
   const b = body();  // same fields as Start cook, so the estimate is for the cook you'd get
   const { cut_quality, ...measured } = b.roast;   // the cook's word about the cut is saved with the cook, never sent to the planner
@@ -324,7 +346,7 @@ function expectedGirth() {
 function checkGirth() {
   const g = expectedGirth(), el = $('girthWarn');
   // only once the cook has typed a girth: the box comes last, so earlier it still holds the example
-  const off = g != null && typed.has('girth') && Math.abs(st.girth / g - 1) > GIRTH_TOL;
+  const off = g != null && st.girth != null && typed.has('girth') && Math.abs(st.girth / g - 1) > GIRTH_TOL;
   el.hidden = !off;
   if (!off) { el.textContent = ''; return; }
   const usual = `Estimated girth: ${g.toFixed(1)} in.`;
@@ -356,14 +378,18 @@ function dinnerWarn(pv, din, stale) {
   el.textContent = text;
 }
 function render(pv, stale) {
+  const none = missing();
+  if (none.length) pv = null;
   dinnerWarn(pv, dinnerMs(), stale);
   weightWords();
   if (serving) serveWords(pv); else pullWords(pv);
   checkGirth();
   $('restLabel').textContent = prof ? `Rest (${restStyle()})` : 'Rest';
   drawPic();
-  if (prof && !pv) {   // no pull temperature, or its plan is still on the way
-    $('ans').textContent = '--'; $('ansP').textContent = !weightOk() ? 'Enter the weight to see the plan.' : pullOk() ? '' : `Enter a ${serving ? 'serving' : 'pull'} temperature to see the plan.`;
+  Object.keys(WORDS).forEach(k => $(k).setAttribute('aria-invalid', none.includes(k)));
+  if (prof && !pv) {   // a value is missing, or its plan is still on the way
+    document.querySelector('.big').style.opacity = 1;
+    $('ans').textContent = '--'; $('ansP').textContent = !weightOk() ? 'Enter the weight to see the plan.' : none.length ? `Enter the ${WORDS[none[0]]} to see the plan.` : pullOk() ? '' : `Enter a ${serving ? 'serving' : 'pull'} temperature to see the plan.`;
     ['stats', 'range', 'rl', 'tbl', 'rangeNote', 'sched'].forEach(id => { $(id).innerHTML = ''; });
   }
   if (!pv || !prof) return;
@@ -414,24 +440,26 @@ function render(pv, stale) {
 $('tbl').addEventListener('click', e => { const tr = e.target.closest('tr'); if (!tr) return; st.oven = parseFloat(tr.dataset.o); $('oven').value = st.oven; changed(); });
 
 window.addEventListener('rc-theme', () => { try { drawPic(); } catch (e) { /* no picture yet */ } });   // the diagram takes the new theme's colors at once
+// An emptied length or girth is drawn as the cut's example, with no number on it.
+const drawn = k => st[k] ?? (prof ? prof.example[SIZE.indexOf(k)] : 0), inches = k => (st[k] == null ? '--' : Number(st[k]));
 function drawPic() {
-  const ribs = prof && prof.has_ribs ? st.ribs : 0, L = Math.min(300, 60 + st.length * 15), H = 30 + st.girth * 2.6;
+  const ribs = prof && prof.has_ribs ? st.ribs : 0, L = Math.min(300, 60 + drawn('length') * 15), H = 30 + drawn('girth') * 2.6;
   const rack = prof && prof.cut === 'pork_rib_roast', top = 130 - H - (rack ? 22 : 0);   // the length goes above the bone tips
   let s = `<ellipse cx="${60 + L / 2}" cy="150" rx="${L / 2 + 30}" ry="10" fill="#000" opacity=".4"/>
   <rect x="60" y="${140 - H}" width="${L}" height="${H}" rx="${H / 2.2}" fill="#8a4a28"/>
   <rect x="64" y="${144 - H}" width="${L - 8}" height="${H * .35}" rx="${H / 5}" fill="#a5673d" opacity=".6"/>`;
   if (st.bone) for (let i = 0; i < ribs; i++) { const x = 60 + (i + .5) * L / ribs; s += `<path d="M${x - 5},${140 - H * .2} q2,30 -4,34 q-6,2 -6,-4 q1,-14 -2,-28z" fill="#efe4cc" stroke="#8a7656" transform="translate(6,0)"/>`; }
   s += `<g stroke="var(--ink2)" fill="var(--ink2)" font-size="14"><line x1="60" y1="${top}" x2="${60 + L}" y2="${top}"/><path d="M60,${top} l7,-4 v8z M${60 + L},${top} l-7,-4 v8z"/></g>
-  <text x="${60 + L / 2}" y="${top - 8}" text-anchor="middle" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${Number(st.length)} in${ribs ? ` · ${ribs} ribs` : ''}</text>
+  <text x="${60 + L / 2}" y="${top - 8}" text-anchor="middle" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${inches('length')} in${ribs ? ` · ${ribs} ribs` : ''}</text>
   <ellipse cx="${60 + L * .55}" cy="${140 - H / 2}" rx="7" ry="${H / 2 + 6}" fill="none" stroke="var(--rc-status-warn)" stroke-width="2.5" stroke-dasharray="6 4"/>
-  <text x="${70 + L}" y="${140 - H / 2 + 24}" fill="var(--rc-status-warn)" font-size="15" font-weight="600">girth ${Number(st.girth)} in</text>
+  <text x="${70 + L}" y="${140 - H / 2 + 24}" fill="var(--rc-status-warn)" font-size="15" font-weight="600">girth ${inches('girth')} in</text>
   <text x="${70 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${esc(weightText())}</text>`;
   $('pic').innerHTML = prof && prof.cut === 'chicken' ? chickenPic(L, H) : rack ? rackPic(L) + s : s;
 }
 
 // bare rib tips behind the meat, about one per inch; the roast is drawn over them
 function rackPic(L) {
-  const n = Math.max(2, Math.round(st.length)), H = 30 + st.girth * 2.6;
+  const n = Math.max(2, Math.round(drawn('length'))), H = 30 + drawn('girth') * 2.6;
   return Array.from({ length: n }, (_, i) => { const x = 60 + (i + .5) * L / n; return `<path d="M${x},${140 - H * .6} q-2,${-H * .4} 7,${-H * .4 - 20}" fill="none" stroke="#efe4cc" stroke-width="7" stroke-linecap="round"/>`; }).join('');
 }
 
@@ -443,9 +471,9 @@ function chickenPic(L, H) {
   <path d="M${X(.5)},${Y(.52)} C${X(.56)},${Y(.86)} ${X(.3)},${Y(.98)} ${X(.18)},${Y(.74)} L${X(-.1)},${Y(.5)} q-9,2 -9,-6 q0,-7 8,-6 q1,-9 8,-6 q5,3 2,9 L${X(.22)},${Y(.46)} C${X(.34)},${Y(.34)} ${X(.46)},${Y(.36)} ${X(.5)},${Y(.52)}Z" fill="#8f4f26"/>
   <path d="M${X(.86)},${Y(.48)} C${X(.8)},${Y(.36)} ${X(.64)},${Y(.46)} ${X(.6)},${Y(.6)} C${X(.66)},${Y(.74)} ${X(.84)},${Y(.72)} ${X(.86)},${Y(.48)}Z" fill="#9b5a2c"/>
   <g stroke="var(--ink2)" fill="var(--ink2)"><line x1="${x0}" y1="${y0 - 10}" x2="${x0 + L}" y2="${y0 - 10}"/><path d="M${x0},${y0 - 10} l7,-4 v8z M${x0 + L},${y0 - 10} l-7,-4 v8z"/></g>
-  <text x="${x0 + L / 2}" y="${y0 - 18}" text-anchor="middle" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${Number(st.length)} in, neck to tail</text>
+  <text x="${x0 + L / 2}" y="${y0 - 18}" text-anchor="middle" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${inches('length')} in, neck to tail</text>
   <ellipse cx="${x0 + L * .55}" cy="${140 - H / 2}" rx="7" ry="${H / 2 + 6}" fill="none" stroke="var(--rc-status-warn)" stroke-width="2.5" stroke-dasharray="6 4"/>
-  <text x="${80 + L}" y="${140 - H / 2 + 24}" fill="var(--rc-status-warn)" font-size="15" font-weight="600">girth ${Number(st.girth)} in</text>
+  <text x="${80 + L}" y="${140 - H / 2 + 24}" fill="var(--rc-status-warn)" font-size="15" font-weight="600">girth ${inches('girth')} in</text>
   <text x="${80 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${esc(weightText())}</text>`;
 }
 
@@ -630,8 +658,9 @@ function probeBody() {
     share: held.filter(p => p.role === 'ambient' && pick[p.probe_id].how === 'share').map(p => p.probe_id),
   };
 }
-// The server's refusal in plain words: cook ids become names.
-function plainError(r) {
+// Why the cook was not started or resumed, in plain words: in the server's refusal, cook ids become names.
+function plainError(r, not = 'Not started') {
+  if (!r.status) return `${not}: ${cookerError(r)}`;   // the request never got there (#665)
   let s = String(r.message || 'failed').replace(/^probes: /, '');
   for (const c of ov?.cooks || []) s = s.split(c.cook_id).join(`"${c.name || c.cook_id}"`);
   s = s[0].toUpperCase() + s.slice(1);
@@ -666,7 +695,7 @@ $('startBtn').addEventListener('click', async () => {
     if (!$('msg').textContent) msg('The probes changed. Check your selection, then tap Start cook.', true);
     return;
   }
-  if (!weightOk() || !pullOk() || checking()) { $('startBtn').textContent = 'Start cook'; gate(); return; }   // edited while the probes were checked
+  if (!ready() || checking()) { $('startBtn').textContent = 'Start cook'; gate(); return; }   // edited while the probes were checked
   const r = await startCook(body());
   // the dashboard asks once whether the dinner time the plan got is right (#130)
   if (r.ok) sessionStorage.setItem('roastCheckDinner', r.cook_id);
@@ -678,21 +707,23 @@ $('startBtn').addEventListener('click', async () => {
 $('resumeBtn').addEventListener('click', async () => {
   const r = await resumeCook();
   if (r.ok && !FIXTURE) { location.href = cookPage(r.cook_id); return; }
-  msg(r.ok ? r.message || 'ok' : plainError(r), !r.ok);
+  msg(r.ok ? r.message || 'ok' : plainError(r, 'Not resumed'), !r.ok);
 });
 // Start needs control and a loaded profile; resume only control.
 const NEED_PROBES = 'Choose this cook\'s probes under "Probes for this cook" first, or "No radio probes".';
 const NEED_WEIGHT = 'Enter the weight of the roast first.';
 const NEED_COPY = 'Wait: loading the settings of the cook you chose.';
 const needPull = () => (serving ? `Enter ${serveRange()} for the serving temperature first.` : `Enter ${PULL_RANGE} for the pull temperature first.`);
-const NEEDS = [NEED_COPY, NEED_WEIGHT, NEED_PROBES];
+const needNumber = k => `Enter the ${WORDS[k]} first.`;
+const NEEDS = [NEED_COPY, NEED_WEIGHT, NEED_PROBES, ...Object.keys(WORDS).map(needNumber)];
 function gate() {
   const v = store.view, can = v.canControl || !!ov?.can_control;
-  $('startBtn').disabled = !can || !prof || !!wanted || !weightOk() || !pullOk() || checking() || !probesChosen(); $('resumeBtn').disabled = !can;
+  $('startBtn').disabled = !can || !prof || !!wanted || !ready() || checking() || !probesChosen(); $('resumeBtn').disabled = !can;
   $('ctlChip').textContent = can ? 'Control' : 'View only';
   if ((v.state || ov) && !can && !$('msg').textContent) msg(KEY ? 'This key does not grant control.' : 'Open the control URL (…/?key=…) printed by the server to start a cook.', true);
   // Start waits for the pull temperature and the probe choice; say so beside the button too, since the picker is in the other column
-  const need = wanted && prof ? NEED_COPY : !weightOk() ? NEED_WEIGHT : !pullOk() ? needPull() : !probesChosen() ? NEED_PROBES : '', now = $('msg').textContent;
+  const none = missing().filter(k => k !== typing);
+  const need = wanted && prof ? NEED_COPY : !weightOk() ? NEED_WEIGHT : none.length ? needNumber(none[0]) : !pullOk() ? needPull() : !probesChosen() ? NEED_PROBES : '', now = $('msg').textContent;
   if (now !== need && (NEEDS.includes(now) || / temperature first\.$/.test(now) || (can && need && !now))) msg(can ? need : '', !!need);
 }
 function header() {
@@ -701,7 +732,8 @@ function header() {
   $('hdr').textContent = 'Pre-cook setup · ' + new Date(v.now()).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + (n > 1 ? ` · ${n} cooks running` : s && s.cook_id ? ` · active cook ${s.cook_id} (${s.phase})` : n ? ' · 1 cook running' : '');
 }
 // Simulations run on the server, so not from fixtures. They take what Start would send; null: the form is not ready.
-const simulations = mountSimulations($('simulations'), { off: FIXTURE, plan: () => (prof && weightOk() && pullOk() ? body() : null) });
+const simulations = mountSimulations($('simulations'), { off: FIXTURE, plan: () => (prof && ready() ? body() : null),
+  need: () => (prof && weightOk() && missing().length ? needNumber(missing()[0]) : '') });
 store.subscribe((v, why) => {
   gate(); header();
   if (why === 'conn' && v.conn === 'live') { loadProfiles(); if (cookersFailed && cooker === 'none') loadCookers(); }  // retry once the server is back

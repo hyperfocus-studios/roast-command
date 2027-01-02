@@ -7562,6 +7562,162 @@ def test_setup_copies_a_past_cooks_settings(browser, live_one_oven):
     page.close()
 
 
+def _plan_gone(page, name):
+    """Setup asks for the emptied box by name, shows no plan, and Start waits."""
+    page.wait_for_function("t => document.querySelector('#msg').textContent === t", arg=f"Enter the {name} first.")
+    assert page.is_disabled("#startBtn")
+    assert page.inner_text("#ans") == "--" and page.inner_text("#ansP") == f"Enter the {name} to see the plan."
+    assert not any(page.inner_html(f"#{i}") for i in ("stats", "range", "tbl", "sched"))
+
+
+def _plan_back(page):
+    page.wait_for_selector("#startBtn:not([disabled])")
+    page.wait_for_selector("#stats b")
+    assert page.inner_text("#msg") == "" and page.inner_text("#ans") != "--"
+
+
+SETUP_NUMBERS = {"length": "length", "girth": "girth", "start": "starting core temperature", "oven": "oven set point", "rest": "rest time",
+                 "searF": "sear oven temperature", "pre": "sear preheat time", "sear": "sear time", "buffer": "buffer before dinner"}
+
+
+def test_setup_asks_for_an_emptied_number_box(browser, site):   # #663
+    """No hidden old value stands in for any number box that is empty or holds no number."""
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    _plan_back(page)
+    page.click("details:has(#rest) > summary")
+    for box, name in SETUP_NUMBERS.items():
+        old = page.input_value(f"#{box}")
+        page.fill(f"#{box}", "")
+        assert page.is_disabled("#startBtn"), box      # at once, before the page asks
+        page.locator(f"#{box}").blur()
+        _plan_gone(page, name)
+        assert page.get_attribute(f"#{box}", "aria-invalid") == "true"
+        assert not re.search("null|NaN|undefined", page.inner_text("body")), box
+        page.focus(f"#{box}")
+        page.keyboard.type("-")                        # not a number either
+        page.wait_for_timeout(50)
+        assert page.is_disabled("#startBtn"), box
+        page.fill(f"#{box}", old)
+        _plan_back(page)
+        assert page.get_attribute(f"#{box}", "aria-invalid") == "false"
+    page.fill("#length", "")
+    page.fill("#girth", "")
+    page.locator("#girth").blur()
+    _plan_gone(page, "length")
+    assert "-- in" in page.locator("#pic").text_content() and "girth -- in" in page.locator("#pic").text_content()
+    page.fill("#length", "9")                          # one at a time, until none is left
+    _plan_gone(page, "girth")
+    page.fill("#rest", "0")                            # zero is a value
+    page.fill("#girth", "23")
+    _plan_back(page)
+    assert not problems, problems
+    page.close()
+
+
+def test_setup_does_not_ask_while_a_number_is_typed(browser, site):   # #663
+    page, _ = _open(browser, site, "setup.html", 1280, 900)
+    _plan_back(page)
+    page.evaluate("""() => { window.said = []; const m = document.querySelector('#msg'), a = document.querySelector('#ans');
+        new MutationObserver(() => said.push(m.textContent, a.textContent)).observe(document.body, { subtree: true, childList: true, characterData: true }); }""")
+    page.focus("#length")
+    page.keyboard.press("Control+a")
+    page.keyboard.press("Backspace")
+    page.keyboard.type("-")
+    page.keyboard.press("Backspace")
+    page.keyboard.type("3.5")
+    _plan_back(page)
+    page.wait_for_timeout(1000)                        # longer than the page waits before it asks
+    said = page.evaluate("said")
+    assert "--" not in said and not any("Enter" in s for s in said), said
+    page.fill("#length", "")
+    page.press("#length", "Tab")                       # leaving the box: no more typing to wait for
+    assert page.inner_text("#msg") == "Enter the length first."
+    page.close()
+
+
+def test_setup_refills_emptied_boxes_with_the_cut_and_the_copied_cook(browser, site):   # #663
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    _plan_back(page)
+    page.click("details:has(#rest) > summary")
+    page.fill("#length", "7")
+    page.fill("#girth", "21")
+    for box in ("length", "girth", "oven", "rest", "sear"):
+        page.fill(f"#{box}", "")
+    _plan_gone(page, "length")
+    page.select_option("#profile", "pork-loin")        # its own example and method fill every one
+    _plan_back(page)
+    assert all(page.input_value(f"#{b}") for b in SETUP_NUMBERS)
+    page.fill("#searF", "")
+    _plan_gone(page, "sear oven temperature")
+    chicken = page.eval_on_selector("#profile", "el => [...el.options].find(o => /chicken/i.test(o.text)).value")
+    page.select_option("#profile", chicken)            # no sear: its fields are hidden and hold nothing up
+    _plan_back(page)
+    assert page.is_hidden("#searF")
+    page.evaluate("() => { const s = document.querySelector('#searF'); s.value = ''; s.dispatchEvent(new Event('input')); }")
+    page.wait_for_timeout(1000)
+    _plan_back(page)
+    assert not problems, problems
+    page.close()
+
+
+def test_setup_copying_a_cook_refills_an_emptied_box(browser, live_one_oven):   # #663
+    base, hub, _ = live_one_oven
+    cid = _past_cook(hub, "good one", low_oven_f=310, rest_min=22)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    bodies = _cook_posts(page)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#profile:not([disabled])")
+    page.select_option("#profile", "pork-loin")
+    _plan_back(page)
+    page.click("details:has(#rest) > summary")
+    page.fill("#rest", "")
+    _plan_gone(page, "rest time")
+    page.select_option("#copyFrom", cid)
+    _plan_back(page)
+    assert page.input_value("#rest") == "22"
+    page.fill("#buffer", "")
+    _plan_gone(page, "buffer before dinner")
+    page.fill("#buffer", "0")
+    _plan_back(page)
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*", timeout=15000)
+    assert bodies[0]["plan"]["rest_min"] == 22 and bodies[0]["plan"]["buffer_min"] == 0
+    page.close()
+
+
+def test_setup_drops_a_plan_that_arrives_after_a_box_was_emptied(browser, live_one_oven):   # #663
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{live_one_oven[0]}/setup.html?key={LIVE_KEY}")
+    _plan_back(page)
+    held = []
+    page.route("**/api/plan_preview?*", lambda r: held.append(r))
+    with page.expect_request("**/api/plan_preview?*"):
+        page.fill("#length", "8")
+    page.fill("#length", "")
+    _plan_gone(page, "length")
+    with page.expect_response("**/api/plan_preview?*"):
+        held[0].continue_()
+    page.wait_for_timeout(200)
+    _plan_gone(page, "length")
+    page.click("#simulations [data-run]")
+    assert page.inner_text("#simulations [data-msg]") == "Enter the length first."
+    page.close()
+
+
+def test_setup_says_in_plain_words_that_the_server_is_unreachable(browser, live_one_oven):   # #665
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{live_one_oven[0]}/setup.html?key={LIVE_KEY}")
+    _plan_back(page)
+    why = "the server cannot be reached. Try again when it is running."
+    page.route("**/api/**", lambda r: r.abort())
+    for button, said in (("#startBtn", f"Not started: {why}"), ("#resumeBtn", f"Not resumed: {why}")):
+        page.click(button)
+        page.wait_for_function("t => document.querySelector('#msg').textContent === t", arg=said)
+        assert page.get_attribute("#msg", "class") == "msg err"
+        assert page.is_enabled(button)                 # so it can be tried again
+    page.close()
+
+
 def test_copying_a_past_cook_copies_how_it_was_planned(browser, live_one_oven):   # #407
     """Planned from a serving temperature: so is the new cook, which gets its own pull. Planned from a pull: that is
     copied, and a serving temperature on the page before the copy must not stay on, unseen."""
