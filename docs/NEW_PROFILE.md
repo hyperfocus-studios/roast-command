@@ -190,7 +190,7 @@ Only for a new cut. Some code knows only "rib roast" and "chicken" (tracked in #
 | `index.html` `#ptIn` | Pull temperature 100-185 F | Widen if needed. |
 | `planner.py` `shows_gray_band`, `index.js` `GRAY>140°` | A pull temperature below 145 F and no `safe_temp_f` means the gray (overcooked) band matters | Decide whether it makes sense for your cut. |
 | `index.js` `renderRoast2D`, `phone.js` `FACE` | One beef outline, for screens without WebGL and for the phone | Leave it; it is a known gap. |
-| `awards.py` `CUTS` | The cuts that have a campaign medal and count for Full Muster | Add yours, with True while it is experimental, and add the day after the planned release to `CUT_ADDED` (never an earlier day), so an earned Full Muster is kept. If the release slips, move the date. |
+| `awards.py` `CUTS` | The cuts that have a campaign medal and count for Full Muster | Add yours, with True while it is experimental, and add the day after the planned release to `CUT_ADDED` (never an earlier day), so an earned Full Muster is kept. If the release slips, move the date. Its medal needs a picture for each level, `web/trophies/campaign-<cut>-1.webp` to `-3.webp` (`scripts/make_trophy_art.py`; the art is made in the roast-command-icons repo), and its id in `MEDALS` in `web/js/badges.js`. A test fails until they are there. |
 | `awards.py` `_rest_needed` | For a trophy, only a cut id that starts with `pork` must rest at least 3 min | Check it for a cut with a `safe_temp_f`. |
 | `README.md`, `site/index.html` | A sentence that names the cuts | Add yours. To show a new shape in the site's 3D viewer, also add it to `MODELS` in `site/build.py` and the list in `site/site.js`. |
 

@@ -1,0 +1,42 @@
+/* Record page: the coins and medals (js/badges.js), REDACTED for the ones not yet earned (js/redact.js), and the dialog that opens one
+   (js/trophies.js). The dialog is a dark display case in every look, so the metal reads the same. */
+.coin{appearance:none;background:none;border:0;padding:0;margin:0;cursor:pointer;border-radius:50%;display:block;line-height:0;width:112px;transition:transform .18s}
+.coin img{width:100%;height:auto;display:block;filter:drop-shadow(0 3px 5px rgba(0,0,0,.45))}
+.coin:hover{transform:scale(1.06)}
+.coin:focus-visible{outline:3px solid var(--rc-accent,currentColor);outline-offset:3px}
+/* not yet earned: the REDACTED glitch in place of the coin (js/redact.js) */
+.redact{background:#000;display:block}
+.coin .redact{width:100%;aspect-ratio:1;border-radius:6px;box-shadow:inset 0 0 0 1px #2b3431}
+.coin.unearned{border-radius:6px}.coin.unearned:hover{transform:none}
+/* hidden trophies: a redacted page */
+.trophy.hiddenone{background:#c9c3b0;border-color:#8f8975;color:#1b1a16;position:relative}
+.trophy.hiddenone b,.trophy.hiddenone .lvl,.trophy.hiddenone .rule{color:#1b1a16;text-shadow:none}
+.trophy.hiddenone .lvl,.trophy.hiddenone .rule{font-family:"Courier New",Courier,monospace;font-weight:600}
+.trophy.hiddenone .rule,.classified .td-rule{line-height:1.75}
+.blk{display:inline-block;height:1.15em;max-width:100%;background:#000;vertical-align:-.2em;border-radius:1px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.trophy .coin{grid-row:1/span 4;align-self:start}
+.withbadge .coin{width:64px}
+.trophy.locked{border-style:solid}
+.honor{display:flex;align-items:center;gap:18px;margin-top:14px}.honor .platline{margin:0}#honor{flex:none}.honor .coin{width:128px;border-radius:12px;flex:none}
+@media (max-width:560px){.withbadge .coin{grid-row:1/span 3}.honor{align-items:flex-start}.honor .coin{width:96px}}
+.trophy-dlg{width:min(980px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);padding:0;border:1px solid #33403a;border-radius:16px;overflow:auto;background:#0b0f10;color:#e9eeea;display:none;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+.trophy-dlg[open]{display:grid}
+.trophy-dlg::backdrop{background:rgba(3,6,6,.78)}
+.td-stage{position:relative;min-height:min(560px,70dvh);background:radial-gradient(closest-side,#26302f,#0b0f10 92%)}
+.td-stage canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline:none}.td-stage canvas:active{cursor:grabbing}
+.td-stage canvas:focus-visible{box-shadow:inset 0 0 0 2px #7fa994}
+.td-stage .td-pic{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:24px;box-sizing:border-box}.td-stage [hidden]{display:none}
+.td-stage .redact,.trophy-dlg.secret .td-spin,.trophy-dlg.secret .td-pic{display:none}.trophy-dlg.secret .td-stage .redact{display:block;background:none;cursor:default}
+.trophy-dlg.flat .td-hint,.trophy-dlg.flat #tdFlip,.trophy-dlg.secret .td-hint,.trophy-dlg.secret #tdFlip{display:none}.trophy-dlg.secret .td-stage{background:#000}
+.trophy-dlg.classified .td-info{background:#c9c3b0;color:#1b1a16}.classified .td-info>p,.classified .td-info h2{color:#1b1a16}.classified .td-state,.classified .td-rule{font-family:"Courier New",Courier,monospace;font-weight:600}
+.td-wait,.td-hint{position:absolute;left:0;right:0;text-align:center;margin:0;pointer-events:none;color:#a9b8b0;font-size:14px}.td-wait{top:50%}.td-hint{bottom:14px}
+.td-info{padding:32px 28px;display:flex;flex-direction:column;gap:12px;justify-content:center}
+.td-info p{margin:0;line-height:1.45}.td-group{color:#a9b8b0;font-size:15px}.td-info h2{margin:0;font-size:30px;line-height:1.1;color:#fff;letter-spacing:0;text-transform:none}.td-info h2::before{content:none}
+.td-state{color:#f0cf86}.td-rule{color:#c6d0ca}
+.td-levels{display:flex;flex-wrap:wrap;gap:8px}.td-levels:empty{display:none}
+.td-lv{font:inherit;font-size:14px;color:#e9eeea;background:#151c1c;border:1px solid #33403a;border-radius:99px;min-height:36px;padding:4px 12px;display:flex;align-items:center;gap:7px;cursor:pointer}
+.td-lv[aria-pressed=true]{border-color:#e9eeea;background:#232d2c}.td-lv small{color:#a9b8b0}
+.td-lv i{width:12px;height:12px;border-radius:50%;border:1px dashed #7b8a82}.td-lv.bronze i{background:#a8663f;border:0}.td-lv.silver i{background:#c9cac8;border:0}.td-lv.gold i{background:#d9ab4a;border:0}
+.td-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.td-acts .btn{background:#151c1c;color:#e9eeea;border:1px solid #4a5952;border-radius:8px;min-height:44px;padding:8px 14px;font:inherit;cursor:pointer}.td-acts .btn:hover{background:#232d2c}
+@media (max-width:760px){.trophy-dlg{grid-template-columns:minmax(0,1fr)}.td-stage{min-height:min(88vw,50dvh)}.td-info{padding:18px 18px 22px;gap:9px}.td-info h2{font-size:25px}}

@@ -4105,6 +4105,77 @@ def test_record_page_shows_rank_trophies_and_how_a_cook_counts(browser, site):
     assert not problems, "\n".join(problems)
 
 
+def _open_award(page, aid):
+    page.evaluate("id => document.querySelector(`main .coin[data-award='${id}']`).click()", aid)
+    page.wait_for_selector(".trophy-dlg[open]")
+
+
+def test_the_record_draws_a_picture_for_each_earned_award_and_redacted_for_the_rest(browser, site):
+    fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
+    page = browser.new_page(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
+    asked = []
+    page.on("request", lambda r: asked.append(r.url.split("/trophies/")[1]) if "/trophies/" in r.url else None)
+    page.goto(f"{site}/record.html?fixture=1")
+    page.wait_for_selector("main .coin[aria-label]")
+    for t in fx["trophies"]:
+        coin = page.locator(f".trophies .coin[data-award='{t['id']}']")
+        assert coin.locator("img").count() == (1 if t["earned"] else 0) and coin.locator("canvas.redact").count() == (0 if t["earned"] else 1), t["id"]
+        assert ("not yet earned" in coin.get_attribute("aria-label")) == (not t["earned"])
+    assert page.locator(".trophies .coin[data-award='service-medal'] img").get_attribute("src") == "trophies/service-medal-2.webp"      # a medal goes by its level
+    assert page.locator(".trophies .coin[data-award='full-rest'] img").get_attribute("src") == "trophies/full-rest-silver.webp"         # a coin by its metal
+    assert page.locator(".trophies .coin[data-award='early-call'] img").get_attribute("src") == "trophies/early-call-gold.webp"
+    for img in page.locator("main .coin img").all():      # they load as they come into view
+        img.scroll_into_view_if_needed()
+    page.wait_for_function("[...document.querySelectorAll('main .coin img')].every(i => i.complete && i.naturalWidth > 0)")
+    unearned = [t["id"] for t in fx["trophies"] if not t["earned"]]
+    assert not [u for u in asked if any(u.startswith(i + "-") for i in unearned)]      # nobody finds the picture of one they have not earned
+    page.close()
+
+
+def test_an_award_opens_in_a_dialog_with_its_levels_and_gives_focus_back(browser, site):
+    page, problems = _open(browser, site, "record.html", 1280, 900)
+    page.wait_for_selector("main .coin[aria-label]")
+    page.locator(".trophies .coin[data-award='service-medal']").click()
+    dlg = page.locator(".trophy-dlg[open]")
+    assert dlg.locator("#tdName").inner_text() == "Service Medal" and "Earned November 26, 2026." == dlg.locator("#tdState").inner_text()
+    assert dlg.locator(".td-pic").get_attribute("src") == "trophies/service-medal-2.webp" and dlg.locator("#tdFlip").is_hidden()
+    dlg.get_by_role("button", name="Level 1").click()
+    assert dlg.locator(".td-pic").get_attribute("src") == "trophies/service-medal-1.webp" and "July 4, 2026" in dlg.locator("#tdState").inner_text()
+    dlg.get_by_role("button", name="Level 3").click()                 # not reached: what is left, and no picture
+    assert dlg.locator("#tdState").inner_text() == "Not yet earned. Progress: 13 of 25 cooks." and dlg.locator(".td-pic").is_hidden()
+    assert dlg.locator("canvas.redact").is_visible()
+    page.keyboard.press("Escape")
+    page.wait_for_function("document.activeElement.dataset.award === 'service-medal'")
+    _open_award(page, "hidden-1")
+    assert "Hidden trophy" in dlg.locator("#tdName").text_content() and dlg.locator("#tdLevels button").count() == 0
+    dlg.get_by_role("button", name="Next").click()
+    assert page.locator(".trophy-dlg[open]").count() == 1
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_coin_is_a_still_picture_when_the_3d_view_cannot_load(browser, site):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.route("**/trophies/spin/**", lambda r: r.abort())
+    page.goto(f"{site}/record.html?fixture=1")
+    page.wait_for_selector("main .coin[aria-label]")
+    _open_award(page, "first-service")
+    page.wait_for_selector(".td-pic:not([hidden])", timeout=15000)
+    assert page.locator(".td-pic").get_attribute("src") == "trophies/first-service-gold.webp"
+    assert page.locator("#tdFlip").is_hidden() and page.locator(".td-wait").is_hidden()
+    assert page.evaluate("document.querySelector('.trophy-dlg').scrollWidth <= document.querySelector('.trophy-dlg').clientWidth + 1")
+    page.close()
+
+
+def test_the_completed_cook_screen_shows_the_pictures_of_what_it_earned(browser, site):
+    page, problems = _open(browser, site, "done.html", 1280, 900)
+    srcs = page.eval_on_selector_all("#doneAcc .award img", "els => els.map(e => e.getAttribute('src'))")
+    assert srcs == ["trophies/steady-month-gold.webp", "trophies/campaign-pork-rib-roast-1.webp"]
+    page.wait_for_function("[...document.querySelectorAll('#doneAcc .award img')].every(i => i.complete && i.naturalWidth > 0)")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_record_page_shows_each_groups_tier_and_what_is_left(browser, site):
     fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
     for width in (1280, 390):

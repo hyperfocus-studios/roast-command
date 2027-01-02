@@ -130,7 +130,9 @@ def test_the_page_fixture_is_what_evaluate_returns_shape_wise():
     assert fx["rules_version"] == awards.RULES_VERSION
     assert set(fx) == set(awards.evaluate([], TODAY, cook="x"))   # the fixture also holds an example of ?cook=
     assert set(awards.evaluate([], TODAY)) == set(fx) - {"this_cook"}
-    assert {t["id"] for t in fx["trophies"]} == {t.id for t in awards.TROPHIES}
+    shown = {t["id"] for t in fx["trophies"] if not t["veiled"]}      # a veiled one has a number for an id, as the server sends it
+    assert shown < {t.id for t in awards.TROPHIES} and len(fx["trophies"]) == len(awards.TROPHIES)
+    assert [t["id"] for t in fx["trophies"] if t["veiled"]] == [f"hidden-{n}" for n in range(1, len(awards.TROPHIES) - len(shown) + 1)]
     assert {t["id"] for t in fx["recurring"]} == {t.id for t in awards.RECURRING}
     assert [g["id"] for g in fx["groups"]] == [g for g, _ in awards.GROUPS] and set(fx["platinum"]) == set(awards.evaluate([], TODAY)["platinum"])
     assert [set(g) for g in fx["groups"]] == [set(g) for g in awards.evaluate([], TODAY)["groups"]]
@@ -841,11 +843,14 @@ def test_an_earned_hidden_trophy_shows_without_reveal():
 def test_the_awards_endpoint_reveals_only_when_asked(tmp_path):
     hub = Hub(CookStore(tmp_path / "cooks"), mode="live")
     c = TestClient(create_app(hub))
-    plain = {t["id"]: t for t in c.get("/api/awards").json()["trophies"]}
+    answer = c.get("/api/awards")
+    plain = {t["id"]: t for t in answer.json()["trophies"]}
     shown = {t["id"]: t for t in c.get("/api/awards?reveal=hidden").json()["trophies"]}
-    assert plain["operation-whole-hog"]["name"] == "Hidden trophy" and shown["operation-whole-hog"]["name"] == "Operation Whole Hog"
+    secret = [t.id for t in awards.TROPHIES if t.hidden]
+    assert plain["hidden-1"]["name"] == "Hidden trophy" and shown["operation-whole-hog"]["name"] == "Operation Whole Hog"
+    assert not [i for i in secret if i in answer.text] and f"hidden-{len(secret)}" in plain      # an id would give the name away
     ignored = {t["id"]: t for t in c.get("/api/awards?reveal=yes").json()["trophies"]}
-    assert ignored["operation-whole-hog"]["veiled"]          # anything but "hidden" is ignored
+    assert ignored["hidden-1"]["veiled"] and "operation-whole-hog" not in ignored          # anything but "hidden" is ignored
 
 
 def _mission(client) -> dict:
@@ -1510,9 +1515,15 @@ def test_group_tiers_apply_to_cooks_logged_before_they_existed(store):
     assert sorted(p.name for p in store.root.iterdir() if p.is_file()) == []
 
 
-def test_every_award_has_a_badge_drawing():
-    """An award with no drawing in web/js/badges.js would show the question mark of a hidden trophy."""
-    js = (Path(__file__).resolve().parents[1] / "web" / "js" / "badges.js").read_text(encoding="utf-8")
-    drawn = set(re.findall(r"^  '([a-z0-9-]+)': ", js.split("export const EMBLEMS = {")[1].split("\n};")[0], re.M))
-    ids = {a.id for group in (awards.TROPHIES, awards.RECURRING, awards.SEASONAL, awards.LIMITED) for a in group}
-    assert ids == drawn
+def test_every_award_has_its_pictures_and_no_picture_is_left_over():
+    """One picture per level: a medal by its number, a coin by its metal (gold is the top level). web/js/badges.js picks them the same way."""
+    web = Path(__file__).resolve().parents[1] / "web"
+    medals = set(re.findall(r"'([a-z0-9-]+)'", (web / "js" / "badges.js").read_text(encoding="utf-8").split("new Set([")[1].split("])")[0]))
+    levels = {t.id: len(t.levels) for t in awards.TROPHIES} | {c.id: 1 for c in (*awards.SEASONAL, *awards.LIMITED)}
+    levels |= {c["id"]: c["top"] for c in awards.evaluate([], TODAY)["recurring"]}
+    want = {"platinum.webp"}
+    for aid, top in levels.items():
+        metals = ["gold", "silver", "bronze"][:top]
+        want |= {f"{aid}-{n}.webp" for n in range(1, top + 1)} if aid in medals else {f"{aid}-{m}.webp" for m in metals}
+    assert medals <= set(levels)
+    assert {p.name for p in (web / "trophies").glob("*.webp")} == want

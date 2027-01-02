@@ -7,7 +7,8 @@
 import { loadFailed, carveCheck, oneSpot } from './words.js';
 import { KEY, FIXTURE } from './state.js';
 import { $, esc, ampm, f0, durHM, withKey, PHASE_NAME } from './util.js';
-import { latestBadge, insignia, previous } from './record.js';
+import { insignia, previous } from './record.js';
+import { picture } from './badges.js';
 import { prefs } from './prefs.js';
 import { celebrate, armUnlock } from './alerts.js';
 import './theme.js';
@@ -32,9 +33,8 @@ export async function loadDebrief(id) {
   return getJson(`/api/cooks/${encodeURIComponent(id)}/debrief`);
 }
 export async function loadThisCook(id) {
-  const all = await getJson(`/api/awards?cook=${encodeURIComponent(id)}`, 'fixtures/awards.json');
-  // the badges need to know which awards are holiday editions and which come around again
-  return all.this_cook ? { ...all.this_cook, seasonal: all.seasonal, recurring: all.recurring } : null;
+  if (FIXTURE) return (await getJson('', 'fixtures/awards.json')).this_cook || null;
+  return (await getJson(`/api/awards?cook=${encodeURIComponent(id)}`)).this_cook || null;
 }
 
 // ---------------------------------------------------------------- what the page says
@@ -113,7 +113,7 @@ function accomplishments(a, d) {
   if (!a.counted) return `<p class="x">This cook is not counted in the Record: ${esc(a.why || 'it was not finished').replace(/\.+$/, '')}.</p>`;
   const earned = a.earned || [];
   if (earned.length) {
-    out.push(`<ul class="earned">${earned.map((e, i) => `<li class="award" style="--i:${14 + i}">${latestBadge(a, e)}<b>${esc(e.name)}</b><span>${esc(e.levels > 1 ? `Level ${e.level} of ${e.levels}` : 'Earned')}${e.period ? ' · ' + esc(e.period) : ''}</span></li>`).join('')}</ul>`);
+    out.push(`<ul class="earned">${earned.map((e, i) => `<li class="award" style="--i:${14 + i}">${picture(e.id, e.levels, e.level)}<b>${esc(e.name)}</b><span>${esc(e.levels > 1 ? `Level ${e.level} of ${e.levels}` : 'Earned')}${e.period ? ' · ' + esc(e.period) : ''}</span></li>`).join('')}</ul>`);
   } else out.push('<p class="x">No new awards this cook. It still counts toward your rank.</p>');
   const r = a.rank, nx = r && r.next;
   if (r) {

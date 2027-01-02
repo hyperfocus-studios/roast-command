@@ -47,7 +47,7 @@
 /* accomplishments */
 .earned{list-style:none;margin:0 0 14px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,15em),1fr));gap:12px}
 .award{display:grid;grid-template-columns:max(64px,calc(var(--s)*5.5)) minmax(0,1fr);gap:2px 14px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
-.award svg{grid-row:span 2;width:100%;height:auto}
+.award img{grid-row:span 2;width:100%;height:auto}
 .award b{font-size:1.1em;overflow-wrap:anywhere}
 .award span{color:var(--ink2);font-size:.9em}
 .rankline{display:grid;grid-template-columns:max(64px,calc(var(--s)*6)) minmax(0,1fr);gap:16px;align-items:center}
@@ -56,9 +56,7 @@
 .tag{font-style:normal;font-weight:600;font-size:.6em;letter-spacing:.04em;text-transform:uppercase;color:var(--ink2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;margin-left:4px;white-space:nowrap;vertical-align:middle}
 .meter{height:10px;background:var(--panel2);border:1px solid var(--line);border-radius:99px;overflow:hidden;margin-top:8px;max-width:28em}
 .meter i{display:block;height:100%;background:var(--p1);transform-origin:left}
-/* the level bars under a badge (its art is css/badges.css) and the rank mark, as on the Record (css/record.css) */
-.bar{fill:var(--ink);stroke:var(--ink);stroke-width:1}
-.bar.off{fill:none;stroke:var(--ink3)}
+/* the rank mark, as on the Record (css/record.css) */
 .rank-mark{fill:var(--ink)}
 
 /* the warning in place of the celebration */

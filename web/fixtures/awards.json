@@ -1524,7 +1524,7 @@
    "veiled": false
   },
   {
-   "id": "operation-whole-hog",
+   "id": "hidden-1",
    "name": "Hidden trophy",
    "group": "craft",
    "kind": "permanent",
@@ -1542,7 +1542,7 @@
    "veiled": true
   },
   {
-   "id": "heavy-ordnance",
+   "id": "hidden-2",
    "name": "Hidden trophy",
    "group": "craft",
    "kind": "permanent",
@@ -1560,7 +1560,7 @@
    "veiled": true
   },
   {
-   "id": "light-duty",
+   "id": "hidden-3",
    "name": "Hidden trophy",
    "group": "craft",
    "kind": "permanent",
@@ -1578,7 +1578,7 @@
    "veiled": true
   },
   {
-   "id": "second-helping",
+   "id": "hidden-4",
    "name": "Hidden trophy",
    "group": "craft",
    "kind": "permanent",
@@ -1600,7 +1600,7 @@
    "veiled": true
   },
   {
-   "id": "bullseye",
+   "id": "hidden-5",
    "name": "Hidden trophy",
    "group": "accuracy",
    "kind": "permanent",
@@ -1618,7 +1618,7 @@
    "veiled": true
   },
   {
-   "id": "intercalary-service",
+   "id": "hidden-6",
    "name": "Hidden trophy",
    "group": "service",
    "kind": "permanent",
@@ -1636,7 +1636,7 @@
    "veiled": true
   },
   {
-   "id": "ill-omened-service",
+   "id": "hidden-7",
    "name": "Hidden trophy",
    "group": "service",
    "kind": "permanent",
@@ -1654,7 +1654,7 @@
    "veiled": true
   },
   {
-   "id": "long-weekend-campaign",
+   "id": "hidden-8",
    "name": "Hidden trophy",
    "group": "service",
    "kind": "permanent",
@@ -1676,7 +1676,7 @@
    "veiled": true
   },
   {
-   "id": "full-muster",
+   "id": "hidden-9",
    "name": "Hidden trophy",
    "group": "craft",
    "kind": "permanent",
@@ -1694,7 +1694,7 @@
    "veiled": true
   },
   {
-   "id": "made-it-work",
+   "id": "hidden-10",
    "name": "Hidden trophy",
    "group": "craft",
    "kind": "permanent",

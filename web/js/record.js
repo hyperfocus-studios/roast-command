@@ -5,6 +5,7 @@ import { KEY, FIXTURE } from './state.js';
 import { $, esc, withKey } from './util.js';
 import { prefs } from './prefs.js';
 import { badge } from './badges.js';
+import { hiddenName, hiddenRule } from './redact-words.js';
 
 const GROUPS = ['service', 'accuracy', 'completion', 'craft', 'discipline'];
 export function insignia(kind, count) {
@@ -20,13 +21,13 @@ const lvlText = (t, n) => (t.levels.length > 1 ? `Level ${n} of ${t.levels.lengt
 function trophyCard(t) {
   const got = t.earned.length, top = t.levels.length;
   if (t.veiled) {
-    return `<li class="trophy locked hiddenone">${badge(t.id, { group: t.group, veiled: true })}` +
-      `<b>Hidden trophy</b><span class="lvl">Not yet earned</span><span class="rule">${esc(t.rule_text)}</span></li>`;
+    return `<li class="trophy locked hiddenone">${badge(t.id)}` +
+      `<b>${hiddenName(t.id)}</b><span class="lvl">Not yet earned</span><span class="rule">${hiddenRule(t.id)}</span></li>`;
   }
   const last = t.earned[got - 1];
   const state = got ? (got === top ? (top > 1 ? `Complete: level ${top} of ${top}` : 'Earned') : `${lvlText(t, got)} earned`) : 'Not yet earned';
   const extra = t.progress ? `Next: ${esc(t.progress.detail)}` : '';
-  return `<li class="trophy${got ? '' : ' locked'}">${badge(t.id, { group: t.group, levels: top, got })}<b>${esc(t.name)}${t.provisional ? ' <i class="tag">Provisional</i>' : ''}${t.hidden && !got ? ' <i class="tag">Hidden</i>' : ''}</b>` +
+  return `<li class="trophy${got ? '' : ' locked'}">${badge(t.id, { levels: top, got })}<b>${esc(t.name)}${t.provisional ? ' <i class="tag">Provisional</i>' : ''}${t.hidden && !got ? ' <i class="tag">Hidden</i>' : ''}</b>` +
     `<span class="lvl">${esc(state)}${last ? ' · ' + esc(day(last.earned_on)) : ''}${extra && got < top ? '<br>' + extra : ''}</span>` +
     `<span class="rule">${esc(t.rule_text)}${t.provisional ? ' Its cut is still experimental.' : ''}${!got && t.progress ? ' ' + esc(t.progress.detail) + '.' : ''}</span></li>`;
 }
@@ -34,7 +35,6 @@ function trophyCard(t) {
 const when = iso => new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 function seasonCard(c) {
   const lim = c.kind === 'limited', cur = c.current, got = c.editions.length;
-  const latest = got ? c.editions[got - 1] : null;
   const span = cur.from === cur.to ? when(cur.from) : `${when(cur.from)} to ${when(cur.to)}`;
   const state = cur.state === 'earned' ? `Earned for ${esc(cur.label)}`
     : cur.state === 'open' ? `Open now: ${esc(span)}`
@@ -42,7 +42,7 @@ function seasonCard(c) {
     : `${lim ? 'Opens' : 'Next'}: ${esc(span)}`;
   const years = got ? `Earned ${c.editions.map(e => esc(e.label)).join(', ')}.` : (cur.state === 'closed' ? '' : 'Not yet earned.');
   return `<div class="card rec"><div class="trophy${got ? '' : ' locked'}" style="border:0;padding:0;background:none">` +
-    `${badge(c.id, { group: lim ? 'limited' : 'season', got, year: latest ? latest.year : '' })}<b>${esc(c.name)} ${lim ? '<i class="tag">Limited edition</i>' : ''}</b>` +
+    `${badge(c.id, { got: got ? 1 : 0 })}<b>${esc(c.name)} ${lim ? '<i class="tag">Limited edition</i>' : ''}</b>` +
     `<span class="period">${state}</span><span class="rule">${esc(c.rule_text)}</span></div><span class="hist">${years}</span></div>`;
 }
 
@@ -78,14 +78,9 @@ function renderGroups(groups, pl) {
     return `<li><b>${esc(g.name)}${tier}</b><span class="gn">${num(g.levels_earned)} of ${plural(g.levels_total, 'level')}</span>` +
       `<div class="meter" role="img" aria-label="${esc(g.name)}: ${g.percent}% of levels earned"><i style="width:${g.percent}%"></i></div><span class="gnext">${next}</span></li>`;
   }).join('');
+  $('honor').innerHTML = pl ? badge('platinum', { got: pl.earned ? 1 : 0 }) : '';
   $('platinum').textContent = !pl ? '' : pl.earned ? `Platinum earned ${day(pl.earned_on)}. Gold in all five groups.`
     : `Platinum: ${pl.rule_text} ${pl.groups_gold} of ${pl.groups_total} groups at Gold so far.`;
-}
-
-// a holiday or limited edition is drawn with its own shape and the year of the edition that cook earned
-export function latestBadge(a, e) {
-  const s = (a.seasonal || []).find(c => c.id === e.id), ed = s && s.editions.find(x => x.cook_id === e.cook_id);
-  return badge(e.id, { group: s ? (s.kind === 'limited' ? 'limited' : 'season') : e.group, levels: e.levels, got: e.level, recurring: (a.recurring || []).some(c => c.id === e.id), year: ed ? ed.year : '' });
 }
 
 export function render(a) {
@@ -101,7 +96,7 @@ export function render(a) {
   renderGroups(a.groups || [], a.platinum);
   renderStats(a.stats);
   $('latest').innerHTML = a.latest.length ? a.latest.map(e =>
-    `<li class="withbadge">${latestBadge(a, e)}<b>${esc(e.name)}</b><em>${e.levels > 1 ? 'Level ' + e.level + ' of ' + e.levels : 'Earned'}${e.period ? ' · ' + esc(e.period) : ''}</em><span>${esc(day(e.earned_on))}</span></li>`).join('')
+    `<li class="withbadge">${badge(e.id, { levels: e.levels, got: e.level })}<b>${esc(e.name)}</b><em>${e.levels > 1 ? 'Level ' + e.level + ' of ' + e.levels : 'Earned'}${e.period ? ' · ' + esc(e.period) : ''}</em><span>${esc(day(e.earned_on))}</span></li>`).join('')
     : '<li class="rc-empty">Nothing earned yet.</li>';
   $('prog').innerHTML = a.in_progress.length ? a.in_progress.map(t =>
     `<li><b>${esc(t.name)}</b><em>${esc(t.progress.detail)}</em><span>${lvlText(t, t.progress.level)}</span></li>`).join('')
@@ -112,7 +107,7 @@ export function render(a) {
   }).join('');
   $('rec').innerHTML = a.recurring.map(c => {
     const done = c.this_period.earned;
-    return `<div class="card rec"><div class="trophy${c.periods_earned ? '' : ' locked'}" style="border:0;padding:0;background:none">${badge(c.id, { group: c.group || 'service', levels: c.top, got: c.this_period.level, earned: c.periods_earned > 0, recurring: true })}` +
+    return `<div class="card rec"><div class="trophy${c.periods_earned ? '' : ' locked'}" style="border:0;padding:0;background:none">${badge(c.id, { levels: c.top, got: c.this_period.level, earned: c.periods_earned > 0 })}` +
       `<b>${esc(c.name)}</b><span class="period">${esc(c.period.label)}: ${done ? 'earned' : esc(c.this_period.detail)}</span>` +
       `<span class="rule">${esc(c.rule_text)}</span></div><span class="hist">Earned in ${c.periods_earned} ${c.period.kind}${c.periods_earned === 1 ? '' : 's'} so far.</span></div>`;
   }).join('');
@@ -138,12 +133,16 @@ async function load() {
   return r.json();
 }
 
+let onDrawn = () => {};
 let shown = null, asked = 0;        // the reveal setting the page on screen was fetched with, and which fetch is the latest
 function refresh() {
   const seq = ++asked;
-  load().then(a => { if (seq === asked) render(a); }, e => { if (seq === asked) $('msg').textContent = loadFailed('the record'); });
+  load().then(a => { if (seq === asked) { render(a); onDrawn(a); } }, e => { if (seq === asked) $('msg').textContent = loadFailed('the record'); });
 }
 if (document.getElementById('rank')) {
+  const opening = import('./trophies.js');   // only on this page: done.js also imports this file, and its page has no buttons to open
+  opening.catch(e => console.error(e));
+  onDrawn = a => opening.then(m => m.attach(a), () => {});
   shown = prefs.revealHidden;
   refresh();
   // Settings opened on this page, or another tab, turns reveal on or off: fetch the awards again so the names follow without a reload
