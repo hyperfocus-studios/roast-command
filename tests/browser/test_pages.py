@@ -1430,6 +1430,21 @@ def test_banners_leave_the_header_links_reachable(browser, site, w, h):
     assert not problems, problems
 
 
+@pytest.mark.parametrize("w,h", [(1280, 720), (390, 844)])
+def test_an_open_question_does_not_cover_the_alarm_and_its_silence_button(browser, site, w, h):   # #729
+    page, problems = _open(browser, site, "index.html", w, h)
+    page.evaluate("document.getElementById('modal').hidden = false")   # "Roast out of the oven?" and the like
+    page.evaluate("""Promise.all([import('/js/banners.js'), import('/js/alerts.js')]).then(([b, a]) => {
+      b.showBanner({ id: 'alarm', level: 'alarm', text: 'Pull roast now', actions: [{ label: 'SILENCE', run: a.silence }] });
+    })""")
+    page.wait_for_selector(".banner-alarm")
+    page.locator(".banner-alarm button", has_text="SILENCE").click(timeout=3000)   # fails when the question's dark layer is over it
+    assert page.locator(".banner-alarm").count() == 0
+    assert not page.locator("#modal").is_hidden()   # pressing SILENCE does not answer the question
+    assert not problems, problems
+    page.close()
+
+
 def test_a_new_banner_does_not_replace_the_alarm_node(browser, site):
     page, _ = _open(browser, site, "index.html", 1512, 860)
     page.evaluate("""async () => {
