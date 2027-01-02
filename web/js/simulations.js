@@ -14,8 +14,8 @@ const LONG_DELAY = 10;                   // min; a trouble that costs less is no
 const LIMITS = () => `<p>Simulated roasts, not a forecast. <a class="lnk" href="${esc(withKey('faq.html'))}#simulations" target="_blank" rel="noopener">How simulations work</a></p>
   <p class="safety">Not a food-safety check. Before serving, confirm the final temperature in the thickest part with a thermometer you trust.</p>`;
 
-// plan(): what Start would send, or null. off: no server to run them on, so no panel.
-export function mountSimulations(el, { plan, off }) {
+// plan(): what Start would send, or null. need(): the number box to fill in first, as a sentence, or ''. off: no server to run them on, so no panel.
+export function mountSimulations(el, { plan, need, off }) {
   if (off) return { reset() {}, allow() {} };
   el.hidden = false;
   el.innerHTML = `<h2 class="rc-title">Simulations</h2>
@@ -74,7 +74,7 @@ export function mountSimulations(el, { plan, off }) {
   async function start() {
     if (abort || why()) return;
     const p = plan();
-    if (!p) { say('Enter the weight and the pull temperature first.'); return; }
+    if (!p) { say(need() || 'Enter the weight and the pull temperature first.'); return; }
     if (!p.plan.dinner_time) { say('Set a dinner time first.'); return; }
     reset();
     const mine = abort = new AbortController();
