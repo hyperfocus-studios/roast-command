@@ -1,6 +1,6 @@
 # Optional: tools for working on the repo; requirements.txt does not need them.
 # Exact versions, like the others, so a result does not move because of a tooling update.
 # coverage: python scripts/check.py --coverage. pillow: python scripts/mark_changes.py, itself optional (screenshots
-# for a PR); without it, the tests that draw a picture are skipped. CI installs this file so that they run there.
+# for a PR), and scripts/make_trophy_art.py; without it, the tests that draw a picture are skipped. CI installs this file so that they run there.
 coverage==7.18.1
 pillow==13.0.0

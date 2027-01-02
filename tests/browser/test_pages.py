@@ -4116,7 +4116,7 @@ def test_the_record_draws_a_picture_for_each_earned_award_and_redacted_for_the_r
     asked = []
     page.on("request", lambda r: asked.append(r.url.split("/trophies/")[1]) if "/trophies/" in r.url else None)
     page.goto(f"{site}/record.html?fixture=1")
-    page.wait_for_selector("main .coin[aria-label]")
+    page.wait_for_selector("html[data-awards=ready]")
     for t in fx["trophies"]:
         coin = page.locator(f".trophies .coin[data-award='{t['id']}']")
         assert coin.locator("img").count() == (1 if t["earned"] else 0) and coin.locator("canvas.redact").count() == (0 if t["earned"] else 1), t["id"]
@@ -4134,7 +4134,7 @@ def test_the_record_draws_a_picture_for_each_earned_award_and_redacted_for_the_r
 
 def test_an_award_opens_in_a_dialog_with_its_levels_and_gives_focus_back(browser, site):
     page, problems = _open(browser, site, "record.html", 1280, 900)
-    page.wait_for_selector("main .coin[aria-label]")
+    page.wait_for_selector("html[data-awards=ready]")
     page.locator(".trophies .coin[data-award='service-medal']").click()
     dlg = page.locator(".trophy-dlg[open]")
     assert dlg.locator("#tdName").inner_text() == "Service Medal" and "Earned November 26, 2026." == dlg.locator("#tdState").inner_text()
@@ -4154,9 +4154,49 @@ def test_an_award_opens_in_a_dialog_with_its_levels_and_gives_focus_back(browser
     assert not problems, "\n".join(problems)
 
 
+def test_an_award_earned_in_an_earlier_year_stays_earned(browser, site):
+    fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
+    ribbon = next(c for c in fx["recurring"] if c["id"] == "annual-service")
+    row = {"id": "annual-service", "name": ribbon["name"], "group": "service", "levels": 2, "cook_id": "x"}
+    ribbon["history"] = [{"key": "2025", "label": "2025", "level": 1, "earned_on": "2025-06-07", "cook_id": "x"}, *ribbon["history"]]
+    ribbon["period"] = {"kind": "year", "key": "2027", "label": "2027"}          # a new year has begun
+    ribbon["this_period"] = {"level": 0, "earned": False, "detail": "0 counted cooks so far this year"}
+    ribbon["periods_earned"] = 2
+    fx["latest"] = [{**row, "level": 2, "earned_on": "2026-12-12", "period": "2026"}, {**row, "level": 1, "earned_on": "2025-06-07", "period": "2025"}]
+    page = browser.new_page(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
+    page.route("**/fixtures/awards.json", lambda r: r.fulfill(json=fx))
+    page.goto(f"{site}/record.html?fixture=1")
+    page.wait_for_selector("html[data-awards=ready]")
+    assert page.locator("#rec .coin[data-award='annual-service'] img").get_attribute("src") == "trophies/annual-service-2.webp"
+    for button, pic, day in (("#rec .coin[data-award='annual-service']", 2, "December 12, 2026"), ("#latest li:nth-child(1) .coin", 2, "December 12, 2026"),
+                             ("#latest li:nth-child(2) .coin", 1, "June 7, 2025")):      # a row of Latest opens with its own day
+        page.locator(button).click()
+        assert page.locator(".td-pic").get_attribute("src") == f"trophies/annual-service-{pic}.webp"
+        assert page.locator("#tdState").inner_text() == f"Earned {day}. Earned in 2 years so far. 2027: 0 counted cooks so far this year."
+        page.click("#tdClose")
+    page.close()
+
+
+def test_the_keyboard_stays_in_the_dialog_from_one_award_to_the_next(browser, site):
+    page, problems = _open(browser, site, "record.html", 1280, 900)
+    page.wait_for_selector("html[data-awards=ready]")
+    for aid in ("service-medal", "full-rest", "early-call"):           # each has levels, so the dialog draws its buttons again
+        coin = page.locator(f".trophies .coin[data-award='{aid}']")
+        coin.focus()
+        page.keyboard.press("Enter")
+        assert page.evaluate("document.activeElement.id") == "tdName", aid
+        page.keyboard.press("Tab")
+        page.keyboard.press("Enter")                                    # the first level
+        assert page.evaluate("[document.activeElement.dataset.l, !!document.activeElement.closest('.trophy-dlg')]") == ["1", True]
+        page.keyboard.press("Escape")
+        page.wait_for_function("id => document.activeElement.dataset.award === id", arg=aid)
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_a_coin_opens_on_a_phone_and_another_can_follow_at_once(browser, site):
     page, problems = _open(browser, site, "record.html", 390, 844)
-    page.wait_for_selector("main .coin[aria-label]")
+    page.wait_for_selector("html[data-awards=ready]")
     _open_award(page, "first-service")
     assert page.locator(".td-pic").get_attribute("src") == "trophies/first-service-gold.webp" and page.locator(".td-pic").is_visible()
     assert page.evaluate("document.querySelector('.trophy-dlg').scrollWidth <= document.querySelector('.trophy-dlg').clientWidth + 1")
