@@ -63,7 +63,7 @@ function render() {
   $('chip').textContent = phaseName(st) + (st.oven_setpoint_f != null ? ' · ' + f0(st.oven_setpoint_f) + '°F' : '');
   $('countL').textContent = target(d)[0];
   const final = finalRest(st, d.pt), peak = final ? null : st.peak_temp_f, noSear = peakLeavesOut(st);   // the peak of the first rest no longer applies after the sear
-  $('pa').innerHTML = d.phase === 'low_roast' && pullDue(P)?.since ? `Due since ${ampm(T(pullDue(P).since))} <span>(estimated) at ${pullTemp(plan)}</span>` : d.phase === 'low_roast' || d.phase === 'setup' ? `Pull at ${ampm(d.pull)} <span>at ${pullTemp(plan)}</span>` : d.phase === 'done' ? (!notYetSafe(st) && oneSpot(P.fitted_params?.one_spot) ? 'Ready to carve' : 'Carve and enjoy') : `Pulled ${ampm(d.pt.actual.rest)}${peak != null ? ` <span>· expected peak ${f1(peak)}°F${noSear}</span>` : ''}`;
+  $('pa').innerHTML = d.phase === 'low_roast' && pullDue(P)?.since ? `Due since ${ampm(T(pullDue(P).since))} <span>(estimated) at ${pullTemp(plan)}</span>` : d.phase === 'low_roast' || d.phase === 'setup' ? `Pull at ${ampm(d.pull)} <span>at ${pullTemp(plan)}</span>` : d.phase === 'done' ? (notYetSafe(st) ? `Check for ${f0(st.profile.safe_temp_f)}°F before carving` : oneSpot(P.fitted_params?.one_spot) ? 'Ready to carve' : 'Carve and enjoy') : `Pulled ${ampm(d.pt.actual.rest)}${peak != null ? ` <span>· expected peak ${f1(peak)}°F${noSear}</span>` : ''}`;
   if (d.lo != null && d.hi != null && ['low_roast', 'setup'].includes(d.phase)) {
     const a = Math.min(d.lo, d.latest ?? d.lo) - 20 * MIN, b = Math.max(d.hi, d.latest ?? d.hi) + 20 * MIN, x = v => ((v - a) / (b - a) * 100).toFixed(1) + '%';
     $('rng').hidden = false;
