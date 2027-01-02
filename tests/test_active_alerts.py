@@ -202,3 +202,52 @@ def test_the_list_goes_on_after_a_restart(live):
     hub.find(a).add_event(Phase.DONE, hub.now(), None)
     hub.find(a).check_steps()
     assert hub.state(cook_id=a)["alerts"] == []
+
+
+@pytest.mark.parametrize("wrong", [{"t": "2020-01-01T00:00:00+00:00"}, {"t": "not a time"}, {"t": None}, {"id": "n999"}])
+def test_a_silence_that_matches_no_alert_silences_nothing(live, wrong):
+    """The id and the time must both match. The list and its number stay as they were, so no page is told of a change."""
+    c, hub = live
+    a = start(c)
+    s = hub.find(a)
+    s.check_steps = lambda *x, **k: None
+    s.steps_up |= {"sear-out"}
+    s.notice("Sear time is up.", "alarm", step_alert="sear-out")
+    was = s.active
+    (n,) = was[1]
+    right = {"id": n["id"], "t": n["t"].isoformat()}
+    s.hush_alert(**{"nid" if k == "id" else k: v for k, v in {**right, **wrong}.items()}, pull_alarm=None)
+    assert s.active is was and not n.get("silenced")
+    s.hush_alert(right["id"], right["t"], None)
+    assert s.active[1][0]["silenced"] is True and s.active[0] == was[0] + 1
+
+
+def test_a_silence_is_forgotten_by_a_restart_and_works_again_after_it(live):
+    """A choice made in #695: silences are not kept, so a step alarm that still holds is back on the list, not silenced. Its time
+    then comes from the kept alerts, and a silence must still match it."""
+    c, hub = live
+    a = start(c)
+    s, now = hub.find(a), hub.now()
+    s.add_event(Phase.LOW_ROAST, now - timedelta(hours=4), 250.0)
+    s.add_event(Phase.REST, now - timedelta(minutes=60), None)
+    s.add_event(Phase.SEAR, now - timedelta(minutes=20), 500.0)
+    s.check_steps()
+    end = time.monotonic() + 5
+    while hub._notices:
+        assert time.monotonic() < end
+        time.sleep(0.02)
+    time.sleep(0.05)
+    assert hub._notice_writer.flush()
+
+    def out():
+        (n,) = [n for n in hub.state(cook_id=a)["alerts"] if n.get("step_alert") == "sear-out"]
+        return n
+    was = out()
+    hub.silence({"id": was["id"], "t": was["t"]}, a)
+    assert out()["silenced"] is True
+    hub.close(a)
+    hub.resume_cook(a)
+    back = out()
+    assert (back["id"], back["t"]) == (was["id"], was["t"]) and not back.get("silenced")
+    hub.silence({"id": back["id"], "t": back["t"]}, a)
+    assert out()["silenced"] is True

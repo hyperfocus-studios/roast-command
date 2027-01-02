@@ -211,3 +211,27 @@ def test_a_dismissed_warning_stays_away(browser, site):
     _tell(page, {"type": "snapshot", "state": {**st, "alerts": [{**a, "age_s": 60.0}], "alerts_rev": 13}})
     assert _banners(page) == [] and not problems, problems
     page.close()
+
+
+@PAGES
+def test_an_alarm_silenced_on_another_screen_can_come_back_without_sound_after_a_reload(browser, site, page_name, w, h):
+    """A choice made in #695. A view-only screen silences only itself, and a server restart forgets silences: the list then has the
+    alarm with no `silenced`, and a page that is loaded again shows it, without sound. Better one alarm too many than one too few."""
+    cook = json.loads((ROOT / "web" / "fixtures" / "state.json").read_text(encoding="utf-8"))
+    a = _alert(cook, 1, "Sear time is up.", step_alert="sear-out", t=cook["now"])
+    page, st, problems = _page(browser, site, page_name, w, h)
+    _tell(page, {"type": "notice", **a})
+    assert _banners(page) == ["Sear time is up."] and page.evaluate(SOUNDING) is True
+    _tell(page, {"type": "silenced", "cook_id": cook["cook_id"], "id": a["id"], "t": a["t"]})      # on another screen
+    assert _banners(page) == [] and page.evaluate(SOUNDING) is False
+    _list(page, st, 11, a)                                # the page that was told keeps it away
+    assert _banners(page) == [] and not problems, problems
+    page.reload()                                         # the same tab: what it keeps in its storage stays
+    page.wait_for_function("!!(window.__ws && window.__ws.onmessage)")
+    page.evaluate("st => tell({ type: 'snapshot', state: st })",
+                  {**st, "step_alerts": ["sear-out"], "alerts": [{**a, "age_s": 60.0}], "alerts_rev": 12})
+    page.wait_for_selector(".banner-alarm")
+    assert _banners(page) == ["Sear time is up."] and page.evaluate(SOUNDING) is False
+    _list(page, st, 13)
+    assert _banners(page) == [] and not problems, problems
+    page.close()
