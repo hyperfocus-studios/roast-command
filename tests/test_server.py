@@ -344,7 +344,11 @@ def test_resume_skips_a_damaged_reading_and_names_its_line(live, caplog):   # #4
         assert c.get("/api/state", headers=h).status_code == 200
         assert c.get(f"/api/cooks/{cid}/debrief", headers=h).status_code == 200
     assert len(hub.session.eng.readings) == 2
-    assert [n["text"] for n in hub._notices if n["level"] == "warn"] == ["Skipped line 3 of readings.jsonl: damaged reading."]
+    # The server's loop sends the notice and takes it out of hub._notices at any moment, so wait for it among the sent ones (#718)
+    end = time.monotonic() + 10
+    while not (sent := [n["text"] for _, n in list(hub._recent) if n["level"] == "warn"]) and time.monotonic() < end:
+        time.sleep(0.02)
+    assert sent == ["Skipped line 3 of readings.jsonl: damaged reading."]
     logged = [x.getMessage() for x in caplog.records if "damaged line" in x.getMessage()]   # once, not on every page load
     assert len(logged) == 1 and cid in logged[0] and "line 3: probe_id must be text, not None" in logged[0]
 
