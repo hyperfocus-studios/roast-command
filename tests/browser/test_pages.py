@@ -1154,6 +1154,39 @@ def test_a_done_bird_read_at_one_spot_says_so(browser, site, page_name, w, h, do
     page.close()
 
 
+@pytest.mark.parametrize("profile,readings,last,says", [
+    ("roast-chicken", (66, 83, 102, 117), 151, "Check for 165°F before carving"),
+    ("roast-chicken", (), None, "Check for 165°F before carving"),          # no reading at all
+    ("roast-chicken", (66, 83, 120, 160), 170, "Ready to carve"),           # safe, but maybe in one spot only
+    ("pork-loin", (66, 83, 102, 117), 140, "Check for 145°F before carving"),
+    ("pork-loin", (66, 83, 110, 140), 150, "Carve and enjoy"),
+    ("top-loin-low-slow", (50, 66, 83, 102), 125, "Carve and enjoy"),       # beef: no safe temperature in the app
+], ids=["chicken-unsafe", "chicken-no-reading", "chicken-one-spot", "pork-unsafe", "pork-safe", "beef"])
+def test_the_top_card_of_a_done_cook_says_the_same_on_the_phone_and_the_dashboard(browser, live, profile, readings, last, says):   # #694
+    base, _, post = live
+    now = datetime.now(timezone.utc)
+    ago = lambda m: (now - timedelta(minutes=m)).isoformat()
+    cook = post("/api/cook", {"roast": {"weight_lb": 4.5, "length_in": 9, "girth_in": 15, "start_temp_f": 40}, "label": "done", "probes": [],
+                              "plan": {"profile": profile, "dinner_time": (now + timedelta(hours=1)).isoformat()}})["cook_id"]
+    send = lambda cmd, t=None, **args: post(f"/api/cooks/{cook}/command", {"cmd": cmd, "args": args, "t": t})
+    send("in", ago(100))
+    for i, f in enumerate(readings):
+        send("reading", ago(80 - 20 * i), probe="m", temp_f=f)
+    send("pull", ago(3))
+    if last is not None:
+        send("reading", ago(1), probe="m", temp_f=last)
+    send("done")
+    for name, w, h, card in (("phone.html", 390, 844, "#pa"), ("", 1512, 860, "#pullat")):
+        page = browser.new_page(viewport={"width": w, "height": h})
+        page.goto(f"{base}/{name}?cook={cook}")
+        page.wait_for_function("document.querySelector('#count').textContent === 'DONE'")
+        text = page.inner_text(card)
+        assert text == says if name else text.startswith(says), (name, text)
+        if says.startswith("Check"):
+            assert "Carve and" not in page.inner_text("body"), name
+        page.close()
+
+
 @pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
 @pytest.mark.parametrize("old", [False, True])
 def test_the_safety_examples_say_the_same_from_a_server_older_than_the_fields(browser, site, page_name, w, h, old):
