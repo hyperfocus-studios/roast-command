@@ -241,7 +241,8 @@ PROFILES = (
                       (115.0, "Medium-rare: estimated 133 at carving (recommended)"),
                       (120.0, "Medium-rare to medium: estimated 137 at carving"),
                       (125.0, "Medium: estimated 141 at carving")),
-        # Recipes pull at 118 to 120. Simulated with this rest and sear, that carves at the top of medium-rare or past it.
+        # Two recipes take it out at 118 and 120, and end at 136 and 130 after a 10 min rest and browning. Simulated with this
+        # longer rest, those pulls carve at 135 and 137, so the default is a little lower.
         pull_temp_f=115.0, low_oven_f=250.0, oven_min_f=220.0, oven_max_f=300.0,
         # Uncovered: under foil the center was still rising after 30 min. A 5 min sear: 8 min added about 3 F more.
         rest_min=20.0, rest_uncovered=True, sear_oven_f=500.0, sear_preheat_min=15.0, sear_min=5.0,
