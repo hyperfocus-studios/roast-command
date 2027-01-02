@@ -6,8 +6,8 @@ Python. Roast Command speaks plain HTTP and is meant for your home network, so k
 
 Docker is the easiest way to run it. Each release publishes an image to `ghcr.io/hyperfocus-studios/roast-command`
 (amd64 and arm64), and checks it by pulling it with no login on a clean machine and running the checks listed at the
-end. The image runs the dashboard with typed readings, and the demo. Live radio probes need the Python install on a Linux
-host, because the image has no `rtl_433` (see "The live radio"). The quickstart below runs the published image; the
+end. The image runs the dashboard with typed readings, and the demo. Live radio probes need the Python install
+instead, because the image has no `rtl_433`; that is tested on Windows 11 only (see "The live radio"). The quickstart below runs the published image; the
 checkout steps build from your folder instead.
 
 ## With Docker (compose)
@@ -21,6 +21,8 @@ curl -LO https://github.com/hyperfocus-studios/roast-command/releases/latest/dow
 cp example.env .env        # then edit ROAST_KEY and TZ in .env
 docker compose up -d
 ```
+
+In Windows PowerShell 5.1, `curl` is another command: use `curl.exe -LO ...`, or download both files from the release page.
 
 Put the output of `openssl rand -hex 16` in `ROAST_KEY`. If you leave it empty, the key changes on every restart
 and the bookmark on your phone stops working.
@@ -207,7 +209,7 @@ The files keep their owner (user 10001), so nothing else is needed. To undo a re
 
 ## Updating
 
-With the published image (the tag in `compose.yaml` follows one minor version, for example `0.2`):
+With the published image (the tag in `compose.yaml` follows one minor version, for example `0.3`):
 
 ```
 docker compose pull
@@ -284,5 +286,6 @@ server (amd64): start-up, typed cooks, restart and resume, export, the volume ba
 `ROAST_ALLOWED_HOSTS`, a bind-mounted data folder, and the first-run steps above as written. An upgrade from a volume
 made by 0.2.0 (built from its tag) or by 0.2.1 keeps the cook and can save to it. From another machine over
 Tailscale, a `*.ts.net` name gets 421 until `ROAST_ALLOWED_HOSTS` names it, then 200. Not tested: the live radio in a
-container, a reverse proxy, arm64 hardware, the phone view on a home Wi-Fi network, and Docker on Windows. Live cooks
+container, a reverse proxy, arm64 hardware, and the phone view on a home Wi-Fi network. Docker Desktop on Windows 11 (amd64) passed
+`scripts/qa_docker.py` against the published `0.3` image. Live cooks
 with real probes were tested on Windows 11 only.

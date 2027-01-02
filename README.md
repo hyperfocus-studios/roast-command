@@ -72,9 +72,15 @@ cp example.env .env        # set ROAST_KEY (openssl rand -hex 16) and TZ
 docker compose up -d
 ```
 
-Then open <http://localhost:8433/>. That runs the published image (amd64 and arm64, from `ghcr.io/hyperfocus-studios/roast-command`);
-it is checked on a clean machine before each release. It shows the dashboard with typed readings; live radio probes need the
-Python install on a Linux host. To use it from your phone, and for the control key, time zone, backups and updating, see
+In Windows PowerShell 5.1, `curl` is another command: use `curl.exe -LO ...`, or download both files from the
+[latest release](https://github.com/hyperfocus-studios/roast-command/releases/latest).
+
+Then open <http://localhost:8433/>. That address is view only. To start a cook, open `http://localhost:8433/?key=<your ROAST_KEY>`.
+If you leave `ROAST_KEY` empty, the key changes on every restart, and `docker compose logs` prints the current one.
+
+This runs the published image (amd64 and arm64, from `ghcr.io/hyperfocus-studios/roast-command`);
+it is checked on a clean machine before each release. It shows the dashboard with typed readings. Live radio probes need the
+Python install instead, because the image has no `rtl_433`; that is tested on Windows 11 only. To use it from your phone, and for the control key, time zone, backups and updating, see
 [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md). In a checkout, `docker compose up -d --build` builds from the folder. How releases
 are made: [docs/RELEASING.md](docs/RELEASING.md).
 
@@ -90,7 +96,7 @@ and a TP-07S (oven air). Both have been used in real cooks, the TP-07S has the w
 |---|---|---|
 | **Tested** by the maintainers | ThermoPro TP-08S, two meat probes (used in real cooks; the decoder is rated Medium in [RADIO_SETUP](docs/RADIO_SETUP.md), a rating written before the hardware arrived: the TP-08 it is based on is well reported, but few others have reported on the "S"). ThermoPro TP-07S, oven air (used in real cooks, with the weaker signal of the two; rated Medium-low there, also before the hardware arrived: it decodes as a TP11, and the one outside report covers a TP07B, not the S). Nooelec NESDR Smart v5. Windows 11 for the live radio. CI runs the tests on Windows and Ubuntu (tests only, no radio). Docker with typed readings, on macOS and on a Linux server with the published image ([experimental](docs/SELF_HOSTING.md#what-is-and-is-not-tested)). The demo, also run on macOS (without a radio). | Prime rib, low and slow (one real cook). The rare, medium-rare and medium variants are not experimental, but have not been checked against a real cook yet. |
 | **Expected to work**, not tried | RTL-SDR Blog V3 and V4 dongles (the radio guide marks the V4 steps "not tried"). The server without a radio (demo, typed readings) on Linux. | |
-| **Untested** (not "unsupported") | Live radio on Linux and macOS. Docker with a radio (Docker cannot pass USB through on Windows or macOS). Docker on Windows. | |
+| **Untested** (not "unsupported") | Live radio on Linux and macOS. Docker with a radio (Docker cannot pass USB through on Windows or macOS). | |
 | **Experimental cuts** | | Top loin (checked against one real cook), bone-in pork rib roast (one), boneless pork loin (one), tri-tip (two), roast chicken (none). Go by the probe for timing. Before serving, check with a separate thermometer that pork has reached 145 F and chicken 165 F, in more than one place. |
 | **Not supported** | ThermoPro TP-829B, TP828B and any other model with no decoder in the app. Bluetooth probes (there is a [survey tool](docs/BLE_SURVEY.md) only). Smokers and grills: you can save one and name it in a cook, but the forecast treats it as an oven. Any cooker other than an oven. | |
 
