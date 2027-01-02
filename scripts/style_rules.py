@@ -1,6 +1,6 @@
 """The clear-cut parts of docs/DESIGN_SYSTEM.md and docs/COPY_STYLE.md, for scripts/check.py. Notes only: nothing here fails a check.
 
-It looks for three things: a color typed into a page's CSS, HTML or JavaScript, a CSS custom property that is not defined
+It looks for three things: a color typed into a page's CSS, HTML or JavaScript (hex, rgb() or hsl(); not names such as "white"), a CSS custom property that is not defined
 anywhere, and a few words the copy guide rules out, in text users read.
 
 Only what a branch adds is reported. The commit it started from is the list of exceptions: what was there already is never
@@ -20,7 +20,7 @@ from pathlib import Path
 SCOPE = ("web", "site", "roastcmd")
 SUFFIXES = (".css", ".html", ".js", ".py")
 SKIP = ("web/vendor/", "web/fixtures/", "web/css/tokens.css")     # not ours, data, and where the colors belong
-OWN_COLORS = ("web/roast3d/", "web/js/icons.js", "site/build.py")  # DESIGN_SYSTEM.md: the 3D roast keeps its own colors
+OWN_COLORS = ("web/roast3d/", "web/js/icons.js")  # DESIGN_SYSTEM.md: the 3D roast keeps its own colors
 NOT_ON_SCREEN = ("roastcmd/mcp/", "roastcmd/cli.py", "roastcmd/backtest.py", "roastcmd/sim.py",
                  "roastcmd/profile_check.py", "roastcmd/radio_survey.py", "roastcmd/ble_survey.py")   # terminal programs
 NOT_ON_SCREEN_CALLS = {"print", "add_argument", "ArgumentParser", "add_parser", "debug", "info", "warning", "exception", "error"}
@@ -35,7 +35,7 @@ WORDS = [
 ]
 HEDGES = [
     (re.compile(r"\b(?:roughly|usually|cautious guess)\b", re.I), None),
-    (re.compile(r"\babout (?=[\d\0])", re.I), 'about N (give the number, or say "estimated")'),
+    (re.compile(r"\babout (?:(?=\d)|\0(?=\s?(?:min|sec|hours?|h|s|°|deg|F|lb|oz|in|ft|%)(?![a-z])))", re.I), 'about N (give the number, or say "estimated")'),
 ]
 # Rule 5: a food-safety line is exempt from rule 1, so a hedge in one is left alone.
 SAFETY = re.compile(r"\bsafe|\bcarv|\bthermometer|\bfood|\bbefore serving|\bfinal temperature", re.I)
@@ -168,7 +168,7 @@ def html_parts(src: str) -> tuple[str, str, list[tuple[int, str]]]:
         strings.extend(found)
         return _blank(m[0])
 
-    markup = re.sub(r"(<script\b[^>]*>)(.*?)</script>", take, src, flags=re.S | re.I)
+    markup = re.sub(r"(<script\b[^>]*>)(.*?)</script\b[^>]*>", take, src, flags=re.S | re.I)
     code = list(_blank(src))
     for at, text in scripts:
         code[at:at + len(text)] = text
@@ -190,6 +190,13 @@ def visible(text: str) -> str:
 def python_strings(src: str) -> list[tuple[int, str]]:
     """The strings of a module without its docstrings, program output and command-line help. {...} in an f-string is a \\0."""
     out: list[tuple[int, str]] = []
+    lines = src.split("\n")
+
+    def add(node: ast.Constant | ast.JoinedStr, text: str) -> None:
+        # Only a triple-quoted string has its line breaks in the source; any other is one line of text, at its first line
+        here = lines[node.lineno - 1].encode()[node.col_offset:].decode("utf-8", "replace")
+        triple = re.match(r"[a-zA-Z]*(?:\"{3}|'{3})", here)
+        out.append((node.lineno, text if triple else text.replace("\n", "  ")))
 
     def visit(node: ast.AST) -> None:
         if isinstance(node, ast.Call):
@@ -199,13 +206,13 @@ def python_strings(src: str) -> list[tuple[int, str]]:
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
             return
         if isinstance(node, ast.JoinedStr):
-            out.append((node.lineno, "".join(str(v.value) if isinstance(v, ast.Constant) else "\0" for v in node.values)))
+            add(node, "".join(str(v.value) if isinstance(v, ast.Constant) else "\0" for v in node.values))
             for v in node.values:
                 if isinstance(v, ast.FormattedValue):
                     visit(v.value)
             return
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            out.append((node.lineno, node.value))
+            add(node, node.value)
         for child in ast.iter_child_nodes(node):
             visit(child)
 
@@ -217,6 +224,7 @@ def python_strings(src: str) -> list[tuple[int, str]]:
 
 
 HEX = re.compile(r"(?<![\w&/#-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])")
+LINK = re.compile(r"(?:url\(\s*|href\s*=\s*)\\?[\"']?$", re.I)   # url(#add) and href="#add" point at an id
 FUNCTION = re.compile(r"\b(?:rgb|hsl)a?\(\s*[\d.][^()]*\)", re.I)
 
 
@@ -225,13 +233,15 @@ def colors(code: str, script: bool) -> list[tuple[int, str]]:
     for m in [*HEX.finditer(code), *FUNCTION.finditer(code)]:
         value = re.sub(r"\s+", "", m[0].lower())
         digits = value[1:]
+        if LINK.search(code[max(0, m.start() - 12):m.start()]):
+            continue
         if not script and value[0] == "#" and re.match(r"[^;{}\"'<]*\{", code[m.end():m.end() + 300]):
             continue   # #add{...}: the id in a selector
         if script and value[0] == "#":
-            # '#add' and '#face' are element ids, and "#251" is an issue
+            # '#add' and '#face' are element ids, and '#251' is an issue unless it is a value, as in color:#251
             if digits.isalpha() and len(set(digits)) > 1:
                 continue
-            if digits.isdigit() and len(set(digits)) > 1 and len(digits) < 6 and code[m.start() - 1:m.start()] not in ("'", '"', "`", ":"):
+            if digits.isdigit() and len(set(digits)) > 1 and len(digits) < 6 and code[m.start() - 1:m.start()] != ":":
                 continue
         out.append((code.count("\n", 0, m.start()) + 1, value))
     return out
@@ -315,7 +325,8 @@ def added(old: Tree, new: Tree) -> list[Hit]:
         more = len(hits) - before[key]
         if more > 0:
             def old_line(h: Hit) -> bool:
-                return new[h.path].split("\n")[h.line - 1].strip() in old.get(h.path, "")
+                lines = new[h.path].split("\n")
+                return lines[min(h.line, len(lines)) - 1].strip() in old.get(h.path, "")
             out += sorted(hits, key=old_line)[:more]
     return sorted(out, key=lambda h: (h.rule, h.path, h.line))
 

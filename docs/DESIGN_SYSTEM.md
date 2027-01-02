@@ -34,8 +34,8 @@ the generated files are out of date, and `tests/test_tokens.py` makes the same c
 The old names (`--bg`, `--panel`, `--ink`, `--p1`, `--warn` and so on) are still defined as aliases of the new ones, so
 older CSS keeps working. New CSS should use the `--rc-*` names.
 
-`python scripts/check.py --quick` notes a color typed into a page's CSS, HTML or JavaScript, and a CSS name that is not
-defined anywhere. It reports only what your branch adds, and it never fails for them: artwork that looks the same in every
+`python scripts/check.py --quick` notes a hex, `rgb()` or `hsl()` color typed into a page's CSS, HTML or JavaScript, and
+a CSS name that is not defined anywhere. It does not see named colors such as `white`. It reports only what your branch adds, and it never fails for them: artwork that looks the same in every
 theme may keep its own colors.
 
 ## Segmented choice (#420)

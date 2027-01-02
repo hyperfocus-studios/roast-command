@@ -29,6 +29,10 @@ def found(path, text, rule=None):
     ("web/a.html", "<meta name=\"theme-color\" content=\"#0b0e12\">", []),        # cannot use a token
     ("web/a.html", "<style>\n.a{color:#123456}\n</style>", [("#123456", 2)]),
     ("web/a.html", "<script>\nconst c = '#123456';\n</script>", [("#123456", 2)]),
+    ("web/a.html", "<script>\nconst c = '#123456';\n</script >", [("#123456", 2)]),
+    ("web/css/a.css", ".a{fill:url(#add);clip-path:url('#bad')}", []),
+    ("web/a.html", "<a href=\"#add\" style=\"top:0\"></a><i fill=\"url(#bad)\"></i>", []),
+    ("web/js/a.js", "t = '#251'; u = '#1234 is done'; v = 'color:#251'", [("#251", 1)]),
     ("web/roast3d/a.js", "const a = '#0b0f10';", []),
     ("web/css/tokens.css", ":root{--rc-a:#123456}", []),
 ])
@@ -53,7 +57,8 @@ def test_a_name_finished_in_a_template_is_not_checked():
     ("web/js/a.js", "run('setpoint', { setpoint_f: 1 }); // usually\nconst re = /usually \"/; t = 'ok then';", []),
     ("web/js/a.js", "t = `Pull in about ${n} min`", ["about N"]),
     ("web/js/a.js", "t = `a ${on ? 'It usually settles' : ''} b`", ["usually"]),
-    ("web/js/a.js", "t = 'All about ovens'", []),
+    ("web/js/a.js", "t = 'All about ovens'; u = `All about ${cut}`; v = `no answer about ${model} id`", []),
+    ("web/js/a.js", "t = 'It takes about 15 min'", ["about N"]),
     ("roastcmd/a.py", '"""Usually a docstring."""\nlog.info("usually about 5")\nT = f"Pull in about {n} min"', ["about N"]),
     ("roastcmd/a.py", 'T = "The final temperature"', []),
     ("roastcmd/cli.py", 'T = "It usually works"', []),
@@ -125,5 +130,25 @@ def test_a_scan_that_breaks_is_one_note(repo, monkeypatch):
 def test_every_file_of_the_app_can_be_read():
     tree = sr.tree_now(ROOT)
     assert len(tree) > 100 and "web/css/tokens.css" in tree
-    names = [h.what for h in sr.scan(tree) if h.rule == "name"]
-    assert len(names) < 5, names   # many would mean that the scan stopped seeing the definitions
+    # Known tokens are seen as defined. Undefined names elsewhere are not a failure here: check.py only notes them
+    assert {"--rc-line", "--rc-bg-page", "--ink"} <= sr.names_defined(sr.css_code(tree["web/css/tokens.css"]))
+    sr.scan(tree)
+
+
+@pytest.mark.parametrize("source, line", [
+    ('T = "one\\n\\n\\nIt usually works"', 1),
+    ('\nT = ("one\\n"\n     "two, usually")', 2),
+    ('T = """one\n\nIt usually works"""', 3),
+    ('T = f"é {1}\\n\\nIt usually works"', 1),
+])
+def test_a_python_string_is_reported_at_a_line_that_exists(source, line):
+    hits = sr.added({}, {"roastcmd/a.py": source})
+    assert [(h.what, h.line) for h in hits] == [("usually", line)]
+
+
+def test_check_py_runs_it_and_still_passes(repo, monkeypatch, capsys):
+    (repo / "web" / "css" / "a.css").write_text(".a{color:#111111}\n.b{color:#222222}\n", encoding="utf-8")
+    monkeypatch.setattr(check, "run", lambda *a, **k: True)   # ruff
+    monkeypatch.setattr(check, "ruff_cmd", lambda: ["ruff"])
+    assert check.main(["--quick", "--base", "master"]) == 0
+    assert "NOTE: Typed-in color" in capsys.readouterr().out
