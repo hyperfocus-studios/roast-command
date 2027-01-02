@@ -17,7 +17,7 @@ Everything is **Actions > (workflow name) > Run workflow** on `master`, unless i
 | 5 | Run the rest of the Docker check list by hand | The bind mount and the volume backup, on a machine that is not the development machine. |
 | 6 | **Release tag**, kind `final`, then approve it | Refuses unless a candidate passed on this very commit. After the approval it tags `vX.Y.Z` and starts **Release**: a **draft** release, and the tags `X.Y.Z`, `X.Y` and `latest` pointed at the **candidate's own image** (same digest, nothing rebuilt; `scripts/promote_image.py`). It builds only when no candidate was built from this commit. |
 | 7 | Nothing: **Release verify** is started again | The same checks on the final image, that `:X.Y` and `:latest` moved to it, and that it is the candidate's image. |
-| 8 | Nothing: Release verify publishes the release once it passes (the box `draft` on Release tag, final, leaves it a draft for you to publish) | The generated notes can be edited any time after, on the Releases page. |
+| 8 | Read the generated notes in the draft release, edit them, **publish** it. Or tick `publish` on Release tag (step 6) and Release verify publishes it by itself | People who watch the repository are emailed the notes when it is published, and editing them later does not correct the email: publish without reading them only when the generated notes are fine as they are. |
 | 9 | Nothing starts it but Release verify: approve the pull request **Release after** opened (it merges itself when its checks pass; by hand if auto-merge is off) | Master moves to the next version and `compose.yaml` to the new image; the checklist issue closes. |
 
 A hotfix is the same from step 2, starting with **Release hotfix start** instead of Release start.
@@ -105,8 +105,11 @@ both happen on `release/X.Y`. It does not block deleting, so an ordinary fix bra
   promoted the candidate's image, or stopped before building anything, when it cannot read it: it does not build a new
   image that nobody tested when a candidate is on the commit, so running it again is safe.
 - **A start workflow stopped half way.** Run it again; it carries on from the branch it made. Release after does too.
-- **A patch of an older line.** Release verify sets "latest" only when no newer stable tag exists, so nothing to untick. If you held it as a draft, untick "Set as the latest release" when you publish: GitHub does not keep that on a draft.
-- **You want to read the notes first.** Tick `draft` on Release tag (final). The checklist issue gets the label `release-draft` (you can add it by hand before verify ends) and the release stays a draft.
+- **A patch of an older line.** When you publish the draft by hand, tick "Set as the latest release" only if no newer release exists: GitHub does not keep that on a draft. With `publish` ticked, Release verify decides it (latest only for the newest stable tag).
+- **Release tag stops with "no open issue ... to record the request to publish on".** `publish` is recorded as the label `release-publish` on the checklist issue before the tag is made, and the tag waits for it. Open the issue (Release start does), or untick `publish`.
+- **Release verify fails with "no open issue" on a stable tag.** The release was not published and Release after was not started. Publish the draft by hand, then run Release after with the tag.
+- **Release failed on a tag that Release tag started.** The last job of Release comments on the checklist issue, because Release verify does not start after a run started that way.
+- **Auto-merge of the Release after pull request starts no push workflows on `master`** (Tests, Lint) unless `RELEASE_TOKEN` or an App made the merge: the pull request's own checks already passed. A patch of the old line, `release/0.3`, has the old `release.yml`: start Release verify by hand for it.
 
 ## Yank
 
@@ -125,7 +128,7 @@ gh workflow run release-start.yml                     # step 1
 gh workflow run release-tag.yml -f kind=rc            # step 3
 gh workflow run release-tag.yml -f kind=final         # step 6, then a person approves
 gh run list --workflow release-verify.yml --limit 3   # step 4 and 7; the title of each run names its tag
-gh release view vX.Y.Z --json isDraft                 # step 8: false once Release verify passed (true if held with the draft box)
+gh release view vX.Y.Z --json isDraft                 # step 8: true until a person (or Release verify, with `publish`) publishes it
 ```
 
 Every workflow refuses, with the reason on the run page, rather than doing half of the job. If one refuses, read the reason
@@ -139,6 +142,6 @@ binding, add a "creation" rule to the tag ruleset with a GitHub App as the only 
 
 ## Not automated
 
-- Reading and publishing the release notes (step 8) and approving a final tag or a yank (step 6, Release yank): a person decides.
+- Reading and publishing the release notes (step 8, unless `publish` was ticked) and approving a final tag or a yank (step 6, Release yank): a person decides.
 - The hardware parts of the Docker check list (step 5), and anything that needs a real radio or probe.
 - Announcing the release anywhere.

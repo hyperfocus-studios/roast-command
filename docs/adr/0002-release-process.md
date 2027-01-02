@@ -110,7 +110,7 @@ A short checklist, so the date comes from the work:
 - A maintainer other than the author reviews it, and tags only from an up-to-date `master`.
 - The maintainer who cooked on an RC says so in the release pull request.
 - A final tag and a yank need an approval from a maintainer (the environment `release`); a person reads and publishes
-  the notes of the draft release. Everything else in between is done by the workflows, or by an agent with a token that
+  the notes of the draft release (or ticks `publish` on Release tag to let Release verify publish it). Everything else in between is done by the workflows, or by an agent with a token that
   can run them.
 
 ## Decisions for Mike and Brian

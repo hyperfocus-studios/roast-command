@@ -10,8 +10,10 @@ name: Release verify
 #   - `scripts/qa_docker.py` passes against it on a clean runner: health and user, pages, the host/origin/key refusals,
 #     a cook that survives a restart, export, a volume backup, the demo, the compose file and a ./data folder.
 # Then it ticks the lines of the checklist issue it answers and writes the result there. If the Release workflow itself
-# failed, it says so there too. For a stable tag it then publishes the draft release (with "latest" only when no newer
-# release exists), unless the checklist issue has the label `release-draft` (Release tag, final, box `draft`). Notes can be edited after.
+# failed, it says so there too. A stable release stays a DRAFT (its notes are read by a person first, because watchers of
+# the repository are emailed the notes when it is published). Only when Release tag ran with `publish` ticked (the label
+# `release-publish` on the checklist issue) does it publish the release here, with "latest" set only when no newer
+# release exists. A stable tag with no open checklist issue fails this run and starts nothing after it.
 on:
   workflow_run:
     workflows: [Release]
@@ -198,6 +200,10 @@ jobs:
           if [ -z "$number" ]; then
             echo "No open checklist issue for $version: nothing to tick."
             echo "Release verify on $GIVEN_TAG: release $RELEASE_RESULT, verify $VERIFY_RESULT. $RUN_URL" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$rc" = false ] && [ "$RELEASE_RESULT" = success ] && [ "$VERIFY_RESULT" = success ]; then
+              echo "::error::Release verify passed on $GIVEN_TAG, but there is no open issue \"Release $version\" (or \"Hotfix $version\"). The release was NOT published and Release after was NOT started. Publish the draft by hand (Releases page), then run Release after with this tag."
+              exit 1
+            fi
             [ "$RELEASE_RESULT" = success ] && [ "$VERIFY_RESULT" = success ]
             exit $?
           fi
@@ -225,17 +231,17 @@ jobs:
           else
             tick "Release verify passed on \`$GIVEN_TAG\`"
             labels="$(gh issue view "$number" --json labels --jq '[.labels[].name] | join(",")')"
-            if [[ ",$labels," == *,release-draft,* ]]; then
-              next="The release is left a **draft** (the issue has the label \`release-draft\`). Read its notes, edit them and publish it (Releases page). If a newer release is already out, untick \"Set as the latest release\": GitHub does not keep that on a draft."
-            else
+            if [[ ",$labels," == *,release-publish,* ]]; then
               # "latest" is set here, not kept from the draft: GitHub does not keep it on a draft. A patch of an older
               # line must not take it from a newer release.
               newest="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --paginate --jq '.[].ref' \
                 | sed 's#^refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"
               if [ "$newest" = "$GIVEN_TAG" ]; then latest=--latest; else latest=--latest=false; fi
               gh release edit "$GIVEN_TAG" --draft=false "$latest"
-              tick "Release published with notes"
-              next="The release is **published** ($(gh release view "$GIVEN_TAG" --json url --jq .url)). The generated notes can be edited any time after: Releases page, or \`gh release edit $GIVEN_TAG --notes-file ...\`. To hold the next one as a draft, tick \`draft\` on Release tag."
+              tick "the release published"
+              next="The release is **published** ($(gh release view "$GIVEN_TAG" --json url --jq .url)), because Release tag ran with \`publish\` ticked. Its notes can still be edited, but people watching the repository were emailed the generated ones."
+            else
+              next="The release is a **draft**. Read its notes, edit them and publish it (Releases page, tick \"Set as the latest release\" only if no newer release exists). Master moves on without waiting for that. Next time, tick \`publish\` on Release tag to let this step publish it."
             fi
           fi
           gh issue edit "$number" --body-file "$RUNNER_TEMP/body.md"
