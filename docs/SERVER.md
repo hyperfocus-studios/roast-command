@@ -74,7 +74,7 @@ probe (unchanged); the server says which cook holds each probe:
   neighbors', as in the raw log export): `{radio, running, full, others, devices: [{transport, model, device_id, band, ours, first_heard, last_heard, seconds_since,
   packets, packets_per_min, rssi_db, rssi_weakest_db, snr_db, signal_scale, rssi_age_s, battery_pct}]}`, ours first, then the
   most recently heard. `packets_per_min` is over the last 5 minutes and `rssi_weakest_db` over the last 10. Signal is
-  rtl_433's own scale (`dbfs`), so compare devices, not units from another receiver. A Bluetooth thermometer (`transport` `ble`) has `signal_scale` `dbm`: one advertisement strength in dBm measured before it connected (it stops advertising once connected), and `rssi_age_s` says how long ago; never draw it on the dBFS scale. `battery_pct` is null for a
+  rtl_433's own scale (`dbfs`), so compare devices, not units from another receiver. A Bluetooth thermometer (`transport` `ble`) has `signal_scale` `dbm`: one advertisement strength in dBm measured before it connected (it stops advertising once connected), and `rssi_age_s` says how long ago (a Combustion probe is never connected to, so its strength comes with each reading); never draw it on the dBFS scale. `battery_pct` is null for a
   device that does not report one (the ThermoPro radio probes do not). Without a radio: `{radio: false, ...,
   devices: []}`. Only devices the decoders in the rtl_433 command can decode, and that send a temperature, are heard at all.
   Each device also has `status` (`connected`, `weak` or `lost`, by the same limits as the pages' probe words: silent

@@ -284,7 +284,7 @@ def test_the_api_gives_the_card_its_counts_and_the_worst_probe_and_serves_the_ta
     assert sm["radio_silent"] is False
     other = next(d for d in body["devices"] if not d["ours"])
     assert other["status"] == "weak"                       # an SNR of 8 is under the limit
-    assert [m["model"] for m in models] == ["Thermopro-TP12", "TP930", "Thermopro-TP11"]
+    assert [m["model"] for m in models] == ["Thermopro-TP12", "TP930", "Combustion", "Thermopro-TP11"]
 
 
 def test_the_worst_probe_among_equals_is_the_one_with_a_hint():

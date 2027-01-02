@@ -31,6 +31,9 @@ MODELS: tuple[DeviceModel, ...] = (
     DeviceModel("ble", "TP930", "TempPro TP930", "2.4 GHz", 4, True, ONE_UNIT,
                 "Four probes, Bluetooth. Experimental bridge: the TempPro app must be closed. Battery percent is read from the frame "
                 "(matched the app once). Signal is the advertisement strength in dBm, measured just before it connects."),
+    DeviceModel("ble", "Combustion", "Combustion Predictive Thermometer", "2.4 GHz", 3, False, UNTESTED,
+                "One probe with eight sensors, Bluetooth. Experimental bridge: it only listens, so the maker's app can stay open. "
+                "Probe 1 is the core, 2 the air next to the meat, 3 the surface."),
     DeviceModel("rtl_433", "Thermopro-TP11", "ThermoPro TP-07S", "433.92 MHz", 1, False, REAL_COOKS,
                 "One probe, used for oven air. Decoded as the TP11. The id changes when the battery does."),
 )

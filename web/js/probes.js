@@ -56,10 +56,12 @@ const sinceWords = s => s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round
 // just before connecting, so its age is said, never shown as live.
 // After 10 minutes it says nothing about the link now: the number and its age stay, the bar and the word go.
 const DBM_OLD_S = 600;
+// A Combustion probe is only listened to: nothing connects to it, and its strength comes with each reading.
+const connects = d => d.model !== 'Combustion';
 const signalFacts = d => d.signal_scale === 'dbm' && d.rssi_db != null
   ? [...(d.rssi_age_s != null && d.rssi_age_s >= DBM_OLD_S ? [] : [dbmBar(d.rssi_db), ' ']),
      `Bluetooth signal ${db(d.rssi_db, 'dBm')}${d.rssi_age_s != null && d.rssi_age_s >= DBM_OLD_S ? '' : ', ' + dbmWord(d.rssi_db)}`,
-     h('small', { class: 'sub' }, d.rssi_age_s != null ? ` · measured ${sinceWords(d.rssi_age_s)} ago, just before it connected` : ' · measured just before it connected')]
+     h('small', { class: 'sub' }, d.rssi_age_s == null ? ' · measured just before it connected' : ` · measured ${sinceWords(d.rssi_age_s)} ago${connects(d) ? ', just before it connected' : ''}`)]
   : [bar(d.snr_db), ' ', d.rssi_db == null && d.snr_db == null ? 'no signal reading' : `signal-to-noise ${db(d.snr_db)}, strength ${db(d.rssi_db, 'dBFS')}`];
 
 // Replace only the children that changed, so selected text and announcements survive a refresh
@@ -153,7 +155,7 @@ function tx(d) {
         fact('Battery', battery),
         fact('Tried', d.tested || 'not in the models table')),
     d.hint ? h('p', { class: 'hint', role: 'note' }, d.hint) : null,
-    d.status === 'not_heard' && connectsBy(d) === 'bluetooth' ? h('p', { class: 'hint', role: 'note' }, 'Close the TempPro app: only one can connect.') : null,
+    d.status === 'not_heard' && connectsBy(d) === 'bluetooth' && connects(d) ? h('p', { class: 'hint', role: 'note' }, 'Close the TempPro app: only one can connect.') : null,
     h('ul', { class: 'prl' }, ...d.probes.map(p => {
       const li = h('li', {}, h('div', { class: 'prl-n' }, ROLE_ICON[p.role] ? ico(ROLE_ICON[p.role]) : '', h('b', {}, p.label || p.probe_id), ' ', h('small', {}, `${p.probe_id} · probe ${p.probe} · ${ROLE[p.role] || p.role}`)),
         h('div', { class: 'prl-r' }, h('span', { class: 'prl-t' }), h('small', { class: 'prl-age' })), h('span', { class: 'prl-by' }, holders(p)));

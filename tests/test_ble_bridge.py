@@ -377,7 +377,7 @@ def test_the_bridge_keeps_its_thermometer_when_rtl433_is_missing():
     out = []
 
     async def go():
-        ns = NS(rtl433="/nonexistent/rtl_433", ble=[], sim=["1"], sim_scenario="rise", sim_speed=50)
+        ns = NS(rtl433="/nonexistent/rtl_433", ble=[], combustion=False, sim_combustion=[], sim=["1"], sim_scenario="rise", sim_speed=50)
         t = asyncio.create_task(bb._main(ns, [], out.append))
         await asyncio.sleep(1.0)
         n = len(out)
@@ -530,7 +530,7 @@ def test_the_bridge_ends_when_the_server_is_gone():
     e = bb.Emitter(DeadPipe())
 
     async def go():
-        ns = NS(rtl433=None, ble=[], sim=["1"], sim_scenario="rise", sim_speed=50)
+        ns = NS(rtl433=None, ble=[], combustion=False, sim_combustion=[], sim=["1"], sim_scenario="rise", sim_speed=50)
         return await asyncio.wait_for(bb._main(ns, [], e), 5)
     assert asyncio.run(go()) == 1 and e.broken.is_set()
 

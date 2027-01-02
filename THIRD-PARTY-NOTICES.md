@@ -65,6 +65,14 @@ is our own.
 - [thermopro-cli](https://github.com/daniel-corbett/thermopro-cli), MIT, Copyright (c) 2025 Daniel Corbett: the source of the
   handshake.
 
+## Bluetooth protocol of the Combustion Predictive Thermometer
+
+What `roastcmd/ingest/ble_combustion.py` knows comes from two public sources of Combustion Inc. We use their facts about the
+protocol: the company ID and the layout of an advertisement. The code is our own. This project isn't affiliated with Combustion Inc.
+
+- [combustion-documentation](https://github.com/combustion-inc/combustion-documentation): the Bluetooth specification of the probe.
+- [combustion-ios-ble](https://github.com/combustion-inc/combustion-ios-ble), MIT: the byte order, checked against its decoder.
+
 ## Models, sounds, icons and drawings
 
 - **3D models** (`assets/`): made by us, from the Blender scripts in the repository.

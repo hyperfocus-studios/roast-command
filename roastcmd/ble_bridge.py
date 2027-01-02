@@ -1,4 +1,4 @@
-"""Bluetooth probes for the radio pipeline: connects to TP930 thermometers and prints what they send as rtl_433-style lines.
+"""Bluetooth probes for the radio pipeline: reads TP930 and Combustion thermometers and prints what they send as rtl_433-style lines.
 
 Roast Command's radio reads JSON lines from one program (``--exe``), maps them to probes and cooks, and watches for
 dropouts. This program is such a program for Bluetooth: it needs no change to the server, and Bluetooth (and its asyncio
@@ -12,7 +12,10 @@ Bluetooth probes run together::
 be repeated: each thermometer is its own device with its own id. In probes.json a Bluetooth probe is the same as an RF
 one: ``{"model": "TP930", "id": "1", "probe": 1, "probe_id": "tp930-1", "role": "meat"}``.
 
-It writes only the handshake, once per connection, to the one characteristic named in ``ingest/ble_tp930.py``
+``--combustion`` reports every Combustion Predictive Thermometer in range, each with its serial number as the id. It only
+listens to what they advertise: it does not connect or write, and the maker's app can stay open (ingest/ble_combustion.py).
+
+For a TP930 it writes only the handshake, once per connection, to the one characteristic named in ``ingest/ble_tp930.py``
 (never anywhere else: see ble_survey.py). A phone app and this program cannot both hold the thermometer: close the app.
 If the connection drops or nothing arrives for ``STALE_S`` seconds it reconnects, with a growing wait, and prints nothing in
 the meantime, so the radio's own dropout checks see a lost probe, never a stale number.
@@ -33,10 +36,12 @@ from collections.abc import Callable
 from datetime import datetime
 
 from . import ble_survey, childguard
+from .ingest import ble_combustion as cb
 from .ingest import ble_tp930 as tp
 from .ingest.rtl433 import DEFAULT_SILENCE_TIMEOUT_S
 
 STALE_S = 10.0        # no frame for this long: the link is dead, connect again
+LISTEN_STALE_S = 60.0   # no Combustion probe heard for this long: start the scan again, in case the scan itself has died
 BACKOFF_S = (2.0, 4.0, 8.0, 15.0)   # waits between tries; the last one repeats
 UP_S = 30.0           # a link that stayed up this long starts the waits again
 READING_EVERY_S = 12.0   # print at most one line per thermometer this often (the app expects about one packet per 12 s);
@@ -141,6 +146,80 @@ async def _session(dev, device_id, emit, bleak, stop, log, spacer, seen=None) ->
         log(f"{device_id}: " + ("stopped" if stop.is_set() else "disconnected" if gone.is_set() else f"no frame for {STALE_S:g} s"))
 
 
+class CombustionLines:
+    """Turns Combustion advertisements into lines: at most one per probe per `every` seconds, each from a fresh advertisement."""
+
+    def __init__(self, emit: Callable[[str], None], log: Callable[[str], None], every: float = READING_EVERY_S):
+        self.emit, self.log, self.every = emit, log, every
+        self.spacers: dict[str, Spacer] = {}
+        self.low: set[str] = set()
+
+    def __call__(self, data: bytes, rssi: float | None) -> bool:
+        """Takes one advertisement's manufacturer data; True if it came from a probe."""
+        a = cb.decode(data)
+        if a is None:
+            return False
+        if a.serial not in self.spacers:
+            self.spacers[a.serial] = Spacer(self.every)
+            self.log(f"Combustion probe {a.serial} heard")
+        if a.battery_low and a.serial not in self.low:
+            self.low.add(a.serial)
+            self.log(f"Combustion probe {a.serial}: battery low")
+        line = cb.to_line(a, _now(), rssi)
+        if line is not None and self.spacers[a.serial].due():   # an Instant Read packet must not use up the turn
+            self.emit(line)
+        return True
+
+
+async def run_combustion(emit: Callable[[str], None], bleak=None, stop: asyncio.Event | None = None,
+                         log: Callable[[str], None] = lambda s: print(s, file=sys.stderr, flush=True), backoff=BACKOFF_S,
+                         every: float = READING_EVERY_S, stale_s: float = LISTEN_STALE_S) -> None:
+    """Listen for Combustion probes until `stop` is set. It never connects."""
+    bleak = bleak or ble_survey._bleak()
+    stop = stop or asyncio.Event()
+    lines, last, tries = CombustionLines(emit, log, every), [0.0], 0
+
+    def on_advert(_device, adv) -> None:
+        data = adv.manufacturer_data.get(cb.COMPANY_ID)
+        if data is not None and lines(data, float(adv.rssi)):
+            last[0] = time.monotonic()
+
+    while not stop.is_set():
+        wait = 0.0
+        try:
+            async with bleak.BleakScanner(on_advert):
+                last[0], tries = time.monotonic(), 0
+                while not stop.is_set() and time.monotonic() - last[0] < stale_s:
+                    await asyncio.sleep(min(0.5, stale_s))
+            if not stop.is_set():
+                log(f"no Combustion probe heard for {stale_s:g} s: is it out of its charger and close? Scanning again")
+        except Exception as e:   # Bluetooth switched off, for example: say it and try again
+            wait = backoff[min(tries, len(backoff) - 1)]
+            tries += 1
+            log(f"Combustion scan: {type(e).__name__}: {e}; trying again in {wait:g} s")
+        if wait:
+            try:
+                await asyncio.wait_for(stop.wait(), wait)
+            except asyncio.TimeoutError:
+                pass
+
+
+async def run_sim_combustion(serial: str, emit: Callable[[str], None], speed: float = 1.0, stop: asyncio.Event | None = None,
+                             every: float = READING_EVERY_S) -> None:
+    """A made-up Combustion probe in a roast: the tip warms slowly and the handle sits in a 120 C oven. It goes through the real
+    advertisement format and the real decoder."""
+    stop, t0 = stop or asyncio.Event(), time.monotonic()
+    lines = CombustionLines(emit, lambda s: None, every / max(speed, 0.1))
+    while not stop.is_set():
+        el = (time.monotonic() - t0) * speed
+        sensors = tuple(min(5 + el * r, top) for r, top in ((.008, 60), (.009, 62), (.011, 65), (.014, 70), (.02, 85), (.1, 110), (.2, 118), (.3, 120)))
+        lines(cb.encode(cb.Advert(serial, True, sensors, 0, 4, 7, False)), -61.0)
+        try:
+            await asyncio.wait_for(stop.wait(), 1.0 / max(speed, 0.1))
+        except asyncio.TimeoutError:
+            pass
+
+
 async def run_sim(device_id: str, emit: Callable[[str], None], scenario: str = "rise", speed: float = 1.0, stop: asyncio.Event | None = None,
                   seed: int = 1, every: float = READING_EVERY_S) -> None:
     """A made-up thermometer: probes 1 and 2 warm up, probe 3 sits at room temperature, probe 4 is not plugged in.
@@ -229,6 +308,14 @@ async def keep_child(cmd: list[str], emit: Callable[[str], None], stop: asyncio.
             pass
 
 
+def combustion_serial(text: str) -> str:
+    """A serial number as the lines print it: eight hex digits, upper case."""
+    n = int(text, 16)
+    if not 0 <= n <= 0xFFFFFFFF:
+        raise ValueError(text)
+    return f"{n:08X}"
+
+
 def parse_ble(items: list[str]) -> list[tuple[str, str]]:
     """['TP930=1', 'TP930-2'] -> [('TP930', '1'), ('TP930-2', 'TP930-2')]: the name to look for and the id to report it as."""
     out = []
@@ -253,6 +340,9 @@ async def _main(ns, rest, emit) -> int:
             pass
     tasks = [asyncio.create_task(keep_child([ns.rtl433, *rest], emit, stop))] if ns.rtl433 else []
     tasks += [asyncio.create_task(run_device(n, i, emit, stop=stop)) for n, i in parse_ble(ns.ble)]
+    if ns.combustion:
+        tasks.append(asyncio.create_task(run_combustion(emit, stop=stop)))
+    tasks += [asyncio.create_task(run_sim_combustion(s, emit, ns.sim_speed, stop)) for s in ns.sim_combustion]
     tasks += [asyncio.create_task(run_sim(i, emit, ns.sim_scenario, ns.sim_speed, stop)) for i in ns.sim]
     try:
         broken = getattr(emit, "broken", None)   # the server is gone: end, so the thermometer is released
@@ -266,9 +356,12 @@ async def _main(ns, rest, emit) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Print Bluetooth thermometer readings as rtl_433-style lines (see the module note)",
-                                 usage="%(prog)s [--ble NAME[=ID]]... [--sim ID]... [--rtl433 EXE [--] rtl_433 args...]")
+                                 usage="%(prog)s [--ble NAME[=ID]]... [--combustion] [--sim ID]... [--sim-combustion SERIAL]... [--rtl433 EXE [--] rtl_433 args...]")
     ap.add_argument("--ble", action="append", default=[], metavar="NAME[=ID]", help="a TP930 to connect to (repeat for more)")
     ap.add_argument("--sim", action="append", default=[], metavar="ID", help="a simulated TP930 with this id (repeat for more)")
+    ap.add_argument("--combustion", action="store_true", help="report every Combustion Predictive Thermometer in range (listens only)")
+    ap.add_argument("--sim-combustion", action="append", default=[], metavar="SERIAL", type=combustion_serial,
+                    help="a simulated Combustion probe with this serial number, in hex (repeat for more)")
     ap.add_argument("--sim-scenario", choices=["rise", "dropout"], default="rise")
     ap.add_argument("--sim-speed", type=float, default=1.0)
     ap.add_argument("--rtl433", metavar="EXE", help="also run rtl_433 and pass its lines through; its arguments follow --")
@@ -276,13 +369,13 @@ def main(argv: list[str] | None = None) -> int:
     rest = [a for a in rest if a != "--"]
     if rest and not ns.rtl433:
         ap.error(f"unknown arguments {rest}: arguments after -- are for rtl_433, which needs --rtl433 EXE")
-    if not (ns.ble or ns.sim or ns.rtl433):
-        ap.error("nothing to do: give --ble, --sim or --rtl433")
+    if not (ns.ble or ns.combustion or ns.sim or ns.sim_combustion or ns.rtl433):
+        ap.error("nothing to do: give --ble, --combustion, --sim, --sim-combustion or --rtl433")
     if ns.sim_speed <= 0:
         ap.error("--sim-speed must be above 0")
     try:
         parse_ble(ns.ble)
-        if ns.ble:
+        if ns.ble or ns.combustion:
             ble_survey._bleak()
     except ValueError as e:
         print(e, file=sys.stderr)
