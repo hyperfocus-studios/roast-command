@@ -32,6 +32,14 @@
 <main id="list" hidden>
   <h1>Past cooks</h1>
   <p class="sub">Open a cook to compare its forecast with what happened.</p>
+  <div id="pick" hidden>
+    <div class="go"><button type="button" class="plain" id="pickStart">Select cooks</button></div>
+    <div id="pickBar" role="group" aria-label="Download several cooks" hidden>
+      <div class="go"><button type="button" class="plain" id="pickAll">Select all</button><button type="button" id="pickGo" disabled>Download cooks</button><button type="button" class="plain" id="pickCancel">Cancel</button></div>
+      <p class="why">One zip with each cook's readings, forecasts, alerts, and notes. "Select all" picks your finished cooks, not imported ones.</p>
+      <p class="why" id="pickMsg" role="status"></p>
+    </div>
+  </div>
   <ul class="cooks" id="cooks"></ul>
 </main>
 

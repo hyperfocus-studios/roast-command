@@ -22,6 +22,15 @@ h1{font-size:clamp(28px,3vw,44px);line-height:1.1;margin:0 0 6px;overflow-wrap:a
 .cooks b{display:block;font-size:20px;line-height:1.25;overflow-wrap:anywhere}
 .cooks span{color:var(--ink2)}
 .cooks .e{text-align:right}
+.cooks .pick{display:none}
+.picking .cooks li{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center}
+.picking .cooks li>:last-child{grid-column:2}
+.picking .cooks .pick{display:grid;place-items:center;align-self:stretch;cursor:pointer}
+.picking .cooks .pick input{width:24px;height:24px;margin:0;accent-color:var(--rc-accent-solid);cursor:pointer}
+.picking .cooks .pick input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.picking .cooks .row{cursor:pointer}
+.picking .cooks li:has(input:checked) .row{border-color:var(--rc-edge-info);background:var(--rc-tint-info)}
+#pickMsg.err{color:var(--warn)}
 .cooks .e b{font-variant-numeric:tabular-nums}
 
 /* one cook */

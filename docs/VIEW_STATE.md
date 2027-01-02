@@ -588,6 +588,11 @@ Other endpoints:
 * `GET /api/cooks/{cook_id}/export` returns the cook as a zip (`application/zip`). `?raw=1` adds the raw radio
   log: every nearby thermometer heard during the cook, not only yours, with their ids. Names are included by default; `?names=0` leaves out the names of the cook's crew (`roast.crew`). Names in the notes (`notes.txt`, timed notes, event notes) and in the cook's name (the cook id and the zip's file name) stay. Any other value of `names` is a 400. Needs the control key. Errors are `{ok, message}`: 404 for an
   unknown cook, 413 if it is too big.
+* `POST /api/cooks/export` with `{"cook_ids": [str, ...]}` returns several cooks as one zip, `roast-command-cooks-<date>-<time>.zip`. It
+  holds the zip of each cook (`cook-<id>.zip`, as above), always without the crew's names and the raw radio log. A cook that can't be
+  exported, or is not known, is left out: `skipped.txt` in the zip names it and says why, and the `X-Roast-Skipped` header has its place
+  in `cook_ids`, from 0 (`"1,4"`, empty when none). Needs the control key. Errors are `{ok, message}`: 400 for a bad body or when no cook
+  could be exported, 413 for more than 1,000 cooks or 512 MB. An import takes one cook's zip, not this one.
 * `POST /api/cooks/import` takes such a zip as the raw request body (not a form) and returns
   `{ok, message, cook_id, original_id}`. `cook_id` differs from `original_id` when that id was taken;
   `original_id` is null if the zip does not name one. It does not change the live cook or push a `state`.
@@ -625,15 +630,15 @@ until the cook's files change. Times, units and errors (`{ok, message}`) are as
 above. Reading needs no key. An id that is not in the cooks folder is a 404; a cook whose files are
 missing or can't be read is a 400 (and listed with a `problem`).
 
-* `GET /api/cooks` returns `{cooks: [...], data_folder}`, newest first. `data_folder` is `{path, cooks, cookers, container, new}`: the full
+* `GET /api/cooks` returns `{cooks: [...], can_control, data_folder}`, newest first. `can_control` is whether the request had the control key. `data_folder` is `{path, cooks, cookers, container, new}`: the full
   path of the cooks folder in use, how many cooks and saved cookers it holds, whether the server runs in a container, and `new`
   (a live server on a folder that lasts, with no cooks and no cookers: not a demo, a replay, or a simulated radio without `--data`).
   **`data_folder` needs the control key** (a path can hold a person's name); without it the field is missing, and the setup page
   hides the path and the note. The setup page shows the path and, when `new`, a note (#591). Each cook has `id`, `label`, `created` (the clock
   time in the id, which does not say its time zone, sent as UTC: show it in UTC),
   `start` (roast in, or null), `cut_name`, `weight_lb`, `finished` (marked done), `phase`,
-  `setup` (below, or null), `error_min` (below, or null) and `problem`: null, or why the cook's files could not be read.
-* `GET /api/cooks/{cook_id}/debrief` returns the same fields (without `error_min` and `problem`) plus:
+  `imported` (came from a zip, `archive.py`), `setup` (below, or null), `error_min` (below, or null) and `problem`: null, or why the cook's files could not be read.
+* `GET /api/cooks/{cook_id}/debrief` returns the same fields (without `imported`, `error_min` and `problem`) plus:
 
 | Field | What |
 |---|---|

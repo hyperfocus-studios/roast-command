@@ -751,3 +751,132 @@ def test_bad_timed_notes_are_refused(tmp_path, good, change):
 def test_the_longest_timed_notes_fit_in_an_export():
     line = json.dumps({"id": "n" * 64, "t": T0.isoformat(), "text": "\x01" * timed_notes.MAX_TEXT}, ensure_ascii=False)
     assert timed_notes.MAX_NOTES * (len(line) + 1) < archive.MAX_FILE[archive.TIMED_NOTES]
+
+
+# ---------------------------------------------------------------------- several cooks in one zip (#720)
+
+def finish(store, cid, when=T0):
+    store.append_event(cid, PhaseEvent(when + timedelta(minutes=120), Phase.DONE, None, ""))
+    return cid
+
+
+def inner_zips(data):
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        return {n: z.read(n) for n in z.namelist()}
+
+
+def test_several_cooks_are_one_zip_of_zips_that_each_import(tmp_path):
+    store, other = CookStore(tmp_path / "a"), CookStore(tmp_path / "b")
+    a, b = make_cook(store, label="one"), make_cook(store, label="two")
+    with archive.export_cooks(store, [a, b, a], now=NOW).file as f:   # asked for twice: in it once
+        data = f.read()
+    got = inner_zips(data)
+    assert list(got) == [f"cook-{a}.zip", f"cook-{b}.zip"]
+    assert got[f"cook-{a}.zip"] and inner_zips(got[f"cook-{a}.zip"]) == inner_zips(export_cook(store, a, now=NOW))
+    for z in got.values():
+        import_cook(other, z)
+    assert sorted(other.list_cooks()) == sorted([a, b])
+    (tmp_path / "c").mkdir()
+    refused(tmp_path / "c", data, "holds several cooks")
+
+
+def test_a_damaged_cook_is_left_out_and_named(tmp_path, monkeypatch):
+    store = CookStore(tmp_path)
+    good_one, bad = make_cook(store, label="good"), make_cook(store, label="bad")
+    (store.path(bad) / "plan.json").write_text("{", encoding="utf-8")
+    b = archive.export_cooks(store, [bad, "../x", good_one])
+    with b.file as f:
+        got = inner_zips(f.read())
+    assert b.cooks == [good_one] and [c for c, _ in b.skipped] == [bad, "../x"]
+    text = got[archive.SKIPPED].decode()
+    assert f"{bad}: plan.json can't be read" in text and set(got) == {f"cook-{good_one}.zip", archive.SKIPPED}
+    with pytest.raises(ArchiveError, match="none of these.*plan.json can't be read.*; nope: not found"):   # no zip to hold the reasons
+        archive.export_cooks(store, [bad, "nope"])
+
+    real = archive._read_object
+    def locked(path):   # the text of an OSError holds the path, with the person's user name in it
+        if path.parent.name == bad:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path)
+    monkeypatch.setattr(archive, "_read_object", locked)
+    b = archive.export_cooks(store, [bad, good_one])
+    b.file.close()
+    assert b.skipped == [(bad, "its files can't be read")]
+
+
+def test_an_unreadable_file_is_reported_without_its_path(tmp_path, monkeypatch):
+    store = CookStore(tmp_path)
+    cid = make_cook(store)
+    def denied(self):
+        raise PermissionError(13, "Permission denied", str(self))
+    monkeypatch.setattr(type(tmp_path), "read_bytes", denied)
+    with pytest.raises(ArchiveError) as e:
+        export_cook(store, cid)
+    assert str(e.value) == "roast.json can't be read: Permission denied"
+
+
+def test_cooks_over_the_size_limit_are_refused(tmp_path, monkeypatch, capsys):
+    store = CookStore(tmp_path)
+    ids = [make_cook(store, label=x) for x in ("one", "two")]
+    monkeypatch.setattr(archive, "MAX_BUNDLE", len(export_cook(store, ids[0])) + 500)
+    with pytest.raises(TooLarge, match="choose fewer"):
+        archive.export_cooks(store, ids)
+    for cid in ids:
+        finish(store, cid)
+    for more, said in (([], "together: export them one at a time"), (["--raw"], "leave out --raw")):   # advice that --all can follow
+        assert archive.main(["export", "--all", "--data", str(store.root), "-o", str(tmp_path / "x.zip"), *more]) == 1
+        assert said in capsys.readouterr().err
+
+
+def test_export_all_takes_finished_cooks_recorded_here(tmp_path, capsys):
+    store = CookStore(tmp_path / "cooks")
+    out = tmp_path / "all.zip"
+    run = ["export", "--all", "--data", str(store.root), "-o", str(out)]
+    make_cook(store, label="running")
+    assert archive.main(run) == 1 and not out.exists()
+    assert "no finished cooks" in capsys.readouterr().err
+    mine, bad = finish(store, make_cook(store, label="mine")), finish(store, make_cook(store, label="bad"))
+    import_cook(store, export_cook(store, mine))
+    (store.path(bad) / "roast.json").write_text("{", encoding="utf-8")
+    assert archive.main(run) == 0
+    said = capsys.readouterr()
+    assert "with 1 cook\n" in said.out and f"skipped {bad}" in said.err   # a damaged one is never left out in silence
+    assert set(inner_zips(out.read_bytes())) == {f"cook-{mine}.zip", archive.SKIPPED}
+    assert archive.main(run) == 1                                          # never replaces a file
+    for wrong in (["export"], ["export", mine, "--all"]):
+        with pytest.raises(SystemExit):
+            archive.main(wrong)
+
+
+def test_http_export_of_several_cooks(live):
+    c, hub = live
+    a, b = make_cook(hub.store, label="one"), make_cook(hub.store, label="two")
+    roast = hub.store.path(a) / "roast.json"
+    roast.write_text(json.dumps({**json.loads(roast.read_text(encoding="utf-8")), "crew": [{"name": "Sam"}]}), encoding="utf-8")
+    r = c.post("/api/cooks/export", json={"cook_ids": [a, "nope", b]}, headers=AUTH)
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip" and r.headers["cache-control"] == "no-store"
+    assert r.headers["x-roast-skipped"] == "1" and "roast-command-cooks-" in r.headers["content-disposition"]
+    got = inner_zips(r.content)
+    assert set(got) == {f"cook-{a}.zip", f"cook-{b}.zip", archive.SKIPPED}
+    files = inner_zips(got[f"cook-{a}.zip"])
+    assert archive.RAW not in files and b"Sam" not in files["roast.json"]   # never the crew or the raw radio log
+    assert c.post("/api/cooks/export", json={"cook_ids": [a]}, headers=AUTH).headers["x-roast-skipped"] == ""
+    half = b'{"cook_ids": ["\\ud800", "%s"]}' % a.encode()                   # half a character pair: valid JSON, not valid UTF-8
+    assert c.post("/api/cooks/export", content=half, headers=AUTH).headers["x-roast-skipped"] == "0"
+    assert c.post("/api/cooks/export", content=b'{"cook_ids": ["\\ud800"]}', headers=AUTH).status_code == 400
+    for h in ({}, {"X-Roast-Key": "wrong"}):
+        assert c.post("/api/cooks/export", json={"cook_ids": [a]}, headers=h).status_code == 403
+    for bad in ({}, [], {"cook_ids": []}, {"cook_ids": a}, {"cook_ids": [1]}, {"cook_ids": ["nope"]}):
+        assert c.post("/api/cooks/export", json=bad, headers=AUTH).status_code == 400, bad
+    assert c.post("/api/cooks/export", content=b"{", headers=AUTH).status_code == 400
+    assert c.post("/api/cooks/export", json={"cook_ids": ["x"] * 1001}, headers=AUTH).status_code == 413
+    assert c.post("/api/cooks/export", content=b"x" * 300_000, headers=AUTH).status_code == 413
+
+
+def test_the_list_says_which_cooks_are_imported(live):
+    c, hub = live
+    a = make_cook(hub.store)
+    b = import_cook(hub.store, export_cook(hub.store, a)).cook_id
+    got = c.get("/api/cooks", headers=AUTH).json()
+    assert got["can_control"] is True and {x["id"]: x["imported"] for x in got["cooks"]} == {a: False, b: True}
+    assert c.get("/api/cooks").json()["can_control"] is False

@@ -959,7 +959,7 @@ def test_the_data_folder_path_needs_the_control_key(tmp_path):
     """#591: a path can hold a person's name, so a view-only request gets the cooks and no path."""
     c = TestClient(create_app(Hub(CookStore(tmp_path / "cooks"), mode="live", key=KEY)))
     for r in (c.get("/api/cooks"), c.get("/api/cooks?key=wrong"), c.get("/api/cooks", headers={"X-Roast-Key": "wrong"})):
-        assert r.status_code == 200 and r.json() == {"cooks": []}
+        assert r.status_code == 200 and r.json() == {"cooks": [], "can_control": False}
         assert str(tmp_path) not in r.text
     assert "data_folder" in c.get(f"/api/cooks?key={KEY}").json()
 
