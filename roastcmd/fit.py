@@ -5,7 +5,8 @@ Parameters (theta):
     1  log_h   log multiplier on the surface coefficient h
     2  T0_c    initial (uniform) core temperature, deg C
     3  oven_c  oven offset vs the assumed air temperature, deg C (unknown dial calibration)
-    4+ rho_p   radial position of each meat probe (0 = center, 1 = surface)
+    4  root_e  square root of the evaporation, as a share of h (0 = dry; ThermalParams.evap_frac)
+    5+ rho_p   radial position of each meat probe (0 = center, 1 = surface)
 
 Priors come from the roast measurements (geometry, start temp). Being a proper Gaussian
 MAP fit, the prior dominates when there are few/uninformative points (early on, the center
@@ -28,7 +29,14 @@ PRIOR_SD_LOG_H = 0.30
 PRIOR_SD_RHO = 0.15
 PRIOR_SD_OVEN_C = 15 * 5 / 9     # no ambient probe: ovens are often +/-25 F off
 PRIOR_SD_OVEN_AMB_C = 4 * 5 / 9  # ambient readings already set the offset
-NFIX = 4
+# Evaporation is fitted as its square root, so the prior costs in proportion to the evaporation itself: a little
+# evidence leaves it at zero, strong evidence can move it far. A tri-tip pulled at 135 F from 240 F air (#508) warmed as
+# if the air were far cooler, which nothing else in the model can follow. A plain prior on the evaporation read some
+# into cooks that dry out, and made them late; so does a wider one here (0.7 and up, simulated).
+PRIOR_SD_ROOT_EVAP = 0.55
+EVAP_MAX = 3.0
+ROOT_EVAP_START = 0.4            # the slope at zero is zero, so a fit that starts there cannot leave it
+NFIX = 5
 RHO_MAX = 0.75
 OBS_SD_C = 1.5 * 5 / 9          # 1.5 F: manual-entry noise + model misfit
 OUTLIER_SIGMA = 10.0             # ~8 F off the fitted curve
@@ -60,7 +68,7 @@ class FitResult:
 
     def params(self, base: ThermalParams, theta: np.ndarray | None = None) -> ThermalParams:
         th = self.theta if theta is None else theta
-        return with_fit(base, float(np.exp(th[0])), float(np.exp(th[1])))
+        return with_fit(base, float(np.exp(th[0])), float(np.exp(th[1])), float(th[4]) ** 2)
 
     def rho(self, theta: np.ndarray | None = None) -> np.ndarray:
         th = self.theta if theta is None else theta
@@ -69,13 +77,20 @@ class FitResult:
     def samples(self, k: int, seed: int = 7) -> np.ndarray:
         """Ensemble of parameter vectors (first row = MAP)."""
         rng = np.random.default_rng(seed)
+        # Evaporation stays at its best value, and the others spread given that value: it cannot go below zero, so
+        # spreading it too would only push forecasts later. Nothing is drawn for it either, so a dry cook gets the
+        # same ensemble as without it.
+        c = self.cov[:, 4]
+        others = np.delete(np.arange(len(self.theta)), 4)
+        cov = (self.cov - np.outer(c, c) / max(c[4], 1e-12))[np.ix_(others, others)]
         try:
-            L = np.linalg.cholesky(self.cov + 1e-12 * np.eye(len(self.theta)))
+            L = np.linalg.cholesky(cov + 1e-12 * np.eye(len(others)))
         except np.linalg.LinAlgError:
-            L = np.diag(np.sqrt(np.clip(np.diag(self.cov), 0, None)))
-        z = rng.standard_normal((k, len(self.theta)))
+            L = np.diag(np.sqrt(np.clip(np.diag(cov), 0, None)))
+        z = rng.standard_normal((k, len(others)))
         z[0] = 0.0
-        out = self.theta + z @ L.T
+        out = np.tile(self.theta, (k, 1))
+        out[:, others] += z @ L.T
         if out.shape[1] > NFIX:
             out[:, NFIX:] = np.clip(out[:, NFIX:], 0.0, RHO_MAX)
         return out
@@ -102,7 +117,7 @@ class Fitter:
         self.dt = dt
 
     def model_at(self, theta: np.ndarray, air_c: np.ndarray, obs: Obs) -> list[np.ndarray]:
-        p = with_fit(self.base, float(np.exp(theta[0])), float(np.exp(theta[1])))
+        p = with_fit(self.base, float(np.exp(theta[0])), float(np.exp(theta[1])), float(theta[4]) ** 2)
         field_ = simulate(p, theta[2], air_c + theta[3], self.dt)
         grid = np.arange(field_.shape[0]) * self.dt
         out = []
@@ -115,10 +130,10 @@ class Fitter:
             warm: np.ndarray | None = None, log_r_prior: float = 0.0,
             oven_sd_c: float = PRIOR_SD_OVEN_C) -> FitResult:
         P = len(obs.probe_ids)
-        mu = np.concatenate(([log_r_prior, 0.0, t0_prior_c, 0.0], np.zeros(P)))
-        sd = np.concatenate(([PRIOR_SD_LOG_R, PRIOR_SD_LOG_H, t0_sd_c, oven_sd_c], np.full(P, PRIOR_SD_RHO)))
-        lo = np.concatenate(([-1.0, -1.5, t0_prior_c - 8 * t0_sd_c, -4 * oven_sd_c], np.zeros(P)))
-        hi = np.concatenate(([1.0, 1.5, t0_prior_c + 8 * t0_sd_c, 4 * oven_sd_c], np.full(P, RHO_MAX)))
+        mu = np.concatenate(([log_r_prior, 0.0, t0_prior_c, 0.0, 0.0], np.zeros(P)))
+        sd = np.concatenate(([PRIOR_SD_LOG_R, PRIOR_SD_LOG_H, t0_sd_c, oven_sd_c, PRIOR_SD_ROOT_EVAP], np.full(P, PRIOR_SD_RHO)))
+        lo = np.concatenate(([-1.0, -1.5, t0_prior_c - 8 * t0_sd_c, -4 * oven_sd_c, 0.0], np.zeros(P)))
+        hi = np.concatenate(([1.0, 1.5, t0_prior_c + 8 * t0_sd_c, 4 * oven_sd_c, EVAP_MAX ** 0.5], np.full(P, RHO_MAX)))
         # only simulate up to the last observation
         last = max((ts.max() for ts in obs.t_s if len(ts)), default=0.0)
         nsteps = min(len(air_c), int(np.ceil(last / self.dt)) + 1)
@@ -154,6 +169,7 @@ class Fitter:
             return J
 
         x0 = mu.copy() if warm is None or len(warm) != len(mu) else np.clip(warm, lo + 1e-9, hi - 1e-9)
+        x0[4] = max(x0[4], ROOT_EVAP_START)
         x0[NFIX:] = np.clip(x0[NFIX:], 0.02, RHO_MAX - 0.01)  # avoid starting exactly on the bound
         x0 = np.clip(x0, lo + 1e-9, hi - 1e-9)
         if obs.n == 0:
@@ -188,7 +204,7 @@ class Fitter:
 
     @staticmethod
     def _names(obs: Obs) -> list[str]:
-        return ["log_r", "log_h", "T0_c", "oven_off_c"] + [f"rho[{p}]" for p in obs.probe_ids]
+        return ["log_r", "log_h", "T0_c", "oven_off_c", "root_evap"] + [f"rho[{p}]" for p in obs.probe_ids]
 
 
 def structural_sd_min(remaining_min: float) -> float:
