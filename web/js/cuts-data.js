@@ -65,7 +65,7 @@ export const MODEL_3D = {
   pork: {
     jowl: 'pork-jowl', 'boston-butt': 'boston-butt', picnic: 'picnic-shoulder', 'country-ribs': 'country-style-ribs',
     'rib-roast': 'bone-in-rib-roast', 'back-ribs': 'baby-back-ribs', 'loin-roast': 'boneless-loin-roast', tenderloin: 'tenderloin',
-    'sirloin-roast': 'sirloin-roast', 'spare-ribs': 'spare-ribs', belly: 'fresh-belly', 'ham-hock': 'ham-hock', 'hind-trotter': 'trotters',
+    'sirloin-roast': 'sirloin-roast', 'st-louis-ribs': 'st-louis-ribs', 'spare-ribs': 'spare-ribs', belly: 'fresh-belly', 'ham-hock': 'ham-hock', 'hind-trotter': 'trotters',
   },
   lamb: { 'shoulder-roast': 'shoulder-roast', rack: 'rack-of-lamb', breast: 'breast', riblets: 'riblets', 'fore-shank': 'lamb-shank', 'hind-shank': 'lamb-shank' },
   chicken: { breast: 'bone-in-breast', thigh: 'bone-in-thigh', drumette: 'drumettes', drumstick: 'drumsticks' },

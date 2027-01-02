@@ -28,9 +28,9 @@ SECTIONS = {
     "ostrich": BIRD - {"bird-breast"},      # the breast plate has no cut
     "trex": BIRD,
 }
-COUNTS = {"beef": 27, "pork": 18, "lamb": 13, "chicken": 10, "turkey": 10}
+COUNTS = {"beef": 27, "pork": 19, "lamb": 13, "chicken": 10, "turkey": 10}
 MUST = {
-    "beef": {"tri-tip", "prime-rib", "top-loin"}, "pork": {"rib-roast", "loin-roast", "boston-butt", "belly", "inside-ham", "outside-ham", "ham-tip"},
+    "beef": {"tri-tip", "prime-rib", "top-loin"}, "pork": {"rib-roast", "loin-roast", "boston-butt", "belly", "st-louis-ribs", "spare-ribs", "inside-ham", "outside-ham", "ham-tip"},
     "lamb": {"rack", "leg-butt", "leg-shank", "fore-shank"}, "chicken": {"breast", "thigh", "drumstick"}, "turkey": {"breast", "thigh", "drumstick"},
 }
 # every cut of the novelty animals, by section: the Cuts page looks cuts up by id
@@ -71,9 +71,13 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+class _Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 64      # a page asks for its modules at once; with the usual 5, Windows refuses some and the page never starts
+
+
 @pytest.fixture(scope="module")
 def site():
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), partial(_Handler, directory=str(ROOT / "web")))
+    srv = _Server(("127.0.0.1", 0), partial(_Handler, directory=str(ROOT / "web")))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}"
     srv.shutdown()
@@ -133,22 +137,121 @@ def test_every_cut_has_one_name_and_works_from_the_keyboard(browser, site, anima
 def test_a_click_on_the_model_picks_a_cut(browser, site):
     page = _open(browser, site, "noplay")
     page.wait_for_function(APART)
-    end = page.get_attribute(".cut-labels button[data-id=neck] >> xpath=../*[name()='svg']/*[name()='path'][1]", "d")
-    x, y = map(float, end.split("L")[1].split("m")[0].split())     # the first leader line ends in the middle of the neck
+    end = page.evaluate("""() => { const i = [...document.querySelectorAll('.cut-labels button')].findIndex(b => b.dataset.id === 'neck');
+        return document.querySelectorAll('.cut-labels svg path')[i].getAttribute('d'); }""")
+    x, y = map(float, end.split("L")[1].split("m")[0].split())     # its leader line ends in the middle of the neck
     page.mouse.click(x, y)
     assert page.evaluate("viewer.state.selected") == "neck"
     page.close()
 
 
 @pytest.mark.parametrize("animal", SECTIONS)
-@pytest.mark.parametrize("w,h", [(390, 700), (1280, 720)])
+@pytest.mark.parametrize("w,h", [(390, 700), (560, 420), (640, 480), (1280, 720)])
 def test_the_names_are_on_screen_and_do_not_overlap(browser, site, w, h, animal):
     page = _open(browser, site, f"noplay&animal={animal}", w, h)
     page.wait_for_function(SETTLED)
-    assert page.locator(".cut-labels button:visible").count() == (len(SECTIONS[animal]) if w < 700 else len(page.evaluate("viewer.cuts")))
+    assert page.locator(".cut-labels button:visible").count() == (len(SECTIONS[animal]) if w < 560 else len(page.evaluate("viewer.cuts")))
     r = page.eval_on_selector_all(".cut-labels button", SHOWN + ".map(b => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })")
     assert all(a >= 0 and b >= 0 and c <= w and d <= h for a, b, c, d in r), r
     assert not [1 for i, p in enumerate(r) for q in r[i + 1:] if p[0] < q[2] and q[0] < p[2] and p[1] < q[3] and q[1] < p[3]], r
+    page.close()
+
+
+@pytest.mark.parametrize("animal", ["beef", "pork", "lamb", "chicken", "turkey"])
+@pytest.mark.parametrize("w,h", [(640, 480), (900, 675)])
+def test_the_names_stay_clear_of_the_animal_and_each_other_through_the_sway(browser, site, w, h, animal):
+    """The box of the Cuts page on a PC, and a larger one: every cut is named on the whole animal at both ends of the sway."""
+    page = _open(browser, site, f"noplay&animal={animal}", w, h)
+    page.wait_for_function(SETTLED)
+    for drag in (0.3, -0.6):   # the sway is 0.3 rad to each side; a drag turns the model by 4 rad per width
+        page.mouse.move(w / 2, h / 2)
+        page.mouse.down()
+        page.mouse.move(w / 2 + drag / 4 * w, h / 2, steps=3)
+        page.mouse.up()
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        boxes = page.eval_on_selector_all(".cut-labels button", SHOWN + ".map(b => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })")
+        assert len(boxes) == COUNTS[animal]
+        assert all(a >= 0 and b >= 0 and c <= w and d <= h for a, b, c, d in boxes), boxes
+        assert page.evaluate(OVERLAPS) == 0
+        above, below = [b[3] for b in boxes if b[1] < h / 2], [b[1] for b in boxes if b[1] >= h / 2]
+        assert min(below) - max(above) > h * 0.4, boxes   # the rows leave the middle of the view to the animal
+    page.close()
+
+
+# the hovered name, where it is in each of 12 frames
+STILL = """async id => {
+    const b = document.querySelector(`.cut-labels button[data-id='${id}']`), seen = new Set();
+    for (let i = 0; i < 12; i++) { await new Promise(r => requestAnimationFrame(r)); seen.add(b.style.transform); }
+    return [b.matches(':hover'), seen.size];
+}"""
+
+
+@pytest.mark.parametrize("animal", ["beef", "pork", "lamb", "chicken", "turkey"])
+def test_a_name_stays_under_the_pointer_and_a_click_picks_that_cut(browser, site, animal):
+    """A lit piece moves out a little. Its name must not follow: Rib roast and Baby back ribs traded rows under the pointer."""
+    page = _open(browser, site, f"noplay&animal={animal}", 640, 480, reduced_motion="reduce")
+    page.wait_for_function(SETTLED)
+    for i in page.evaluate("viewer.cuts.map(c => c.id)"):
+        r = page.locator(f".cut-labels button[data-id='{i}']").bounding_box()
+        x, y = r["x"] + r["width"] / 2, r["y"] + r["height"] / 2
+        page.mouse.move(x, y)
+        assert page.evaluate(STILL, i) == [True, 1], i
+        page.mouse.down()
+        page.mouse.up()
+        assert page.evaluate("viewer.state.selected") == i
+        page.evaluate("viewer.select(null)")
+        page.mouse.move(2, 478)
+    page.close()
+
+
+def test_the_names_keep_their_rows_through_the_sway(browser, site):
+    page = _open(browser, site, "noplay&animal=beef", 640, 480)
+    page.wait_for_function(SETTLED)
+    page.evaluate("""() => { const raf = requestAnimationFrame;
+        window.orders = new Set(); viewer.setAutoRotate(true);
+        const look = () => { orders.add([...document.querySelectorAll('.cut-labels button')].filter(b => b.offsetParent)
+            .map(b => [b.dataset.id, b.getBoundingClientRect()]).sort((p, q) => p[1].top - q[1].top || p[1].left - q[1].left).map(p => p[0]).join()); raf(look); };
+        raf(look); }""")
+    page.wait_for_timeout(10000)     # past one end of the sway (4.5 s) and through the middle
+    assert page.evaluate("orders.size") == 1
+    page.close()
+
+
+RED_AT_THE_RIBS = """async id => {
+    viewer.select(id);
+    await new Promise(r => requestAnimationFrame(r));
+    return new Promise(done => requestAnimationFrame(() => {       // after the viewer's own frame, while its picture is still there
+        const src = document.querySelector('#view canvas'), c = new OffscreenCanvas(src.width, src.height).getContext('2d');
+        c.drawImage(src, 0, 0);
+        const labels = [...document.querySelectorAll('.cut-labels button')], i = labels.findIndex(b => b.dataset.id === 'st-louis-ribs');
+        const [x, y] = document.querySelectorAll('.cut-labels svg path')[i].getAttribute('d').split('L')[1].split('m')[0].split(' ').map(Number);
+        const k = src.width / src.clientWidth, d = c.getImageData(x * k - 15, y * k - 8, 30, 16).data;
+        let sum = 0;
+        for (let j = 0; j < d.length; j += 4) sum += d[j];
+        done(sum / (d.length / 4));
+    }));
+}"""
+
+
+def test_spare_ribs_light_up_the_st_louis_ribs_they_contain(browser, site):
+    page = _open(browser, site, "noplay&animal=pork", reduced_motion="reduce")
+    page.wait_for_function(SETTLED)
+    spare, louis, belly = (page.evaluate(RED_AT_THE_RIBS, i) for i in ("spare-ribs", "st-louis-ribs", "belly"))
+    assert abs(spare - louis) < 15 and belly < 0.75 * spare, (spare, louis, belly)   # lit by both, dimmed by another cut
+    page.close()
+
+
+def test_the_cuts_page_names_every_pork_cut_on_a_pc_and_escape_goes_back_to_the_same_section(browser, site):
+    page = browser.new_page(viewport={"width": 1920, "height": 1000}, reduced_motion="reduce")
+    page.goto(f"{site}/cuts.html?fixture=1")
+    page.click("#animals button[data-animal=pork]")
+    page.wait_for_selector("#model3d[data-animal=pork] #view3d button[data-id=st-louis-ribs]")
+    assert page.eval_on_selector_all("#view3d button", SHOWN + ".length") == COUNTS["pork"]
+    page.click("#view3d button[data-id=ham-tip]")
+    assert page.get_attribute("#card", "data-open") == "pork-leg"
+    page.keyboard.press("Escape")
+    page.wait_for_function("document.activeElement.closest('#view3d') && document.activeElement.dataset.section === 'pork-leg'")
+    assert page.eval_on_selector_all("#view3d button", SHOWN + ".length") == COUNTS["pork"]   # the whole pig again
     page.close()
 
 

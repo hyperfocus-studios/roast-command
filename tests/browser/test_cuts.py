@@ -366,9 +366,9 @@ def test_beef_shows_the_3d_model_in_place_of_the_drawing_and_a_click_opens_the_c
     _wait3d(page)
     assert page.is_visible("#model3d") and page.is_hidden("#chart")
     assert page.locator("#view3d button").count() > 0   # the 3D labels are buttons
-    _click_label(page, "Sirloin")   # the whole animal names its sections
+    _click_label(page, "Top sirloin")   # the whole animal names its cuts
     assert page.get_attribute("#card", "data-open") == "sirloin"
-    _click_label(page, "Tri-tip")   # then its cuts
+    _click_label(page, "Tri-tip")   # then another of the section
     assert page.get_attribute("#card", "data-open") == "sirloin"
     assert page.locator("#card li[data-cut-id='beef-tri-tip-roast'].picked").count() == 1
     page.close()
