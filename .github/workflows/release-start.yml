@@ -1,16 +1,17 @@
 name: Release start
 
-# One click: work out the next version, cut `release/X.Y` from master, set `__version__` on it, run CI on it and open
-# a checklist issue that says how the version was chosen. It does not tag anything: the checklist has the commands
-# for the candidate tag. See CONTRIBUTING.md, "Release candidates and release branches".
+# One click: work out the next version, cut `release/X.Y` from master, set `__version__` and the image tag of
+# `compose.yaml` on it, run CI on it and open a checklist issue that says how the version was chosen. It does not tag
+# anything: the next step is Actions > Release tag. See CONTRIBUTING.md, "Release candidates and release branches".
 #
-# The version comes from the milestones (the lowest open one above the newest stable tag), or from the labels on the
-# pull requests merged since that tag when there is no such milestone. Leave the inputs alone unless that is wrong.
+# The version is master's `__version__` (Release after keeps it ahead of the last release). The milestones and the labels
+# on the pull requests merged since the newest tag only cross-check it: a disagreement is a WARNING on the checklist
+# issue. It refuses when `__version__` is not above the newest tag. Leave the inputs alone unless that is wrong.
 on:
   workflow_dispatch:
     inputs:
       bump:
-        description: "How to count up from the newest stable tag. auto uses the milestones, then the PR labels"
+        description: "How to count up from the newest stable tag. auto uses master's __version__ (see above)"
         required: false
         default: auto
         type: choice
@@ -50,8 +51,10 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/issues/$n" --jq '[.labels[].name] | join(",")' >> "$RUNNER_TEMP/labels.txt"
           done
           gh api "repos/$GITHUB_REPOSITORY/milestones?state=open&per_page=100" --jq '.[].title' > "$RUNNER_TEMP/milestones.txt"
+          # The version is the one master says it is (`__version__`); the milestones and labels only cross-check it
           python3 scripts/release_branch.py next-version --tags "$RUNNER_TEMP/tags.txt" --milestones "$RUNNER_TEMP/milestones.txt" \
-            --labels "$RUNNER_TEMP/labels.txt" --bump "$BUMP" --version "$GIVEN_VERSION" > "$RUNNER_TEMP/chosen.txt"
+            --labels "$RUNNER_TEMP/labels.txt" --bump "$BUMP" --version "$GIVEN_VERSION" \
+            --declared "$(python3 scripts/release_branch.py version-of roastcmd/__init__.py)" > "$RUNNER_TEMP/chosen.txt"
           echo "VERSION=$(sed -n 1p "$RUNNER_TEMP/chosen.txt")" >> "$GITHUB_ENV"
           sed -n '2,$p' "$RUNNER_TEMP/chosen.txt" > "$RUNNER_TEMP/why.txt"
           { echo "Version $(sed -n 1p "$RUNNER_TEMP/chosen.txt"), because:"; cat "$RUNNER_TEMP/why.txt"; } >> "$GITHUB_STEP_SUMMARY"
@@ -82,9 +85,11 @@ jobs:
         run: |
           git switch -c "$BRANCH"
           python3 scripts/release_branch.py set-version "$VERSION"
+          # compose.yaml on master names the image of the release that is out; this branch names the one it will publish
+          python3 scripts/release_branch.py set-image-tag "$VERSION"
           if ! git diff --quiet; then
             git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              commit -am "Set the version to $VERSION"
+              commit -am "Set the version and the image tag to $VERSION"
           fi
           git push origin "$BRANCH"
       - name: Run CI on the branch
@@ -102,4 +107,4 @@ jobs:
           else
             gh issue create --title "Release $VERSION" --body-file checklist.md
           fi
-          echo "Created $BRANCH. Next: wait for CI, then tag v$VERSION-rc.1 (see the issue)." >> "$GITHUB_STEP_SUMMARY"
+          echo "Created $BRANCH. Next: wait for CI, then run Release tag (kind rc). See the issue." >> "$GITHUB_STEP_SUMMARY"

@@ -9,8 +9,8 @@ Writes
   web/fixtures/cook_timeline.json  {"messages": [{"at": iso, "msg": <ws message>}, ...]}
                                    a whole cook from "no cook" through done, as the WebSocket
                                    would send it: snapshot, then readings / state / notice messages.
-  web/fixtures/state_safety.json   {"not_yet": State, "reached": State}: a pork loin 4 and 25 minutes into its rest, before and
-                                   after its readings show 145 F. The cook in state.json is beef, with no safe
+  web/fixtures/state_safety.json   {"not_yet": State, "reached": State, "one_spot": State}: a pork loin 4 and 25 minutes into
+                                   its rest, before and after its readings show 145 F, and a finished chicken with one probe (#647). The cook in state.json is beef, with no safe
                                    temperature, so its `prediction.safety` is null. Written by the server's own code.
   web/fixtures/overview.json       GET /api/overview with two cooks: the state.json cook and a made-up
                                    top loin in a second oven, one resumable cook, and a spare probe
@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from roastcmd.engine import CookEngine  # noqa: E402
-from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast  # noqa: E402
+from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast  # noqa: E402
 from roastcmd.profiles import catalog, display_info, plan_for  # noqa: E402
 from roastcmd.server.app import Hub, jsonable  # noqa: E402
 from roastcmd.server.demo import SimRadio  # noqa: E402
@@ -326,30 +326,35 @@ def pork_f(t: datetime) -> float:
 
 
 def safety_states() -> dict[str, dict]:
-    """The States in state_safety.json, as `Hub.state` answers them for a pork loin in its rest."""
-    return {name: _pork_state(PORK_PULL + timedelta(minutes=m)) for name, m in (("not_yet", 4), ("reached", 25))}
+    """The States in state_safety.json, as `Hub.state` answers them for a pork loin in its rest and a finished chicken."""
+    loin = Roast(weight_lb=4.5, length_in=9.0, girth_in=13.0, bone_in=False, cut="pork_loin", start_temp_f=40.0)
+    bird = Roast(weight_lb=4.5, length_in=8.0, girth_in=17.0, bone_in=False, cut="chicken", start_temp_f=38.0)
+    loin_plan, bird_plan = plan_for("pork-loin", sear_min=0.0, dinner_time=at(18, 0)), plan_for("roast-chicken", dinner_time=at(18, 0))
+    return {**{name: _safety_state(loin, loin_plan, "pork", pork_f, PORK_PULL + timedelta(minutes=m)) for name, m in (("not_yet", 4), ("reached", 25))},
+            "one_spot": _safety_state(bird, bird_plan, "chicken", lambda t: pork_f(t) + 24, at(17, 50), done=at(17, 48))}   # 162 F at the pull
 
 
-def _pork_state(now: datetime) -> dict:
+def _safety_state(roast: Roast, plan: CookPlan, label: str, meat_f, now: datetime, done: datetime | None = None) -> dict:
+    """In the oven at PORK_IN, pulled at PORK_PULL, read by one meat probe until `now` or `done`."""
     class Stopped:
         speed = 1.0
 
         def now(self):
             return now
 
-    loin = Roast(weight_lb=4.5, length_in=9.0, girth_in=13.0, bone_in=False, cut="pork_loin", start_temp_f=40.0)
-    loin_plan = plan_for("pork-loin", sear_min=0.0, dinner_time=at(18, 0))
     with tempfile.TemporaryDirectory() as tmp:
         hub = Hub(CookStore(Path(tmp) / "cooks"), mode="demo", clock=Stopped())
         hub.radio = SimRadio({"tp08s-1": "meat", "tp07s-1": "ambient"}, {"tp08s-1": "Meat 1", "tp07s-1": "Oven air"})
-        s = CookSession(hub.store, hub.store.create(loin, loin_plan, PORK_IN, "pork"), CookEngine(loin, loin_plan), clock=hub.clock)
+        s = CookSession(hub.store, hub.store.create(roast, plan, PORK_IN, label), CookEngine(roast, plan), clock=hub.clock)
         hub.add_session(s)
-        s.eng.add_event(PhaseEvent(PORK_IN, Phase.LOW_ROAST, loin_plan.low_oven_f, "In the oven"))
+        s.eng.add_event(PhaseEvent(PORK_IN, Phase.LOW_ROAST, plan.low_oven_f, "In the oven"))
         s.eng.add_event(PhaseEvent(PORK_PULL, Phase.REST, None, "Pulled"))
+        if done:
+            s.eng.add_event(PhaseEvent(done, Phase.DONE, None, ""))
         t = PORK_IN
-        while t <= now:
-            s.ingest_reading(Reading(t, "tp08s-1", ProbeRole.MEAT, round(pork_f(t), 1), "rtl_433"))
-            s.ingest_reading(Reading(t, "tp07s-1", ProbeRole.AMBIENT, loin_plan.low_oven_f if t < PORK_PULL else 200.0, "rtl_433"))
+        while t <= (done or now):
+            s.ingest_reading(Reading(t, "tp08s-1", ProbeRole.MEAT, round(meat_f(t), 1), "rtl_433"))
+            s.ingest_reading(Reading(t, "tp07s-1", ProbeRole.AMBIENT, plan.low_oven_f if t < PORK_PULL else 200.0, "rtl_433"))
             t += timedelta(minutes=1)
         s.predict(now)
         st = jsonable(hub.state())

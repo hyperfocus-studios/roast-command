@@ -232,7 +232,7 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
     safe_f = profiles.safe_temp_f(eng.roast.cut)
     out: dict[str, Any] = {"probes": [], "forecast_peak_f": fs[-1].peak_temp_f if fs and pull else None,
                            "safe_temp_f": safe_f, "reached_safe": None,
-                           "safe_why": None, "safe_skipped_f": [], "why": None}
+                           "safe_why": None, "safe_skipped_f": [], "one_spot": None, "why": None}
     if pull is None:
         out["why"] = "No pull was logged."
         return out
@@ -277,7 +277,10 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
                                    f"hand check of {safe_f:.0f} F or more was entered in the rest after that to settle it.")
             elif out["reached_safe"]:
                 out["safe_skipped_f"] = [c.temp_f for c in skipped]
-                if settled := settled_probes(eng.readings, eng.meat_probe_ids(), pull, end, safe_f, eng.t_in):   # the page shows this first (#606)
+                settled = settled_probes(eng.readings, eng.meat_probe_ids(), pull, end, safe_f, eng.t_in)
+                if profiles.two_spots(eng.roast.cut) and (settled or len(highest) == 1):   # as the live note `one-spot-reached` (#647)
+                    out["one_spot"] = eng.one_spot()
+                if settled:   # the page shows this first (#606)
                     out["safe_why"] = " ".join(silent_settled(typed_name(last.probe_id), last.temp_f, c.temp_f, c.t) for last, c in settled)
                     if profiles.two_spots(eng.roast.cut):   # #605
                         out["safe_why"] += " A hand check does not say which spot it read, so check both before carving."

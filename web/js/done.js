@@ -4,7 +4,7 @@
 // Numbers come from GET /api/cooks/<id>/debrief (roastcmd/debrief.py) and GET /api/awards?cook=<id> (`this_cook`, roastcmd/awards.py);
 // nothing is recomputed here. It says what happened and what was earned. A miss is never shown as a loss, a missing figure says why
 // it is missing, and a cook whose safe temperature is not confirmed gets the warning in place of the celebration.
-import { loadFailed, carveCheck } from './words.js';
+import { loadFailed, carveCheck, oneSpot } from './words.js';
 import { KEY, FIXTURE } from './state.js';
 import { $, esc, ampm, f0, durHM, withKey, PHASE_NAME } from './util.js';
 import { latestBadge, insignia, previous } from './record.js';
@@ -153,6 +153,7 @@ export function pageHtml(d, { close, canControl }) {
   return `<p class="eyebrow rv" style="--i:0">${unsafe ? 'Cook marked done' : done ? 'Cook complete' : 'Cook in progress'}</p>
     <h1 id="doneT" tabindex="-1" class="rv" style="--i:1">${esc(name)}</h1>
     <p class="sub rv" style="--i:2">${done ? esc(headline(d)) : 'This cook is not marked done yet, so there is no result to show.'}</p>
+    ${done && st === 'safe' && oneSpot(d.temps.one_spot) ? `<p class="sub rv" style="--i:2">${esc(oneSpot(d.temps.one_spot))}</p>` : ''}
     ${unsafe && done ? notSafe(d, st) : ''}
     ${done ? `<section aria-labelledby="doneR"><h2 id="doneR">Result</h2>${results(d)}</section>
     <section aria-labelledby="doneS"><h2 id="doneS">Stats</h2>${stats(d)}</section>
