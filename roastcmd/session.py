@@ -20,10 +20,10 @@ from dataclasses import fields, replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from . import identity
+from . import identity, notices
 from .alerts import (BY_CLOCK, FIRST_READING, PULL_SOON, PULL_WARN_MIN, Kitchen, PullAlarm, ReadingRequests, active_alarm,
                      ended_steps, first_reading_request, moved_alerts, no_meat_reading, possible_steps, pull_alerts,
-                     step_alerts)
+                     step_alerts, step_dues)
 from .door_prompt import door_questions
 from .engine import STALE_AFTER, CookEngine, _note_kind
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number, check_serve_temp
@@ -98,6 +98,10 @@ class CookSession:
         self._ids = itertools.count(1)
         self.notice_at: dict[str, str] = {}   # notice id -> its `t`, for those in notice_about
         self.notice_about: dict[str, tuple[str, str]] = {}   # notice id -> what it depends on, see notice()
+        # the alerts that still hold, oldest first (#561), and the number of this list: it goes up with every change, also
+        # from one run of the app to the next, so a page can tell the newer of two lists. Swapped whole, never changed in place.
+        self.active: tuple[int, tuple[dict[str, Any], ...]] = (int(time.time() * 1000), ())
+        self._active_mx = threading.Lock()   # held only for the swap, so the server loop never waits for a forecast here
         # probe health, from every reading (radio, manual, sim)
         self.probe_last: dict[str, Reading] = {}
         # the radio probes this cook holds; the radio itself belongs to the hub or CLI (radio.py)
@@ -152,15 +156,89 @@ class CookSession:
     def notice(self, text: str, level: str = "info", about: tuple[str, str] | None = None, **extra: Any) -> None:
         """`about`: what the notice depends on when no message says that it is over: ("quiet", probe id), ("lost", probe
         id) for a probe this cook no longer holds, ("phase", phase), or ("once", "") for something that happened and is
-        done with. The server reads it from `notice_about` to leave out one that no longer holds (#470)."""
+        done with. The server reads it from `notice_about` to leave out one that no longer holds (#470).
+        A notice that has an end, by `about` or by its step, pull alarm or moved probe, is also put on `active`."""
         nid, t = f"n{next(self._ids)}", self.now()
+        rev = self.activate({"id": nid, "level": level, "text": text, "t": t, **extra}, about)
+        if rev is not None:
+            extra["alerts_rev"] = rev
         if about:
             self.notice_about[nid] = about
             self.notice_at[nid] = t
         self.emit({"type": "notice", "id": nid, "level": level, "text": text, "t": t, **extra})
 
+    def activate(self, n: dict[str, Any], about: tuple[str, str] | None = None, age_s: float = 0.0) -> int | None:
+        """Put a notice on the list of active alerts, if it has an end. The list's new number, or None if it has none."""
+        if not (any(n.get(k) for k in ("pull_alarm", "step_alert", "moved_probe")) or (about and about[0] != "once")):
+            return None
+        with self._active_mx:
+            rev, was = self.active
+            if n.get("pull_alarm"):   # a repeat, or another pull alarm: the one before it is out of date
+                was = tuple(a for a in was if not a.get("pull_alarm"))
+            self.active = (rev + 1, (*was, {**n, "about": about, "at": time.monotonic() - age_s}))
+            return rev + 1
+
+    def _deactivate(self, over: Callable[[dict[str, Any]], bool]) -> None:
+        """Take the alerts for which over(alert) is true off the list."""
+        with self._active_mx:
+            rev, was = self.active
+            left = tuple(a for a in was if not over(a))
+            if len(left) != len(was):
+                self.active = (rev + 1, left)
+
+    def _sweep_active(self, now: datetime) -> None:
+        """Take off what no longer holds and has no moment of its own that says so. The caller holds `lock`."""
+        pull = active_alarm(self.pull_alarms)
+        watched = self.radio_dropped.intersection(self._probes_worth_watching(now))   # not one unplugged to serve, nor one read again meanwhile
+        moved = {(m.probe_id, m.t) for m in self.probes_in_doubt(now).values()} if any(a.get("moved_probe") for a in self.active[1]) else set()
+
+        def over(a: dict[str, Any]) -> bool:
+            if a.get("pull_alarm"):
+                return a["pull_alarm"] != pull
+            if a.get("step_alert"):
+                return a["step_alert"] not in self.steps_up
+            if a.get("moved_probe"):
+                return (a["moved_probe"], a["moved_at"]) not in moved
+            kind, what = a["about"]
+            return (kind == "quiet" and what not in watched) or (kind == "noreading" and not self.no_readings_up)
+        self._deactivate(over)
+
+    def active_alerts(self, now: datetime) -> tuple[int, tuple[dict[str, Any], ...]]:
+        """The list and its number, with nothing on it that is over."""
+        with self.lock:
+            self._sweep_active(now)
+            return self.active
+
+    def hush_alert(self, nid: str | None, t: str | None, pull_alarm: str | None) -> None:
+        """This alert was silenced: it still holds, but a page that opens now must not raise it as an alarm."""
+        def same(a: dict[str, Any]) -> bool:
+            return bool(pull_alarm and a.get("pull_alarm") == pull_alarm) or (a["id"] == nid and a["t"].isoformat() == t)
+        with self._active_mx:
+            rev, was = self.active
+            if any(same(a) and not a.get("silenced") for a in was):
+                self.active = (rev + 1, tuple({**a, "silenced": True} if same(a) else a for a in was))
+
+    def _restore_active(self, now: datetime) -> None:
+        """After a restart a step that is up is not raised again: put it back on the list, from the kept alerts. Every other
+        kind is raised anew while it holds."""
+        up = self.steps_up - {PULL_SOON}
+        if not up:
+            return
+        due = step_dues(self.eng)
+        try:
+            last = {n["step_alert"]: n for n in notices.read_cook(self.store.path(self.cid)) if n.get("step_alert") in up}
+            for kind, n in sorted(last.items(), key=lambda x: _dt(x[1]["t"])):
+                t = _dt(n["t"])
+                if t is None or t > now or (kind in due and t < due[kind]):   # raised for a time that has changed since
+                    continue
+                self.activate({"id": (n["id"] or "").partition("/")[2], "level": n["level"], "text": n["text"], "t": t, "step_alert": kind},
+                              age_s=(now - t).total_seconds())
+        except (OSError, TypeError, ValueError):   # a damaged list must not stop a resume
+            pass
+
     def end_notices(self, kind: str, what: str) -> None:
         """The notices that depend on (kind, what) no longer hold: tell the pages, so they take them down."""
+        self._deactivate(lambda a: a["about"] == (kind, what))
         for nid, a in list(self.notice_about.items()):   # a copy: the server loop may drop entries meanwhile
             if a == (kind, what):
                 self.notice_about.pop(nid, None)
@@ -493,6 +571,7 @@ class CookSession:
             over = ringing if active_alarm(self.pull_alarms) != ringing else None
             if any(alarm is None for *_, alarm in pull_due):
                 self.steps_up |= {PULL_SOON}
+            self._sweep_active(now)
         self.changed("prediction")
         if over is not None:   # answered, or replaced by another: the pages take it down
             self.emit({"type": "alarm_over", "pull_alarm": over})
@@ -503,6 +582,7 @@ class CookSession:
             self.notice(text, level, **extra)
         if ask:
             if asked_before:   # the new request replaces the old one
+                self._deactivate(lambda a: a.get("step_alert") == FIRST_READING)
                 self.emit({"type": "alarm_over", "step_alert": FIRST_READING})
             self.notice(ask, "warn", step_alert=FIRST_READING)
         for level, text in due:
@@ -549,6 +629,7 @@ class CookSession:
             self.steps_up = self.steps_up - over | again
         finally:
             self.lock.release()
+        self._deactivate(lambda a: a.get("step_alert") in over)
         for kind in sorted(over):   # before the new ones: the pages take the old alarm down, then ring
             self.emit({"type": "alarm_over", "step_alert": kind})
         for level, text, kind in due:
@@ -560,6 +641,7 @@ class CookSession:
         unless that was so long ago that it is no news."""
         now = self.now()
         self.steps_up = frozenset(possible_steps(self.eng, now))   # a page may still show one from before the restart
+        self._restore_active(now)
         seen = [t for t in (self._last_alive, *(r.t for r in self.eng.readings), *(e.t for e in self.eng.events))
                 if t is not None and t <= now]
         if not seen:

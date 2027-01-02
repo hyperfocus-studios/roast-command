@@ -339,21 +339,32 @@ def _notices(api: Api, cook_id: str) -> list[Any]:
 
 
 def _active_alerts(api: Api, state: dict[str, Any], cook_id: str, theirs: bool) -> list[dict[str, Any]]:
+    if "alerts" in state:    # one list of what holds now (#561); a server from before it has `pull_alarm`. Steps are below, in fixed words
+        return (_alerts([a for a in _l(state["alerts"]) if not _d(a).get("step_alert")], None, None, theirs)
+                + _step_alerts(state) + _relink_question(state))
     out = []
     alarm = state.get("pull_alarm")
     if alarm:
         kept = [n for n in _notices(api, cook_id) if _d(n).get("pull_alarm") == alarm]
         out += _alerts(kept, None, None, theirs) or [{"level": "alarm", "text": "A pull alarm is up. See the notes."}]
+    return out + _step_alerts(state) + _relink_question(state)
+
+
+def _step_alerts(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """The steps that are up, in words nobody can have typed: a safety line must not read as somebody else's text."""
     profile = _d(state.get("profile"))
     safe = _num(profile.get("safe_temp_f"))      # the same line as in the app's own alert (alerts.step_alerts)
     check = "" if safe is None else " " + carve_check_text(profile.get("safe_spot") or "the thickest part", safe,
                                                              two_spots(str(profile.get("cut"))))
-    out += [{"level": "alert", "text": _STEPS[k] + (check if k in ("sear-out", "rest-over") else "")}
+    return [{"level": "alert", "text": _STEPS[k] + (check if k in ("sear-out", "rest-over") else "")}
             for k in map(str, _l(state.get("step_alerts"))) if k in _STEPS]
-    if _l(_d(state.get("radio")).get("relink")):
-        out.append({"level": "alarm", "text": "The app asks if a new transmitter is yours, after a battery change. Answer it on "
-                                              "a Roast Command page: until then those readings are held back."})
-    return out
+
+
+def _relink_question(state: dict[str, Any]) -> list[dict[str, Any]]:
+    if not _l(_d(state.get("radio")).get("relink")):
+        return []
+    return [{"level": "alarm", "text": "The app asks if a new transmitter is yours, after a battery change. Answer it on "
+                                       "a Roast Command page: until then those readings are held back."}]
 
 
 def _safe_temp(profile: dict[str, Any]) -> dict[str, Any]:

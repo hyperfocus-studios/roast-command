@@ -23,7 +23,7 @@ TOP = {"now": str, "speed": (int, float), "mode": str, "can_control": bool, "coo
        "phase": str, "oven_setpoint_f": (int, float, type(None)), "roast": (dict, type(None)),
        "plan": (dict, type(None)), "profile": (dict, type(None)), "events": list, "readings": list, "prediction": (dict, type(None)),
        "prediction_history": list, "probes": list, "schedule": list, "radio": dict,
-       "peak_temp_f": (int, float, type(None)), "pull_alarm": (str, type(None)), "step_alerts": list, "moved_probes": list, "rest_oven": (dict, type(None)), "cookers": dict}
+       "peak_temp_f": (int, float, type(None)), "pull_alarm": (str, type(None)), "step_alerts": list, "alerts": list, "alerts_rev": int, "moved_probes": list, "rest_oven": (dict, type(None)), "cookers": dict}
 PHASES = {"setup", "low_roast", "rest", "sear_preheat", "sear", "done"}
 
 

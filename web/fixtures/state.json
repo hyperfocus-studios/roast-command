@@ -493,6 +493,8 @@
  "peak_temp_f": 119.4,
  "pull_alarm": null,
  "step_alerts": [],
+ "alerts": [],
+ "alerts_rev": 0,
  "moved_probes": [],
  "rest_oven": null,
  "cookers": {},

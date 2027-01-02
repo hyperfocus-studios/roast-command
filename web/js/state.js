@@ -110,15 +110,34 @@ function endAlerts(done) {
 }
 // This cook's own State says which ones still hold, for a page that missed the message. A State made before the notice cannot.
 const holds = (n, st) => n.pull_alarm ? n.pull_alarm === st.pull_alarm : !st.step_alerts || st.step_alerts.includes(n.step_alert);
+// The cook's list of active alerts (#561), from its State or an `alerts` message. An alert on this page that is not on a list
+// at least as new as itself is over. One on the list that this page does not have was raised while it was away: it comes as a
+// notice with its age, so without sound, for this page's own cook only. Not a `pending` one: its own notice, with the sound, is next.
+const listed = new Map();   // cook id -> the number of its newest list; an older list that comes late is ignored
+const nid = n => n.id + '|' + n.t;
+function setAlerts(cook, rev, list) {
+  if (!cook || !list || rev < (listed.get(cook) ?? 0)) return;
+  listed.set(cook, rev);
+  const up = new Set(list.map(nid)), keys = new Set(list.map(alertKey));
+  const gone = view.notices.filter(n => n.cook_id === cook && n.alerts_rev <= rev && !up.has(nid(n)));
+  if (gone.length) {
+    for (const n of gone) { view.over.add('notice|' + nid(n)); if (alertKey(n) && !keys.has(alertKey(n))) view.over.add(alertKey(n)); }
+    view.notices = view.notices.filter(n => !gone.includes(n));
+    emit('over');
+  }
+  for (const a of list) if (a.silenced) for (const n of view.notices) if (nid(n) === nid(a)) n.silenced = true;
+  if (view.state?.cook_id === cook) for (const a of list) if (!a.pending && !view.notices.some(n => nid(n) === nid(a))) handle({ type: 'notice', ...a });
+}
 const overByState = st => endAlerts(n => n.cook_id === st.cook_id && !holds(n, st) && T(st.now) >= T(n.t));
 
 function handle(msg) {
   view.lastMsgAt = Date.now();
   switch (msg.type) {
-    case 'snapshot': setState(msg.state, true); overByState(msg.state); emit('snapshot'); break;
-    case 'state': setState(msg.state, false); overByState(msg.state); emit('state'); break;
+    case 'snapshot': setState(msg.state, true); overByState(msg.state); emit('snapshot'); setAlerts(msg.state.cook_id, msg.state.alerts_rev, msg.state.alerts); break;
+    case 'state': setState(msg.state, false); overByState(msg.state); emit('state'); setAlerts(msg.state.cook_id, msg.state.alerts_rev, msg.state.alerts); break;
     case 'readings': addReadings(msg.readings || []); emit('readings'); break;
     case 'cooks': sentAway = true; break;   // the socket closes next; see ws.onclose
+    case 'alerts': setAlerts(msg.cook_id, msg.alerts_rev, msg.alerts); break;
     case 'alarm_over': endAlerts(n => alertKey(n) === alertKey(msg)); break;
     case 'notice_over':   // a warning that no longer holds, for example a probe that is back
       // by id and t: ids start again after a server restart, so an older warning may have the same id
@@ -131,7 +150,7 @@ function handle(msg) {
       view.over.delete(alertKey(msg));   // the same alert again
       view.over.delete('notice|' + msg.id + '|' + msg.t);
       // a pull alarm that repeats replaces the one before it: its reading is out of date
-      view.notices = view.notices.filter(n => n.id !== msg.id && !(msg.pull_alarm && n.pull_alarm && n.cook_id === msg.cook_id));
+      view.notices = view.notices.filter(n => nid(n) !== nid(msg) && !(msg.pull_alarm && n.pull_alarm && n.cook_id === msg.cook_id));
       view.notices.push({ ...msg, rx: Date.now() - (msg.age_s || 0) * 1000, other: isOther(msg) });
       if (view.notices.length > 40) view.notices.shift();
       emit('notice'); break;
@@ -189,7 +208,7 @@ function connect() {
   if (COOK) p.set('cook', COOK);
   const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws' + (p.toString() ? '?' + p : '');
   try { ws = new WebSocket(url); } catch (e) { retry(); return; }
-  ws.onopen = () => { backoff = 1000; setConn('live'); };
+  ws.onopen = () => { listed.clear(); backoff = 1000; setConn('live'); };
   ws.onmessage = ev => { try { handle(JSON.parse(ev.data)); } catch (e) { console.error('bad message', e); } };
   ws.onclose = ev => {
     ws = null;
@@ -281,7 +300,7 @@ function scrubber(msgs) {
       p.pos = Math.min(p.to, Math.max(p.from, ms));
       muted = true;
       try {
-        view.state = null; view.series = {}; view.roles = {}; view.notices = []; view.over = new Set(); view.lastReadingAt = 0;
+        view.state = null; view.series = {}; view.roles = {}; view.notices = []; view.over = new Set(); listed.clear(); view.lastReadingAt = 0;
         for (let i = 0; i < msgs.length && at[i] <= p.pos; i++) handle(JSON.parse(JSON.stringify(msgs[i].msg)));
       } finally { muted = false; }
       // the recording has a reading only every few minutes: a probe the server did not call lost was heard as of now (#449)

@@ -283,7 +283,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
              "cook_name": None, "phase": None, "oven_setpoint_f": None, "roast": None, "plan": None, "profile": None, "events": [],
              "prediction": None, "prediction_history": [], "probes": [], "schedule": [],
              "radio": radio(False, None),
-             "peak_temp_f": None, "pull_alarm": None, "step_alerts": [], "moved_probes": [], "rest_oven": None, "cookers": {}}
+             "peak_temp_f": None, "pull_alarm": None, "step_alerts": [], "alerts": [], "alerts_rev": 0, "moved_probes": [], "rest_oven": None, "cookers": {}}
         if with_readings:
             s["readings"] = []
         return s
@@ -301,7 +301,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
         "probes": probes(now),
         "schedule": schedule(now, pred),
         "radio": radio(ph != Phase.SETUP, iso(last_pkt[-1].t) if last_pkt else None),
-        "peak_temp_f": pred["fitted_params"].get("peak_temp_f") if pred else None, "pull_alarm": None, "step_alerts": [], "moved_probes": [], "rest_oven": oven and {k: iso(v) for k, v in oven.items()}, "cookers": {},
+        "peak_temp_f": pred["fitted_params"].get("peak_temp_f") if pred else None, "pull_alarm": None, "step_alerts": [], "alerts": [], "alerts_rev": 0, "moved_probes": [], "rest_oven": oven and {k: iso(v) for k, v in oven.items()}, "cookers": {},
     }
     if with_readings:
         s["readings"] = [reading_to_dict(r) for r in ALL_READ if r.t <= now]
@@ -358,6 +358,8 @@ def _safety_state(roast: Roast, plan: CookPlan, label: str, meat_f, now: datetim
             t += timedelta(minutes=1)
         s.predict(now)
         st = jsonable(hub.state())
+        # the number and the ages come from the clock, and no push loop runs here to send the notices, so they stay pending
+        st.update(alerts_rev=0, alerts=[{**{k: v for k, v in a.items() if k != "pending"}, "alerts_rev": 0, "age_s": 0.0} for a in st["alerts"]])
         hub.set_session(None)
     return st
 

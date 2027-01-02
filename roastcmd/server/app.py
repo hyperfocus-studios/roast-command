@@ -172,6 +172,8 @@ class Slot:
         self.predict_now = True
         self.predicting = False
         self.steps_failed = False
+        self.alerts_rev = session.active[0]   # the newest list of active alerts sent to the pages
+        self.told = {(a["id"], a["t"]) for a in session.active[1]}   # the active alerts whose own notice has gone out (or did before a restart)
         self.pushing = False
         # after an undo the pages need the whole reading history again: nothing else takes a reading off them (#649)
         self.resend = False      # the next push is a snapshot, not a state
@@ -391,6 +393,9 @@ class Hub:
         with self._mx:
             nid, now = f"{sl.cid}/h{time.monotonic_ns()}", self.now()     # one id and one time: the flag and the notice are the same event
             self._flag(sl, level, nid, now)
+            rev = sl.session.activate({"id": nid.partition("/")[2], "level": level, "text": text, "t": now, **extra}, about)
+            if rev is not None:
+                extra["alerts_rev"] = rev
             if about:
                 sl.session.notice_about[nid.partition("/")[2]] = about
                 sl.session.notice_at[nid.partition("/")[2]] = now   # notice_over names the notice by id and t
@@ -611,7 +616,7 @@ class Hub:
                 if ev.get("pull_reached") or any(r.source == "manual" for r in ev["readings"]):
                     sl.predict_now = True
             elif ev["type"] == "notice":
-                extra = {k: ev[k] for k in ("pull_alarm", "step_alert", "moved_probe", "moved_at", "confirmed_probe", "door_dip", "pull_next") if k in ev}
+                extra = {k: ev[k] for k in ("pull_alarm", "step_alert", "moved_probe", "moved_at", "confirmed_probe", "door_dip", "pull_next", "alerts_rev") if k in ev}
                 self._flag(sl, ev["level"], f"{sl.cid}/{ev['id']}", ev["t"])
                 self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
                                       "text": ev["text"], "t": ev["t"], **self._about(sl), **extra})
@@ -738,7 +743,7 @@ class Hub:
                 "cook_id": None, "cook_name": None, "phase": Phase.SETUP.value, "oven_setpoint_f": None,
                 "roast": None, "plan": None, "profile": None, "events": [], "prediction": None,
                 "prediction_history": [], "probes": [], "schedule": [], "radio": radio, "peak_temp_f": None,
-                "pull_alarm": None, "step_alerts": [], "moved_probes": [], "rest_oven": None, "cookers": {}}
+                "pull_alarm": None, "step_alerts": [], "alerts": [], "alerts_rev": 0, "moved_probes": [], "rest_oven": None, "cookers": {}}
         if include_readings:
             base["readings"] = []
         return base
@@ -774,10 +779,21 @@ class Hub:
                 pull_alarm=active_alarm(s.pull_alarms), step_alerts=sorted(s.steps_up),
                 moved_probes=[{"probe_id": m.probe_id, "t": m.t, "from_f": m.from_f, "to_f": m.to_f}
                               for m in s.probes_in_doubt(now).values()],
+                **self._alerts_of(sl, s.active_alerts(now)),
                 rest_oven=eng.rest_oven(now), cookers={} if imported else self.cookers.for_plan(eng.plan.cookers))
             if include_readings:
                 base["readings"] = [reading_to_dict(r) for r in eng.readings]
         return jsonable(base)
+
+    def _alerts_of(self, sl: Slot, active: tuple[int, tuple[dict[str, Any], ...]]) -> dict[str, Any]:
+        """A cook's active alerts (#561) as the pages get them: each is its notice, with its age in real seconds. Takes only
+        what one reading of the slots gives, so it is safe with the cook's lock held."""
+        rev, alerts = active
+        about, now = self._about(sl), time.monotonic()
+        return {"alerts_rev": rev, "alerts": [
+            {**{k: v for k, v in a.items() if k not in ("about", "at")}, "id": f"{sl.cid}/{a['id']}", **about,
+             "alerts_rev": rev, "age_s": round(max(0.0, now - a["at"]), 1),
+             **({} if (a["id"], a["t"]) in sl.told else {"pending": True})} for a in alerts]}
 
     def _radio_block(self, cook_id: str | None = None) -> dict[str, Any]:
         """The radio, with its open battery-change questions (see `_questions`)."""
@@ -885,6 +901,10 @@ class Hub:
         for sl in others:
             for kind in sorted(set(STEP_PHASES) - sl.session.steps_up):
                 c.q.put_nowait(dumps({"type": "alarm_over", "step_alert": kind, "cook_id": sl.cid}))
+            c.q.put_nowait(self._alerts_message(sl, sl.session.active))
+
+    def _alerts_message(self, sl: Slot, active: tuple[int, tuple[dict[str, Any], ...]]) -> str:
+        return dumps({"type": "alerts", "cook_id": sl.cid, **self._alerts_of(sl, active)})
 
     def tell_silences(self, c: Client) -> None:
         """A page that reconnects may still ring for an alarm that was silenced while it was away."""
@@ -1061,12 +1081,21 @@ class Hub:
         for n in notices:
             m = dumps(n)
             self.broadcast({False: m, True: m}, everyone=True)
+            if n.get("alerts_rev") is not None and (of := self.slots.get(n["cook_id"])):
+                of.told = {*of.told, (n["id"].partition("/")[2], n["t"])}
             if n["type"] == "notice_over":
                 self._overs.append(n)
             if n["type"] != "silenced":   # that ends no alert, and may name none
                 self._keep_recent(n)
             if n["type"] == "notice":   # not `alarm_over` or `silenced`: they are about an alert, not one themselves
                 self._notice_writer.submit(n)   # kept for the debrief and the Notifications page, off this loop: a slow disk must not delay an alarm
+        for sl in slots:   # after the notices: an alert is put on the list before its notice is queued, so this has all of those
+            active = sl.session.active
+            if active[0] != sl.alerts_rev:
+                sl.alerts_rev = active[0]
+                sl.told = sl.told & {(a["id"], a["t"]) for a in sl.session.active[1]}   # forget the ones that are over
+                m = self._alerts_message(sl, active)
+                self.broadcast({False: m, True: m}, everyone=True)
         if roster:
             self._settle_roster()
         if not slots and time.monotonic() - self._empty_state >= STATE_HEARTBEAT_S:
@@ -1129,6 +1158,9 @@ class Hub:
             which["snooze"] = True
         with self._mx:
             self._send_silence({"cook_id": cook_id, **which})
+            sl = self.slots.get(cook_id) if cook_id else None
+        if sl is not None:
+            sl.session.hush_alert((which.get("id") or "").partition("/")[2], which.get("t"), which.get("pull_alarm"))
         s = self.find(cook_id) if cook_id and "pull_alarm" in which else None   # last: a forecast may hold the cook's lock
         if s is None:
             return "alarm silenced"

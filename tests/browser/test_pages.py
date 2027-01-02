@@ -1165,7 +1165,12 @@ def test_the_safety_examples_say_the_same_from_a_server_older_than_the_fields(br
         if old:
             del st["prediction"]["safety"]
             st["prediction"]["notes"] = [n["text"] for n in st["prediction"]["notes"]]
+            del st["alerts"], st["alerts_rev"]
         page = _open_state(browser, site, page_name, w, h, st, ".planline")
+        up = st.get("alerts", [])                          # "Rest is over" in the second example: its banner lies over the plan line
+        assert page.locator(".banner .banner-text").all_inner_texts() == [a["text"] for a in up]
+        if up:
+            page.locator(".banner button", has_text="Dismiss").click()
         shown = page.locator("#notes .note span").all_inner_texts()
         assert (note in shown) == unsafe and "undefined" not in page.inner_text("body")
         page.click(".planline")
@@ -1173,6 +1178,8 @@ def test_the_safety_examples_say_the_same_from_a_server_older_than_the_fields(br
         page.close()
         st["phase"] = "done"
         st["events"].append({"t": st["now"], "phase": "done", "oven_setpoint_f": None, "note": ""})
+        if up:
+            st["alerts"] = []                              # marking it done ends the step
         page = _open_state(browser, site, page_name, w, h, st, ".banners .banner")
         body = page.inner_text("body")
         assert ("Check for 145°F before carving" in body) == unsafe

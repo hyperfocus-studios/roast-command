@@ -175,6 +175,25 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     An alert about a step has `"step_alert": str` instead, its kind: `pull-soon` (both warnings before the pull),
     `first-reading` (asks for a first meat reading; a reading or the pull ends it, and an undo does not raise it again), `preheat`,
     `preheat-missed`, `sear-in`, `oven-late`, `sear-out` or `rest-over`. If it is raised again while up, an `alarm_over` comes first.
+  * `{"type": "alerts", "cook_id": str, "alerts_rev": int, "alerts": [Notice, ...]}`, to every socket when a cook's list of
+    **active alerts** changes, and for each other active cook right after a snapshot (#561). The list is also in State, as `alerts`
+    and `alerts_rev`. It is the one answer to "what holds now": a `notice` starts the sound and goes in the log, the list says when it is over.
+    - On it is every notice that has an end: a pull alarm (the newest notice of it), a step alert, a probe that may have moved, a
+      quiet probe, a lost probe, no meat reading, and the oven-ready note. Not on it: `info` notices, something that happened
+      once (a failed command, the door question), a warning with no end the server knows, and battery-change questions (`radio.relink`).
+    - Each is its notice, with the same `id` and `t`, plus `"age_s": number`, its age in real seconds, and `"silenced": true` once the alarm
+      was silenced on the server (it still holds). `"pending": true` means that its own notice has not gone out yet: it comes within a
+      second, with the sound, so a page does not show it from the list. A step alert that is up when the server restarts is back on the list with the
+      same `id` and `t` (not `pull-soon`); every other kind is raised anew while it holds. Ids start again then, so two alerts can share
+      an `id`: only `id` and `t` together name one. A silence is forgotten.
+    - `alerts_rev` goes up with every change of the list, also across a restart. A notice that is on the list has the number from when it
+      was put there. A page ignores a list older than the newest it has, and takes down an alert only when a list **at least as new as that
+      alert** does not have it, so a list or State that comes late cannot bring an alert back or take a newer one down. A notice is always shown, also if it comes after
+      the list that ended it: an alarm is never dropped for its order. The next State or list takes it down.
+    - For its own cook a page also shows what is on the list and it does not have, without sound: a warning for what is left of
+      its 15 minutes, an alarm that is not silenced until it is over. If the alert's own `notice` comes after that, it sounds as usual.
+      For another cook a list only takes down.
+    - `alarm_over`, `notice_over` and `age_s` notices (below and above) say the same in the older way. They stay until part 4 of #561.
   * `{"type": "alarm_over", "pull_alarm": str, "cook_id": str}`, to every socket: that pull alarm no longer holds
     (a reading answered it, the roast was marked pulled, or another alarm took its place). Pages take down its notices and
     banner and stop its sound, and leave every other alarm alone. State has the one that still holds in `pull_alarm`.
@@ -283,6 +302,8 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "pull_alarm": null,                // id of the pull alarm whose reason still holds, silenced or not; see "Transport"
   "step_alerts": [],                 // kinds of step alert raised and still holding, e.g. ["sear-out"]; see "Transport". After a
                                      // server restart it may name one that was never raised
+  "alerts": [],                      // the cook's active alerts, oldest first: each is its notice, with age_s; see "Transport"
+  "alerts_rev": 0,                   // the number of that list: a higher one is newer. 0 with no cook
   "moved_probes": [],                // meat probes that may have moved, from the low roast until the sear, e.g.
                                      // [{"probe_id": "tp08s-1", "t": "...", "from_f": 125, "to_f": 148}]; t: when it jumped
   "peak_temp_f": null,               // predicted carryover peak; null without meat readings or a logged pull, for chicken,
@@ -644,7 +665,7 @@ missing or can't be read is a 400 (and listed with a `problem`).
 | `temps` | For each meat probe `at_pull_f`, the highest reading in the rest `peak_f`, and `carryover_f` between them. `still_rising`: the rest ended before it peaked. `forecast_peak_f` is a prediction, not a reading. `reached_safe`: every probe that counts reached `safe_temp_f`; null when that is not known, as when a radio meat probe went silent below `safe_temp_f` with no reading at the pull or in the rest and no typed-in meat check of `safe_temp_f` or more in the rest after its last reading (#579; a typed-in oven temperature never counts, #604; the same rule gives the live "NOT SAFE YET" note). `safe_why`: set when a probe that may have moved, with no hand check, is the reason, or a probe went silent (its last reading and when; when a hand check settled it, which check, and on a cut with two spots that a check does not say which spot it read, #605, #606), or when `reached_safe` is false: the probe that read lowest, what it read and when. `safe_skipped_f`: per typed-in line, the hand check before the pull that was below `safe_temp_f` and would have kept `reached_safe` false, but was left out. That takes every check on that line in the 10 min before the pull to read no more than 2 F below a probe that went on to reach it in the rest without a jump first. Each is compared with the probe's readings on both sides of it, the nearest within 10 min, and its warmest in the 30 min before. `one_spot`: `"one"`, `"maybe"` or null, as `prediction.fitted_params.one_spot`, when `reached_safe` is true (#647); the results page has the same lines |
 | `oven` | Set point against the middle (median) probe reading for each `periods` entry, once settled and without the readings from the recovery after each logged door opening (the model's recovery time, about 4.5 min at 250 F, 11 min at 500 F); `offset_f` over all of them; `heatup_min` for a cold start; the hottest reading for the sear. A period with only recovery readings has the `why` "Every settled oven reading was just after a door opening." `longest_hold` (the completed-cook screen calls it "Longest steady oven temperature", because it is not time at the set point): the longest stretch where the oven probe stayed within `within_f` (10 F) of its own settled median (`read_f`) at one set point (`setpoint_f`), as `{start, end, minutes, setpoint_f, read_f, within_f}`, or null with the reason in `hold_why`. It is measured from the oven's own reading, so an oven that reads 19 F high still holds. A logged door opening, a set point change, a silence longer than the stale limit or a reading outside the band ends a stretch, and the recovery readings after a door opening are not counted. |
 | `gaps` | Radio probes silent for longer than the stale limit, until the sear (meat) or done (oven); a cook never marked done ends at its last reading or button press |
-| `alerts` | The notices the server raised during the cook, oldest first: `[{id, level, text, t, cook_id, cook_name, pull_alarm?}]` (see "Alerts"). A cook from before alerts were kept has `[]` |
+| `alerts` | The notices the server raised during the cook, oldest first: `[{id, level, text, t, cook_id, cook_name, pull_alarm?, step_alert?}]` (see "Alerts"). A cook from before alerts were kept has `[]` |
 | `log` | What happened, as one list, oldest first (below) |
 | `profile`, `roast`, `plan` | As in State |
 | `stale_after_min`, `radio_probes`, `manual_readings`, `door_openings` | The stale limit in minutes, and counts: radio probes with readings, typed-in readings, logged door openings |
@@ -712,7 +733,7 @@ A cook's notices are appended to `notices.jsonl` in its folder; notices that bel
 stopped, a question about a probe id) go to `app-notices.jsonl` in the cooks folder. One JSON object per line:
 `{id, level: "info"|"warn"|"alarm", text, t, cook_id, cook_name}` (`text` cut to 500 characters). A pull alarm also has
 `pull_alarm`: each repeat is kept as its own alert with the same `pull_alarm`, so a page can group them by `cook_id`
-and `pull_alarm` (the debrief's `log` does). `step_alert` and `cook_tag` are not kept. It is otherwise the
+and `pull_alarm` (the debrief's `log` does). `step_alert` is kept too, so that a step that is up is back on the list of active alerts after a restart. `cook_tag` is not kept. It is otherwise the
 notice as it was sent; nothing is added to `models.py`.
 
 Only that a notice **happened** is kept. Silencing or dismissing one is not recorded, and neither is `alarm_over` or `silenced`.

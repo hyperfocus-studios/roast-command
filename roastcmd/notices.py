@@ -3,7 +3,8 @@
 A cook's notices go in `notices.jsonl` in its own folder, one JSON object per line. Notices that belong to no
 cook (the radio stopped, a question about a probe id) go in `app-notices.jsonl` in the cooks folder. Only that a
 notice happened is kept: silencing or dismissing one is not recorded. A pull alarm keeps its `pull_alarm` id, which
-its repeats share, so that a page can group them.
+its repeats share, so that a page can group them, and a step alert keeps its kind, so that one that still holds is back on the
+list of active alerts after a restart (session.py).
 
 Writing must never hurt or delay a cook: the server loop only hands a notice to `NoticeWriter`, one background
 thread with a bounded queue, so a slow or stuck disk cannot hold back a live alarm. A failed write is logged and
@@ -72,6 +73,8 @@ def _record(store: CookStore, notice: dict[str, Any]) -> bool:
             "cook_id": cook_id, "cook_name": notice.get("cook_name") or None}
     if notice.get("pull_alarm"):
         kept["pull_alarm"] = str(notice["pull_alarm"])
+    if notice.get("step_alert"):
+        kept["step_alert"] = str(notice["step_alert"])
     line = json.dumps(kept, ensure_ascii=False)
     try:
         with _lock:
@@ -209,6 +212,8 @@ def _read(path: Path) -> list[dict[str, Any]]:
                         n[k] = None
                 if d.get("pull_alarm") and isinstance(d["pull_alarm"], str):
                     n["pull_alarm"] = d["pull_alarm"]
+                if d.get("step_alert") and isinstance(d["step_alert"], str):
+                    n["step_alert"] = d["step_alert"]
                 out.append(n)
     except FileNotFoundError:
         pass
