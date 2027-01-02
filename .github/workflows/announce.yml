@@ -2,8 +2,10 @@ name: Announce
 
 # Says when a release is published or drafted, when one of the release workflows fails, and when a scheduled run (the
 # weekly backtest, the image scan, CodeQL) fails. Two things come of it, both optional:
-#   - a line in Discord, when the repository secret DISCORD_WEBHOOK_URL is set (Settings > Secrets and variables >
-#     Actions > Secrets). Without it, nothing is posted.
+#   - a line in Discord, when the repository secrets are set (Settings > Secrets and variables > Actions > Secrets):
+#     DISCORD_WEBHOOK_ALERTS (a private channel: failures, and a release waiting to be published) and
+#     DISCORD_WEBHOOK_ANNOUNCEMENTS (a public channel: only "X is published"; without it those lines go to alerts).
+#     Without either, nothing is posted.
 #   - one open issue per failing scheduled workflow, updated with a comment on each new failure. The issue is assigned
 #     to both maintainers and stays open until one of them closes it.
 #
@@ -52,7 +54,9 @@ jobs:
         run: python3 scripts/announce.py --post
         env:
           TEXT: ${{ steps.say.outputs.text }}
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          CHANNEL: ${{ steps.say.outputs.channel }}
+          DISCORD_WEBHOOK_ALERTS: ${{ secrets.DISCORD_WEBHOOK_ALERTS }}
+          DISCORD_WEBHOOK_ANNOUNCEMENTS: ${{ secrets.DISCORD_WEBHOOK_ANNOUNCEMENTS }}
       - name: Open or update the issue for a failed scheduled run
         if: steps.say.outputs.issue == 'true'
         shell: bash

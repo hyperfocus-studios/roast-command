@@ -5,7 +5,8 @@ GitHub gives it about the finished run, from the environment, and never runs or 
 Titles and branch names are text others choose: they are cut down to one short line and pinged names are turned off.
 
     python scripts/announce.py            print the line (and write `text` and `issue` to $GITHUB_OUTPUT)
-    python scripts/announce.py --post     send TEXT to the Discord webhook in DISCORD_WEBHOOK_URL, if there is one
+    python scripts/announce.py --post     send TEXT to Discord: CHANNEL "announcements" goes to DISCORD_WEBHOOK_ANNOUNCEMENTS
+                                          when that is set, everything else (and the fallback) to DISCORD_WEBHOOK_ALERTS
 
 Nothing here fails the workflow over a missing or broken webhook: the announcement is a convenience, and the checklist
 issue stays the record.
@@ -43,33 +44,41 @@ def release_is_published(tag):
 
 
 def describe(run, published=release_is_published):
-    """(text, issue): the line to announce, or None, and whether a scheduled run failed and needs an issue."""
+    """(text, issue, channel): the line to announce (or None), whether a scheduled run failed and needs an issue, and
+    which Discord channel it is for: "announcements" (public) only for a published release, otherwise "alerts" (private)."""
     name, result, event = run.get("name", ""), run.get("conclusion", ""), run.get("event", "")
     branch, url = one_line(run.get("head_branch"), 60), run.get("html_url", "")
     if event == "pull_request":
-        return None, False
+        return None, False, "alerts"
     scheduled = event == "schedule"
     if result in BAD:
         if name in RELEASE_WORKFLOWS or scheduled:
             what = "was cancelled" if result == "cancelled" else "failed"
             where = f" on {branch}" if name in RELEASE_WORKFLOWS and branch else ""
-            return f"{one_line(name, 40)} {what}{where}: {url}", scheduled and name not in RELEASE_WORKFLOWS
-        return None, False
+            return f"{one_line(name, 40)} {what}{where}: {url}", scheduled and name not in RELEASE_WORKFLOWS, "alerts"
+        return None, False, "alerts"
     if name == "Release verify" and result == "success" and STABLE_TAG.match(run.get("head_branch", "")):
         tag = run["head_branch"]
         if published(tag):
-            return f"Roast Command {tag[1:]} is published: {os.environ.get('REPO_URL', '')}/releases/tag/{tag}", False
-        return f"Roast Command {tag[1:]} passed Release verify and is a draft, waiting to be read and published: {os.environ.get('REPO_URL', '')}/releases/tag/{tag}", False
-    return None, False
+            return f"Roast Command {tag[1:]} is published: {os.environ.get('REPO_URL', '')}/releases/tag/{tag}", False, "announcements"
+        return f"Roast Command {tag[1:]} passed Release verify and is a draft, waiting to be read and published: {os.environ.get('REPO_URL', '')}/releases/tag/{tag}", False, "alerts"
+    return None, False, "alerts"
+
+
+def webhook_for(channel, env):
+    """The webhook address for a channel. A published release goes to the public announcements channel when it has a
+    webhook, and to the private alerts channel when it does not, so nothing is lost. Everything else is alerts."""
+    alerts, announcements = env.get("DISCORD_WEBHOOK_ALERTS", ""), env.get("DISCORD_WEBHOOK_ANNOUNCEMENTS", "")
+    return (announcements or alerts) if channel == "announcements" else alerts
 
 
 def post(url, text):
     """Send one message. Returns True when Discord took it."""
     if not url:
-        print("No DISCORD_WEBHOOK_URL: nothing to post.")
+        print("No Discord webhook for this channel: nothing to post.")
         return False
     if not WEBHOOK.match(url):
-        print("::warning::DISCORD_WEBHOOK_URL is not a Discord webhook address, so nothing was posted.")
+        print("::warning::The Discord webhook secret is not a Discord webhook address, so nothing was posted.")
         return False
     body = json.dumps({"content": text[:1900], "allowed_mentions": {"parse": []}}).encode()
     request = urllib.request.Request(url, body, {"Content-Type": "application/json", "User-Agent": "roast-command-announce"})
@@ -83,15 +92,15 @@ def post(url, text):
 
 def main(argv):
     if "--post" in argv:
-        post(os.environ.get("DISCORD_WEBHOOK_URL", ""), os.environ.get("TEXT", ""))
+        post(webhook_for(os.environ.get("CHANNEL", "alerts"), os.environ), os.environ.get("TEXT", ""))
         return 0
     run = json.loads(os.environ.get("RUN", "{}"))
-    text, issue = describe(run)
+    text, issue, channel = describe(run)
     print(text or "Nothing to announce.")
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a", encoding="utf-8") as f:
-            f.write(f"text={text or ''}\nissue={'true' if issue else 'false'}\n")
+            f.write(f"text={text or ''}\nissue={'true' if issue else 'false'}\nchannel={channel}\n")
     return 0
 
 

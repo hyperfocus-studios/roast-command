@@ -14,9 +14,9 @@ def run(name, conclusion, event="workflow_dispatch", branch="master"):
 
 
 def test_a_failed_release_workflow_is_announced_with_its_tag_and_no_issue():
-    text, issue = announce.describe(run("Release", "failure", branch="v0.4.0"))
+    text, issue, channel = announce.describe(run("Release", "failure", branch="v0.4.0"))
     assert text == f"Release failed on v0.4.0: {URL}"
-    assert issue is False
+    assert issue is False and channel == "alerts"
 
 
 def test_a_cancelled_run_says_cancelled():
@@ -24,30 +24,41 @@ def test_a_cancelled_run_says_cancelled():
 
 
 def test_a_failed_scheduled_run_is_announced_and_gets_an_issue():
-    text, issue = announce.describe(run("Weekly backtest", "failure", event="schedule"))
+    text, issue, channel = announce.describe(run("Weekly backtest", "failure", event="schedule"))
     assert text == f"Weekly backtest failed: {URL}"
-    assert issue is True
+    assert issue is True and channel == "alerts"
 
 
 def test_a_failed_manual_run_of_another_workflow_is_not_announced():
-    assert announce.describe(run("Image scan", "failure")) == (None, False)
+    assert announce.describe(run("Image scan", "failure")) == (None, False, "alerts")
 
 
 def test_pull_request_runs_and_successes_are_quiet():
-    assert announce.describe(run("Release", "failure", event="pull_request")) == (None, False)
-    assert announce.describe(run("Weekly backtest", "success", event="schedule")) == (None, False)
+    assert announce.describe(run("Release", "failure", event="pull_request")) == (None, False, "alerts")
+    assert announce.describe(run("Weekly backtest", "success", event="schedule")) == (None, False, "alerts")
 
 
 def test_a_passed_verify_says_published_or_draft():
     done = run("Release verify", "success", branch="v0.4.0")
-    assert "is published" in announce.describe(done, published=lambda tag: True)[0]
-    assert "is a draft" in announce.describe(done, published=lambda tag: False)[0]
-    assert announce.describe(run("Release verify", "success", branch="v0.4.0-rc.1"), published=lambda t: True) == (None, False)
+    text, _, channel = announce.describe(done, published=lambda tag: True)
+    assert "is published" in text and channel == "announcements"
+    text, _, channel = announce.describe(done, published=lambda tag: False)
+    assert "is a draft" in text and channel == "alerts"   # a draft waiting to be read is for the maintainers only
+    assert announce.describe(run("Release verify", "success", branch="v0.4.0-rc.1"), published=lambda t: True) == (None, False, "alerts")
 
 
 def test_a_title_cannot_ping_or_run_long():
     line = announce.one_line("@everyone " + "x" * 300 + "\nsecond line")
     assert "@everyone" not in line and "\n" not in line and len(line) <= 120
+
+
+def test_a_published_release_goes_public_only_when_that_webhook_exists():
+    both = {"DISCORD_WEBHOOK_ALERTS": "a", "DISCORD_WEBHOOK_ANNOUNCEMENTS": "b"}
+    assert announce.webhook_for("announcements", both) == "b"
+    assert announce.webhook_for("alerts", both) == "a"
+    assert announce.webhook_for("announcements", {"DISCORD_WEBHOOK_ALERTS": "a"}) == "a"   # no public channel yet
+    assert announce.webhook_for("alerts", {"DISCORD_WEBHOOK_ANNOUNCEMENTS": "b"}) == ""    # a failure never goes public
+    assert announce.webhook_for("alerts", {}) == ""
 
 
 def test_only_a_discord_webhook_address_is_posted_to():
