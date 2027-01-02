@@ -227,7 +227,8 @@ export function initBanners(store, { mount, after, overlay } = {}) {
     // the overlay starts under the page header, so it never covers the header's keys (COOKS, FULL, CONTROL...) however many rows the header has
     const top = document.querySelector('header.top');
     if (top) {
-      const place = () => h.style.setProperty('--over-top', Math.round(top.getBoundingClientRect().bottom + 6) + 'px');
+      // the header's own offset and height, not its place on the screen: that is negative once the page is scrolled (#727)
+      const place = () => h.style.setProperty('--over-top', Math.round(top.offsetTop + top.offsetHeight + 6) + 'px');
       place();
       if (window.ResizeObserver) new ResizeObserver(place).observe(top);
       window.addEventListener('resize', place);
