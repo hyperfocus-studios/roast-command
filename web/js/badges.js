@@ -2,7 +2,7 @@
 // web/trophies/ (scripts/make_trophy_art.py). Text on the page carries the meaning; the picture is decoration.
 import { esc } from './util.js';
 
-export const MEDALS = new Set(['campaign-prime-rib', 'campaign-chicken', 'campaign-top-loin', 'campaign-pork-rib-roast', 'campaign-pork-loin', 'campaign-tri-tip',
+export const MEDALS = new Set(['campaign-prime-rib', 'campaign-chicken', 'campaign-top-loin', 'campaign-pork-rib-roast', 'campaign-pork-loin', 'campaign-tri-tip', 'campaign-bottom-round',
   'service-medal', 'months-aboard', 'weekly-streak', 'annual-service', 'four-quarters', 'steady-hand', 'full-muster']);
 
 // the top level is gold, the one before it silver, and any before that bronze

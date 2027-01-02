@@ -222,8 +222,8 @@
    "id": "craft",
    "name": "Craft",
    "levels_earned": 10,
-   "levels_total": 30,
-   "percent": 33,
+   "levels_total": 33,
+   "percent": 30,
    "tier": {
     "id": "bronze",
     "name": "Bronze"
@@ -231,15 +231,15 @@
    "next": {
     "id": "silver",
     "name": "Silver",
-    "need": 15,
-    "left": 5
+    "need": 17,
+    "left": 7
    },
    "tiers": [
     {
      "id": "bronze",
      "name": "Bronze",
      "percent": 25,
-     "need": 8,
+     "need": 9,
      "earned": true,
      "earned_on": "2026-10-10",
      "cook_id": "20261010-1100-prime_rib-7"
@@ -248,7 +248,7 @@
      "id": "silver",
      "name": "Silver",
      "percent": 50,
-     "need": 15,
+     "need": 17,
      "earned": false,
      "earned_on": null,
      "cook_id": null
@@ -257,7 +257,7 @@
      "id": "gold",
      "name": "Gold",
      "percent": 75,
-     "need": 23,
+     "need": 25,
      "earned": false,
      "earned_on": null,
      "cook_id": null
@@ -1312,6 +1312,38 @@
    "group": "craft",
    "kind": "permanent",
    "rule_text": "Full-method tri-tip cooks.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    },
+    {
+     "level": 3,
+     "need": 6
+    }
+   ],
+   "earned": [],
+   "progress": {
+    "level": 1,
+    "have": 0,
+    "need": 1,
+    "unit": "cooks",
+    "detail": "0 of 1 cooks"
+   },
+   "provisional": true,
+   "hidden": false,
+   "veiled": false
+  },
+  {
+   "id": "campaign-bottom-round",
+   "name": "Bottom Round Campaign Medal",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "Full-method bottom round cooks.",
    "levels": [
     {
      "level": 1,

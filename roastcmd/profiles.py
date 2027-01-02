@@ -70,7 +70,7 @@ class Profile:
     sear_preheat_min: float
     sear_min: float
     # Min early to aim for the pull. 0 for a long roast: the put-in time already allows for a slow one, and oven advice can
-    # win time back. A short cook has too little time left for that, so chicken and tri-tip set 10 (#243).
+    # win time back. A short cook has too little time left for that, so chicken, tri-tip and bottom round set 10 (#243).
     # Not CookPlan's own default, which stays 20 for plans saved without a buffer.
     buffer_min: float = 0.0
     convection: bool = False
@@ -118,6 +118,12 @@ CUTS = {c.id: c for c in (
         probe_hint="from the side into the thickest part, with the tip halfway up",
         length_hint="tip to tip, along the longest side", girth_hint="around the thickest part, near the wide end",
         example=(2.5, 11.0, 13.5)),
+    # Bottom round (outside round): a lean, boneless block, flatter than it is wide, with fat on one side. No safe_temp_f, like
+    # the other beef: medium-rare is below the USDA minimum by choice. Not timing_checked: none has been logged.
+    Cut("bottom_round", "bottom round roast", serve_rise_share=1.0,
+        probe_hint="from the side at half the height, with the tip in the center of the thickest part",
+        length_hint="along the grain, end to end", girth_hint="around the thickest part, across the grain",
+        example=(3.5, 7.5, 14.0)),
 )}
 
 _COLD_START = Profile(
@@ -224,6 +230,22 @@ PROFILES = (
         # A 3 min sear, not the 5-10 of the thicker roasts: in a 5 min sear at 500 F the 2 in piece rose to about 131 (128-137).
         rest_min=15.0, rest_uncovered=True, sear_oven_f=500.0, sear_preheat_min=15.0, sear_min=3.0,
         buffer_min=10.0, cut="tri_tip", bone_in=False, visual="tri_tip"),
+    # For slicing thin, not for a braise: a pot roast is done by tenderness, which the model can't time.
+    Profile(
+        id="bottom-round",
+        name="Bottom round, reverse sear",
+        description="Experimental: go by the meat temperature, not the forecast time. "
+                    "Bottom round in a preheated 250°F oven, an uncovered rest, then a short hot sear. Slice it thin, across the grain.",
+        # The estimates are profile_check's at the example size; no real cook has checked them yet.
+        pull_options=((110.0, "Medium-rare: estimated 129 at carving"),
+                      (115.0, "Medium-rare: estimated 133 at carving (recommended)"),
+                      (120.0, "Medium-rare to medium: estimated 137 at carving"),
+                      (125.0, "Medium: estimated 141 at carving")),
+        # Recipes pull at 118 to 120. Simulated with this rest and sear, that carves at the top of medium-rare or past it.
+        pull_temp_f=115.0, low_oven_f=250.0, oven_min_f=220.0, oven_max_f=300.0,
+        # Uncovered: under foil the center was still rising after 30 min. A 5 min sear: 8 min added about 3 F more.
+        rest_min=20.0, rest_uncovered=True, sear_oven_f=500.0, sear_preheat_min=15.0, sear_min=5.0,
+        buffer_min=10.0, cut="bottom_round", bone_in=False, visual="top_loin"),
 )
 DEFAULT_PROFILE = PROFILES[0]
 _BY_ID = {p.id: p for p in PROFILES}

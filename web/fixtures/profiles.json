@@ -477,6 +477,59 @@
    ],
    "serve_rise_share": 1.0,
    "safe_two_spots": false
+  },
+  {
+   "id": "bottom-round",
+   "name": "Bottom round, reverse sear",
+   "description": "Experimental: go by the meat temperature, not the forecast time. Bottom round in a preheated 250\u00b0F oven, an uncovered rest, then a short hot sear. Slice it thin, across the grain.",
+   "pull_options": [
+    [
+     110.0,
+     "Medium-rare: estimated 129 at carving"
+    ],
+    [
+     115.0,
+     "Medium-rare: estimated 133 at carving (recommended)"
+    ],
+    [
+     120.0,
+     "Medium-rare to medium: estimated 137 at carving"
+    ],
+    [
+     125.0,
+     "Medium: estimated 141 at carving"
+    ]
+   ],
+   "pull_temp_f": 115.0,
+   "low_oven_f": 250.0,
+   "oven_min_f": 220.0,
+   "oven_max_f": 300.0,
+   "rest_min": 20.0,
+   "rest_uncovered": true,
+   "sear_oven_f": 500.0,
+   "sear_preheat_min": 15.0,
+   "sear_min": 5.0,
+   "buffer_min": 10.0,
+   "convection": false,
+   "cold_start": false,
+   "cut": "bottom_round",
+   "bone_in": false,
+   "visual": "top_loin",
+   "cut_name": "bottom round roast",
+   "has_ribs": false,
+   "safe_temp_f": null,
+   "safe_spot": "the thickest part",
+   "probe_hint": "from the side at half the height, with the tip in the center of the thickest part",
+   "probe2_hint": null,
+   "length_hint": "along the grain, end to end",
+   "girth_hint": "around the thickest part, across the grain",
+   "example": [
+    3.5,
+    7.5,
+    14.0
+   ],
+   "serve_rise_share": 1.0,
+   "safe_two_spots": false
   }
  ]
 }

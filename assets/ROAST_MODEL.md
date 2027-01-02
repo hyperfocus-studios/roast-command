@@ -380,7 +380,8 @@ as the retro roast apply.
 
 ## Top loin (look `top_loin`)
 
-A boneless strip roast, flat and roughly square, fat cap up, for the top loin profile. Built by
+A boneless strip roast, flat and roughly square, fat cap up, for the top loin profile. The bottom round profile uses it
+too: that cut is also a flat, boneless block with fat on one side, and its 14 in girth is 0.76 of this one. Built by
 `build_top_loin.py` (Blender 4.x), which works in a temporary scene and writes both files. The same axes and
 scaling as the retro roast apply.
 

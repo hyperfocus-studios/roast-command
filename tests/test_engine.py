@@ -1229,7 +1229,7 @@ def test_default_profile_plan():
 
 @pytest.mark.parametrize("profile", PROFILES, ids=lambda p: p.id)
 def test_only_short_cooks_start_with_a_buffer(profile):   # #243
-    assert plan_for(profile.id).buffer_min == (10 if profile.cut in ("chicken", "tri_tip") else 0)
+    assert plan_for(profile.id).buffer_min == (10 if profile.cut in ("chicken", "tri_tip", "bottom_round") else 0)
 
 
 def test_profiles_differ_the_way_they_say():
@@ -1945,6 +1945,52 @@ def test_new_pork_loin_cook(tmp_path, monkeypatch, capsys):
         ("Dinner", ""), ("Convection", ""), ("Rest uncovered", ""), ("Rest 25 min", ""), ("Label", ""))
     assert plan == plan_for("pork-loin") and roast == LOIN
     assert "halfway along its length" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- bottom round (boneless, lean)
+
+BOTTOM_ROUND = Roast(3.5, 7.5, 14.0, bone_in=False, start_temp_f=38, cut="bottom_round")
+
+
+@pytest.mark.parametrize("size, oven_f, pull_f, published", [
+    ((4.0, 8.0, 14.5), 250, 120, (105, 135)),   # Cook's Country
+    ((3.0, 7.0, 13.5), 225, 120, (60, 120))])   # Girl Carnivore
+def test_bottom_round_time_is_inside_the_published_times(size, oven_f, pull_f, published):
+    # the recipes give a weight only, so the lengths and girths are ours. A 2.5 lb one pulled at 118 in 60 to 75 min at
+    # 250 F (Eat Like No One Else) is faster than our p50 of 93: the default surface heat follows logged roasts.
+    roast = Roast(*size, bone_in=False, start_temp_f=38, cut="bottom_round")
+    _, p50, _ = planner.prior_cook_minutes(roast, plan_for("bottom-round", pull_temp_f=pull_f), oven_f)
+    assert published[0] <= p50 <= published[1]
+
+
+def test_bottom_round_is_experimental_and_not_changed_by_default():
+    p = profiles.get_profile("bottom-round")
+    assert p.description.startswith("Experimental") and not CUTS["bottom_round"].timing_checked
+    info = profiles.display_info(BOTTOM_ROUND, plan_for(p.id))
+    assert (info["name"], info["cut_name"], info["safe_temp_f"]) == (p.name, "bottom round roast", None)
+
+
+def test_bottom_round_advice_has_no_rib_or_poultry_text():
+    eng = CookEngine(BOTTOM_ROUND, plan_for("bottom-round"))
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=250))
+    for m, f in ((0, 38), (45, 70), (80, 98)):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "m", ProbeRole.MEAT, f, "manual"))
+    notes = eng.predict(T0 + timedelta(minutes=80)).notes
+    eng.add_event(PhaseEvent(T0 + timedelta(minutes=105), Phase.REST))
+    notes += eng.predict(T0 + timedelta(minutes=111)).notes
+    text = " ".join(notes).lower()
+    assert "heat oven to 500 f for the sear" in text
+    assert not any(w in text for w in ("rib", "bone", "breast", "thigh", "not safe"))
+
+
+def test_new_bottom_round_cook_does_not_ask_about_ribs(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("roastcmd.cli.PROFILES", (profiles.get_profile("bottom-round"),))
+    roast, plan = _new_cook(
+        tmp_path, monkeypatch, ("Weight", "3.5"), ("Length", "7.5"), ("Girth", "14"), ("Core temp", ""),
+        ("Pull temp", ""), ("Cold oven", ""), ("Low-oven", ""), ("Dinner", ""), ("Convection", ""),
+        ("Rest uncovered", ""), ("Rest 20 min", ""), ("Label", ""))
+    assert plan == plan_for("bottom-round") and roast == BOTTOM_ROUND
+    assert "half the height" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------- tri-tip (flat, tapered, short cook)
