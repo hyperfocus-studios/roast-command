@@ -6,6 +6,7 @@
 | `chicken` | `chicken.glb` | `chicken_cross_section.json` | `build_chicken.py` |
 | `top_loin` | `top_loin.glb` | `top_loin_cross_section.json` | `build_top_loin.py` |
 | `tri_tip` | `tri_tip.glb` | `tri_tip_cross_section.json` | `build_tri_tip.py` |
+| `bottom_round` | `bottom_round.glb` | `bottom_round_cross_section.json` | `build_bottom_round.py` |
 | `pork_rack` | `pork_rack.glb` | `pork_rack_cross_section.json` | `build_pork_rack.py` |
 | `pork_loin` | `pork_loin.glb` | `pork_loin_cross_section.json` | `build_pork_loin.py` |
 
@@ -380,8 +381,7 @@ as the retro roast apply.
 
 ## Top loin (look `top_loin`)
 
-A boneless strip roast, flat and roughly square, fat cap up, for the top loin profile. The bottom round profile uses it
-too: that cut is also a flat, boneless block with fat on one side, and its 14 in girth is 0.76 of this one. Built by
+A boneless strip roast, flat and roughly square, fat cap up, for the top loin profile. Built by
 `build_top_loin.py` (Blender 4.x), which works in a temporary scene and writes both files. The same axes and
 scaling as the retro roast apply.
 
@@ -421,6 +421,25 @@ roast apply.
 - The probes go in from opposite sides at half the height, as the profile's probe hint says. Both tips are on the
   cut face, 40 mm apart.
 - The look uses the beef color scale: the 110 F pull is below its yellow at 118 F.
+
+## Bottom round (look `bottom_round`)
+
+A beef bottom round roast, untied, for the bottom round profile: a tall block that is wider at the foot, with a slab of fat
+over the top, lower toward one end. Built by `build_bottom_round.py` (Blender 4.x), which works in a temporary scene and
+writes both files. The same axes and scaling as the retro roast apply.
+
+| File | What |
+|---|---|
+| `bottom_round.glb` | Root `Roast` + `Roast_Meat` and `Roast_FatCap`. 3,624 triangles, both meshes closed and 2-manifold. No twine. |
+| `bottom_round_cross_section.json` | `outer` (meat + fat) and `meat` polygons at x = 0. |
+
+- Reference size: length 0.1905 m (7.5 in), girth 0.3556 m (14 in): a 3.5 lb roast. The shape follows store photos, not a
+  measured roast. The drawn size is 8.1 in long, because the cut ends bulge and lean.
+- The fat cap is up to about 8 mm thick and reaches a little over the Blender -Y edge, on the left in the viewer. The seam
+  between two muscles runs along that side.
+- The cut ends lean, with the foot further out than the top. The plane x = 0 stays flat.
+- The probes go in from opposite sides at half the height, as the profile's probe hint says. Both tips are on the cut face,
+  32 mm apart.
 
 ## Pork rack (look `pork_rack`)
 

@@ -118,7 +118,7 @@ CUTS = {c.id: c for c in (
         probe_hint="from the side into the thickest part, with the tip halfway up",
         length_hint="tip to tip, along the longest side", girth_hint="around the thickest part, near the wide end",
         example=(2.5, 11.0, 13.5)),
-    # Bottom round (outside round): a lean, boneless block, flatter than it is wide, with fat on one side. No safe_temp_f, like
+    # Bottom round (outside round): a lean, boneless block, wider at the foot, with fat on one side. No safe_temp_f, like
     # the other beef: medium-rare is below the USDA minimum by choice. Not timing_checked: none has been logged.
     Cut("bottom_round", "bottom round roast", serve_rise_share=1.0,
         probe_hint="from the side at half the height, with the tip in the center of the thickest part",
@@ -246,7 +246,7 @@ PROFILES = (
         pull_temp_f=115.0, low_oven_f=250.0, oven_min_f=220.0, oven_max_f=300.0,
         # Uncovered: under foil the center was still rising after 30 min. A 5 min sear: 8 min added about 3 F more.
         rest_min=20.0, rest_uncovered=True, sear_oven_f=500.0, sear_preheat_min=15.0, sear_min=5.0,
-        buffer_min=10.0, cut="bottom_round", bone_in=False, visual="top_loin"),
+        buffer_min=10.0, cut="bottom_round", bone_in=False, visual="bottom_round"),
 )
 DEFAULT_PROFILE = PROFILES[0]
 _BY_ID = {p.id: p for p in PROFILES}

@@ -514,7 +514,7 @@
    "cold_start": false,
    "cut": "bottom_round",
    "bone_in": false,
-   "visual": "top_loin",
+   "visual": "bottom_round",
    "cut_name": "bottom round roast",
    "has_ribs": false,
    "safe_temp_f": null,

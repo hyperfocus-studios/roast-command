@@ -24,7 +24,7 @@ DEMO_PATHS = (
     ("js/index.js", "'/roast3d/roast3d.js", "'../roast3d/roast3d.js"),
 )
 ICONS = ("favicon.svg", "favicon.ico", "apple-touch-icon.png")
-MODELS = ("roast_retro", "top_loin", "tri_tip", "pork_rack", "pork_loin", "chicken")
+MODELS = ("roast_retro", "top_loin", "tri_tip", "bottom_round", "pork_rack", "pork_loin", "chicken")
 
 
 # An absolute path to the models or the viewer, in either quote style: a 404 under a sub-path. Not checked in vendor/ (third-party).
