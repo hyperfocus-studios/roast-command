@@ -20,6 +20,16 @@
   "note": "Four probes, Bluetooth. Experimental bridge: the TempPro app must be closed. Battery percent is read from the frame (matched the app once). Signal is the advertisement strength in dBm, measured just before it connects."
  },
  {
+  "transport": "ble",
+  "model": "Combustion",
+  "name": "Combustion Predictive Thermometer",
+  "band": "2.4 GHz",
+  "probes": 2,
+  "battery_reported": false,
+  "tested": "untested",
+  "note": "One probe with eight sensors, Bluetooth. Experimental bridge: it only listens, so the maker's app can stay open. Probe 1 is the core, 2 the air next to the meat."
+ },
+ {
   "transport": "rtl_433",
   "model": "Thermopro-TP11",
   "name": "ThermoPro TP-07S",

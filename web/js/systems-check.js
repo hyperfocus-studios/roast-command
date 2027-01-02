@@ -45,7 +45,7 @@ function probeLine({ name, src }, heard, radioOk, more) {
   if (!fresh(src, more)) {
     const reason = !wasRead(src) ? 'No reading yet.' : `No reading for ${forTime(probeBase(src.d, src.p) + more)}.`;
     // When the radio line already says what to do, the probe is not blamed too. A Bluetooth probe does not need the USB receiver.
-    if (src && isBle(src.d)) return row(name, 'warn', heard.running ? `Check power, distance, and TempPro app closed. ${reason}` : reason);
+    if (src && isBle(src.d)) return row(name, 'warn', heard.running ? `Check ${src.d.model === 'Combustion' ? 'power and distance' : 'power, distance, and TempPro app closed'}. ${reason}` : reason);
     return row(name, 'warn', radioOk ? `Check plug, distance, and batteries. ${reason}` : reason);
   }
   const reads = `${Math.round(src.p.temp_f)}°F, read ${ageText(Math.round(probeBase(src.d, src.p) + more))}`;

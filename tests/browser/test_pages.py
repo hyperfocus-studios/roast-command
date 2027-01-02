@@ -8690,6 +8690,23 @@ def test_probes_page_shows_a_bluetooth_thermometers_signal_in_dbm_with_its_age_a
     assert not problems, "\n".join(problems)
 
 
+def test_probes_page_does_not_say_a_combustion_probe_connected_or_ask_to_close_an_app(browser, site):
+    """The bridge only listens to it, so there is no connection and no app to close."""
+    kw = dict(model="Combustion", device_id="1000ABCD", name="Combustion Predictive Thermometer", tested="untested", rssi_age_s=3.0, battery_pct=None, battery_reported=False)
+    page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx["devices"].append(_tp930(**kw)))
+    card = page.locator("#ours .tx", has_text="Combustion").inner_text()
+    assert "measured 3 s ago" in card and "before it connected" not in card and "not reported by this model" in card
+    page.close()
+
+    def unheard(fx):
+        fx["unheard"] = [_tp930(**kw, status="not_heard", hint="Not heard since the server started.", probes=[])]
+        fx["summary"].update(not_heard=1)
+    page, more = _heard_variant(browser, site, "probes.html", unheard)
+    assert "TempPro" not in page.locator("#ours .tx.h-not_heard").inner_text()
+    page.close()
+    assert not problems + more, "\n".join(problems + more)
+
+
 def test_probes_page_drops_the_bar_and_word_of_an_old_bluetooth_signal_but_keeps_number_and_age(browser, site):
     def card(age):
         page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx["devices"].append(_tp930(rssi_age_s=age)))
@@ -9917,6 +9934,7 @@ def _quiet_before_a_cook(fx):   # the server says radio_silent only while a cook
     # one quiet spell of 90 s to 3 min is not a fault
     (lambda fx: _tx(fx, "Thermopro-TP11").update(status="weak", seconds_since=120.0), "Oven air", "ok", "read 2 min ago"),
     (lambda fx: (_unheard(fx, "Thermopro-TP12"), fx["unheard"][0].update(transport="ble")), "Meat 1", "warn", "Check power, distance, and TempPro app closed. No reading yet."),
+    (lambda fx: (_unheard(fx, "Thermopro-TP12"), fx["unheard"][0].update(transport="ble", model="Combustion")), "Meat 1", "warn", "Check power and distance. No reading yet."),
 ])
 def test_the_systems_check_says_what_needs_attention_and_never_blocks_start(browser, site, change, item, state, says):
     page, problems = _setup_heard(browser, site, change)

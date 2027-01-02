@@ -1,4 +1,6 @@
-# Bluetooth bridge for the TempPro TP930 (experimental)
+# Bluetooth bridge for the TempPro TP930 and the Combustion thermometer (experimental)
+
+The Combustion Predictive Thermometer has [its own section](#combustion-predictive-thermometer). The rest is about the TP930.
 
 **Experimental.** It was checked on one real TP930 on macOS and has not been run with a real TP930 on Windows. On Windows the job object and `--sim` have been tested (see below). Use RF probes
 for a cook you depend on until it has been. It is not a food-safety check. See #266 for the background.
@@ -62,6 +64,47 @@ The thermometer sends a frame about every 1.5 s. The bridge prints at most one l
 If the server goes away (a print to stdout fails) the bridge ends, so the thermometer is released and, on Windows, the
 job object ends `rtl_433`.
 
+## Combustion Predictive Thermometer
+
+**Not tried on a real probe yet.** The decoder follows the maker's public specification. Check the readings against another
+thermometer before you depend on them.
+
+The probe advertises its temperatures about four times a second, so the bridge only listens. It never connects or writes, and the
+Combustion app can stay open. `--combustion` reports every probe in range, each with its serial number as the id:
+
+```
+python -m roastcmd.ble_bridge --combustion                  # prints "Combustion probe 1000ABCD heard", then its readings
+python -m roastcmd.server --radio --exe python --radio-args "-m roastcmd.ble_bridge --combustion" --probes probes.json
+```
+
+Without hardware, use `--sim-combustion 1000ABCD`. Combustion, `--ble` and `--rtl433` can be given together (not tried together).
+
+In `probes.json`, map the numbers you want. The serial number is eight hex digits, upper case:
+
+```
+{"probes": [{"model": "Combustion", "id": "1000ABCD", "probe": 1, "probe_id": "combustion-1", "role": "meat"}]}
+```
+
+| `probe` | What it is |
+|---|---|
+| 1 | Core: the sensor the thermometer takes for the middle of the meat (T1 to T6) |
+| 2 | Ambient: the sensor it takes for the air (T5 to T8) |
+
+- **It measures one spot in the meat.** The surface sensor is not offered as a probe, because it would count as a second spot.
+  Before serving, check other spots with a separate thermometer.
+- **The thermometer picks the core sensor, and can change it in a cook.** The meat reading then steps to another depth:
+  - A step up can be marked as a moved probe. Its readings then do not count for the safe temperature until you check with a
+    separate thermometer.
+  - A step down after the safe temperature was reached does not take that message back. Check with a separate thermometer.
+- Each line in the raw log holds all eight sensors (`sensors_c`), the sensors picked for core, surface and ambient, and any sensor
+  the probe reports as too hot. The bridge also prints a too-hot sensor once.
+- **Ambient is the air right next to the meat**, which can be cooler than the oven. Use a separate oven probe if you have one.
+- **Instant Read sends no cook readings**, because only the tip is measured then.
+- **Battery:** the probe reports only "low" or not. The bridge prints "battery low" once; the Probes page shows no percent.
+- **Repeaters are not read** (the Display and the Booster pass on a probe's data). Keep the computer in range of the probe itself.
+- The warning for a silent Bluetooth probe in a cook also says to close the TempPro app. That does not apply here.
+- If no probe is heard for 60 s, the bridge starts the scan again and prints no reading meanwhile.
+
 ## Safe-write rule
 
 The bridge writes only the handshake, once per connection, and only to `fff1`. It never writes to the `fe59` service,
@@ -91,6 +134,7 @@ which looks like the maker's firmware update service: writing there puts the the
 
 ## Not tested yet
 
+- Any real Combustion probe, on any system.
 - A real TP930 from CI: it needs a Mac (or PC) with the thermometer.
 - A real TP930 on Windows, and the real `rtl_433` there.
 - Linux.
