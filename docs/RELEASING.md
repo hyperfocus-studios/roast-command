@@ -80,6 +80,13 @@ If a release turns out bad, run **Release yank** (see below). The fix is always 
    with no login, on purpose.
 7. **The four required checks** named in `release.yml` and `release-tag.yml` (`pytest (windows-latest)`,
    `pytest (ubuntu-latest)`, `unused and undefined names`, `browser smoke test`) must match the "Protect master" ruleset.
+8. **Announcements (optional).** `announce.yml` says when a release is published or drafted, when a release workflow
+   fails, and when a scheduled run (weekly backtest, image scan, CodeQL) fails. To get the lines in Discord, make a
+   server and a channel, then Channel settings > Integrations > Webhooks > New Webhook, and save its address as the
+   repository secret `DISCORD_WEBHOOK_URL` (a plain repository secret, not in `release-app`, because tag runs cannot
+   use an environment limited to `master`). Without the secret nothing is posted. A failed scheduled run also opens
+   one issue per workflow, assigned to both maintainers, and adds a comment to it on each new failure. The checklist
+   issue stays the record of a release.
 
 ## Rulesets
 
