@@ -35,7 +35,7 @@ It runs on your own computer. It shows a live dashboard on a TV or laptop, and a
 2. Stop the demo first (Ctrl+C in its terminal). A cook started in the demo runs at 60 times speed and is not kept with your cooks. Run `python -m roastcmd.server --open`. Start a real cook. Type in readings. If you have probes set up, add `--radio`.
 3. Debrief. Open Past cooks in the menu, or `/debrief.html` on the same address. Review the finished cook.
 4. Report what broke, confused you, or felt wrong. Small things count. Do not omit them.
-5. Optional: send the saved cook to [Contact]. `python -m roastcmd.archive export COOK_ID` writes it to one zip file; COOK_ID is at the end of its debrief page's address. The zip includes any notes you typed on the Past cooks page. It stays private unless you choose to send it. If you do, only the two maintainers see it. It is used only to improve the program. It is never published without asking you, and it is deleted if you ask.
+5. Optional: send the saved cook. Open it under Past cooks. Remove anything private from its notes and save them. Choose Download cook. Email the zip to roastcommand@gmail.com. Do not post it on GitHub, where anyone can see it. The zip leaves out the crew list and the raw radio log. It keeps the cook's name, your notes, any names in them, and the date and times you cooked. It stays private unless you choose to send it. If you do, only the two maintainers see it. It is used only to improve the program. It is never published without asking you, and it is deleted if you ask.
 
 **STANDING ORDER: SAFETY**
 

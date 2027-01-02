@@ -2,7 +2,7 @@
 
 ## Settled in the review of #201
 
-- **Sending a cook back:** `python -m roastcmd.archive export COOK_ID` makes a zip the guest sends to their contact. Leave off `--raw`: it adds every nearby thermometer the radio heard. The zip does include any notes typed on the past cooks page.
+- **Sending a cook back:** the guest opens the cook under Past cooks, taps Download cook, and emails the zip to roastcommand@gmail.com, the address in the FAQ. The button always leaves out the crew list and the raw radio log, which holds every nearby thermometer the radio heard. The notes and the cook's name stay in the zip, with any names typed there. The guest can edit the notes before downloading, but not the cook's name.
 - **Platforms:** cooked on Windows 11. The demo also ran on macOS (26.7, Python 3.14, on 2026-12-23) and should run on Linux. Live probes are tested on Windows only.
 - **Hardware:** guests bring their own. The first cook uses typed readings, so a thermometer is required and probes are not. The dongle is the NESDR Smart v5, the one we tested. No price is given.
 - **"GREETINGS."** stays.
