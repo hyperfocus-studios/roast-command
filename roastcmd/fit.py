@@ -9,7 +9,8 @@ Parameters (theta):
 
 Priors come from the roast measurements (geometry, start temp). Being a proper Gaussian
 MAP fit, the prior dominates when there are few/uninformative points (early on, the center
-barely moves) and the data dominate later. Uncertainty: Laplace approximation from the
+barely moves) and the data dominate later. The model's own error is taken to last (see
+MODEL_SD_C), so readings close together count as less than one each. Uncertainty: Laplace approximation from the
 Jacobian at the optimum, inflated by the reduced chi-square, sampled into an ensemble that
 is pushed through the simulator to get pull-time percentiles, plus a structural-error
 term that scales with the time remaining.
@@ -19,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
+from scipy.linalg import solve_triangular
 from scipy.optimize import least_squares
 
 from .physics import ThermalParams, f2c, simulate, temp_at, with_fit
@@ -31,6 +33,12 @@ PRIOR_SD_OVEN_AMB_C = 4 * 5 / 9  # ambient readings already set the offset
 NFIX = 4
 RHO_MAX = 0.75
 OBS_SD_C = 1.5 * 5 / 9          # 1.5 F: manual-entry noise + model misfit
+# The model's own error lasts: where the probe runs ahead of it, it still does so 5 minutes later. Counted as fresh evidence
+# in every bin, that error made the fit sure of a smaller, faster roast: on all seven logged roasts (5 cook days) the center
+# warmed 1 to 1.5 F ahead of the model 15-30 min in, and the forecast swung early. The size comes from that. 2 F does better
+# on those roasts but worse on simulated ones that stay wet (backtest --wet). The time hardly matters: 20 and 40 min score alike.
+MODEL_SD_C = 1.5 * 5 / 9
+MODEL_TAU_S = 40 * 60.0
 OUTLIER_SIGMA = 10.0             # ~8 F off the fitted curve
 FORGET_TAU_S: float | None = None  # exponential forgetting (s); tested 60-120 min: no gain
 BIN_S = 300.0                   # readings averaged into 5-minute bins per probe
@@ -96,6 +104,18 @@ def bin_readings(t_s: np.ndarray, temp_c: np.ndarray, width: float = BIN_S) -> t
     return tb, yb
 
 
+def _whitener(t_s: list[np.ndarray], sds: list[np.ndarray]) -> list[np.ndarray]:
+    """Per probe, the matrix that turns its residuals (deg C) into independent ones of size 1: reading noise ``sds``, plus
+    a model error of MODEL_SD_C that fades over MODEL_TAU_S. Each probe gets its own, though a wrong size or surface heat
+    shifts them all, so a second probe still counts for a little too much."""
+    out = []
+    for t, sd in zip(t_s, sds):
+        cov = MODEL_SD_C ** 2 * np.exp(-np.abs(t[:, None] - t[None, :]) / MODEL_TAU_S) + np.diag(sd ** 2)
+        # not np.linalg.inv: past about 100 bins (8 h) its threads made a forecast take a second on Windows
+        out.append(solve_triangular(np.linalg.cholesky(cov), np.eye(len(t)), lower=True))
+    return out
+
+
 class Fitter:
     def __init__(self, base: ThermalParams, dt: float = 60.0):
         self.base = base
@@ -131,11 +151,16 @@ class Fitter:
                 return [np.full(len(t), OBS_SD_C) for t in obs.t_s]
             return [OBS_SD_C * np.sqrt(1.0 + ((last - t) / FORGET_TAU_S) ** 2) for t in obs.t_s]
 
-        sds = obs_sd()
+        white = _whitener(obs.t_s, obs_sd())
+
+        def misfit(th):
+            """How far each reading is from the curve, in units of the reading noise."""
+            m = self.model_at(th, air, obs)
+            return np.concatenate([(y - mm) / s_ for y, mm, s_ in zip(obs.temp_c, m, obs_sd())])
 
         def resid(th):
             m = self.model_at(th, air, obs)
-            r_data = np.concatenate([(y - mm) / s_ for y, mm, s_ in zip(obs.temp_c, m, sds)]) if P else np.zeros(0)
+            r_data = np.concatenate([w @ (y - mm) for y, mm, w in zip(obs.temp_c, m, white)]) if P else np.zeros(0)
             return np.concatenate((r_data, (th - mu) / sd))
 
         def jac(th):
@@ -164,20 +189,20 @@ class Fitter:
                             x_scale=sd, jac=jac, max_nfev=60)
         n = obs.n
         # gross-outlier rejection (typos, probe pulled out): drop and refit once
-        bad = np.abs(sol.fun[:n]) > OUTLIER_SIGMA
+        bad = np.abs(misfit(sol.x)) > OUTLIER_SIGMA
         if n >= 4 and bad.any() and bad.sum() <= max(1, n // 4):
             keep = ~bad
             splits = np.cumsum([len(t) for t in obs.t_s])[:-1]
             km = np.split(keep, splits)
             obs = Obs(obs.probe_ids, [t[k] for t, k in zip(obs.t_s, km)], [y[k] for y, k in zip(obs.temp_c, km)])
             P = len(obs.probe_ids)
-            sds = obs_sd()
+            white = _whitener(obs.t_s, obs_sd())
             sol = least_squares(resid, sol.x, bounds=(lo, hi), loss="soft_l1", f_scale=2.5,
                                 x_scale=sd, jac=jac, max_nfev=60)
             n = obs.n
         J = sol.jac
-        rd = sol.fun[:n]
-        chi2_red = float(np.sum(rd ** 2) / max(1, n - 1)) if n > 2 else 1.0
+        # The plain misfit, not the one weighed for a lasting error: readings that contradict the model must widen the range.
+        chi2_red = float(np.sum(misfit(sol.x) ** 2) / max(1, n - 1)) if n > 2 else 1.0
         try:
             cov = np.linalg.inv(J.T @ J)
         except np.linalg.LinAlgError:

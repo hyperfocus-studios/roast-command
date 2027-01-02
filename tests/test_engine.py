@@ -96,6 +96,53 @@ def test_fit_moves_a_parameter_that_starts_near_zero():
     assert np.exp(fit.theta[1]) > 1.15
 
 
+def test_a_probe_a_little_ahead_of_the_model_early_does_not_shrink_the_roast(monkeypatch):
+    # On every logged roast the center ran 1 to 1.5 F ahead of the model 15-30 min in, then came back to it. Taken for
+    # a smaller roast, that made the forecast swing early.
+    import roastcmd.fit as F
+    base = default_params(ROAST)
+    air = np.full(240, f2c(200.0))
+    t_s = np.arange(0, 40, 5) * 60.0
+    truth = temp_at(simulate(base, f2c(40.0), air), 0.0)
+    ahead = 1.3 * 5 / 9 * np.exp(-((t_s / 60 - 25) / 12) ** 2)
+    obs = F.Obs(["m1"], [t_s], [np.interp(t_s, np.arange(241) * 60.0, truth) + ahead])
+
+    def off():
+        fit = F.Fitter(base).fit(obs, air, f2c(40.0), 1.5 * 5 / 9)
+        return abs(fit.theta[0]), np.sqrt(fit.cov[0, 0])
+    size, sd = off()
+    monkeypatch.setattr(F, "MODEL_SD_C", 1e-6)     # each bin as fresh evidence, as before
+    size_before, sd_before = off()
+    assert size < 0.7 * size_before and sd > sd_before
+
+
+def test_a_long_cook_with_two_probes_is_fitted_quickly():
+    import time
+
+    import roastcmd.fit as F
+    t_s = np.arange(0, 14 * 60, 5) * 60.0
+    F._whitener([t_s] * 2, [np.full(len(t_s), F.OBS_SD_C)] * 2)
+    a = time.perf_counter()
+    white = F._whitener([t_s] * 2, [np.full(len(t_s), F.OBS_SD_C)] * 2)
+    assert time.perf_counter() - a < 0.1      # 0.9 s with np.linalg.inv on the Windows PC it was found on
+    cov = np.linalg.inv(white[0].T @ white[0])
+    assert np.sqrt(cov[0, 0]) == pytest.approx(np.hypot(F.OBS_SD_C, F.MODEL_SD_C))
+
+
+def test_readings_that_contradict_the_model_widen_the_range():
+    import roastcmd.fit as F
+    base = default_params(ROAST)
+    air = np.full(240, f2c(200.0))
+    t_s = np.arange(0, 120, 5) * 60.0
+    truth = np.interp(t_s, np.arange(241) * 60.0, temp_at(simulate(base, f2c(40.0), air), 0.0))
+
+    def sd(y):
+        return np.sqrt(F.Fitter(base).fit(F.Obs(["m1"], [t_s], [y]), air, f2c(40.0), 1.5 * 5 / 9).cov[0, 0])
+    moved = truth.copy()
+    moved[-10:] -= 22 * 5 / 9
+    assert sd(moved) > 2.5 * sd(truth)
+
+
 @pytest.mark.scenario(166)
 def test_engine_converges_and_is_fast():
     import time
