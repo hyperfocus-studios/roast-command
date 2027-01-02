@@ -63,10 +63,19 @@ other web sites (it checks the `Host` and `Origin` headers; see
 
 ### Self-host it
 
-To leave it running on a home server, there is a Dockerfile and `compose.yaml`: in a checkout run
-`docker compose up -d --build`, and see [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for the control key, time zone,
-backups and updating. Docker support is experimental. From v0.2.1 each release also publishes an image to
-`ghcr.io/hyperfocus-studios/roast-command`, which `compose.yaml` names; before that, you build it yourself. How releases
+To leave it running on a home server, in an empty folder:
+
+```
+curl -LO https://github.com/hyperfocus-studios/roast-command/releases/latest/download/compose.yaml
+curl -LO https://github.com/hyperfocus-studios/roast-command/releases/latest/download/example.env
+cp example.env .env        # set ROAST_KEY (openssl rand -hex 16) and TZ
+docker compose up -d
+```
+
+Then open <http://localhost:8433/>. That runs the published image (amd64 and arm64, from `ghcr.io/hyperfocus-studios/roast-command`);
+it is checked on a clean machine before each release. It shows the dashboard with typed readings; live radio probes need the
+Python install on a Linux host. To use it from your phone, and for the control key, time zone, backups and updating, see
+[docs/SELF_HOSTING.md](docs/SELF_HOSTING.md). In a checkout, `docker compose up -d --build` builds from the folder. How releases
 are made: [docs/RELEASING.md](docs/RELEASING.md).
 
 ### Probe hardware

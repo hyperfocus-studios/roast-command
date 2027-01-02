@@ -4,16 +4,20 @@ Run it on a home server, a NAS or a spare PC so the dashboard is always there. T
 Python. Roast Command speaks plain HTTP and is meant for your home network, so keep it off the internet
 (see "Network and TLS").
 
-**Docker support is experimental in this release.** It works in the tests listed at the end, but it has had
-little use. From v0.2.1 on, each release also publishes an image to `ghcr.io/hyperfocus-studios/roast-command`
-(amd64 and arm64). The quickstart below runs that image; the checkout steps build from your folder instead.
+Docker is the easiest way to run it. Each release publishes an image to `ghcr.io/hyperfocus-studios/roast-command`
+(amd64 and arm64), and checks it by pulling it with no login on a clean machine and running the checks listed at the
+end. The image runs the dashboard with typed readings, and the demo. Live radio probes need the Python install on a Linux
+host, because the image has no `rtl_433` (see "The live radio"). The quickstart below runs the published image; the
+checkout steps build from your folder instead.
 
 ## With Docker (compose)
 
-**Quickest, from a release (no clone).** Download `compose.yaml` and `example.env` from the
-[latest release](https://github.com/hyperfocus-studios/roast-command/releases/latest) into an empty folder, then:
+**Quickest, from a release (no clone).** In an empty folder (the two files are attached to every
+[release](https://github.com/hyperfocus-studios/roast-command/releases/latest)):
 
 ```
+curl -LO https://github.com/hyperfocus-studios/roast-command/releases/latest/download/compose.yaml
+curl -LO https://github.com/hyperfocus-studios/roast-command/releases/latest/download/example.env
 cp example.env .env        # then edit ROAST_KEY and TZ in .env
 docker compose up -d
 ```
@@ -21,7 +25,7 @@ docker compose up -d
 Put the output of `openssl rand -hex 16` in `ROAST_KEY`. If you leave it empty, the key changes on every restart
 and the bookmark on your phone stops working.
 
-This runs the published image (published images start with v0.2.1). Open <http://localhost:8433/> to watch. To
+This runs the published image. Open <http://localhost:8433/> to watch. To
 start a cook, open `http://localhost:8433/?key=<your ROAST_KEY>`: the plain address is view-only.
 
 **From a checkout** (to run the code in the folder):
@@ -271,7 +275,10 @@ Reading the probes needs an RTL-SDR dongle and `rtl_433` (`docs/RADIO_SETUP.md`)
 
 ## What is and is not tested
 
-Tested: the image builds, starts as a non-root user, passes its health check, serves the pages, runs the demo,
+Every release is checked by Release verify before anyone is told to use it: it pulls the published image with no login on a
+clean runner, checks that both platforms and the right tags are there, scans it, and runs the list below (health check and
+non-root user, the pages, the refusals, a cook that survives a restart, export, a volume backup, the demo, the compose file
+and a `./data` folder). That runs the amd64 image only. By hand, earlier: the image builds, starts as a non-root user, passes its health check, serves the pages, runs the demo,
 and keeps cooks across a container restart (done with Docker 29 on macOS). The published v0.2.2 image on a Linux
 server (amd64): start-up, typed cooks, restart and resume, export, the volume backup, the compose file with
 `ROAST_ALLOWED_HOSTS`, a bind-mounted data folder, and the first-run steps above as written. An upgrade from a volume
