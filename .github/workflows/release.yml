@@ -265,6 +265,9 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.ref_name }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      RELEASE_RESULT: ${{ needs.release.result }}
+      IMAGE_RESULT: ${{ needs.image.result }}
+      VERIFY_RESULT: ${{ needs.verify.result }}
     steps:
       - name: Say on the checklist issue that Release failed
         shell: bash
@@ -275,9 +278,16 @@ jobs:
           number="$(gh issue list --state open --limit 100 --json number,title \
             --jq "[.[] | select(.title == \"Release $version\" or .title == \"Hotfix $version\")][0].number // empty")"
           [ -n "$number" ] || { echo "::error::Release failed on $TAG and there is no open checklist issue to say so on."; exit 0; }
-          if [ -n "${BASH_REMATCH[2]}" ]; then
-            fix="Fix it on master, copy the fix to the branch with \`git cherry-pick -x\` and tag the next candidate."
+          bad() { [ "$1" = failure ] || [ "$1" = cancelled ]; }
+          if bad "$RELEASE_RESULT" || bad "$IMAGE_RESULT"; then
+            # the release or the image is not there (or not whole): there may be nothing for Release verify to check
+            if [ -n "${BASH_REMATCH[2]}" ]; then
+              fix="Fix it on master, copy the fix to the branch with \`git cherry-pick -x\` and tag the next candidate."
+            else
+              fix="The tag \`$TAG\` exists and is never moved. If the cause was not in the code (a runner or a registry error), re-run the failed jobs of that run. Otherwise run **Release yank** on \`$TAG\`, then **Release hotfix start**. If Release yank refuses because the release or the image does not exist, Release stopped before it moved any image tag: go straight to **Release hotfix start**."
+            fi
+            gh issue comment "$number" --body "The Release workflow **failed or was cancelled** (a job may have run out of time) on \`$TAG\`: $RUN_URL. Release verify did not start. $fix"
           else
-            fix="The tag \`$TAG\` exists and is never moved. If the cause was not in the code (a runner or a registry error), re-run the failed jobs of that run. Otherwise run **Release yank** on \`$TAG\`, then **Release hotfix start**. If Release yank refuses because the release or the image does not exist, Release stopped before it moved any image tag: go straight to **Release hotfix start**."
+            # only the last job failed: the release and the image were made, and nothing says the candidate is bad
+            gh issue comment "$number" --body "The Release workflow made the release and the image for \`$TAG\`, but its last job, the one that starts Release verify, failed or was cancelled: $RUN_URL. Start **Release verify** by hand with the tag \`$TAG\` (Actions > Release verify > Run workflow), or re-run the failed job of that run. Nothing here says the candidate is bad."
           fi
-          gh issue comment "$number" --body "The Release workflow **failed or was cancelled** (a job may have run out of time) on \`$TAG\`: $RUN_URL. Release verify may not have started: look at its runs, and start it by hand for \`$TAG\` if it did not. $fix"
