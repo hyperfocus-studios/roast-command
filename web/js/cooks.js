@@ -4,6 +4,7 @@
 import { KEY, FIXTURE, getOverview } from './state.js';
 import { resumeCook, closeCook, assignProbe, relinkQuestions, relinkButtons, bindRelinkButtons } from './commands.js';
 import { phonePanelHtml, isFullscreen, onFullscreenChange } from './phone-link.js';
+import { carveCheck, oneSpot } from './words.js';
 import { pullTemp, T, $, esc, ampm, f0, f1, PHASE_NAME, withKey, cookLabel, pastPull, checkFirst } from './util.js';
 
 const POLL_MS = 5000;
@@ -25,6 +26,8 @@ const silentLine = p => {
   const min = p.last_seen ? Math.round((T(ov.now) - T(p.last_seen)) / 60000) : null;
   return `Check the meat at ${p.label || p.probe_id} with a thermometer and enter reading. ` + (min == null || p.last_temp_f == null ? 'No reading yet.' : `No reading for ${min} min. Last ${f1(p.last_temp_f)}°F.`);
 };
+// The safe temperature was reached, but maybe at one spot only: what the dashboard and the phone say about the other one.
+const spotLine = c => !c.one_spot ? '' : c.phase === 'done' ? oneSpot(c.one_spot) : carveCheck(c.profile.safe_spot, c.profile.safe_temp_f, c.profile.safe_two_spots);
 const nameOf = id => { const c = (ov?.cooks || []).find(x => x.cook_id === id); return c ? c.name || cookLabel(id) || id : cookLabel(id) || id; };
 const cookLink = (page, id) => withKey(page + '?cook=' + encodeURIComponent(id));
 
@@ -96,7 +99,7 @@ function renderCards(can) {
         ${stat(c.phase === 'done' ? (check ? MARKED : 'Served') : 'Roast ready', ampm(T(c.dinner_ready_time)), '')}
       </div>
       <div class="status ${st ? st[1] : ''}">${pastPull(due) || (st ? esc(st[0]) : 'No forecast yet')}</div>
-      ${[c.unsafe_note, ...(c.silent_meat || []).map(silentLine)].filter(Boolean).map(t => `<div class="note">${esc(t)}</div>`).join('')}
+      ${[c.unsafe_note, spotLine(c), ...(c.silent_meat || []).map(silentLine)].filter(Boolean).map(t => `<div class="note">${esc(t)}</div>`).join('')}
       <div class="pl">${probes ? 'Probes: ' + probes : 'No radio probes'}</div>
       ${actions}
       ${phoneFor === c.cook_id && !sure && !isFullscreen() && !narrow() ? `<div class="rc-qr-panel" role="group" aria-label="Open on phone">${phonePanelHtml({ cookId: c.cook_id, cookName: c.name, can, key: KEY, href: cookLink('phone.html', c.cook_id) })}</div>` : ''}

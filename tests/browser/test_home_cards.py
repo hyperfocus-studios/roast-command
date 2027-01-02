@@ -56,6 +56,16 @@ def test_a_done_cook_with_nothing_to_check_keeps_its_card(browser, site, w, h, p
     page.close()
 
 
+@pytest.mark.parametrize("phase,says", [
+    ("rest", "Before carving, check the thickest breast and thigh with a thermometer you trust. Both must read 165°F or higher."),
+    ("done", "Only one spot may have been checked.")])
+def test_a_bird_read_at_one_spot_keeps_the_dashboards_words(browser, site, phase, says):   # noqa: F811
+    bird = {**CHICKEN, "safe_spot": "the thickest breast and thigh", "safe_two_spots": True}
+    page = _home(browser, site, 1280, 900, phase=phase, profile=bird, one_spot="maybe")
+    assert page.locator("article.card").first.locator(".note").all_inner_texts() == [says]
+    page.close()
+
+
 @SIZES
 def test_the_card_names_each_silent_meat_probe(browser, site, w, h):   # noqa: F811
     never = {"probe_id": "x", "label": "Meat <2>", "last_seen": None, "last_temp_f": None}

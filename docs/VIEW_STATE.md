@@ -94,6 +94,7 @@ closed. A page that gets either should let the person pick a cook (the overview)
       "profile": { /* as State.profile */ },
       "check_f": null,                // food safety: the safe temperature still to check for; see below. Null: nothing to check, which does not mean that the food is safe
       "unsafe_note": null,            // the text of the first `unsafe` note in the forecast, or null: always show it
+      "one_spot": null,               // after the pull, `prediction.fitted_params.one_spot`: say to check both spots, or once done that one was checked
       "silent_meat": [                // meat probes that `meat_f` leaves out because they are silent: say so, or [] (not typed-in ones)
         { "probe_id": "tp08s-2", "label": "Meat 2", "last_seen": "...", "last_temp_f": 71.0 } ],   // null, null: never heard
       "meat_f": 92.7,                 // coolest meat probe heard within 3 min, or null
@@ -117,8 +118,8 @@ A cook busy with a slow forecast answers with the numbers from its last overview
 
 `check_f` is `profile.safe_temp_f` from the pull on, in every phase, until `prediction.safety` is `"reached"`. With no forecast yet (after a restart) it is set too.
 While it is set, show "Check for N before carving" in place of `status`, and nothing that reads as finished or good: no green, no "Served", no results.
-It is null before the pull and for a cut with no safe temperature. `silent_meat` is `[]` before the roast is in, in the sear, and in the final rest
-or once done unless `check_f` is set: the probe is expected to be out then.
+It is null before the pull and for a cut with no safe temperature. `silent_meat` is `[]` before the roast is in and in the sear. After the pull
+it names a probe only while `check_f` is set. For a cut with no safe temperature it does until the sear, or until the end of a rest with no sear.
 
 ## Transport
 

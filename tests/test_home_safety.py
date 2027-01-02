@@ -125,6 +125,50 @@ def test_a_probe_that_went_silent_below_the_safe_temperature_keeps_the_check(liv
     assert now["check_f"] == 165 and [p["probe_id"] for p in now["silent_meat"]] == ["rib-2"]
 
 
+@pytest.mark.parametrize("cut,checks,note,spot", [
+    ("chicken", [(2, 170)], None, "maybe"),                   # one check settles it, but does not say which spot it read
+    ("chicken", [(2, 158)], "NOT SAFE YET", None), ("chicken", [], "NOT SAFE YET", None)])
+def test_a_hand_check_that_settles_a_silent_probe_ends_its_line(live, cut, checks, note, spot):
+    c, hub = live
+    cid = start(c, hub, cut)
+    hear(hub, cid, "rib-1", (80, 66), (40, 120), (13, 155), (4, 166), (0, 168))
+    hear(hub, cid, "rib-2", (80, 60), (50, 90), (35, 110))
+    assert [p["probe_id"] for p in card(c, cid)["silent_meat"]] == ["rib-2"]      # never dropped before the pull
+    mark(c, hub, cid, "pull", 5)
+    for ago, f in checks:
+        hub.find(cid).ingest_reading(Reading(hub.now() - timedelta(minutes=ago), "manual-meat-1", ProbeRole.MEAT, f, "manual"))
+    for phase in ("rest", "done"):
+        if phase == "done":
+            mark(c, hub, cid, "done")
+        hub.find(cid).predict()
+        now = settled(c, hub, cid, phase)
+        assert (now["unsafe_note"] or "").startswith(note or "") and (now["check_f"] is None) == (note is None), now
+        assert now["one_spot"] == spot and [p["probe_id"] for p in now["silent_meat"]] == (["rib-2"] if note else [])
+
+
+def test_probes_that_go_silent_after_the_safe_temperature_are_not_named(live):
+    c, hub = live
+    cid = start(c, hub, "pork")
+    for pid in ("rib-1", "rib-2"):
+        hear(hub, cid, pid, *WARM, (13, 146), (8, 150))
+    assert len(card(c, cid)["silent_meat"]) == 2              # before the pull they are
+    mark(c, hub, cid, "pull", 10)
+    now = settled(c, hub, cid, "rest")
+    assert (now["check_f"], now["one_spot"], now["silent_meat"]) == (None, None, [])
+
+
+@pytest.mark.parametrize("pulled_ago,named", [(5, 2), (95, 0)])
+def test_beef_with_no_sear_names_a_silent_probe_until_its_rest_is_over(live, pulled_ago, named):
+    c, hub = live
+    cid = start(c, hub, "beef")
+    hub.find(cid).eng.plan.sear_min = 0
+    for pid in ("rib-1", "rib-2"):
+        hear(hub, cid, pid, (98, 60), (96, 66))
+    mark(c, hub, cid, "pull", pulled_ago)
+    now = card(c, cid)
+    assert (now["phase"], len(now["silent_meat"])) == ("rest", named)
+
+
 def test_beef_marked_done_keeps_its_card_with_a_probe_out(live):
     c, hub = live
     cid = start(c, hub, "beef")
