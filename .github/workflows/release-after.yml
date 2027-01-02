@@ -127,12 +127,19 @@ jobs:
             [ -n "$reuse" ] || put compose.yaml compose.yaml "Point compose.yaml at the $COMPOSE image"
             changes="${changes:+$changes$'\n'}- \`compose.yaml\` names the image \`:$COMPOSE\`, the release that is out."
           fi
+          # The checklist has a line for publishing the release. While the release is a draft, merging must not close it.
+          published=false
+          [ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null || true)" = false ] && published=true
           {
             echo "Opened by the Release after workflow, because $VERSION is released and Release verify passed on its image."
             echo
             echo "$changes"
             echo
-            [ -n "$NUMBER" ] && echo "Closes #$NUMBER"
+            if [ -n "$NUMBER" ] && [ "$published" = true ]; then
+              echo "Closes #$NUMBER"
+            elif [ -n "$NUMBER" ]; then
+              echo "Refs #$NUMBER. The release is still a draft, so merging this does not close the checklist issue: publish the release, then close it."
+            fi
             echo
             echo "No visible change."
           } > "$RUNNER_TEMP/pr.md"
@@ -156,9 +163,10 @@ jobs:
           echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
           # Merge it by itself once the required checks pass and the ruleset's approval is in. This needs Settings >
           # General > "Allow auto-merge"; without it the pull request is merged by hand, as before.
-          merge="Merging it closes this issue."
+          if [ "$published" = true ]; then closes="Merging closes this issue."; else closes="The release \`v$VERSION\` is still a **draft**, so merging does not close this issue: publish the release, then close it by hand."; fi
+          merge="$closes"
           if gh pr merge "$url" --auto --merge; then
-            merge="It is set to merge by itself once the checks pass and it has the approval the ruleset asks for; that approval is the one thing left to do. Merging closes this issue."
+            merge="It is set to merge by itself once the checks pass and it has the approval the ruleset asks for; that approval is the one thing left to do. $closes"
           else
             echo "::warning::could not turn on auto-merge (Settings > General > Allow auto-merge?). Merge $url by hand."
           fi
