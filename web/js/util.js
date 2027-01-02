@@ -112,9 +112,12 @@ export function warnNotes(notes, max) {
 
 // A cut with a safe minimum whose readings have not reached it (`prediction.safety`, which goes by
 // readings only), or whose plan may never get there. An expected peak never replaces the safe temperature while this is true.
+// A done cook whose forecast is missing (a restart) or still the one from before it was marked done is not confirmed either:
+// true until the next forecast.
 // A state from a server older than `safety` has only its "NOT SAFE" note.
 export const notYetSafe = st => st.prediction?.safety === 'not_yet'
-  || (st.prediction?.safety === undefined && !!st.profile?.safe_temp_f && noteList(st.prediction?.notes).some(n => n.unsafe));
+  || (st.prediction?.safety === undefined && !!st.profile?.safe_temp_f && noteList(st.prediction?.notes).some(n => n.unsafe))
+  || (st.phase === 'done' && !!st.profile?.safe_temp_f && (!st.prediction || st.prediction.safety === 'unknown'));
 
 // How the roast rests, for use after "rest" or "resting" (plans without the field rest uncovered).
 export const restStyle = plan => plan.rest_uncovered === false ? 'tented with foil' : 'uncovered';

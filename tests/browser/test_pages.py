@@ -1154,6 +1154,19 @@ def test_a_done_bird_read_at_one_spot_says_so(browser, site, page_name, w, h, do
     page.close()
 
 
+def _typed_cook(post, profile, readings):
+    """(cook id, send(cmd, t, **args), ago(minutes)) for a cook that went in 100 min ago, with readings typed every 20 min."""
+    now = datetime.now(timezone.utc)
+    ago = lambda m: (now - timedelta(minutes=m)).isoformat()
+    cook = post("/api/cook", {"roast": {"weight_lb": 4.5, "length_in": 9, "girth_in": 15, "start_temp_f": 40}, "label": "done", "probes": [],
+                              "plan": {"profile": profile, "dinner_time": (now + timedelta(hours=1)).isoformat()}})["cook_id"]
+    send = lambda cmd, t=None, **args: post(f"/api/cooks/{cook}/command", {"cmd": cmd, "args": args, "t": t})
+    send("in", ago(100))
+    for i, f in enumerate(readings):
+        send("reading", ago(80 - 20 * i), probe="m", temp_f=f)
+    return cook, send, ago
+
+
 @pytest.mark.parametrize("profile,readings,last,says", [
     ("roast-chicken", (66, 83, 102, 117), 151, "Check for 165°F before carving"),
     ("roast-chicken", (), None, "Check for 165°F before carving"),          # no reading at all
@@ -1164,14 +1177,7 @@ def test_a_done_bird_read_at_one_spot_says_so(browser, site, page_name, w, h, do
 ], ids=["chicken-unsafe", "chicken-no-reading", "chicken-one-spot", "pork-unsafe", "pork-safe", "beef"])
 def test_the_top_card_of_a_done_cook_says_the_same_on_the_phone_and_the_dashboard(browser, live, profile, readings, last, says):   # #694
     base, _, post = live
-    now = datetime.now(timezone.utc)
-    ago = lambda m: (now - timedelta(minutes=m)).isoformat()
-    cook = post("/api/cook", {"roast": {"weight_lb": 4.5, "length_in": 9, "girth_in": 15, "start_temp_f": 40}, "label": "done", "probes": [],
-                              "plan": {"profile": profile, "dinner_time": (now + timedelta(hours=1)).isoformat()}})["cook_id"]
-    send = lambda cmd, t=None, **args: post(f"/api/cooks/{cook}/command", {"cmd": cmd, "args": args, "t": t})
-    send("in", ago(100))
-    for i, f in enumerate(readings):
-        send("reading", ago(80 - 20 * i), probe="m", temp_f=f)
+    cook, send, ago = _typed_cook(post, profile, readings)
     send("pull", ago(3))
     if last is not None:
         send("reading", ago(1), probe="m", temp_f=last)
@@ -1185,6 +1191,63 @@ def test_the_top_card_of_a_done_cook_says_the_same_on_the_phone_and_the_dashboar
         if says.startswith("Check"):
             assert "Carve and" not in page.inner_text("body"), name
         page.close()
+
+
+CHECK_145 = "Check for 145°F before carving"
+
+
+@pytest.mark.parametrize("page_name,w,h", [("", 1512, 860), ("phone.html", 390, 844)])
+@pytest.mark.parametrize("why,profile,last,first,then", [
+    ("restart", "pork-loin", 130, CHECK_145, CHECK_145),
+    ("restart", "pork-loin", 150, CHECK_145, "Carve and enjoy"),            # already safe: the check goes by itself
+    ("restart", "top-loin-low-slow", 125, "Carve and enjoy", "Carve and enjoy"),
+    ("no pull", "pork-loin", 130, CHECK_145, CHECK_145),
+    ("no pull", "pork-loin", 150, CHECK_145, "Carve and enjoy"),
+], ids=["restart-unsafe", "restart-safe", "restart-beef", "no-pull-unsafe", "no-pull-safe"])
+def test_a_done_cook_says_to_check_until_its_next_forecast(browser, live, monkeypatch, page_name, w, h, why, profile, last, first, then):   # #694
+    base, hub, post = live
+    cook, send, ago = _typed_cook(post, profile, (66, 83, 102, 117))
+
+    def forecast(ok):
+        end = time.monotonic() + 30
+        while not ((p := hub.state(False, cook)["prediction"]) and ok(p)) or hub.slots[cook].predicting:
+            assert time.monotonic() < end, p
+            time.sleep(0.05)
+
+    if why == "restart":
+        send("pull", ago(3))
+    send("reading", ago(1), probe="m", temp_f=last)
+    if why == "restart":
+        send("done")
+        forecast(lambda p: p["fitted_params"].get("phase") == "done")
+    else:
+        forecast(lambda p: p["safety"] == "unknown")
+    due = hub._predict_due
+    monkeypatch.setattr(hub, "_predict_due", lambda sl: False)              # hold the next forecast back
+    if why == "restart":
+        post(f"/api/cooks/{cook}/close", {})
+        post("/api/cook/resume", {"cook_id": cook})
+        assert hub.state(False, cook)["prediction"] is None
+    else:
+        send("done")
+        assert hub.state(False, cook)["prediction"]["safety"] == "unknown"
+    page = browser.new_page(viewport={"width": w, "height": h})
+    page.goto(f"{base}/{page_name}?cook={cook}")
+    page.wait_for_function("document.querySelector('#count').textContent === 'DONE'")
+    card = "#pa" if page_name else "#pullat"
+    warned = lambda: page.locator(".banner-alarm").count() or "not safe yet" in page.inner_text(".banners")   # only the forecast may warn
+    assert page.inner_text(card).startswith(first) and not warned()
+    if first == CHECK_145:
+        assert "Carve and" not in page.inner_text("body") and not page.locator("#resBtn").is_visible()
+    monkeypatch.setattr(hub, "_predict_due", due)
+    forecast(lambda p: p["fitted_params"].get("phase") == "done")
+    page.wait_for_function("([c, t]) => document.querySelector(c).textContent.startsWith(t)", arg=[card, then])
+    if then == CHECK_145:
+        page.wait_for_selector(".banner-warn:has-text('not safe yet')")
+    else:
+        page.wait_for_selector("#resBtn:visible")
+        assert "Check for" not in page.inner_text("body") and not warned()
+    page.close()
 
 
 @pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
