@@ -1246,7 +1246,8 @@ def test_a_done_cook_says_to_check_until_its_next_forecast(browser, live, monkey
         page.wait_for_selector(".banner-warn:has-text('not safe yet')")
     else:
         page.wait_for_selector("#resBtn:visible")
-        assert "Check for" not in page.inner_text("body") and not warned()
+        page.wait_for_function("!document.body.innerText.includes('Check for')")   # the menu asks the server by itself, so it clears a little later
+        assert not warned()
     page.close()
 
 
