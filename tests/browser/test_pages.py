@@ -297,7 +297,42 @@ def _chicken() -> dict:
                   oven_setpoint_f=425.0)
 
 
+def _step(st: dict) -> dict | None:
+    """State `step` as the server works it out for `st` (roastcmd/steps.py), with the oven answer and the safe temperature `st` has."""
+    from types import SimpleNamespace
+
+    from roastcmd.engine import CookEngine
+    from roastcmd.models import Phase, PhaseEvent
+    from roastcmd.server.app import jsonable
+    from roastcmd.steps import current_step
+    from roastcmd.store import plan_from_dict, roast_from_dict
+    if not st.get("cook_id") or not st.get("roast"):
+        return None
+    time = lambda s: s and datetime.fromisoformat(s)   # noqa: E731
+    profile, now = st.get("profile") or {}, time(st["now"])
+    cut = {(145.0, False): "pork_loin", (165.0, True): "chicken"}.get((profile.get("safe_temp_f"), bool(profile.get("safe_two_spots"))), "prime_rib")
+    eng = CookEngine(roast_from_dict({**st["roast"], "cut": cut, "girth_in": st["roast"]["girth_in"] or 20.0}), plan_from_dict(st["plan"]))
+    for e in st["events"]:
+        eng.add_event(PhaseEvent(time(e["t"]), Phase(e["phase"]), e["oven_setpoint_f"], e["note"] or ""))
+    eng.phase_at = lambda t: Phase(st["phase"])   # tests set the phase without always marking it
+    if Phase(st["phase"]) == Phase.REST and eng.phase_start(Phase.REST) is None:
+        eng.add_event(PhaseEvent(now, Phase.REST))
+    if ro := st.get("rest_oven"):
+        pull = eng.phase_start(Phase.REST)
+        end = time(ro.get("rest_end")) or eng.rest_end(pull)
+        answer = {"heat_at": None, "oven_f": None, "tent": False, "cool": False, **ro, "rest_end": end}
+        answer["heat_at"] = time(answer["heat_at"])
+        eng.rest_end = lambda pull, assume_pulled=False: end
+        eng.rest_oven = lambda now, then=None: {**answer, "rest_over": answer["rest_over"] or (then is not None and then > now)}
+    p = st.get("prediction")
+    pred = p and SimpleNamespace(pull_time=time(p["pull_time"]), safety=p.get("safety"),
+                                 fitted_params={**p["fitted_params"], "peak_temp_f": st.get("peak_temp_f")})
+    return json.loads(json.dumps(jsonable(current_step(eng, now, pred))))
+
+
 def _open_state(browser, site, page_name, w, h, state, button):
+    if "step" in state:
+        state = {**state, "step": _step(state)}
     page = browser.new_page(viewport={"width": w, "height": h}, timezone_id="America/Los_Angeles")
     page.route("**/fixtures/state.json", lambda r: r.fulfill(json=state))
     page.goto(f"{site}/{page_name}?fixture=1")
@@ -306,16 +341,22 @@ def _open_state(browser, site, page_name, w, h, state, button):
     return page
 
 
-def _change(page, js: str) -> None:
+def _change(page, js: str, step: bool = True) -> None:
     """Change the state in the page (`st`) and tell the subscribers, as a pushed state update does. Returns once the page
     has drawn it: the pages draw in the next animation frame, which can take longer than a fixed pause while the 3D
-    model loads (#311). A frame's callbacks run in the order they were asked for, so the one here runs after the page's."""
-    page.evaluate("""async js => {
+    model loads (#311). A frame's callbacks run in the order they were asked for, so the one here runs after the page's.
+    `step`: also send the step the server works out for the changed state; False for a test that sets its own, or none."""
+    st = page.evaluate("""async js => {
+        const { store } = await import('/js/state.js'), st = store.view.state;
+        new Function('st', js)(st);
+        return 'step' in st ? { ...st, readings: [] } : null;
+    }""", js)
+    page.evaluate("""async step => {
         const { store, localNotice } = await import('/js/state.js');
-        new Function('st', js)(store.view.state);
+        if (step !== undefined && step !== null) store.view.state.step = step;
         localNotice('info', 'changed');
         await new Promise(drawn => requestAnimationFrame(drawn));
-    }""", js)
+    }""", _step(st) if step and st else None)
     page.wait_for_timeout(150)   # for what follows the drawing, such as a dialog that closes
 
 
@@ -612,7 +653,7 @@ def test_an_expected_peak_says_when_it_leaves_out_the_sear(browser, site, page_n
     assert peak in text() and "without the sear" not in text()
     if phone:
         assert "Expected peak if left to rest: 128.2°F." in text()
-        _change(page, "st.schedule.find(s => s.phase === 'sear').estimated = false")   # served after the sear
+        _change(page, "st.events.splice(-1, 0, {...st.events.at(-1), phase: 'sear'}); st.schedule.find(s => s.phase === 'sear').estimated = false")   # served after the sear
         assert "Expected peak if left to rest: 128.2°F without the sear." in text()
     _change(page, "st.phase = 'rest'; st.plan.sear_min = 0; st.events = st.events.filter(e => e.phase !== 'done')")
     assert peak in text() and "without the sear" not in text()
@@ -940,12 +981,9 @@ def test_a_repeated_pull_alarm_comes_back_until_it_is_silenced(browser, site):  
 @pytest.mark.parametrize("page_name,status,sub", [("index.html", "#status", "#pullat"), ("phone.html", "#st", "#pa")])
 def test_an_overdue_pull_says_so_and_never_on_track(browser, site, page_name, status, sub):   # #195, #196
     page, problems = _open(browser, site, page_name, 1280 if page_name == "index.html" else 390, 844)
-    page.evaluate("""async () => {
-      const s = await import('/js/state.js'), P = s.store.view.state.prediction;
+    _change(page, """const P = st.prediction;
       Object.assign(P, { status: 'behind', minutes_vs_target: null, recommendation: null, notes: [{ code: 'pull-estimate', level: 'alarm', unsafe: false, text: 'CHECK NOW: no meat reading for 20 min.' }] });
-      P.fitted_params.pull_due = { reading: false, estimated: true, past_f: 7.6, estimate_f: 125.6, read_f: 112, read_min: 20, since: P.computed_at, well_past: true };
-      s.localNotice('info', 'poke');
-    }""")
+      P.fitted_params.pull_due = { reading: false, estimated: true, past_f: 7.6, estimate_f: 125.6, read_f: 112, read_min: 20, since: P.computed_at, well_past: true };""")
     page.wait_for_function("s => document.querySelector(s).textContent.includes('Past the pull by an estimated 8°F')", arg=status)
     assert "Due since" in page.inner_text(sub) and "(estimated)" in page.inner_text(sub)
     assert "Pull is due" in page.locator("#countL").text_content()
@@ -972,6 +1010,7 @@ def test_the_countdown_reaches_zero_with_the_pull_alarm(browser, site, page_name
           const s = await import('/js/state.js'), v = s.store.view, P = v.state.prediction;
           P.pull_time = new Date(v.now() + left * 1000).toISOString();
           P.fitted_params.pull_due = due;
+          Object.assign(v.state.step, { ends_at: P.pull_time, label: due && !due.doubt ? 'Pull from oven now' : 'Pull from oven in' });
           s.localNotice('info', 'poke');
         }""", [left_s, due])
         page.wait_for_timeout(1300)
@@ -1165,7 +1204,7 @@ def test_the_safety_examples_say_the_same_from_a_server_older_than_the_fields(br
         if old:
             del st["prediction"]["safety"]
             st["prediction"]["notes"] = [n["text"] for n in st["prediction"]["notes"]]
-            del st["alerts"], st["alerts_rev"]
+            del st["alerts"], st["alerts_rev"], st["step"]
         page = _open_state(browser, site, page_name, w, h, st, ".planline")
         up = st.get("alerts", [])                          # "Rest is over" in the second example: its banner lies over the plan line
         assert page.locator(".banner .banner-text").all_inner_texts() == [a["text"] for a in up]
@@ -6756,7 +6795,8 @@ def test_the_rest_text_goes_by_the_engines_oven_answer(browser, site, page_name,
     assert "keep oven heating to 500°f" in t.lower() and (not phone or "If it has stopped climbing, take meat probe out" in t) and "rest is over" in t.lower() and "ends in" not in t.lower()
     t = text(10, step="heating", marked=True)
     assert "keep oven heating to 500°f" in t.lower() and "is over" not in t
-    t = text(10)                                              # a server that does not send the field: the plan's advice
+    _change(page, "st.plan.dinner_time = null;")
+    t = text(10)                                              # no oven answer from the test: the engine's own, with no reading
     assert "preheat now" in t.lower() and (not phone or "Heat oven to 550°F" in t) and "undefined" not in t and "NaN" not in t
     if phone:
         assert "Before carving, check the thickest part with a thermometer you trust. It must read 145°F or higher." in t
@@ -6816,8 +6856,8 @@ def test_the_phone_tells_a_chicken_cook_to_check_both_spots_and_what_to_do_if_it
     line = ("Leave meat probe in. Before carving, check the thickest breast and thigh with a thermometer you trust. "
             "Both must read 165°F or higher. If the temperature stops rising before that, put the roast back in the oven.")
     assert line in page.inner_text("#rec")
-    _change(page, "st.profile.safe_spot = 'the thickest part'; st.profile.safe_two_spots = false;")
-    assert "check the thickest part with a thermometer you trust. It must read 165°F" in page.inner_text("#rec")
+    _change(page, "Object.assign(st.profile, {safe_temp_f: 145, safe_spot: 'the thickest part', safe_two_spots: false});")
+    assert "check the thickest part with a thermometer you trust. It must read 145°F" in page.inner_text("#rec")
     page.close()
 
 
@@ -6836,7 +6876,7 @@ def test_the_phone_hides_a_step_only_when_this_cooks_own_alarm_gives_it(browser,
 
 def test_the_phone_preheat_advice_says_the_safe_temperature_like_the_rest(browser, site):   # #324
     page = _open_state(browser, site, "phone.html", 390, 844, _state(profile={"safe_temp_f": 145.0, "safe_spot": "the thickest part"}), "#rec")
-    for ro in ("step: 'heating', marked: true, rest_over: false, target_f: 450, oven_f: 300", None):   # None: an older server
+    for ro in ("step: 'heating', marked: true, rest_over: false, target_f: 450, oven_f: 300", None):   # None: the engine's own answer, with no oven reading
         _change(page, _preheating(10) + f" st.rest_oven = {'{' + ro + '}' if ro else 'undefined'};")
         assert "Before carving, check the thickest part with a thermometer you trust. It must read 145°F or higher." in page.inner_text("#rec")
     _change(page, "st.profile = {safe_temp_f: null};")        # beef: no safe temperature, nothing added
@@ -6860,7 +6900,7 @@ def test_the_preheat_text_goes_by_the_engines_oven_answer(browser, site, page_na
     assert "heating to 450°f" in t.lower() and "500" not in t
     t = text(35, step="check", target_f=450)
     assert "check oven" in t.lower() and (page_name == "index.html" or "450°F" in t)
-    _change(page, "st.rest_oven = undefined;")                # an older server does not send the field
+    _change(page, "delete st.step;", step=False)              # an older server does not send the step
     assert "NaN" not in page.inner_text(sel) and "undefined" not in page.inner_text(sel)
     page.close()
 

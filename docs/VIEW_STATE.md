@@ -311,9 +311,37 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "rest_oven": null,                 // in the rest and the preheat of a cook with a sear: what to do about the sear oven, e.g.
                                      // {"step": "heat", "rest_over": false, "marked": false, "target_f": 550, "oven_f": 252.1,
                                      //  "rest_end": "...", "heat_at": null, "tent": false, "cool": false}
+  "step": {                          // the current step; null with no cook; see "The current step"
+    "name": "rest",                  // setup|low_roast|rest|sear_preheat|sear|final_rest|done
+    "ends_at": "...",                // when it is planned to end; null for a step with no clock
+    "rest_end": "...",               // when the rest is due to end; null until there is a pull or a forecast of one
+    "label": "Rest ends in",         // over the countdown
+    "headline": "Sear at {2026-12-24T18:30:00-08:00}",   // what to do, and why or how (`detail`); null before the pull
+    "detail": "Leave meat probe in.",
+    "line": "Resting uncovered · sear at {2026-12-24T18:30:00-08:00}",   // the same in one short line; null before the pull
+    "over": { "label": "Rest is over", "headline": "Sear now", "detail": "...", "line": "Sear now" } },   // from ends_at on, or null
   "cookers": {}                      // the saved cookers plan.cookers names, by id: {"top-oven": {"name": "Top oven", "kind": "oven"}}
 }
 ```
+
+### The current step
+
+`step` is the server's one answer to what is going on now, when it ends and what to do (`roastcmd/steps.py`, #561). The dashboard, the phone
+page and the alerts go by the same times (`CookEngine.rest_end`, `heated_at` and `sear_end`), so they cannot disagree. Don't work a step's end
+or its words out again in a page: use `stepAt(st, now)` in `web/js/step.js`.
+
+* **The words change on time.** At `ends_at`, by the page's own clock (the cook's clock, so replay and demo speeds work), a page shows the words in
+  `over` until the next State: "Sear time is up" does not wait for a message. `over` is null when nothing changes then, when the
+  time has passed (the words are then right as they are), or when another mark comes first. The low roast has no `over`: the pull is due by a
+  reading or the forecast, never by the clock alone, so "Pull is due" comes with a State.
+* **A time in the words** is an ISO time in braces. Show it in the page's own time zone: a server in a container is often on UTC.
+* **The words are text:** escape them.
+* The dashboard shows `label` and `line`, the phone page `label`, `headline` and `detail`. In `setup` and `low_roast` the pages show the pull time
+  and `prediction.recommendation` instead. The expected peak on the dashboard is added by the page.
+* `ends_at` is the forecast pull in the low roast, the time the roast goes back in during the preheat, and the planned end of the sear: it stays
+  there when the sear runs over. `final_rest` (after the sear), `setup` and `done` have none.
+* `rest_end` stays the same after the rest: a rest that waited for a later dinner keeps its end in the sear. Once the cook is done it is the planned one.
+* An older server does not send `step`. The pages then show the name of the phase, its clock and the check before carving (when done, only while the cook is not safe yet).
 
 Notes for page builders:
 * `plan.rest_uncovered` says how the roast rests (bare, or tented with foil). Don't infer it from
@@ -350,15 +378,13 @@ Notes for page builders:
   `sear` start plus `sear_min`.
 * A `rest` marked in the sear is one of two things (`CookEngine._sear`). Once 75% of `sear_min` is over
   (`SEAR_DONE_SHARE`) it is the final rest: the sear stands (`estimated: false` in `schedule`), dinner was ready at that mark (for a cut with a safe temperature: at the reading that cleared "NOT SAFE YET", and now until one has), `rest_oven` is
-  null and no step alert is up. Earlier, it is a return to the rest: the sear is still to come (`estimated: true`). `phase` is `rest` in both; pages use
-  `finalRest` in `web/js/util.js` (#361).
+  null and no step alert is up. Earlier, it is a return to the rest: the sear is still to come (`estimated: true`). `phase` is `rest` in both; `step.name` is
+  `final_rest` in the first (#361).
 * `rest_oven` is the engine's answer (`CookEngine.rest_oven`) to what the cook should do about the sear oven. It is null
-  outside the `rest` and `sear_preheat` phases, in the final rest after the sear and for a cook with no sear, and it is null in the preheat if no pull was logged (the pages then keep
-  their older text). The oven note in `prediction.notes` (the rest note, or in the preheat "Preheating for the sear." and its relatives) agrees with it. There is no such note while an alarm gives the
-  step (`in` or `check` with the rest over). It goes by the same check as the alarm to start the sear, so don't judge the oven probe again in a page
-  (`web/js/rest-oven.js` has the words). It is worked out for each State, so it can be up to one forecast (30 s) newer than the note.
-  `rest_end`: when the rest ends, the planned one or the one stretched for a later dinner: count down to it, not to the pull plus
-  `rest_min`. `heat_at`: when to heat the oven in a stretched rest, null in a planned one. `step` is `wait` until then, if the
+  outside the `rest` and `sear_preheat` phases, in the final rest after the sear and for a cook with no sear, and it is null in the preheat if no pull was logged. The oven note in `prediction.notes` (the rest note, or in the preheat "Preheating for the sear." and its relatives) agrees with it. There is no such note while an alarm gives the
+  step (`in` or `check` with the rest over). It goes by the same check as the alarm to start the sear, so don't judge the oven probe again in a page:
+  `step` has the words. It is worked out for each State, so it can be up to one forecast (30 s) newer than the note.
+  `rest_end`: when the rest ends, the planned one or the one stretched for a later dinner (as `step.rest_end`). `heat_at`: when to heat the oven in a stretched rest, null in a planned one. `step` is `wait` until then, if the
   preheat is not marked and the oven is not hot. `tent`: the planned rest is over and the roast is still waiting for dinner: say to tent
   it with foil, or to keep it tented (`plan.rest_uncovered` says which). False in a planned rest and once `rest_over`.
   `cool`: the rest is stretched so long that the roast will be cool at dinner: by the model, its center ends the rest 10 F or more below where it was
