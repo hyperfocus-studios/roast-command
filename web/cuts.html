@@ -30,9 +30,11 @@
   <h1 class="pageh">Cuts</h1>
   <p class="rc-lede">Pick an animal, then a section, to see its cuts. Cuts with a profile can be planned here.</p>
   <p id="msg" class="msg" role="status"></p>
+  <div class="cuts-bar">
   <div class="cuts-search"><label for="search">Search every cut</label><input id="search" type="search" autocomplete="off" placeholder="Try brisket, thigh, or rack"><ul id="found" class="cuts-found" hidden></ul></div>
   <div id="groups" class="cuts-tabs" role="group" aria-label="Group"></div>
   <div id="animals" class="cuts-tabs" role="group" aria-label="Animal"></div>
+  </div>
   <div class="cuts">
     <div class="cuts-draw">
       <div id="model3d" class="cuts-3d" hidden>
@@ -45,9 +47,11 @@
         <g id="regions"></g>
       </svg>
       <p id="placeholder" class="cuts-ph" hidden>Placeholder drawing. The final art will replace it.</p>
-      <aside id="card" class="cuts-card" aria-live="polite" aria-label="Section details"></aside>
     </div>
-    <nav id="list" class="cuts-list" aria-label="Cuts by section"></nav>
+    <div class="cuts-side">
+      <aside id="card" class="cuts-card" tabindex="-1" aria-live="polite" aria-label="Section details"></aside>
+      <nav id="list" class="cuts-list" aria-label="Cuts by section"></nav>
+    </div>
   </div>
   <section id="other" class="cuts-other" hidden>
     <h2>Not on any chart yet</h2>

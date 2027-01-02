@@ -159,7 +159,7 @@ style guide shows all of them. The cuts are named by the cut ids in `roastcmd/pr
 
 To add an icon, add its paths to `ICONS`; there is no build step.
 
-**Pictures on the Cuts page** are one file per cut, `web/img/cuts/<cut id>.svg`, shown at 36 and 64 px (up to 4 KB, one color; the rules for a
+**Pictures on the Cuts page** are one file per cut, `web/img/cuts/<cut id>.svg`, shown at 28 to 64 px (up to 4 KB, one color; the rules for a
 file are at the top of `web/js/cuts.js`). They are flat solid shapes in a 96 x 96 box: edges are level, upright or at 45 degrees, parts are
 separated by gaps of about 6 units, and marks inside a part are about 5 units wide. A steak is a top face, a gap and the edge below it.
 Draw a new cut the same way. They are drawn by hand, and eleven turkey cuts use the chicken drawing. The traced cuts in `icons.js` are

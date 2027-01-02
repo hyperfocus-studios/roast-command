@@ -86,22 +86,32 @@ function drawCard() {
   const r = open && section(open), el = $('card');
   el.dataset.open = open || '';
   el.innerHTML = r ? `<h2>${esc(r.name)}</h2><ul>${r.cuts.map(cutHtml).join('')}</ul>` : '<p class="hint">Pick a section to see its cuts.</p>';
+  el.scrollTop = 0;
+  el.tabIndex = open ? 0 : -1;   // on a PC it scrolls by itself, so the keyboard has to reach it even when it holds no link
   fillPics(el);
   loadTimes();
   document.querySelectorAll('#chart .reg').forEach(g => { g.classList.toggle('on', g.dataset.id === open); g.setAttribute('aria-expanded', String(g.dataset.id === pinned)); });
 }
 // One column (a phone): the card sits under the picture and above the list, so a tap on either can open it off screen (#577 review).
 // A tap on the picture brings in enough of the card to read, with the model still above it; a tap in the list or the search puts it near the top.
+const oneColumn = () => matchMedia('(max-width:900px)').matches;
+// Beside the model the card and the list scroll inside their own boxes: this moves only the box, never the page and the model with it.
+function reveal(box, el) {
+  if (!el || oneColumn()) return;
+  const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
+  if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += r.top - b.top - 12;
+}
 function bringCard(from) {
-  if (!matchMedia('(max-width:900px)').matches || !open) return;
+  if (!open) return;
+  if (!oneColumn()) { reveal($('list'), $('list').querySelector(`section[data-id="${open}"]`)); return; }
   const r = $('card').getBoundingClientRect(), vh = innerHeight, at = from === 'picture' ? vh - 260 : 80;
   if (from === 'picture' ? r.top > at : r.top < 0 || r.top > vh - 120) scrollBy({ top: r.top - at, behavior: reduced() ? 'auto' : 'smooth' });
 }
 let lastFrom = null;   // where the open card was asked for, so it can be brought in again when the model arrives and moves it
 function show(id, pin, from) { open = id; if (pin) pinned = id; drawCard(); if (pin && id) viewer?.focus(id); if (pin && id && from) bringCard(lastFrom = from); }
-function close() {
+function close(giveFocus = true) {
   const had = pinned; open = pinned = null; drawCard(); viewer?.focus(null);
-  if (!had) return;
+  if (!had || !giveFocus) return;
   if (!$('model3d').hidden) {   // the model's own section name takes the focus back: the drawing is hidden, and focus on nothing drops to the top of the page
     requestAnimationFrame(() => { const b = [...$('view3d').querySelectorAll(`button[data-section="${had}"]`)].find(x => x.offsetParent) || [...$('view3d').querySelectorAll('button')].find(x => x.offsetParent); b?.focus(); });
     return;
@@ -166,7 +176,7 @@ function drawTabs() {
 let pendingCut = null, quiet = false;
 const markPicked = page => {
   document.querySelectorAll('[data-cut-id].picked').forEach(e => e.classList.remove('picked'));
-  if (page) document.querySelectorAll(`[data-cut-id="${page}"]`).forEach(e => e.classList.add('picked'));
+  if (page) document.querySelectorAll(`[data-cut-id="${page}"]`).forEach(e => { e.classList.add('picked'); reveal(e.closest('#card, #list'), e); });
 };
 function lightCut() {
   if (!pendingCut) return;
@@ -176,19 +186,26 @@ function lightCut() {
   if (viewer) { quiet = true; try { viewer.select(model); } finally { quiet = false; } pendingCut = null; }   // else mount3d does it
 }
 const norm = t => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-// The search box: every cut of every animal whose animal, section or name has the words typed. A click goes to its animal and section.
+// The search box: every cut of every animal whose animal, section or name has the words typed. The results open over the page, so they move
+// nothing on it. A choice goes to the cut's animal and section, and to its card.
 function drawSearch() {
   const q = norm($('search').value), box = $('found');
   const hits = !q ? [] : GROUPS.flatMap(g => g.animals.flatMap(id => ANIMALS[id].regions.flatMap(r => r.cuts
     .filter(c => q.split(' ').every(w => norm(`${ANIMALS[id].name} ${r.name} ${c.name}`).includes(w))).map(c => ({ g, id, r, c }))))).slice(0, 40);
   box.hidden = !q;
-  box.innerHTML = !q ? '' : hits.length ? hits.map((h, i) => `<li><button type="button" data-i="${i}">${esc(h.c.name)} <small>${esc(ANIMALS[h.id].name)}, ${esc(h.r.name)}</small></button></li>`).join('') : '<li class="none">No cut matches.</li>';
+  box.innerHTML = !q ? '' : hits.length ? hits.map((h, i) => `<li><button type="button" data-i="${i}"><span>${esc(h.c.name)}</span> <small>${esc(ANIMALS[h.id].name)}, ${esc(h.r.name)}</small></button></li>`).join('') : '<li class="none">No cut matches.</li>';
+  box.scrollTop = 0;
   box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
     const h = hits[+b.dataset.i]; if (h.g !== group || h.id !== animalId) pick(h.g, h.id); show(h.r.id, true, 'list');
     pendingCut = h.c.id; lightCut();
+    $('card').focus({ preventScroll: true });   // the button pressed is about to go
+    box.hidden = true;
   }));
 }
 $('search').addEventListener('input', drawSearch);
+$('search').addEventListener('click', () => { if ($('found').hidden) drawSearch(); });   // the words are still there: show their results again
+$('search').addEventListener('keydown', e => { if (e.key === 'ArrowDown' && $('found').hidden) { e.preventDefault(); drawSearch(); } });
+$('search').parentElement.addEventListener('focusout', e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) $('found').hidden = true; });
 function pick(g, id) { group = g; animalId = id || g.animals[0]; open = pinned = pendingCut = null; drawTabs(); drawAll(); }
 function drawAll() {
   const a = art();
@@ -228,7 +245,7 @@ async function mount3d() {
         const sec = animal().regions.find(r => page ? r.cuts.some(c => c.id === page) : r.id === sectionId);
         if (sec) show(sec.id, true, quiet ? null : 'picture');
         markPicked(page);
-        if (page && !quiet) document.querySelector(`#card li[data-cut-id="${page}"]`)?.scrollIntoView({ block: 'nearest' });
+        if (page && !quiet && oneColumn()) document.querySelector(`#card li[data-cut-id="${page}"]`)?.scrollIntoView({ block: 'nearest' });
       },
       onFocus: sectionId => { if (sectionId) { if (open !== sectionId && animal().regions.some(r => r.id === sectionId)) show(sectionId, true, 'picture'); } else if (pinned) close(); },
     });
@@ -242,8 +259,16 @@ async function mount3d() {
 $('to2d').addEventListener('click', () => { want3d = false; unmount3d(); });
 $('to3d').addEventListener('click', () => { want3d = true; mount3d(); });
 
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && (open || pinned)) close(); });
-addEventListener('pointerdown', e => { if (pinned && !e.target.closest('#chart, #model3d, #card, #list')) close(); });   // the model is part of the picture (#577)
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!$('found').hidden) { e.preventDefault(); $('search').focus(); $('found').hidden = true; }   // the results first, and the words stay
+  else if (open || pinned) close();
+});
+addEventListener('pointerdown', e => {
+  const searching = e.target.closest('.cuts-search');
+  if (!searching) $('found').hidden = true;
+  if (pinned && !e.target.closest('#chart, #model3d, #card, #list')) close(!searching);   // the model is part of the picture (#577); a press in the search keeps the focus there
+});
 (async () => {
   try { profiles = (await getProfiles()).profiles; }
   catch (e) { console.warn(e); profilesFailed = true; $('msg').textContent = 'Could not load the cook profiles. Check that the server is running, then reload this page.'; }
