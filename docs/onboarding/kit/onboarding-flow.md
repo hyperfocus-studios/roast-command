@@ -77,8 +77,8 @@ Two paths run through this flow. Path A (no hardware) is the default for everyon
 - We send/say: a thank-you note with one question: "How far off was the pull-time forecast, and what would have helped?" Ask them to open an issue or reply.
 - For a patch that goes with the ranks: see ranks-idea.md.
 
-## 12. Send the cook back to us - PARTLY
+## 12. Send the cook back to us - WORKS TODAY
 - Person does: optionally opens the cook under Past cooks, taps Download cook, and emails the zip to roastcommand@gmail.com.
-- App shows: a Download cook button on a past cook, and an FAQ answer on how to share it. The zip leaves out crew names and nearby thermometers. It includes any notes typed on the past cooks page. The printed letter still gives the export command.
+- App shows: a Download cook button on a past cook (control link only), and an FAQ answer on how to share it. The zip leaves out crew names and nearby thermometers. It includes any notes typed on the past cooks page, and the cook's name. The printed letter gives the same steps.
 - The app sends no cook data to any online service. Keep it that way: no upload feature just for this.
 - We send/say: ask, never assume. Say who will see the file: only the two maintainers. It is used only to improve the app, never published without asking, and deleted on request.
