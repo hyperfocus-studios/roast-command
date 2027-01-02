@@ -857,8 +857,9 @@ the rank it was promoted to (`rank_up`) and the progress to `rank.next`. Without
 true). Anything else for `reveal` is ignored. The Record page asks for it only when the Settings option "Reveal hidden trophies"
 (`revealHidden` in `rc-settings`, off by default, turned on only after an inline spoiler question) is on. A revealed trophy never appears in
 `in_progress`. The Record page fetches the awards again on the `rc-prefs` event when that option changes, so turning it on or off
-changes the page without a reload. A veiled trophy's `id` is not hidden: it is the trophy's key in the page and in this fixture, and it
-is only a short name for the trophy, but anyone reading the API can see which ids exist. `rules_version` is 10.
+changes the page without a reload. A veiled trophy's `id` would give its name away, so it is sent as `hidden-1`, `hidden-2` and so on, in
+page order: the number can change from one answer to the next, so do not keep it. Its real `id` comes once it is earned or revealed.
+The pages draw an award from `web/trophies/`, by `id` and level (`web/js/badges.js`). `rules_version` is 10.
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
 `completion`, `craft`, `discipline` (and `season` for editions in `latest`). A holiday is judged on the cook's own calendar date.

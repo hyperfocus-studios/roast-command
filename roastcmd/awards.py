@@ -1079,11 +1079,18 @@ def _this_cook(cook: str, facts: list[Facts], by_id: dict[str, Facts], earned_ro
             "rank": after, "rank_up": counted and before["id"] != after["id"]}
 
 
+def _conceal(res: dict) -> dict:
+    """The id of a hidden trophy gives its name away, so a veiled one is sent as hidden-1, hidden-2 and so on, in page order."""
+    for n, t in enumerate((t for t in res["trophies"] if t["veiled"]), 1):
+        t["id"] = f"hidden-{n}"
+    return res
+
+
 def awards(store: CookStore, allow_sim: bool = False, today: date | None = None, reveal: bool = False, cook: str | None = None) -> dict:
     """The Record. On a live server (not `allow_sim`) a look is saved the first time it is earned and then stays unlocked; a
     demo or replay server neither reads nor writes that file, so its simulated cooks can never unlock anything for real."""
     if allow_sim:
-        return evaluate(all_facts(store, allow_sim), today or date.today(), reveal, cook=cook)
+        return _conceal(evaluate(all_facts(store, allow_sim), today or date.today(), reveal, cook=cook))
     path = store.root / UNLOCKS_FILE
     with _UNLOCKS_LOCK:
         kept, unknown, bad = _read_unlocks(path)
@@ -1096,4 +1103,4 @@ def awards(store: CookStore, allow_sim: bool = False, today: date | None = None,
                 _write_whole(path, json.dumps({"themes": sorted(earned | kept) + sorted(set(unknown))}, indent=1))
             except OSError:
                 pass            # not saved this time; it is worked out again from the cooks on the next read
-    return res
+    return _conceal(res)

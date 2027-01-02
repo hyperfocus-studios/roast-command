@@ -7,7 +7,8 @@
 import { loadFailed, carveCheck, oneSpot } from './words.js';
 import { KEY, FIXTURE } from './state.js';
 import { $, esc, ampm, f0, durHM, withKey, PHASE_NAME } from './util.js';
-import { badge, insignia, previous } from './record.js';
+import { insignia, previous } from './record.js';
+import { picture } from './badges.js';
 import { prefs } from './prefs.js';
 import { celebrate, armUnlock } from './alerts.js';
 import './theme.js';
@@ -112,7 +113,7 @@ function accomplishments(a, d) {
   if (!a.counted) return `<p class="x">This cook is not counted in the Record: ${esc(a.why || 'it was not finished').replace(/\.+$/, '')}.</p>`;
   const earned = a.earned || [];
   if (earned.length) {
-    out.push(`<ul class="earned">${earned.map((e, i) => `<li class="award" style="--i:${14 + i}">${badge(e.group, e.levels, e.level)}<b>${esc(e.name)}</b><span>${esc(e.levels > 1 ? `Level ${e.level} of ${e.levels}` : 'Earned')}${e.period ? ' · ' + esc(e.period) : ''}</span></li>`).join('')}</ul>`);
+    out.push(`<ul class="earned">${earned.map((e, i) => `<li class="award" style="--i:${14 + i}">${picture(e.id, e.levels, e.level)}<b>${esc(e.name)}</b><span>${esc(e.levels > 1 ? `Level ${e.level} of ${e.levels}` : 'Earned')}${e.period ? ' · ' + esc(e.period) : ''}</span></li>`).join('')}</ul>`);
   } else out.push('<p class="x">No new awards this cook. It still counts toward your rank.</p>');
   const r = a.rank, nx = r && r.next;
   if (r) {

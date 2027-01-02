@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="css/settings.css">
 <link rel="stylesheet" href="css/record.css">
 <link rel="stylesheet" href="css/icons.css">
+<link rel="stylesheet" href="css/trophies.css">
 <link rel="stylesheet" href="css/nav.css">
 <script src="js/rail-boot.js"></script>
 </head>
@@ -40,7 +41,7 @@
   <section aria-labelledby="groupH" id="groupSec" hidden>
     <h2 id="groupH">Group standing <small>levels earned in each group; hidden trophies and Wireless Duty are not counted</small></h2>
     <ul class="gstand" id="groups"></ul>
-    <p class="platline" id="platinum"></p>
+    <div class="honor"><span id="honor"></span><p class="platline" id="platinum"></p></div>
   </section>
 
   <section aria-labelledby="numH" id="numSec" hidden>
@@ -87,11 +88,12 @@
     <h2 id="whyH">How a cook counts</h2>
     <p>A cook counts when it is finished, real (not a simulation or an import), at least 30 minutes from roast in to pull, and, for chicken and pork, every meat probe read the safe temperature in the rest (a hand check more than 10 minutes before the pull, not repeated in the rest, is left out; a later one can still count against the cook). A cook where the safe temperature is in doubt earns nothing.</p>
     <p>Accuracy and discipline trophies need a full-method cook: pulled at the pull temperature (not before it, and not more than 15 minutes after), the whole rest held (the longer of your plan and the profile's, at least 3 minutes for pork, at most 2 hours), and a pull temperature the profile offers or one worked out from a serving temperature.</p>
-    <details id="key"><summary>What the badge shapes mean</summary>
+    <details id="key"><summary>What the coins and medals mean</summary>
       <ul class="keylist">
-        <li>Circle: service. Hexagon: accuracy. Square with a cut corner: completion. Octagon: craft. Rounded rectangle: discipline.</li>
-        <li>A small ring on top: can be earned again each month, quarter or year. A scalloped seal: a holiday edition. A shield: a limited edition.</li>
-        <li>Bars under a badge, and the numeral inside it, show the level. A dashed outline means not yet earned. A question mark is a hidden trophy.</li>
+        <li>A coin marks one good cook. A medal on a ribbon marks a record built over many.</li>
+        <li>The ring color of a coin shows the group. Olive: service. Teal: accuracy. Brown: completion. Oxblood: craft. Charcoal: discipline. Purple: a holiday edition. Black: a limited edition.</li>
+        <li>The metal of a coin shows the level: gold is the top one, then silver, then bronze. A medal has a mark on its ribbon for each level.</li>
+        <li>REDACTED means not yet earned. Black bars are a hidden trophy.</li>
       </ul>
     </details>
     <details id="customPull" hidden><summary id="customPullSum"></summary><p id="customPullWhy"></p><ul id="customPullList"></ul></details>

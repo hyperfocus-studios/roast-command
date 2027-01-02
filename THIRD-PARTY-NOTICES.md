@@ -39,7 +39,7 @@ Optional or for development. None of these is in the container image:
 | mcp | MIT | the tools for AI agents (`requirements-mcp.txt`) |
 | playwright | Apache-2.0 | browser tests and drawing the icon files (`requirements-browser.txt`) |
 | coverage | Apache-2.0 | test coverage (`requirements-dev.txt`) |
-| pillow | MIT-CMU | marking changes in screenshots (`requirements-dev.txt`) |
+| pillow | MIT-CMU | marking changes in screenshots, making the trophy pictures (`requirements-dev.txt`) |
 
 bleak uses the Bluetooth of the operating system through the winrt packages on Windows, pyobjc on macOS and dbus-fast on Linux, all
 MIT. mcp also installs mcp-types, jsonschema and PyJWT (MIT); cffi (MIT-0); httpx2 (BSD-3-Clause and MIT); sse-starlette (BSD-3-Clause);
@@ -73,6 +73,8 @@ is our own.
   [web/roast3d/README.md](web/roast3d/README.md). No drawing from them is included. The beef cuts follow no published chart yet.
 - **Sounds**: generated in code. There are no recorded samples.
 - **Interface icons, the favicon and the tri-tip cut**: drawn by hand. The favicon is a simplified copy of the app icon.
+- **The coins and medals on the Record page** (`web/trophies/`): made by us. The shapes are sculpted in code and rendered in Blender. No
+  image model, downloaded model or texture was used. The lettering is set in Copperplate Gothic and Garamond; the fonts are not included.
 - **The other cuts and the roast in the app icon**: traced from drawings made with FLUX.2 klein 4B (the weights are Apache-2.0).
 
 ## Used, but not part of this software
