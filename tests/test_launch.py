@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 
 from roastcmd.models import Phase, PhaseEvent, Roast
 from roastcmd.profiles import plan_for
+from roastcmd.server import __main__ as server
 from roastcmd.server.launch import base_url, port_in_use, unfinished_cook
 from roastcmd.store import CookStore
 
@@ -44,3 +45,12 @@ def test_links_in_a_container_do_not_print_the_container_address():
 def test_a_public_url_wins_and_ends_with_one_slash():
     assert base_url("0.0.0.0", 8433, "", container=True, public="http://roast.home:8433") == "http://roast.home:8433/"
     assert base_url("0.0.0.0", 8433, "192.168.1.23", container=False, public=" https://r.example.com// ") == "https://r.example.com/"
+
+
+def test_open_goes_to_home(tmp_path, monkeypatch):
+    opened = []
+    monkeypatch.setattr(server, "port_in_use", lambda port: False)
+    monkeypatch.setattr(server, "serve", lambda *a: None)
+    monkeypatch.setattr(server, "open_when_ready", lambda url, port: opened.append(url))
+    assert server.main(["--data", str(tmp_path), "--allow-sleep", "--key", "k1", "--open"]) == 0
+    assert opened == ["http://localhost:8433/cooks.html?key=k1"]
