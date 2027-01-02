@@ -4,7 +4,8 @@
 import { KEY, FIXTURE, getOverview } from './state.js';
 import { resumeCook, closeCook, assignProbe, relinkQuestions, relinkButtons, bindRelinkButtons } from './commands.js';
 import { phonePanelHtml, isFullscreen, onFullscreenChange } from './phone-link.js';
-import { pullTemp, T, $, esc, ampm, f0, f1, PHASE_NAME, withKey, cookLabel, pastPull } from './util.js';
+import { carveCheck, oneSpot } from './words.js';
+import { pullTemp, T, $, esc, ampm, f0, f1, PHASE_NAME, withKey, cookLabel, pastPull, checkFirst } from './util.js';
 
 const POLL_MS = 5000;
 let ov = null, lastOk = 0, lost = false, confirming = '', busy = false, phoneFor = '';   // phoneFor: the cook whose "Open on phone" code is open
@@ -18,7 +19,15 @@ const phoneButton = c => {
   return isFullscreen() ? '' : `<button type="button" data-act="phone" data-id="${esc(c.cook_id)}" aria-expanded="${phoneFor === c.cook_id}" aria-label="Open ${who} on phone">Open on phone</button>`;
 };
 
+const MARKED = 'Marked done';   // a done cook that is not confirmed safe: never "Served"
 const STATUS = { on_track: ['On track', 'good'], ahead: ['Ahead', 'good'], behind: ['Behind', 'warn'], insufficient_data: ['Learning', ''] };
+// A silent meat probe is left out of "Coolest meat", so the card says so, in the words of the dashboard's note (#728).
+const silentLine = p => {
+  const min = p.last_seen ? Math.round((T(ov.now) - T(p.last_seen)) / 60000) : null;
+  return `Check the meat at ${p.label || p.probe_id} with a thermometer and enter reading. ` + (min == null || p.last_temp_f == null ? 'No reading yet.' : `No reading for ${min} min. Last ${f1(p.last_temp_f)}°F.`);
+};
+// The safe temperature was reached, but maybe at one spot only: what the dashboard and the phone say about the other one.
+const spotLine = c => !c.one_spot ? '' : c.phase === 'done' ? oneSpot(c.one_spot) : carveCheck(c.profile.safe_spot, c.profile.safe_temp_f, c.profile.safe_two_spots);
 const nameOf = id => { const c = (ov?.cooks || []).find(x => x.cook_id === id); return c ? c.name || cookLabel(id) || id : cookLabel(id) || id; };
 const cookLink = (page, id) => withKey(page + '?cook=' + encodeURIComponent(id));
 
@@ -69,16 +78,17 @@ function renderCards(can) {
   $('empty').hidden = cooks.length > 0;
   const labels = Object.fromEntries((ov.probes || []).map(p => [p.probe_id, p.label || p.probe_id]));
   setHtml($('cards'), cooks.map(c => {
-    const st = STATUS[c.status] || null;
+    const check = checkFirst(c);   // food safety: it takes the place of the status, and there are no results to celebrate yet (#725)
+    const st = check ? [check, 'warn'] : STATUS[c.status] || null;
     const due = c.pull_due;
-    const phase = c.phase ? PHASE_NAME[c.phase] || c.phase : 'Starting';
+    const phase = c.phase ? (check && c.phase === 'done' ? MARKED : PHASE_NAME[c.phase] || c.phase) : 'Starting';
     const label = cookLabel(c.cook_id);
     const probes = (c.probe_ids || []).map(id => esc(labels[id] || id)).join(', ');
     const sure = confirming === c.cook_id;
     const actions = sure
       ? `<div class="confirm" role="group" aria-label="Confirm close"><p>Close <b>${esc(c.name || c.cook_id)}</b>? The server stops following it. Its files stay, and you can resume it later.</p>
          <div class="row"><button type="button" class="danger" data-act="close-yes" data-id="${esc(c.cook_id)}">Close cook</button><button type="button" data-act="close-no" data-id="${esc(c.cook_id)}">Cancel</button></div></div>`
-      : `<div class="row"><a class="btn pri" href="${esc(cookLink('./', c.cook_id))}" aria-label="Dashboard for ${esc(c.name || c.cook_id)}">Dashboard</a>${phoneButton(c)}${c.phase === 'done' ? `<a class="btn" href="${esc(withKey('done.html?cook=' + encodeURIComponent(c.cook_id)))}" aria-label="Results for ${esc(c.name || c.cook_id)}">Results</a>` : ''}${can ? `<button type="button" class="quiet" data-act="close" data-id="${esc(c.cook_id)}">Close…</button>` : ''}</div>`;
+      : `<div class="row"><a class="btn pri" href="${esc(cookLink('./', c.cook_id))}" aria-label="Dashboard for ${esc(c.name || c.cook_id)}">Dashboard</a>${phoneButton(c)}${c.phase === 'done' && !check ? `<a class="btn" href="${esc(withKey('done.html?cook=' + encodeURIComponent(c.cook_id)))}" aria-label="Results for ${esc(c.name || c.cook_id)}">Results</a>` : ''}${can ? `<button type="button" class="quiet" data-act="close" data-id="${esc(c.cook_id)}">Close…</button>` : ''}</div>`;
     return `<article class="card" data-cook="${esc(c.cook_id)}" aria-label="${esc(c.name || c.cook_id)}">
       <div class="top"><h3>${esc(c.name || c.cook_id)}</h3><span class="ph rc-chip">${esc(phase)}</span></div>
       <div class="id">${label ? esc(label) + ' · ' : ''}${esc(c.cook_id)}</div>
@@ -86,9 +96,10 @@ function renderCards(can) {
         ${stat('Coolest meat', f1(c.meat_f) + '°F', c.pull_temp_f != null ? 'pull at ' + pullTemp(c) : '')}
         ${stat('Oven air', f0(c.oven_f) + '°F', c.oven_setpoint_f != null ? 'set ' + f0(c.oven_setpoint_f) + '°F' : 'oven off')}
         ${due ? stat('Pull', due.doubt ? 'Check the probe' : 'Due now', due.since ? 'since ' + ampm(T(due.since)) + ' (estimated)' : '') : stat('Pull', ampm(T(c.pull_time)), '')}
-        ${stat(c.phase === 'done' ? 'Served' : 'Roast ready', ampm(T(c.dinner_ready_time)), '')}
+        ${stat(c.phase === 'done' ? (check ? MARKED : 'Served') : 'Roast ready', ampm(T(c.dinner_ready_time)), '')}
       </div>
-      <div class="status ${st ? st[1] : ''}">${pastPull(due) || (st ? st[0] : 'No forecast yet')}</div>
+      <div class="status ${st ? st[1] : ''}">${pastPull(due) || (st ? esc(st[0]) : 'No forecast yet')}</div>
+      ${[c.unsafe_note, spotLine(c), ...(c.silent_meat || []).map(silentLine)].filter(Boolean).map(t => `<div class="note">${esc(t)}</div>`).join('')}
       <div class="pl">${probes ? 'Probes: ' + probes : 'No radio probes'}</div>
       ${actions}
       ${phoneFor === c.cook_id && !sure && !isFullscreen() && !narrow() ? `<div class="rc-qr-panel" role="group" aria-label="Open on phone">${phonePanelHtml({ cookId: c.cook_id, cookName: c.name, can, key: KEY, href: cookLink('phone.html', c.cook_id) })}</div>` : ''}

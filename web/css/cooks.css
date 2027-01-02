@@ -39,6 +39,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .status{font-weight:700;color:var(--ink2);padding:.3em .7em;border-radius:5px;background:var(--panel2);border:1px solid var(--line);align-self:flex-start}
 .status.good{color:var(--good);background:var(--rc-tint-good);border-color:var(--rc-edge-good)}
 .status.warn{color:var(--warn);background:var(--rc-tint-warn);border-color:var(--rc-edge-warn)}
+.card .note{color:var(--warn);font-size:14px;overflow-wrap:anywhere}
 .pl{color:var(--ink3);font-size:14px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .card .row .btn,.card .row button{flex:1 1 auto}

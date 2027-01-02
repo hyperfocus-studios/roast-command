@@ -9,7 +9,7 @@
 // never offered a page that would refuse it. The menu folds to icons (the panel key, or "[") and remembers it.
 import { getOverview } from './state.js';
 import { armUnlock } from './alerts.js';
-import { withKey, esc, cookLabel } from './util.js';
+import { withKey, esc, cookLabel, checkFirst } from './util.js';
 import { armFullscreen } from './fullscreen.js';
 import './theme.js';   // the saved look applies on every page that has the menu (it used to arrive with settings.js)
 import { icon as svg } from './icons.js';   // the page also needs css/icons.css
@@ -20,7 +20,7 @@ const FOLD = 'roastRail';
 const SEEN = 'roastRailSeen';   // the last overview, so a new page draws the menu at once instead of after a fetch
 // can_control is never trusted from the saved copy: a view-only link must not flash "Start a cook" because this browser once had control
 const seen = () => { try { const v = JSON.parse(localStorage.getItem(SEEN)); if (v) delete v.can_control; return v; } catch (e) { return null; } };
-const remember = ov => { try { localStorage.setItem(SEEN, JSON.stringify({ cooks: (ov.cooks || []).map(c => ({ cook_id: c.cook_id, name: c.name, status: c.status, attention: c.attention || null })) })); } catch (e) { /* storage blocked */ } };
+const remember = ov => { try { localStorage.setItem(SEEN, JSON.stringify({ cooks: (ov.cooks || []).map(c => ({ cook_id: c.cook_id, name: c.name, status: c.status, check_f: c.check_f, attention: c.attention || null })) })); } catch (e) { /* storage blocked */ } };
 const DOT = { behind: 'late', on_track: 'ok', ahead: 'ok' };
 // An alarm or warning the server flagged on a cook shows in the menu until this browser has seen it: opening the
 // cook counts as seeing it. What was seen is kept here, per browser.
@@ -30,6 +30,7 @@ const ack = (cid, id) => { if (!cid || !id) return; try { const a = acked(); if 
 const WORD = { alarm: 'alarm', warn: 'warning' };
 const needs = (c, here) => c.attention && here !== 'cook:' + c.cook_id && acked()[c.cook_id] !== c.attention.id;
 const SAID = { behind: 'behind', on_track: 'on track', ahead: 'ahead' };   // the dot's meaning, for anyone who cannot see its color
+const said = c => esc(checkFirst(c)) || SAID[c.status] || '';   // never green or "ahead" while the meat is not confirmed safe (#725)
 
 function folded() {
   try { const v = localStorage.getItem(FOLD); if (v) return v === 'icons'; } catch (e) { /* storage blocked */ }
@@ -83,7 +84,7 @@ export function mountNav(here, mount = document.body) {
     for (const c of cooks) if (c.attention && HERE === 'cook:' + c.cook_id) ack(c.cook_id, c.attention.id);   // you are looking at it
     const running = cooks.map(c => item('cook:' + c.cook_id, c.name || cookLabel(c.cook_id) || c.cook_id, 'cook',
       './?cook=' + encodeURIComponent(c.cook_id), here,
-      `<i class="dot ${DOT[c.status] || ''}" aria-hidden="true"></i>${SAID[c.status] ? `<span class="vh">, ${SAID[c.status]}</span>` : ''}` +
+      `<i class="dot ${checkFirst(c) ? 'late' : DOT[c.status] || ''}" aria-hidden="true"></i>${said(c) ? `<span class="vh">, ${said(c)}</span>` : ''}` +
       (needs(c, HERE) ? `<b class="attn ${c.attention.level}" aria-hidden="true">!</b><span class="vh attn-said">, ${WORD[c.attention.level] || 'needs a look'}</span>` : ''), c.tag ? 'tagged' : '')).join('');
     const anyNeeds = cooks.some(c => needs(c, HERE));
     const focus = nav.contains(document.activeElement) ? (document.activeElement.dataset.section || 'fold') : null;

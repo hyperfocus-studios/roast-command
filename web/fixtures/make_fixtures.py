@@ -368,6 +368,7 @@ def overview(st: dict) -> dict:
     meat = [x["last_temp_f"] for x in probes if x["role"] == "meat" and not x["stale"]]
     air = [x["last_temp_f"] for x in probes if x["role"] == "ambient" and not x["stale"]]
     rib = {"cook_id": st["cook_id"], "name": st["cook_name"], "tag": None, "phase": st["phase"], "profile": st["profile"],
+           "check_f": None, "unsafe_note": None, "one_spot": None, "silent_meat": [],   # beef, with every probe heard
            "meat_f": min(meat) if meat else None, "oven_f": air[-1] if air else None,
            "oven_setpoint_f": st["oven_setpoint_f"], "pull_temp_f": st["plan"]["pull_temp_f"],
            "serve_temp_f": st["plan"].get("serve_temp_f"),
@@ -379,6 +380,8 @@ def overview(st: dict) -> dict:
     loin = {"cook_id": loin_id, "name": "Top loin, low and slow", "tag": None, "phase": "low_roast",
             "profile": display_info(Roast(weight_lb=4.0, length_in=10.0, girth_in=13.0, bone_in=False, cut="top_loin"),
                                     plan_for("top-loin-low-slow")),
+            "check_f": None, "unsafe_note": None, "one_spot": None,
+            "silent_meat": [{"probe_id": "tp08s-4", "label": "Loin end", "last_seen": iso(now - timedelta(minutes=13)), "last_temp_f": 98.2}],
             "meat_f": 104.3, "oven_f": 226.0, "oven_setpoint_f": 225.0, "pull_temp_f": 125.0, "serve_temp_f": None, "status": "behind",
             "pull_time": iso(now + timedelta(minutes=118)), "pull_due": None, "dinner_ready_time": iso(now + timedelta(minutes=148)),
             "probe_ids": ["tp08s-3", "tp08s-4", "tp07s-2"],
@@ -390,7 +393,7 @@ def overview(st: dict) -> dict:
         {"probe_id": "tp08s-3", "role": "meat", "label": "Loin center", "cook_ids": [loin_id],
          "last_seen": iso(now - timedelta(seconds=20)), "last_temp_f": 104.3},
         {"probe_id": "tp08s-4", "role": "meat", "label": "Loin end", "cook_ids": [loin_id],
-         "last_seen": iso(now - timedelta(seconds=35)), "last_temp_f": 111.8},
+         "last_seen": iso(now - timedelta(minutes=13)), "last_temp_f": 98.2},
         {"probe_id": "tp07s-2", "role": "ambient", "label": "Oven B air", "cook_ids": [loin_id],
          "last_seen": iso(now - timedelta(seconds=40)), "last_temp_f": 226.0},
         {"probe_id": "tp07s-3", "role": "ambient", "label": "Spare air", "cook_ids": [],

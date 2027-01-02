@@ -119,6 +119,9 @@ export const notYetSafe = st => st.prediction?.safety === 'not_yet'
   || (st.prediction?.safety === undefined && !!st.profile?.safe_temp_f && noteList(st.prediction?.notes).some(n => n.unsafe))
   || (st.phase === 'done' && !!st.profile?.safe_temp_f && (!st.prediction || st.prediction.safety === 'unknown'));
 
+// A cook in the overview whose meat is not confirmed safe after the pull (the server's `check_f`): what to do first, else ''.
+export const checkFirst = c => (c.check_f != null ? `Check for ${f0(c.check_f)}°F before carving` : '');
+
 // How the roast rests, for use after "rest" or "resting" (plans without the field rest uncovered).
 export const restStyle = plan => plan.rest_uncovered === false ? 'tented with foil' : 'uncovered';
 // In the rest, every meat probe reads the serving temperature now (the server's call): words for it, else ''.
