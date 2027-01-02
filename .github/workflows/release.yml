@@ -7,7 +7,8 @@ name: Release
 # A stable release gets the image of its release candidate when that was built from the same commit (scripts/promote_image.py):
 # the same digest, so what was tested is what ships. It is built only when there is no such candidate.
 # A stable tag makes a DRAFT release with the generated notes: read them, edit them and publish (the checklist issue
-# has a line for it). A candidate makes a pre-release at once.
+# has a line for it), unless Release tag ran with `publish` ticked: then Release verify publishes it once it passes. A
+# candidate makes a pre-release at once.
 #
 # The image job can also be started by hand (Actions > Release > Run workflow) to check that the image builds
 # without publishing anything: a manual run on a branch builds but never pushes, never logs in to the registry, and
@@ -30,7 +31,7 @@ jobs:
   release:
     if: github.event_name == 'push' || (inputs.publish && github.ref_type == 'tag')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: write
       checks: read
@@ -229,3 +230,54 @@ jobs:
           # is the image of its candidate and cannot know the tag it will get, so no tag is passed.
           build-args: |
             ROAST_SOURCE_COMMIT=${{ github.sha }}
+
+  # Release tag starts this workflow by hand with the workflow's own token (a tag pushed with that token starts nothing),
+  # Release verify did not start from the end of a run started that way (v0.3.0-rc.1 had to be run by hand), so the last
+  # job starts it, the same way. A tag pushed by a person or with RELEASE_TOKEN is a push event: this job stays out of
+  # the way there and the workflow_run trigger of Release verify is left to do it.
+  verify:
+    needs: image
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_type == 'tag' && needs.image.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Start Release verify on the tag
+        run: gh workflow run release-verify.yml --ref master -f tag="$TAG"
+
+  # A run that Release tag started by hand is not followed by the workflow_run trigger of Release verify, so nothing would
+  # say on the checklist issue that it failed, ran out of time, or could not start Release verify. This job does.
+  notify:
+    needs: [release, image, verify]
+    # a job that runs out of time has the result `cancelled`, so that counts too
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_type == 'tag' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Say on the checklist issue that Release failed
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.[0-9]+)?$ ]] || exit 0
+          version="${BASH_REMATCH[1]}"
+          number="$(gh issue list --state open --limit 100 --json number,title \
+            --jq "[.[] | select(.title == \"Release $version\" or .title == \"Hotfix $version\")][0].number // empty")"
+          [ -n "$number" ] || { echo "::error::Release failed on $TAG and there is no open checklist issue to say so on."; exit 0; }
+          if [ -n "${BASH_REMATCH[2]}" ]; then
+            fix="Fix it on master, copy the fix to the branch with \`git cherry-pick -x\` and tag the next candidate."
+          else
+            fix="The tag \`$TAG\` exists and is never moved. If the cause was not in the code (a runner or a registry error), re-run the failed jobs of that run. Otherwise run **Release yank** on \`$TAG\`, then **Release hotfix start**. If Release yank refuses because the release or the image does not exist, Release stopped before it moved any image tag: go straight to **Release hotfix start**."
+          fi
+          gh issue comment "$number" --body "The Release workflow **failed or was cancelled** (a job may have run out of time) on \`$TAG\`: $RUN_URL. Release verify may not have started: look at its runs, and start it by hand for \`$TAG\` if it did not. $fix"

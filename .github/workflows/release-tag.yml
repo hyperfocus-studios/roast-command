@@ -40,6 +40,11 @@ on:
         required: false
         default: false
         type: boolean
+      publish:
+        description: "final only: publish the release by itself once Release verify passes. Off (the default): it stays a draft, for you to read the notes and publish it"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -167,9 +172,13 @@ jobs:
             echo "::warning::no open milestone names $VERSION, so there is nothing to compare with."
             exit 0
           fi
-          open="$(jq -r --arg t "$title" '.[] | select(.title == $t) | .open_issues' "$RUNNER_TEMP/milestones.json")"
+          number="$(jq -r --arg t "$title" '.[] | select(.title == $t) | .number' "$RUNNER_TEMP/milestones.json")"
+          # the checklist issue of the release (and an issue like "v0.3.0 release testing") carries the label
+          # `release-tracking`: it stays open until the release is out, so it does not count as unfinished work
+          open="$(gh api "repos/$GITHUB_REPOSITORY/issues?milestone=$number&state=open&per_page=100" --paginate \
+            --jq '[.[] | select(all(.labels[]; .name != "release-tracking"))] | length' | awk '{n += $1} END {print n + 0}')"
           if [ "$open" != "0" ]; then
-            msg="milestone '$title' still has $open open issues or pull requests. Move them to a later milestone or finish them."
+            msg="milestone '$title' still has $open open issues or pull requests (not counting any labeled release-tracking). Move them to a later milestone or finish them."
             if [ "$KIND" = final ] && [ "$IGNORE_MILESTONE" != true ]; then
               echo "::error::$msg (Or run this again with ignore_open_milestone on, if that is on purpose.)"
               exit 1
@@ -244,6 +253,7 @@ jobs:
     permissions:
       contents: write
       actions: write
+      issues: write
     env:
       TAG: ${{ needs.check.outputs.tag }}
       BRANCH: ${{ needs.check.outputs.branch }}
@@ -271,6 +281,32 @@ jobs:
             echo "::error::the Release workflow on $BRANCH cannot be started by hand (it predates that). Set the secret RELEASE_TOKEN (docs/RELEASING.md), or push the tag yourself: git tag -a $TAG -m $TAG $SHA && git push origin $TAG. Nothing was tagged."
             exit 1
           fi
+      # Whether the release may be published by itself is decided BEFORE the tag is made, for every final, by the box of THIS
+      # run: the label `release-publish` on the checklist issue is put there when the box is ticked and taken off when it is
+      # not (an older run, or a person, may have left it). Release verify reads it. If that cannot be done, nothing is
+      # tagged: the default is a draft, never a publish.
+      - name: Record whether to publish
+        if: ${{ inputs.kind == 'final' }}
+        shell: bash
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          number="$(gh issue list --state open --limit 100 --json number,title \
+            --jq "[.[] | select(.title == \"Release $VERSION\" or .title == \"Hotfix $VERSION\")][0].number // empty")"
+          if [ "$PUBLISH" = true ]; then
+            [ -n "$number" ] || { echo "::error::no open issue 'Release $VERSION' to record the request to publish on. Nothing was tagged. Untick publish, or open the checklist issue first."; exit 1; }
+            gh label create release-publish --color 0E8A16 --description "Release verify publishes this release by itself" 2>/dev/null || true
+            gh issue edit "$number" --add-label release-publish
+          else
+            # no issue: nothing can publish it by itself. With one, take the label off if it is there (the label exists then)
+            [ -n "$number" ] || exit 0
+            labels="$(gh issue view "$number" --json labels --jq '[.labels[].name] | join(",")')"
+            if [[ ",$labels," == *,release-publish,* ]]; then
+              gh issue edit "$number" --remove-label release-publish
+            fi
+          fi
       - name: Make and push the tag
         shell: bash
         run: |
@@ -292,3 +328,26 @@ jobs:
             gh workflow run release.yml --ref "$TAG" -f publish=true
           fi
           echo "Tagged **$TAG** on \`${SHA:0:7}\`. The Release workflow is running: Actions > Release." >> "$GITHUB_STEP_SUMMARY"
+      # The checks of this workflow are what these lines of the checklist say: the branch is green and names the image,
+      # and the tag now exists. It never fails the run, because the tag is already pushed.
+      - name: Tick the checklist
+        continue-on-error: true
+        shell: bash
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          KIND: ${{ inputs.kind }}
+        run: |
+          set -uo pipefail
+          number="$(gh issue list --state open --limit 100 --json number,title \
+            --jq "[.[] | select(.title == \"Release $VERSION\" or .title == \"Hotfix $VERSION\")][0].number // empty")"
+          [ -n "$number" ] || { echo "No open checklist issue for $VERSION: nothing to tick."; exit 0; }
+          gh issue view "$number" --json body --jq .body > "$RUNNER_TEMP/body.md"
+          tick() { python3 scripts/release_branch.py tick "$RUNNER_TEMP/body.md" --item "$1" > "$RUNNER_TEMP/new.md" && mv "$RUNNER_TEMP/new.md" "$RUNNER_TEMP/body.md" || echo "not ticked (already done or not there): $1"; }
+          if [ "$KIND" = rc ]; then
+            tick "CI is green on the tip"
+            tick "names the image"
+            tick "Tag the candidate"
+          else
+            tick "Tag the release on the same commit"
+          fi
+          gh issue edit "$number" --body-file "$RUNNER_TEMP/body.md"

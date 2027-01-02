@@ -243,11 +243,12 @@ def test_ticking_refuses_a_line_that_is_done_missing_or_ambiguous(item):
 
 
 def test_every_line_the_workflows_tick_is_in_the_checklist_once():
-    """release-verify.yml and release-after.yml tick these parts of lines by their text."""
+    """release-verify.yml, release-after.yml and release-tag.yml tick these parts of lines by their text."""
     for hotfix in (False, True):
         body = rb.checklist("0.3.0", hotfix=hotfix)
         for part in ("Release workflow passed", "Release verify passed on the candidate", "Release verify passed on `v0.3.0`",
-                     "Master is ahead of `0.3.0`", "Release notes read and edited"):
+                     "Master is ahead of `0.3.0`", "the release published",
+                     "CI is green on the tip", "names the image", "Tag the candidate", "Tag the release on the same commit"):
             assert rb.tick(body, part).count("- [x]") == 1, part
 
 

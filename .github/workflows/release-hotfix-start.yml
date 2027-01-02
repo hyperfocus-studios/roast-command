@@ -97,6 +97,10 @@ jobs:
           if gh issue list --state open --search "\"Hotfix $VERSION\" in:title" --json title --jq '.[].title' | grep -qFx "Hotfix $VERSION"; then
             echo "The checklist issue for $VERSION is already open."
           else
-            gh issue create --title "Hotfix $VERSION" --body-file checklist.md
+            url="$(gh issue create --title "Hotfix $VERSION" --body-file checklist.md)"
+            echo "$url"
+            # the milestone check of Release tag does not count issues with this label (best effort: the issue is open either way)
+            gh label create release-tracking --color 5319E7 --description "Stays open until a release is out; Release tag does not count it" 2>/dev/null || true
+            gh issue edit "$url" --add-label release-tracking || echo "::warning::could not label the checklist issue release-tracking"
           fi
           echo "Prepared $BRANCH from $BASE. Next: cherry-pick the fix, then tag v$VERSION-rc.1 (see the issue)." >> "$GITHUB_STEP_SUMMARY"

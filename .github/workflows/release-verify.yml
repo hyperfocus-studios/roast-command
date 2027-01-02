@@ -1,14 +1,19 @@
 name: Release verify
 
-# Runs by itself when the Release workflow finishes on a tag (and by hand: Actions > Release verify > Run workflow, with
-# the tag). It checks the PUBLISHED image, the way a person who just found the project would get it:
+# Starts by itself after the Release workflow on a tag: the last job of Release starts it when Release tag started Release
+# (the workflow_run trigger below did not fire after a run started that way), and the workflow_run trigger is left in
+# for a tag pushed by a person or with RELEASE_TOKEN. By hand: Actions > Release verify > Run workflow, with
+# the tag. It checks the PUBLISHED image, the way a person who just found the project would get it:
 #   - it pulls with no login, and has both linux/amd64 and linux/arm64,
 #   - a candidate did not move `:X.Y` or `:latest`, and a stable release moved exactly the tags it should,
 #   - Trivy finds no high or critical flaw with a fix (the same scan as Image scan, with .trivyignore.yaml),
 #   - `scripts/qa_docker.py` passes against it on a clean runner: health and user, pages, the host/origin/key refusals,
 #     a cook that survives a restart, export, a volume backup, the demo, the compose file and a ./data folder.
 # Then it ticks the lines of the checklist issue it answers and writes the result there. If the Release workflow itself
-# failed, it says so there too. Publishing the draft release stays a person's decision.
+# failed, it says so there too. A stable release stays a DRAFT (its notes are read by a person first, because watchers of
+# the repository are emailed the notes when it is published). Only when Release tag ran with `publish` ticked (the label
+# `release-publish` on the checklist issue) does it publish the release here, with "latest" set only when no newer
+# release exists. A stable tag with no open checklist issue fails this run and starts nothing after it.
 on:
   workflow_run:
     workflows: [Release]
@@ -168,8 +173,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: read
+      contents: write
       issues: write
+      actions: write
     env:
       GIVEN_TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
       RELEASE_RESULT: ${{ github.event.workflow_run.conclusion || 'success' }}
@@ -194,6 +200,10 @@ jobs:
           if [ -z "$number" ]; then
             echo "No open checklist issue for $version: nothing to tick."
             echo "Release verify on $GIVEN_TAG: release $RELEASE_RESULT, verify $VERIFY_RESULT. $RUN_URL" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$rc" = false ] && [ "$RELEASE_RESULT" = success ] && [ "$VERIFY_RESULT" = success ]; then
+              echo "::error::Release verify passed on $GIVEN_TAG, but there is no open issue \"Release $version\" (or \"Hotfix $version\"). The release was NOT published and Release after was NOT started. Publish the draft by hand (Releases page), then run Release after with this tag."
+              exit 1
+            fi
             [ "$RELEASE_RESULT" = success ] && [ "$VERIFY_RESULT" = success ]
             exit $?
           fi
@@ -220,9 +230,32 @@ jobs:
             next="If the candidate is fine, run **Actions > Release tag** with kind \`final\`."
           else
             tick "Release verify passed on \`$GIVEN_TAG\`"
-            next="The release is a **draft** until you publish it: read its notes, edit them, then publish (Releases page). If this is a patch of an older line (a newer release is already out), untick \"Set as the latest release\" when you publish: GitHub does not keep that on a draft."
+            labels="$(gh issue view "$number" --json labels --jq '[.labels[].name] | join(",")')"
+            if [[ ",$labels," == *,release-publish,* ]]; then
+              # "latest" is set here, not kept from the draft: GitHub does not keep it on a draft. A patch of an older
+              # line must not take it from a newer release.
+              newest="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --paginate --jq '.[].ref' \
+                | sed 's#^refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"
+              if [ "$newest" = "$GIVEN_TAG" ]; then latest=--latest; else latest=--latest=false; fi
+              gh release edit "$GIVEN_TAG" --draft=false "$latest"
+              tick "the release published"
+              next="The release is **published** ($(gh release view "$GIVEN_TAG" --json url --jq .url)), because Release tag ran with \`publish\` ticked. Its notes can still be edited, but people watching the repository were emailed the generated ones."
+            else
+              next="The release is a **draft**. Read its notes, edit them and publish it (Releases page, tick \"Set as the latest release\" only if no newer release exists). Master moves on without waiting for that. Next time, tick \`publish\` on Release tag to let this step publish it."
+            fi
           fi
           gh issue edit "$number" --body-file "$RUNNER_TEMP/body.md"
           gh issue comment "$number" --body "Release verify **passed** on \`$GIVEN_TAG\`: pulled with no login (amd64 and arm64), tags right, no known fixable flaw, \`scripts/qa_docker.py\` green. $RUN_URL
 
           $next"
+      # Release after starts from `workflow_run` on this workflow. That fired when a person started this run, but is not
+      # expected to when a workflow did (Release starts this run with the workflow's own token; the same gap as for this
+      # workflow). So for a stable tag that passed and a run started by a workflow, start it here. A person's run is
+      # left to the trigger.
+      - name: Start Release after
+        if: ${{ github.actor == 'github-actions[bot]' && needs.verify.result == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GIVEN_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "$GIVEN_TAG is not a stable tag: nothing to start."; exit 0; }
+          gh workflow run release-after.yml --ref master -f tag="$GIVEN_TAG"
