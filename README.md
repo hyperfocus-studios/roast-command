@@ -29,7 +29,7 @@ docker run --rm -p 127.0.0.1:8433:8433 ghcr.io/hyperfocus-studios/roast-command:
 
 Then open <http://localhost:8433/>. It plays a simulated cook on repeat and saves nothing. That address is
 view only. To control the demo, open the control link the server prints, with `localhost` in place of
-`<this machine's address>`. To leave it running on a home server, see [Self-host it](#self-host-it). The image is published from v0.2.1 on.
+`<this machine's address>`. To leave it running on a home server, see [Self-host it](#self-host-it).
 
 **With Python:** you need Python; it's developed and tested on 3.14.
 
