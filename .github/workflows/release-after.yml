@@ -151,7 +151,7 @@ jobs:
             echo "::warning::could not open the pull request (Actions may not be allowed to). Open it here: $url"
             echo "The branch \`$branch\` is ready. Open the pull request by hand: $url" >> "$GITHUB_STEP_SUMMARY"
             if [ -n "$NUMBER" ]; then
-              gh issue comment "$NUMBER" --body "Master needs a change after $VERSION. The branch \`$branch\` is ready, but Actions could not open the pull request (see docs/RELEASING.md, one-time setup). Open it here: $url . Put \`Closes #$NUMBER\` in its description."
+              gh issue comment "$NUMBER" --body "Master needs a change after $VERSION. The branch \`$branch\` is ready, but Actions could not open the pull request (see docs/RELEASING.md, one-time setup). Open it here: $url . $(if [ "$published" = true ]; then echo "Put \`Closes #$NUMBER\` in its description."; else echo "The release \`v$VERSION\` is still a **draft**: put \`Refs #$NUMBER\` in its description, and close this issue by hand after you publish the release."; fi)"
             fi
             GH_TOKEN="$WORKFLOW_TOKEN" gh workflow run tests.yml --ref "$branch"
             GH_TOKEN="$WORKFLOW_TOKEN" gh workflow run lint.yml --ref "$branch"
