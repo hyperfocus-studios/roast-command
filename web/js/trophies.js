@@ -39,7 +39,7 @@ dlg.innerHTML = `<div class="td-stage"><img class="td-pic" alt="" hidden><canvas
 document.body.append(dlg);
 const $ = id => document.getElementById(id);
 const pic = dlg.querySelector('.td-pic'), secret = dlg.querySelector('.redact');
-let cur = null, from = null;   // cur: the award on show, {id, level, date: the day, when it is not the last one}
+let cur = null, from = null, opener = null;   // cur: the award on show, {id, level, date: the day, when it is not the last one}
 
 function draw() {
   const { id, level } = cur, t = info.get(id), earned = level <= t.got, hidden = t.group === 'hidden', date = cur.date || t.dates[level - 1];
@@ -63,7 +63,7 @@ function open(btn) {
   cur = { id: btn.dataset.award, level: +btn.dataset.level || 1, date: btn.dataset.date };
   from = btn;
   draw();                                // first, so the dialog opens with its name and the focus has somewhere to stay
-  if (!dlg.open) dlg.showModal();
+  if (!dlg.open) { opener = btn; dlg.showModal(); }
 }
 // Previous and Next follow the page, and an award that is also in "Latest" comes once
 const buttons = () => [...document.querySelectorAll('main .coin')].filter((b, i, all) => all.findIndex(x => x.dataset.award === b.dataset.award) === i);
@@ -84,7 +84,8 @@ dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 dlg.addEventListener('close', () => {
   if (dlg.open) return;   // this event comes late: another award may be open by now
   cur = null;
-  from?.focus({ preventScroll: true });
+  // the browser has given the focus back to the button that opened the dialog; go on to the award last shown, unless the person moved first
+  if (document.activeElement === opener || document.activeElement === document.body) from?.focus({ preventScroll: true });
 });
 
 // called each time the page is drawn: what the dialog says, and the glitch on the awards not yet earned

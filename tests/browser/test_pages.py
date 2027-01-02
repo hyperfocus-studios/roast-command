@@ -4194,6 +4194,23 @@ def test_the_keyboard_stays_in_the_dialog_from_one_award_to_the_next(browser, si
     assert not problems, "\n".join(problems)
 
 
+def test_closing_the_dialog_does_not_pull_the_focus_back_later(browser, site):
+    page, problems = _open(browser, site, "record.html", 1280, 900)
+    page.wait_for_selector("html[data-awards=ready]")
+    _open_award(page, "service-medal")
+    # the dialog's close event comes after the browser has returned the focus; by then the person may be on another award
+    page.evaluate("() => { document.querySelector('.trophy-dlg').close(); document.querySelector(`.trophies .coin[data-award='full-rest']`).focus(); }")
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.activeElement.dataset.award") == "full-rest"
+    page.keyboard.press("Enter")                                        # Next moves on, and closing goes to the award on show
+    page.get_by_role("button", name="Next").click()
+    shown = page.inner_text("#tdName")
+    page.keyboard.press("Escape")
+    page.wait_for_function("name => document.activeElement.getAttribute('aria-label')?.startsWith(`Open ${name}`)", arg=shown)
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_a_coin_opens_on_a_phone_and_another_can_follow_at_once(browser, site):
     page, problems = _open(browser, site, "record.html", 390, 844)
     page.wait_for_selector("html[data-awards=ready]")
