@@ -1,10 +1,10 @@
 // The butcher names for the Cuts page (cuts.html, spike #576): groups, animals, sections and the cuts in them.
 // Typed names only. No temperature, time, doneness or food-safety fact is here: those come from the app's profiles (see cuts.js).
 // A cut with `cut: '<id>'` (a cut id of roastcmd/profiles.py) shows the real profiles; every other cut says "No profile yet".
-// Every animal has a drawing in cuts-art.js keyed by its section ids. The page ships beef, pork, lamb, chicken and turkey (#576).
+// The page ships beef, pork, lamb, chicken and turkey (#576). Section ids are the ones of the 3D models (roast3d/animals/).
 import { ANIMALS_3D } from '../roast3d/animals/index.js';
 const S = (id, name, ...cuts) => ({ id, name, cuts: cuts.map(c => typeof c === 'string' ? { name: c } : c) });
-// Sections of one drawing: rows of [suffix, name, ...cuts]; the id is <prefix>-<suffix> (no prefix for beef).
+// Sections of one animal: rows of [suffix, name, ...cuts]; the id is <prefix>-<suffix> (no prefix for beef).
 const mk = (prefix, rows) => rows.map(([suf, name, ...cuts]) => S(prefix ? `${prefix}-${suf}` : suf, name, ...cuts));
 const BEEF = mk('', [
   ['chuck', 'Chuck', 'Chuck roast', 'Chuck eye roast', 'Flat iron steak', '7-bone chuck roast', 'Shoulder tender', 'Denver steak', 'Shoulder clod roast'],
@@ -17,7 +17,6 @@ const BEEF = mk('', [
   ['plate', 'Plate', 'Skirt steak', 'Short ribs', 'Hanger steak'],
   ['flank', 'Flank', 'Flank steak'],
 ]);
-BEEF[2].label = 'Loin';
 const PORK_SECTIONS = [
   ['shoulder', 'Shoulder', 'Boston butt', 'Picnic shoulder', 'Blade steaks', 'Pork jowl'],
   ['rib', 'Rib', { name: 'Bone-in rib roast', cut: 'pork_rib_roast' }, 'Baby back ribs', 'Rib chops', 'Country-style ribs'],
@@ -30,19 +29,18 @@ const LAMB = [S('lamb-whole', 'Whole lamb', 'Whole lamb'), ...mk('lamb', [
   ['shoulder', 'Shoulder', 'Shoulder roast', 'Shoulder chops', 'Neck slices'], ['rack', 'Rack', 'Rack of lamb', 'Rib chops', 'Crown roast'],
   ['loin', 'Loin', 'Loin chops', 'Saddle'], ['leg', 'Leg', 'Leg of lamb', 'Butterflied leg', 'Leg steaks'],
   ['breast', 'Breast', 'Breast', 'Riblets'], ['shank', 'Shank', 'Lamb shank']])];
-// The five sections every bird drawing has. `body` is where the whole bird is cut from.
+// The five sections every bird has. `body` is where the whole bird is cut from.
 const BIRD = (o) => [
   S('bird-breast', 'Breast', ...o.breast), S('bird-body', 'Body', ...o.body), S('bird-wing', 'Wing', ...o.wing),
   S('bird-thigh', 'Thigh', ...o.thigh), S('bird-drumstick', 'Drumstick', ...o.drum)];
-// art: the drawing in cuts-art.js. shares: the drawing is another animal's silhouette, changed a little (see cuts-art.js).
 export const ANIMALS = {
-  beef: { name: 'Beef', art: 'beef', regions: BEEF },
-  pork: { name: 'Pork', art: 'pork', regions: PORK },
-  lamb: { name: 'Lamb', art: 'lamb', regions: LAMB },
-  chicken: { name: 'Chicken', art: 'chicken', regions: BIRD({ breast: ['Bone-in breast', 'Boneless breast'],
+  beef: { name: 'Beef', regions: BEEF },
+  pork: { name: 'Pork', regions: PORK },
+  lamb: { name: 'Lamb', regions: LAMB },
+  chicken: { name: 'Chicken', regions: BIRD({ breast: ['Bone-in breast', 'Boneless breast'],
     body: [{ name: 'Whole chicken', cut: 'chicken' }, 'Spatchcocked chicken', 'Capon', 'Cornish hen', 'Poussin'], wing: ['Wings', 'Drumettes'],
     thigh: ['Bone-in thigh', 'Boneless thigh', 'Leg quarter'], drum: ['Drumsticks'] }) },
-  turkey: { name: 'Turkey', art: 'turkey', regions: BIRD({ breast: ['Turkey breast', 'Boneless turkey breast'], body: ['Whole turkey', 'Spatchcocked turkey'],
+  turkey: { name: 'Turkey', regions: BIRD({ breast: ['Turkey breast', 'Boneless turkey breast'], body: ['Whole turkey', 'Spatchcocked turkey'],
     wing: ['Turkey wings'], thigh: ['Turkey thighs', 'Turkey leg quarter'], drum: ['Turkey drumsticks'] }) },
 };
 export const GROUPS = [

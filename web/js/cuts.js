@@ -3,22 +3,8 @@
 // (fixtures/profiles.json), the typical time from GET /api/plan_preview. What IS typed here is butcher names: the groups,
 // the animals, the sections and the names of the cuts in them. A cut with no profile says "No profile yet".
 //
-// REPLACING A DRAWING (for whoever draws the final art)
-// The drawings are in js/cuts-art.js, one block per drawing, and nothing else needs to change:
-//   * A drawing is a 600 x 310 box with one closed polygon per section (`regions`), plus decorative lines (`body`).
-//   * Each polygon is keyed by a SECTION ID. The ids are the contract with the ANIMALS table below: the section with that
-//     id there holds the cuts that a click on the polygon shows. Every drawing has a polygon for every section, and every
-//     section lists its cuts. Section ids by drawing:
-//       beef: chuck, rib, short-loin, sirloin, round, brisket, shank, plate, flank
-//       pork: pork-shoulder, pork-rib, pork-loin, pork-belly, pork-leg, and pork-whole, the entire pig, drawn first so the others sit on top
-//       lamb: lamb-shoulder, lamb-rack, lamb-loin, lamb-leg, lamb-breast, lamb-shank, and lamb-whole, the entire animal, drawn first
-//       chicken, turkey, the same five ids: bird-breast, bird-body (the whole bird is cut from here), bird-wing, bird-thigh, bird-drumstick
-//     The groups, animals, sections and cuts themselves are typed in js/cuts-data.js. The two birds are one silhouette
-//     adapted (see cuts-art.js); each has its own block and can be redrawn alone.
-//   * A section in the table with no polygon still shows in the plain list; a polygon with no section is ignored.
-//   * Set `placeholder: false` in the block when the art is final, and the "placeholder drawing" note goes away.
-//   * To give an animal its own drawing, add a block and set `art` on the animal (in cuts-data.js); to add cuts, edit the section's `cuts`.
-//     A cut with `cut: '<id>'` (a cut id of roastcmd/profiles.py) shows the profiles for that cut, read from the app.
+// The groups, animals, sections and cuts are typed in js/cuts-data.js. A cut there with `cut: '<id>'` (a cut id of roastcmd/profiles.py)
+// shows the profiles for that cut, read from the app. The list and the card do everything; the 3D model is extra, where it can be drawn.
 //
 // CUT PICTURES
 // Every cut the page lists has one picture: web/img/cuts/<cut-id>.svg.
@@ -33,7 +19,6 @@ import { FIXTURE } from './state.js';
 import { getProfiles, planPreview } from './commands.js';
 import { $, esc, durHM, withKey } from './util.js';
 import { carveCheck } from './words.js';
-import { ART } from './cuts-art.js';
 import { ANIMALS, GROUPS, MODEL_3D } from './cuts-data.js';
 
 const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -57,12 +42,9 @@ function getSvg(id) {
 const pic = c => `<span class="pic" role="img" data-pic="${esc(c.id)}" aria-label="Picture of ${esc(c.name.toLowerCase())}"></span>`;
 function fillPics(root) { for (const sp of root.querySelectorAll('[data-pic]')) getSvg(sp.dataset.pic).then(el => sp.replaceChildren(el.cloneNode(true))); }
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
-const centre = r => r.at || r.pts.split(' ').map(p => p.split(',').map(Number)).reduce((a, [x, y], _, l) => [a[0] + x / l.length, a[1] + y / l.length], [0, 0]).map(Math.round);
 
-let profiles = [], profilesFailed = false, times = {}, open = null, pinned = null, group = GROUPS[0], animalId = 'beef';
+let profiles = [], profilesFailed = false, times = {}, open = null, group = GROUPS[0], animalId = 'beef';
 const animal = () => ANIMALS[animalId];
-const art = () => ART[animal().art];
-const poly = r => art()?.regions[r.id];
 const byCut = c => profiles.filter(p => p.cut === c);
 const section = id => animal().regions.find(r => r.id === id);
 const allCuts = () => Object.values(ANIMALS).flatMap(a => a.regions.flatMap(r => r.cuts.map(c => c.cut).filter(Boolean)));
@@ -82,54 +64,42 @@ function cutHtml(c) {
   return `<li data-cut="${esc(c.name)}" data-cut-id="${esc(c.id)}">${pic(c)}<b>${esc(c.name)}</b>` +
     (ps.length ? ps.map(profileHtml).join('') : profilesFailed ? '' : '<div class="none">No profile yet.</div>') + '</li>';
 }
+// With no section open the card is empty, and the style gives an empty card no box. It is never hidden: a screen reader announces what
+// arrives in a live region only when the region was there before.
 function drawCard() {
   const r = open && section(open), el = $('card');
   el.dataset.open = open || '';
-  el.innerHTML = r ? `<h2>${esc(r.name)}</h2><ul>${r.cuts.map(cutHtml).join('')}</ul>` : '<p class="hint">Pick a section to see its cuts.</p>';
+  el.innerHTML = r ? `<h2>${esc(r.name)}</h2><ul>${r.cuts.map(cutHtml).join('')}</ul>` : '';
   fillPics(el);
   loadTimes();
-  document.querySelectorAll('#chart .reg').forEach(g => { g.classList.toggle('on', g.dataset.id === open); g.setAttribute('aria-expanded', String(g.dataset.id === pinned)); });
 }
-// One column (a phone): the card sits under the picture and above the list, so a tap on either can open it off screen (#577 review).
-// A tap on the picture brings in enough of the card to read, with the model still above it; a tap in the list or the search puts it near the top.
+// One column (a phone): the card sits under the model and above the list, so a tap on either can open it off screen (#577 review).
+// A tap on the model brings in enough of the card to read, with the model still above it; a press in the list or the search puts it near
+// the top. With no model the card is all that answers a press in the list, so there it comes into view at any width.
 function bringCard(from) {
-  if (!matchMedia('(max-width:900px)').matches || !open) return;
-  const r = $('card').getBoundingClientRect(), vh = innerHeight, at = from === 'picture' ? vh - 260 : 80;
-  if (from === 'picture' ? r.top > at : r.top < 0 || r.top > vh - 120) scrollBy({ top: r.top - at, behavior: reduced() ? 'auto' : 'smooth' });
+  if (!open || (!matchMedia('(max-width:900px)').matches && !$('model3d').hidden)) return;
+  const r = $('card').getBoundingClientRect(), vh = innerHeight, at = from === 'model' ? vh - 260 : 80;
+  if (from === 'model' ? r.top > at : r.top < 0 || r.top > vh - 120) scrollBy({ top: r.top - at, behavior: reduced() ? 'auto' : 'smooth' });
 }
-let lastFrom = null;   // where the open card was asked for, so it can be brought in again when the model arrives and moves it
-function show(id, pin, from) { open = id; if (pin) pinned = id; drawCard(); if (pin && id) viewer?.focus(id); if (pin && id && from) bringCard(lastFrom = from); }
-function close() {
-  const had = pinned; open = pinned = null; drawCard(); viewer?.focus(null);
-  if (!had) return;
-  if (!$('model3d').hidden) {   // the model's own section name takes the focus back: the drawing is hidden, and focus on nothing drops to the top of the page
+let lastFrom = null;   // where the open card was asked for, 'model' or 'list' (the search too): Escape gives the focus back there
+// Both drop a found cut that still waits for the model: it would open its own section again when the model arrives.
+function show(id, from) { if (id !== open) markPicked(null); open = id; pendingCut = null; drawCard(); viewer?.focus(id); if (from) bringCard(lastFrom = from); }
+// `back`: where the keyboard focus goes. Without it the focus stays with what was pressed.
+function close(back) {
+  const had = open; open = pendingCut = null; drawCard(); markPicked(null); viewer?.focus(null);
+  if (!had || !back) return;
+  if (back === 'model' && viewer) {   // the model's own section name, or focus on nothing drops to the top of the page
     requestAnimationFrame(() => { const b = [...$('view3d').querySelectorAll(`button[data-section="${had}"]`)].find(x => x.offsetParent) || [...$('view3d').querySelectorAll('button')].find(x => x.offsetParent); b?.focus(); });
     return;
   }
-  document.querySelector(`#chart .reg[data-id="${had}"]`)?.focus();
+  document.querySelector(`#list button[data-id="${had}"]`)?.focus();
 }
 
-function drawChart() {
-  const a = art(), regs = animal().regions.filter(poly);
-  $('chart').setAttribute('aria-label', `${animal().name} sections`); $('chart').querySelector('title').textContent = `${animal().name} sections`;
-  $('regions').innerHTML = (a ? `<g class="body">${a.body}</g>` : '') + regs.map(r => {
-    const g = poly(r), [x, y] = centre(g), has = r.cuts.some(c => c.cut && byCut(c.cut).length);
-    return `<g class="reg${has ? ' has' : ''}" data-id="${r.id}" role="button" tabindex="0" aria-expanded="false" aria-label="${esc(r.name)}${has ? ', has profiles' : ''}">` +
-      `<path d="M${g.pts.replace(/ /g, ' L')}Z"/><text x="${x}" y="${y + 6}">${esc(r.label || r.name)}</text></g>`;
-  }).join('');
-  for (const g of document.querySelectorAll('#chart .reg')) {
-    const id = g.dataset.id;
-    g.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && !pinned) show(id, false); });
-    g.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !pinned) { open = null; drawCard(); } });
-    g.addEventListener('click', () => (pinned === id ? close() : show(id, true, 'picture')));
-    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pinned === id ? close() : show(id, true, 'picture'); } });
-  }
-}
 function drawList() {
   $('list').innerHTML = '<h2>Cuts by section</h2>' + animal().regions.map(r => `<section data-id="${r.id}"><h3><button type="button" data-id="${r.id}">${esc(r.name)}</button></h3><ul>` +
     r.cuts.map(c => `<li data-cut="${esc(c.name)}" data-cut-id="${esc(c.id)}">${pic(c)}${esc(c.name)}${c.cut && byCut(c.cut).length ? ' <small>(has a profile)</small>' : ''}</li>`).join('') + '</ul></section>').join('');
   fillPics($('list'));
-  for (const b of document.querySelectorAll('#list button')) b.addEventListener('click', () => show(b.dataset.id, true, 'list'));
+  for (const b of document.querySelectorAll('#list button')) b.addEventListener('click', () => show(b.dataset.id, 'list'));
 }
 function drawOther() {
   const placed = new Set(allCuts());
@@ -184,66 +154,50 @@ function drawSearch() {
   box.hidden = !q;
   box.innerHTML = !q ? '' : hits.length ? hits.map((h, i) => `<li><button type="button" data-i="${i}">${esc(h.c.name)} <small>${esc(ANIMALS[h.id].name)}, ${esc(h.r.name)}</small></button></li>`).join('') : '<li class="none">No cut matches.</li>';
   box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-    const h = hits[+b.dataset.i]; if (h.g !== group || h.id !== animalId) pick(h.g, h.id); show(h.r.id, true, 'list');
+    const h = hits[+b.dataset.i]; if (h.g !== group || h.id !== animalId) pick(h.g, h.id); show(h.r.id, 'list');
     pendingCut = h.c.id; lightCut();
   }));
 }
 $('search').addEventListener('input', drawSearch);
-function pick(g, id) { group = g; animalId = id || g.animals[0]; open = pinned = pendingCut = null; drawTabs(); drawAll(); }
-function drawAll() {
-  const a = art();
-  $('chart').toggleAttribute('hidden', !a); $('placeholder').hidden = !a?.placeholder;
-  drawChart(); drawList(); drawCard();
-  mount3d();
-}
+function pick(g, id) { group = g; animalId = id || g.animals[0]; open = pendingCut = null; drawTabs(); drawAll(); }
+function drawAll() { drawList(); drawCard(); mount3d(); }
 
-// The 3D model (roast3d/cuts3d.js, Mike's) goes where the drawing goes, for an animal that has one and a browser that can draw it.
-// Anything else keeps the drawing and the list: no WebGL (then there is no "Show the 3D model" either), a viewer that failed, a context the
-// browser took back (the drawing returns, and the button tries again), an animal with no model, or a cut the model has no piece for.
+// The 3D model (roast3d/cuts3d.js), for an animal that has one and a browser that can draw it. Without it (no WebGL, a viewer that failed,
+// a context the browser took back) its box goes away and the list and the card do the whole job. Every press on an animal tries again.
 // Reduced motion, the device's or the app's own setting, gets the model's still version: the viewer skips the clip and every move.
-let viewer = null, want3d = !/[?&]3d=0\b/.test(location.search), tried = 0, broken3d = false;   // ?3d=0 starts on the drawing
+let viewer = null, tried = 0;
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.getAttribute('data-motion') === 'reduce';
 const hasWebgl = () => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } };
-function show3d(on) {
-  const a = art();
-  $('model3d').hidden = !on; $('to3d').hidden = on || !MODEL_3D[animalId] || broken3d;
-  $('chart').toggleAttribute('hidden', on || !a); $('placeholder').hidden = on || !a?.placeholder
-}
-function unmount3d() { viewer?.dispose(); viewer = null; $('view3d').replaceChildren(); show3d(false); }
+function unmount3d() { viewer?.dispose(); viewer = null; $('view3d').replaceChildren(); $('model3d').hidden = true; }
 async function mount3d() {
   const id = animalId, n = ++tried;
   unmount3d();
-  if (!MODEL_3D[id] || !want3d || broken3d) return;
-  if (!hasWebgl()) { broken3d = true; show3d(false); return; }
+  if (!MODEL_3D[id] || !hasWebgl()) return;
+  $('model3d').hidden = false;   // it has its size from the start, so the page does not move when the model arrives
   try {
     const [{ createCuts }, { ANIMALS_3D }] = await Promise.all([import('../roast3d/cuts3d.js'), import('../roast3d/animals/index.js')]);
     if (n !== tried) return;
-    show3d(true);   // the box needs its size before the viewer measures it
-    if (pinned) bringCard(lastFrom || 'picture');   // the model came in above the card and pushed it down
     const model = ANIMALS_3D[id], map = MODEL_3D[id];
     const v = createCuts($('view3d'), model, {
       quality: 'auto', play: true,
       onSelect: (cutId, sectionId) => {
         const page = cutId && map[cutId] && `${id}-${map[cutId]}`;
         const sec = animal().regions.find(r => page ? r.cuts.some(c => c.id === page) : r.id === sectionId);
-        if (sec) show(sec.id, true, quiet ? null : 'picture');
+        if (sec) show(sec.id, quiet ? null : 'model');
         markPicked(page);
         if (page && !quiet) document.querySelector(`#card li[data-cut-id="${page}"]`)?.scrollIntoView({ block: 'nearest' });
       },
-      onFocus: sectionId => { if (sectionId) { if (open !== sectionId && animal().regions.some(r => r.id === sectionId)) show(sectionId, true, 'picture'); } else if (pinned) close(); },
+      onFocus: sectionId => { if (sectionId) { if (open !== sectionId && animal().regions.some(r => r.id === sectionId)) show(sectionId, 'model'); } else if (open) close('model'); },
     });
-    if (n !== tried) { v.dispose(); return; }
     viewer = v;
     $('model3d').dataset.animal = id;
-    $('view3d').querySelector('canvas')?.addEventListener('webglcontextlost', () => { if (viewer === v) { console.warn('3D context lost, back to the drawing'); unmount3d(); } });
+    $('view3d').querySelector('canvas')?.addEventListener('webglcontextlost', () => { if (viewer === v) { console.warn('3D context lost, the list and the card stay'); unmount3d(); } });
     lightCut();   // a cut found in the search before the model was here
-  } catch (e) { console.warn('3D view not available, keeping the drawing', e); broken3d = true; unmount3d(); }
+  } catch (e) { if (n === tried) { console.warn('3D view not available, the list and the card stay', e); unmount3d(); } }
 }
-$('to2d').addEventListener('click', () => { want3d = false; unmount3d(); });
-$('to3d').addEventListener('click', () => { want3d = true; mount3d(); });
 
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && (open || pinned)) close(); });
-addEventListener('pointerdown', e => { if (pinned && !e.target.closest('#chart, #model3d, #card, #list')) close(); });   // the model is part of the picture (#577)
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && open) close(lastFrom); });
+addEventListener('pointerdown', e => { if (open && !e.target.closest('#model3d, #card, #list')) close(); });
 (async () => {
   try { profiles = (await getProfiles()).profiles; }
   catch (e) { console.warn(e); profilesFailed = true; $('msg').textContent = 'Could not load the cook profiles. Check that the server is running, then reload this page.'; }
