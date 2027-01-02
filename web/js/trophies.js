@@ -1,5 +1,5 @@
-// Opens an award from the Record page in a dialog. A coin, and Platinum, turns in 3D (js/coin3d.js, loaded on the first open). A medal,
-// or a coin when the 3D view cannot load, is a still picture. An award or a level not yet earned shows REDACTED and loads no picture.
+// Opens an award from the Record page in a dialog, as a large picture. An award or a level not yet earned shows REDACTED and loads
+// no picture.
 import { MEDALS, metalOf, pictureOf } from './badges.js';
 import { redact, burst } from './redact.js';
 import { hiddenName, hiddenRule } from './redact-words.js';
@@ -32,25 +32,16 @@ function learn(a) {
 const dlg = document.createElement('dialog');
 dlg.className = 'trophy-dlg';
 dlg.setAttribute('aria-labelledby', 'tdName');
-dlg.innerHTML = `<div class="td-stage"><canvas class="td-spin" tabindex="0" role="img" aria-label="The award in 3D. Drag it, or use the left and right arrow keys, to turn it."></canvas>
-<img class="td-pic" alt="" hidden><canvas class="redact" role="img" aria-label="Redacted: not yet earned"></canvas><p class="td-wait" role="status">Loading</p><p class="td-hint">Drag to turn</p></div>
+dlg.innerHTML = `<div class="td-stage"><img class="td-pic" alt="" hidden><canvas class="redact" role="img" aria-label="Redacted: not yet earned"></canvas></div>
 <div class="td-info"><p class="td-group" id="tdGroup"></p><h2 id="tdName"></h2><div class="td-levels" id="tdLevels" role="group" aria-label="Levels"></div><p class="td-state" id="tdState"></p><p class="td-rule" id="tdRule"></p>
-<div class="td-acts"><button type="button" class="btn" id="tdFlip">Flip</button><button type="button" class="btn" id="tdPrev">Previous</button><button type="button" class="btn" id="tdNext">Next</button><button type="button" class="btn" id="tdClose">Close</button></div></div>`;
+<div class="td-acts"><button type="button" class="btn" id="tdPrev">Previous</button><button type="button" class="btn" id="tdNext">Next</button><button type="button" class="btn" id="tdClose">Close</button></div></div>`;
 document.body.append(dlg);
 const $ = id => document.getElementById(id);
-const spin = dlg.querySelector('.td-spin'), pic = dlg.querySelector('.td-pic'), secret = dlg.querySelector('.redact'), wait = dlg.querySelector('.td-wait');
-let view = null, cur = null, from = null;   // cur: the award on show, {id, level}
+const pic = dlg.querySelector('.td-pic'), secret = dlg.querySelector('.redact');
+let cur = null, from = null;   // cur: the award on show, {id, level}
 
-function still(t, { id, level }) {
-  view?.stop();
-  dlg.classList.add('flat');
-  spin.hidden = true;
-  pic.hidden = false;
-  pic.src = pictureOf(id, t.levels, level);
-}
-
-async function draw(turn) {
-  const mine = cur, { id, level } = cur, t = info.get(id), earned = level <= t.got, hidden = t.group === 'hidden', date = t.dates[level - 1];
+function draw() {
+  const { id, level } = cur, t = info.get(id), earned = level <= t.got, hidden = t.group === 'hidden', date = t.dates[level - 1];
   $('tdGroup').textContent = GROUP[t.group] || t.group[0].toUpperCase() + t.group.slice(1);
   if (hidden) { $('tdName').innerHTML = hiddenName(id); $('tdRule').innerHTML = hiddenRule(id); } else { $('tdName').textContent = t.name; $('tdRule').textContent = t.rule; }
   $('tdLevels').innerHTML = t.levels > 1 && !hidden ? Array.from({ length: t.levels }, (_, i) =>
@@ -59,25 +50,10 @@ async function draw(turn) {
     : `Not yet earned.${t.next && level === t.got + 1 ? ` Progress: ${t.next}.` : ''}`;
   dlg.classList.toggle('secret', !earned);
   dlg.classList.toggle('classified', hidden);
-  dlg.classList.remove('flat');
-  pic.hidden = true;
-  wait.hidden = true;
-  if (!earned) { view?.stop(); redact(secret, { every: [3000, 4600], first: 0 }); burst(secret); return; }
-  if (MEDALS.has(id)) { still(t, cur); return; }
-  spin.hidden = false;
-  wait.hidden = false;
-  const metal = id === 'platinum' ? 'platinum' : metalOf(t.levels, level);
-  const back = [[t.levels > 1 ? `LEVEL ${level} OF ${t.levels}` : 'AWARDED', 640, 62], [date ? fmt(date, 'short').toUpperCase() : '', 718, 56]];
-  try {
-    const { viewer } = await import('./coin3d.js');
-    if (mine !== cur) return;
-    view ||= viewer(spin);
-    await view.show({ id, metal, group: t.group, back, dots: t.levels > 1 ? { bronze: 1, silver: 2, gold: 3 }[metal] : 0 }, { spin: turn });
-  } catch (e) {
-    console.warn('The 3D view could not load; showing the picture.', e);
-    if (mine === cur) still(t, cur);
-  }
-  if (mine === cur) wait.hidden = true;
+  pic.hidden = !earned;
+  if (!earned) { redact(secret, { every: [3000, 4600], first: 0 }); burst(secret); return; }
+  pic.classList.toggle('medal', MEDALS.has(id));
+  pic.src = pictureOf(id, t.levels, level);
 }
 
 function open(btn) {
@@ -86,7 +62,7 @@ function open(btn) {
   cur = { id: btn.dataset.award, level: +btn.dataset.level || 1 };
   from = btn;
   if (!dlg.open) dlg.showModal();
-  draw(true);
+  draw();
 }
 // Previous and Next follow the page, and an award that is also in "Latest" comes once
 const buttons = () => [...document.querySelectorAll('main .coin')].filter((b, i, all) => all.findIndex(x => x.dataset.award === b.dataset.award) === i);
@@ -97,17 +73,15 @@ $('tdLevels').addEventListener('click', e => {
   const b = e.target.closest('[data-l]');
   if (!b) return;
   cur = { ...cur, level: +b.dataset.l };
-  draw(false);
+  draw();
   $('tdLevels').querySelector(`[data-l="${cur.level}"]`)?.focus();   // the buttons were drawn again
 });
-$('tdFlip').onclick = () => view?.flip();
 $('tdPrev').onclick = () => move(-1);
 $('tdNext').onclick = () => move(1);
 $('tdClose').onclick = () => dlg.close();
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 dlg.addEventListener('close', () => {
   if (dlg.open) return;   // this event comes late: another award may be open by now
-  view?.stop();
   cur = null;
   from?.focus({ preventScroll: true });
 });

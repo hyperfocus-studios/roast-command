@@ -4138,7 +4138,7 @@ def test_an_award_opens_in_a_dialog_with_its_levels_and_gives_focus_back(browser
     page.locator(".trophies .coin[data-award='service-medal']").click()
     dlg = page.locator(".trophy-dlg[open]")
     assert dlg.locator("#tdName").inner_text() == "Service Medal" and "Earned November 26, 2026." == dlg.locator("#tdState").inner_text()
-    assert dlg.locator(".td-pic").get_attribute("src") == "trophies/service-medal-2.webp" and dlg.locator("#tdFlip").is_hidden()
+    assert dlg.locator(".td-pic").get_attribute("src") == "trophies/service-medal-2.webp"
     dlg.get_by_role("button", name="Level 1").click()
     assert dlg.locator(".td-pic").get_attribute("src") == "trophies/service-medal-1.webp" and "July 4, 2026" in dlg.locator("#tdState").inner_text()
     dlg.get_by_role("button", name="Level 3").click()                 # not reached: what is left, and no picture
@@ -4154,17 +4154,18 @@ def test_an_award_opens_in_a_dialog_with_its_levels_and_gives_focus_back(browser
     assert not problems, "\n".join(problems)
 
 
-def test_a_coin_is_a_still_picture_when_the_3d_view_cannot_load(browser, site):
-    page = browser.new_page(viewport={"width": 390, "height": 844})
-    page.route("**/trophies/spin/**", lambda r: r.abort())
-    page.goto(f"{site}/record.html?fixture=1")
+def test_a_coin_opens_on_a_phone_and_another_can_follow_at_once(browser, site):
+    page, problems = _open(browser, site, "record.html", 390, 844)
     page.wait_for_selector("main .coin[aria-label]")
     _open_award(page, "first-service")
-    page.wait_for_selector(".td-pic:not([hidden])", timeout=15000)
-    assert page.locator(".td-pic").get_attribute("src") == "trophies/first-service-gold.webp"
-    assert page.locator("#tdFlip").is_hidden() and page.locator(".td-wait").is_hidden()
+    assert page.locator(".td-pic").get_attribute("src") == "trophies/first-service-gold.webp" and page.locator(".td-pic").is_visible()
     assert page.evaluate("document.querySelector('.trophy-dlg').scrollWidth <= document.querySelector('.trophy-dlg').clientWidth + 1")
+    page.evaluate("() => { document.querySelector('#tdClose').click(); document.querySelector(`main .coin[data-award='full-rest']`).click(); }")
+    page.wait_for_timeout(200)      # the first one's close event comes after the second has opened, and must not disturb it
+    page.get_by_role("button", name="Level 1").click()
+    assert page.locator("#tdName").inner_text() == "Full Rest" and page.locator(".td-pic").get_attribute("src") == "trophies/full-rest-bronze.webp"
     page.close()
+    assert not problems, "\n".join(problems)
 
 
 def test_the_completed_cook_screen_shows_the_pictures_of_what_it_earned(browser, site):
