@@ -1,0 +1,78 @@
+name: Announce
+
+# Says when a release is published or drafted, when one of the release workflows fails, and when a scheduled run (the
+# weekly backtest, the image scan, CodeQL) fails. Two things come of it, both optional:
+#   - a line in Discord, when the repository secrets are set (Settings > Secrets and variables > Actions > Secrets):
+#     DISCORD_WEBHOOK_ALERTS (a private channel: failures, and a release waiting to be published) and
+#     DISCORD_WEBHOOK_ANNOUNCEMENTS (a public channel: only "X is published"; without it those lines go to alerts).
+#     Without either, nothing is posted.
+#   - one open issue per failing scheduled workflow, updated with a comment on each new failure. The issue is assigned
+#     to both maintainers and stays open until one of them closes it.
+#
+# It runs after other workflows have finished, from the default branch's code and with the secrets, so it must not
+# check out or run anything from the run it is told about. Pull request runs are skipped. The text it reads about the
+# run goes through `env`, never into a `run` line.
+on:
+  workflow_run:
+    workflows:
+      - Release start
+      - Release tag
+      - Release
+      - Release verify
+      - Release after
+      - Release yank
+      - Release hotfix start
+      - Weekly backtest
+      - Image scan
+      - CodeQL
+    types: [completed]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  announce:
+    if: github.event.workflow_run.event != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Work out what to say
+        id: say
+        run: python3 scripts/announce.py
+        env:
+          RUN: ${{ toJSON(github.event.workflow_run) }}
+      - name: Post to Discord
+        if: steps.say.outputs.text != ''
+        run: python3 scripts/announce.py --post
+        env:
+          TEXT: ${{ steps.say.outputs.text }}
+          CHANNEL: ${{ steps.say.outputs.channel }}
+          DISCORD_WEBHOOK_ALERTS: ${{ secrets.DISCORD_WEBHOOK_ALERTS }}
+          DISCORD_WEBHOOK_ANNOUNCEMENTS: ${{ secrets.DISCORD_WEBHOOK_ANNOUNCEMENTS }}
+      - name: Open or update the issue for a failed scheduled run
+        if: steps.say.outputs.issue == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          title="Scheduled run failed: ${WORKFLOW}"
+          number="$(gh api "repos/$GH_REPO/issues?state=open&per_page=100" \
+            --jq "[.[] | select(.pull_request == null and .title == \"$title\")][0].number // empty")"
+          body="$TEXT"
+          if [ -n "$number" ]; then
+            gh api -X POST "repos/$GH_REPO/issues/$number/comments" -f body="Failed again: $body"
+          else
+            gh api -X POST "repos/$GH_REPO/issues" -f title="$title" \
+              -f body="$body"$'\n\n'"Close this issue when it is fixed. A later failure opens a new one." \
+              -f 'assignees[]=bwvaldes' -f 'assignees[]=mshark1'
+          fi
+        env:
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          TEXT: ${{ steps.say.outputs.text }}
