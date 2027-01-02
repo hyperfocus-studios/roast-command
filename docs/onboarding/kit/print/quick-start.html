@@ -17,7 +17,7 @@ cd roast-command</pre></div></div>
 <pre>python -m pip install -r requirements.txt</pre></div></div>
   <div class="step"><b>4</b><div><h2>Run the demo</h2>
 <pre>python -m roastcmd.server --demo --open</pre>
-    <p>Your browser opens on a simulated cook, running at 60 times normal speed. Nothing is cooking, so press anything you like.
+    <p>Your browser opens Home, with a simulated cook running at 60 times normal speed. Press the cook to open its dashboard. Nothing is cooking, so press anything you like.
       Other devices on your Wi-Fi can open it too. To prevent that, add <code class="keep">--host 127.0.0.1</code>.</p></div></div>
   <div class="step"><b>5</b><div><h2>Stop the demo before your real cook</h2>
     <p>Press <b>Ctrl+C</b> in the terminal. A cook started in the demo runs at the wrong speed and is not kept with your cooks.</p></div></div>
@@ -37,7 +37,7 @@ cd roast-command</pre></div></div>
       <p class="fine">Girth: wrap string around the thickest part, then measure the string.</p></div>
     <div><h2>Then cook</h2>
       <ol><li>Open a terminal in the same folder. Run<br><code>python -m roastcmd.server --open</code></li>
-        <li>Press <b>Start a cook</b>. Fill in the page. Press <b>Start cook</b>.</li>
+        <li>Press <b>Start a cook</b> (also in the menu). Fill in the page. Press <b>Start cook</b>.</li>
         <li>When the roast goes in, press <b>Roast is in</b>, or <b>Control</b>, then <b>IN</b>.</li>
         <li>To type in a reading: <b>Control</b>, then <b>Manual reading</b>, then <b>Log</b>. All temperatures are °F.</li>
         <li>In <b>Control</b>, mark each step as you do it: <b>PULL</b> (starts the rest), <b>PREHEAT</b> and <b>SEAR</b> if you sear, then <b>DONE</b>.</li>
