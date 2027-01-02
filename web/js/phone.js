@@ -55,7 +55,7 @@ function render() {
   const d = derive(), { P, plan, roast } = d;
   $('cookName').textContent = st.cook_name || ''; $('cookName').hidden = !st.cook_name;
   $('chip').textContent = phaseName(st) + (st.oven_setpoint_f != null ? ' · ' + f0(st.oven_setpoint_f) + '°F' : '');
-  $('countL').textContent = d.step.label; render.said = d.step.label + d.step.headline;
+  $('countL').textContent = d.step.label; render.said = said(d.step);
   const final = finalRest(st, d.pt), peak = final ? null : st.peak_temp_f, noSear = peakLeavesOut(st);   // the peak of the first rest no longer applies after the sear
   $('pa').innerHTML = d.phase === 'low_roast' && pullDue(P)?.since ? `Due since ${ampm(T(pullDue(P).since))} <span>(estimated) at ${pullTemp(plan)}</span>` : d.phase === 'low_roast' || d.phase === 'setup' ? `Pull at ${ampm(d.pull)} <span>at ${pullTemp(plan)}</span>` : d.phase === 'done' ? (!notYetSafe(st) && oneSpot(P.fitted_params?.one_spot) ? 'Ready to carve' : 'Carve and enjoy') : `Pulled ${ampm(d.pt.actual.rest)}${peak != null ? ` <span>· expected peak ${f1(peak)}°F${noSear}</span>` : ''}`;
   if (d.lo != null && d.hi != null && ['low_roast', 'setup'].includes(d.phase)) {
@@ -156,10 +156,11 @@ function draw(d) {
   }
   svg.innerHTML = s;
 }
+const said = s => [s.label, s.headline, s.detail].join('|');
 function tick() {
   const st = V.state; if (!st || !st.cook_id) return;
   const d = derive(), n = d.now, tg = d.step.end;
-  if (render.said && d.step.label + d.step.headline !== render.said) { render(); return; }   // the step ended between two messages
+  if (render.said && said(d.step) !== render.said) { render(); return; }   // the step ended between two messages
   $('count').textContent = d.phase === 'done' ? 'DONE' : d.phase === 'setup' ? (d.pull != null && d.P.computed_at ? hms((d.pull - T(d.P.computed_at)) / 1000) : '-:--:--') : d.phase === 'low_roast' ? pullCount(st.cook_id, d.P, tg != null ? (tg - n) / 1000 : null, n, tick) : hms(tg != null ? (tg - n) / 1000 : NaN);
   $('met').textContent = d.inAt != null ? 'In the oven ' + hms((n - d.inAt) / 1000) : '';
   const pl = planPieces(d.st); $('plan').textContent = pl.join(' · '); $('plan').hidden = !pl.length;

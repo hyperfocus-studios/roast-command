@@ -174,6 +174,7 @@ def test_an_expected_peak_leaves_out_a_sear_that_was_marked():   # #302
     ([(0, REST)], LOW, 29.5, 30, "Rest is over", "Preheat now"),
     ([(0, REST)], None, 29.5, 30, "Rest is over", "Check oven"),
     ([(0, REST), (5, PRE)], HOT, 29.5, 30, "Roast back in for the sear in", "Sear now"),
+    ([(0, REST), (5, PRE)], LOW, 29.5, 30, "Roast back in for the sear in", "Keep oven heating to 500°F"),   # only the detail changes
     ([(0, REST), (20, PRE)], None, 34.5, 35, "Roast back in for the sear in", "Check oven"),
     ([(0, REST), (30, GO)], HOT, 37.5, 38, "Sear time is up", "Take roast out now")])
 def test_a_page_gets_the_words_for_after_the_step_ends(marks, oven, m, end, label, headline):

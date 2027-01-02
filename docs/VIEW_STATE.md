@@ -314,7 +314,7 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "step": {                          // the current step; null with no cook; see "The current step"
     "name": "rest",                  // setup|low_roast|rest|sear_preheat|sear|final_rest|done
     "ends_at": "...",                // when it is planned to end; null for a step with no clock
-    "rest_end": "...",               // when the rest is due to end; null until a pull is known
+    "rest_end": "...",               // when the rest is due to end; null until there is a pull or a forecast of one
     "label": "Rest ends in",         // over the countdown
     "headline": "Sear at {2026-12-24T18:30:00-08:00}",   // what to do, and why or how (`detail`); null before the pull
     "detail": "Leave meat probe in.",
@@ -341,7 +341,7 @@ or its words out again in a page: use `stepAt(st, now)` in `web/js/step.js`.
 * `ends_at` is the forecast pull in the low roast, the time the roast goes back in during the preheat, and the planned end of the sear: it stays
   there when the sear runs over. `final_rest` (after the sear), `setup` and `done` have none.
 * `rest_end` stays the same after the rest: a rest that waited for a later dinner keeps its end in the sear. Once the cook is done it is the planned one.
-* An older server does not send `step`. The pages then show the name of the phase, its clock and the check before carving.
+* An older server does not send `step`. The pages then show the name of the phase, its clock and the check before carving (when done, only while the cook is not safe yet).
 
 Notes for page builders:
 * `plan.rest_uncovered` says how the roast rests (bare, or tented with foil). Don't infer it from

@@ -50,6 +50,20 @@ def test_the_plan_bar_keeps_the_preheat_when_the_rest_waits_for_dinner(browser, 
 
 
 @PAGES
+def test_a_change_of_only_the_detail_shows_on_time(browser, site, page_name, w, h, sel):   # noqa: F811
+    """An oven that is still heating when the rest ends: the label and the headline stay, and the phone's text says what to do if it stalls."""
+    page = _open_state(browser, site, page_name, w, h, _marked("sear_preheat", [("rest", 30), ("sear_preheat", 25)], -6), sel)
+    _change(page, """const end = st.step.ends_at, w = { label: 'Roast back in for the sear in', headline: 'Keep oven heating', line: 'Keep oven heating' };
+                     st.step = { ...st.step, ...w, detail: 'Leave meat probe in.', over: { ...w, detail: 'If it has stopped climbing, sear.' } };""", step=False)
+    if page_name == "phone.html":
+        assert "Leave meat probe in." in page.inner_text(sel)
+        page.wait_for_function("document.querySelector('#rec').textContent.includes('If it has stopped climbing')", timeout=9000)
+    else:
+        assert "Keep oven heating" in page.inner_text(sel)
+    page.close()
+
+
+@PAGES
 def test_a_time_in_the_words_is_shown_in_the_pages_own_time_zone(browser, site, page_name, w, h, sel):   # noqa: F811
     page = _open_state(browser, site, page_name, w, h, _state(), sel)   # a page in Los Angeles; the server is on UTC
     text = "Sear at {2026-12-25T02:30:00+00:00}"
@@ -91,6 +105,9 @@ def test_a_server_that_sends_no_step_leaves_no_page_blank_or_silent_about_safety
     assert all(x not in text for x in ("undefined", "NaN", "null"))
     if marks:
         assert "Check for 145°F before carving" in page.inner_text(sel)
+    if marks and phase != "done" and page_name == "phone.html":   # a cook with nothing to check keeps the button for the next step
+        _change(page, "st.profile.safe_temp_f = null;", step=False)
+        assert page.locator("#rec button[data-act=phase]").is_visible()
     page.close()
     assert not problems, problems
 

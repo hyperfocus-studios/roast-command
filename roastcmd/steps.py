@@ -46,7 +46,7 @@ def _words(label: str, headline: str | None = None, detail: str = "", line: str 
 
 def current_step(eng: CookEngine, now: datetime, pred: Prediction | None) -> dict[str, Any]:
     """The step the cook is in at `now`: `name`, `ends_at` (when it is planned to end, None for a step with no clock), `rest_end`
-    (when the rest is due to end, from the time a pull is known) and the words: `label` over the clock, `headline` and `detail` (what
+    (when the rest is due to end; None until there is a pull or a forecast of one) and the words: `label` over the clock, `headline` and `detail` (what
     to do now) and `line` (the same in one short line). `over` has the words from `ends_at` on, for a page whose clock
     gets there before the next State; None when they do not change or something else is marked by then."""
     phase = eng.phase_at(now)
