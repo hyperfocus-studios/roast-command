@@ -87,6 +87,7 @@ function drawCard() {
   el.dataset.open = open || '';
   el.innerHTML = r ? `<h2>${esc(r.name)}</h2><ul>${r.cuts.map(cutHtml).join('')}</ul>` : '<p class="hint">Pick a section to see its cuts.</p>';
   el.scrollTop = 0;
+  el.tabIndex = open ? 0 : -1;   // on a PC it scrolls by itself, so the keyboard has to reach it even when it holds no link
   fillPics(el);
   loadTimes();
   document.querySelectorAll('#chart .reg').forEach(g => { g.classList.toggle('on', g.dataset.id === open); g.setAttribute('aria-expanded', String(g.dataset.id === pinned)); });
@@ -203,6 +204,7 @@ function drawSearch() {
 }
 $('search').addEventListener('input', drawSearch);
 $('search').addEventListener('click', () => { if ($('found').hidden) drawSearch(); });   // the words are still there: show their results again
+$('search').addEventListener('keydown', e => { if (e.key === 'ArrowDown' && $('found').hidden) { e.preventDefault(); drawSearch(); } });
 $('search').parentElement.addEventListener('focusout', e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) $('found').hidden = true; });
 function pick(g, id) { group = g; animalId = id || g.animals[0]; open = pinned = pendingCut = null; drawTabs(); drawAll(); }
 function drawAll() {

@@ -82,7 +82,14 @@ li.picked{outline:2px solid var(--rc-accent);outline-offset:2px}
   .cuts-list h3 button{min-height:36px;padding:0 8px}
   .cuts-list li{min-height:32px}
   .cuts-list .pic{width:28px;height:28px}
+  /* nothing to show where the model goes (no WebGL and no drawing): the list and the card take the whole width, side by side */
+  .cuts:not(:has(.cuts-draw>:not([hidden]))){grid-template-columns:minmax(0,1fr)}
+  .cuts:not(:has(.cuts-draw>:not([hidden]))) .cuts-draw{display:none}
+  .cuts:not(:has(.cuts-draw>:not([hidden]))) .cuts-side{flex-direction:row;align-items:stretch}
+  .cuts:not(:has(.cuts-draw>:not([hidden]))) .cuts-card{flex:1 1 0;max-height:none}
 }
+/* The search and the animal buttons take two rows here, and the model is narrow: less height, so it stays on screen and not a tall box. */
+@media (min-width:901px) and (max-width:1230px){.cuts{--cuts-h:clamp(360px,min(calc(100dvh - 308px),46vw),800px)}}
 @media (max-width:900px){
   .cuts{grid-template-columns:minmax(0,1fr)}
   .cuts-side{height:auto;gap:24px}

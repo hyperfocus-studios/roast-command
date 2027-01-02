@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SIZES = [(1920, 1000), (1366, 768), (390, 844)]
-PC = SIZES[:2]
+PC = [*SIZES[:2], (1100, 768), (1024, 768), (901, 768)]   # the last three: the buttons take a second row
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
@@ -75,7 +75,7 @@ def _focus(page):
     return page.evaluate("document.activeElement.id")
 
 
-@pytest.mark.parametrize("w,h", SIZES)
+@pytest.mark.parametrize("w,h", [*SIZES, (1024, 768)])
 def test_typing_clearing_or_no_match_moves_nothing(browser, site, w, h):
     page = _open(browser, site, w, h)
     was = _places(page)
@@ -122,6 +122,28 @@ def test_the_keyboard_reaches_the_results_and_enter_picks_one(browser, site):
     page.close()
 
 
+def test_the_keyboard_reaches_a_card_with_no_link_and_scrolls_it(browser, site):
+    page = _open(browser, site)
+    page.focus("#list button[data-id='chuck']")
+    page.keyboard.press("Enter")
+    assert page.locator("#card a").count() == 0
+    page.keyboard.press("Shift+Tab")
+    assert _focus(page) == "card"
+    page.keyboard.press("End")
+    page.wait_for_function("document.querySelector('#card').scrollTop > 0")
+    page.close()
+
+
+def test_the_down_arrow_brings_closed_results_back(browser, site):
+    page = _open(browser, site)
+    page.fill("#search", "rack")
+    page.keyboard.press("Escape")
+    assert page.is_hidden("#found")
+    page.keyboard.press("ArrowDown")
+    assert page.is_visible("#found") and _focus(page) == "search"
+    page.close()
+
+
 def test_tab_past_the_results_closes_them(browser, site):
     page = _open(browser, site)
     page.fill("#search", "picanha")
@@ -160,7 +182,7 @@ def test_a_press_in_the_search_box_keeps_the_focus_there_when_it_closes_a_card(b
 def test_on_a_pc_the_model_is_on_screen_and_a_card_opens_beside_it_without_moving_it(browser, site, w, h):
     page = _open(browser, site, w, h)
     was = page.locator("#view3d").bounding_box()
-    assert was["y"] + was["height"] <= h and was["width"] * was["height"] > 0.35 * w * h
+    assert was["y"] + was["height"] <= h and was["width"] * was["height"] > (0.35 if w > 1230 else 0.2) * w * h and was["height"] <= 1.2 * was["width"]
     last = page.locator("#list button").last.get_attribute("data-id")
     for sid in ("rib", last):
         page.click(f"#list button[data-id='{sid}']")
@@ -180,6 +202,16 @@ def test_on_a_pc_a_cut_found_in_the_search_shows_in_the_card_without_scrolling_t
     assert page.evaluate("scrollY") == 0
     card, cut = page.locator("#card").bounding_box(), page.locator("#card li.picked").bounding_box()
     assert card["y"] <= cut["y"] and cut["y"] + cut["height"] <= card["y"] + card["height"]
+    page.close()
+
+
+def test_on_a_pc_with_no_picture_the_list_and_the_card_take_the_whole_width(browser, site):
+    page = _open(browser, site)
+    page.evaluate("for (const e of document.querySelector('.cuts-draw').children) e.hidden = true")
+    page.click("#list button[data-id='rib']")
+    all_, card, names = (page.locator(s).bounding_box() for s in (".cuts", "#card", "#list"))
+    assert names["x"] == all_["x"] and card["x"] + card["width"] == pytest.approx(all_["x"] + all_["width"], abs=1)
+    assert card["y"] == names["y"] and card["x"] >= names["x"] + names["width"]
     page.close()
 
 
